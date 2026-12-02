@@ -28,6 +28,29 @@ def make_index(vectors):
     return index
 
 
+class TypeAgreementByClassTest(unittest.TestCase):
+    def setUp(self):
+        self.index = make_index(angle_vectors([0, 20, 40, 60]))
+        self.classes = ["top", "pants", "top", "pants"]
+
+    def test_groups_queries_and_matches_type_agreement_per_class(self):
+        vectors = angle_vectors([0, 90, 10])
+        names = ["top", "pants", "top"]
+        out = eval_a.type_agreement_by_class(self.index, self.classes, vectors, names, ks=(1, 2), filtered=False)
+        self.assertEqual(set(out), {"top", "pants"})
+        self.assertEqual(out["top"], eval_a.type_agreement(self.index, self.classes, vectors[[0, 2]], ["top"] * 2, (1, 2), False))
+        self.assertEqual(out["pants"], eval_a.type_agreement(self.index, self.classes, vectors[[1]], ["pants"], (1, 2), False))
+
+    def test_class_missing_from_the_catalog_is_none(self):
+        out = eval_a.type_agreement_by_class(self.index, self.classes, angle_vectors([0, 5]), ["top", "dress"], ks=(1,))
+        self.assertEqual(out["dress"], {1: None})
+        self.assertEqual(out["top"], {1: 1.0})
+
+    def test_no_queries(self):
+        out = eval_a.type_agreement_by_class(self.index, self.classes, angle_vectors([]).reshape(0, 2), [])
+        self.assertEqual(out, {})
+
+
 class TypeAgreementTest(unittest.TestCase):
     def setUp(self):
         # rows at 0, 20, 40, 60 degrees; a query at 0 ranks them 0, 1, 2, 3

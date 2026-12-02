@@ -44,6 +44,27 @@ class WriteReportTest(unittest.TestCase):
             self.assertIn("| x | 1.000 | - |", path.read_text())
 
 
+class WriteByClassReportTest(unittest.TestCase):
+    def test_one_table_per_style_with_counts_and_json(self):
+        by_class = {
+            "m1": {"masked": {"top": {5: 0.5}, "pants": {5: None}}, "rect": {"top": {5: 0.25}, "pants": {5: 1.0}}},
+            "m2": {"masked": {"top": {5: 0.75}, "pants": {5: 0.0}}, "rect": {"top": {5: 0.5}, "pants": {5: 0.5}}},
+        }
+        counts = {"masked": {"top": 4, "pants": 2}, "rect": {"top": 5, "pants": 3}}
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a-by-class.md"
+            run.write_by_class_report(by_class, counts, path)
+            text = path.read_text()
+            self.assertIn("## masked", text)
+            self.assertIn("## rect", text)
+            self.assertIn("| class | queries | m1 | m2 |", text)
+            self.assertIn("| pants | 2 | - | 0.000 |", text)
+            self.assertIn("| top | 5 | 0.250 | 0.500 |", text)
+            data = json.loads(path.with_suffix(".json").read_text())
+            self.assertEqual(data["counts"], counts)
+            self.assertEqual(data["type@5"]["m1"]["masked"]["top"], 0.5)
+
+
 class ParserTest(unittest.TestCase):
     def parse(self, argv):
         with contextlib.redirect_stderr(io.StringIO()):

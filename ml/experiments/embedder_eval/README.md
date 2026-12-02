@@ -53,6 +53,8 @@ smoke run with `--limit-catalog` no longer overwrites a full index and needs no 
 
 - `results/a.md` and `results/a.json`: A1 and A2 tables; `results/a-notes.json`: catalog stats, crop and skip
   counts.
+- `results/a-by-class.md` and `results/a-by-class.json`: the per-class weak spots, one table per crop style (masked,
+  rect) with the unfiltered type@5 per class (rows) and model (columns) and the number of queries per class.
 - `results/b.md` and `results/b.json`: `mean outfit`, `mean slot` and a `win vs <other>` column per other embedder.
 - Sheets and judgments: `ml/datasets/embedder-eval-sheets/` (gitignored).
 

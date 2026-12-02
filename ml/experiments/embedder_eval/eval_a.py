@@ -33,6 +33,18 @@ def type_agreement(index, catalog_classes, query_vecs, query_classes, ks=(1, 5, 
     return {k: float(np.mean(shares[k])) for k in ks}
 
 
+def type_agreement_by_class(index, catalog_classes, query_vecs, query_classes, ks=(1, 5, 10), filtered=True):
+    """type_agreement computed separately for the queries of each class: {class: {k: share or None}}."""
+    query_vecs = np.asarray(query_vecs, dtype=np.float32)
+    positions = {}
+    for q, name in enumerate(query_classes):
+        positions.setdefault(name, []).append(q)
+    return {
+        name: type_agreement(index, catalog_classes, query_vecs[found], [name] * len(found), ks, filtered)
+        for name, found in positions.items()
+    }
+
+
 def perturb(image, seed):
     """Random 80-95% crop, Gaussian blur and colour jitter, deterministic per seed; returns RGB."""
     rng = random.Random(seed)

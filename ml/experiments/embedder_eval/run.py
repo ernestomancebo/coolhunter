@@ -9,6 +9,7 @@ import os
 import random
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 # faiss-cpu and torch each bundle libomp on macOS arm64. With faiss loaded first, torch's parallel kernels
@@ -46,6 +47,34 @@ def write_report(results, path):
         lines.append(f"| {model} | " + " | ".join(cell(values.get(name)) for name in metrics) + " |")
     path.write_text("\n".join(lines) + "\n")
     path.with_suffix(".json").write_text(json.dumps(results, indent=2))
+
+
+def write_by_class_report(by_class, counts, path, k=5):
+    """Per-class weak spots: one table per style (rows: class, columns: query count and each model's type@k).
+
+    by_class[model][style][class][k] is a share or None; counts[style][class] the number of queries. Writes the
+    markdown and, beside it, a JSON with the same numbers.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    models = list(by_class)
+
+    def cell(value):
+        return "-" if value is None else f"{value:.3f}"
+
+    lines = []
+    for style in counts:
+        names = sorted(counts[style])
+        lines += [f"## {style}: unfiltered type@{k} per class", ""]
+        lines += ["| class | queries | " + " | ".join(models) + " |", "| --- | --- |" + " --- |" * len(models)]
+        for name in names:
+            shares = [by_class[model][style].get(name, {}).get(k) for model in models]
+            lines.append(f"| {name} | {counts[style][name]} | " + " | ".join(cell(v) for v in shares) + " |")
+        lines.append("")
+    path.write_text("\n".join(lines))
+    data = {f"type@{k}": {m: {st: {n: v.get(k) for n, v in by_class[m][st].items()} for st in counts} for m in models},
+            "counts": counts}
+    path.with_suffix(".json").write_text(json.dumps(data, indent=2))
 
 
 def cached_catalog(root, cache_dir, refresh=False):
@@ -156,7 +185,7 @@ def prepare(args):
 
 
 def run_a(args):
-    from eval_a import perturbation_test, type_agreement
+    from eval_a import perturbation_test, type_agreement, type_agreement_by_class
     from index import build_index
     from PIL import Image
     from queries import modanet_queries
@@ -172,14 +201,19 @@ def run_a(args):
     crops, classes, skipped = crop_queries(queries, load_image, STYLES)
     print(f"queries: {len(queries)}; skipped crops {skipped}; used {{ {', '.join(f'{s}: {len(crops[s])}' for s in STYLES)} }}")
 
-    results = {}
+    results, by_class = {}, {}
+    counts = {style: dict(Counter(classes[style])) for style in STYLES}
     for name, embedder in embedders.items():
         started = time.time()
         built = build_index(embedder, rows, args.cache_dir, verbose=True)
         print(f"{name}: index ready in {time.time() - started:.1f}s")
         values = {}
+        by_class[name] = {}
         for style in STYLES:
             vectors = embedder.embed(crops[style]) if crops[style] else None
+            by_class[name][style] = (
+                type_agreement_by_class(built, catalog_classes, vectors, classes[style], KS, False) if vectors is not None else {}
+            )
             for filtered in (False, True):
                 if vectors is None:
                     shares = dict.fromkeys(KS)
@@ -196,11 +230,13 @@ def run_a(args):
         print(f"{name}: done in {time.time() - started:.1f}s")
 
     write_report(results, args.out)
+    by_class_path = args.out.with_name(args.out.stem + "-by-class.md")
+    write_by_class_report(by_class, counts, by_class_path)
     notes = args.out.with_name(args.out.stem + "-notes.json")
     notes.write_text(json.dumps({"catalog_stats": stats, "catalog_rows_used": len(rows), "queries": len(queries),
                                  "skipped_crops": skipped, "perturbation_n": perturbed["n"]}, indent=2))
     print(args.out.read_text())
-    print(f"wrote {args.out}, {args.out.with_suffix('.json')} and {notes}")
+    print(f"wrote {args.out}, {args.out.with_suffix('.json')}, {by_class_path}, {by_class_path.with_suffix('.json')} and {notes}")
 
 
 def street_photos(args):
