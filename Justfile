@@ -69,3 +69,7 @@ embedder-eval-sheets *args:
 # Embedder evaluation: score the filled judgments against the key
 embedder-eval-score *args:
     uv run --locked python ml/experiments/embedder_eval/run.py score "$@"
+
+# Embedder evaluation: match the garments of one street photo to catalog items (JSON)
+embedder-match *args:
+    uv run --locked python ml/experiments/embedder_eval/run.py match "$@"

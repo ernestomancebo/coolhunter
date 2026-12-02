@@ -116,6 +116,44 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(args.style, "masked")
 
 
+class MatchCommandTest(unittest.TestCase):
+    def test_prints_the_matcher_result_as_json(self):
+        result = {"photo": "p.jpg", "garments": [{"class": "top", "items": []}]}
+        with TemporaryDirectory() as tmp:
+            photo, weights = Path(tmp) / "p.jpg", Path(tmp) / "w.pt"
+            photo.write_bytes(b"x")
+            weights.write_bytes(b"x")
+            matcher = mock.Mock()
+            matcher.match.return_value = result
+            out = io.StringIO()
+            with mock.patch("pipeline.Matcher.from_paths", return_value=matcher) as from_paths, \
+                    contextlib.redirect_stdout(out):
+                run.main(["match", "--photo", str(photo), "--k", "3", "--segmenter", str(weights)])
+        self.assertEqual(json.loads(out.getvalue()), result)
+        matcher.match.assert_called_once_with(photo, 3)
+        self.assertEqual(from_paths.call_args.args[1], "fashionclip")
+
+    def test_defaults_and_required_photo(self):
+        parser = run.build_parser()
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parser.parse_args(["match"])
+        with TemporaryDirectory() as tmp:
+            photo = Path(tmp) / "p.jpg"
+            photo.write_bytes(b"x")
+            args = parser.parse_args(["match", "--photo", str(photo)])
+        self.assertEqual((args.k, args.models, args.style, args.device), (5, "fashionclip", "masked", "mps"))
+
+    def test_missing_default_segmenter_fails_before_any_loading(self):
+        with TemporaryDirectory() as tmp:
+            photo = Path(tmp) / "p.jpg"
+            photo.write_bytes(b"x")
+            with mock.patch.object(run, "DEFAULT_SEGMENTER", str(Path(tmp) / "absent.pt")), \
+                    mock.patch("pipeline.Matcher.from_paths") as from_paths, \
+                    contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                run.main(["match", "--photo", str(photo)])
+        from_paths.assert_not_called()
+
+
 class DefaultSegmenterTest(unittest.TestCase):
     def test_missing_default_segmenter_fails_before_any_loading(self):
         with TemporaryDirectory() as tmp, \

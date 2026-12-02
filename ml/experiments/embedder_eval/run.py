@@ -1,6 +1,7 @@
-"""Command line runner for the embedder evaluation: `a` (automatic metrics), `sheets` (blind outfit sheets), `score`.
+"""Command line runner for the embedder evaluation: `a` (automatic metrics), `sheets` (blind outfit sheets), `score`,
+and `match` (one street photo to catalog items).
 
-Run it through the Just recipes embedder-eval-a, embedder-eval-sheets and embedder-eval-score.
+Run it through the Just recipes embedder-eval-a, embedder-eval-sheets, embedder-eval-score and embedder-match.
 """
 
 import argparse
@@ -192,6 +193,18 @@ def build_parser():
     s.add_argument("--out", type=Path, default=Path("ml/datasets/embedder-eval-sheets"),
                    help="gitignored: the sheets hold copyrighted images (default: %(default)s)")
 
+    m = commands.add_parser("match", help="match the garments of one street photo to catalog items, printed as JSON",
+                            epilog=f"default segmenter: {DEFAULT_SEGMENTER}")
+    m.add_argument("--photo", type=existing_file, required=True)
+    m.add_argument("--k", type=int, default=5)
+    m.add_argument("--models", choices=MODELS, default="fashionclip", help="the embedder to use (one)")
+    m.add_argument("--segmenter", type=existing_file, default=Path(DEFAULT_SEGMENTER),
+                   help="Ultralytics segmentation weights; must exist")
+    m.add_argument("--catalog-root", type=Path, default=Path(DEFAULT_CATALOG_ROOT))
+    m.add_argument("--cache-dir", type=Path, default=Path(DEFAULT_CACHE_DIR))
+    m.add_argument("--device", default="mps")
+    m.add_argument("--style", choices=STYLES, default="masked")
+
     c = commands.add_parser("score", help="score the filled judgments")
     c.add_argument("--judgments", type=Path, required=True)
     c.add_argument("--key", type=Path, required=True, help="key.json written with the sheets")
@@ -325,6 +338,13 @@ def run_sheets(args):
           f"{len(no_detection)} photos without detections skipped; sheets in {args.out}")
 
 
+def run_match(args):
+    from pipeline import Matcher
+
+    matcher = Matcher.from_paths(args.segmenter, args.models, args.cache_dir, args.catalog_root, args.device, args.style)
+    print(json.dumps(matcher.match(args.photo, args.k), indent=2))
+
+
 def run_score(args):
     from judging import score
 
@@ -351,9 +371,9 @@ def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     # argparse does not run `type` on a default, so check the (possibly default) segmenter here, before any loading
-    if args.command == "sheets" and not args.segmenter.is_file():
+    if args.command in ("sheets", "match") and not args.segmenter.is_file():
         parser.error(f"--segmenter: file not found: {args.segmenter}")
-    {"a": run_a, "sheets": run_sheets, "score": run_score}[args.command](args)
+    {"a": run_a, "sheets": run_sheets, "match": run_match, "score": run_score}[args.command](args)
 
 
 if __name__ == "__main__":
