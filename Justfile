@@ -42,6 +42,10 @@ vast-full *args:
 oceans-snaps *args:
     uv run --locked python ml/experiments/oceans_snaps/snaps.py --out ml/datasets/oceans-snaps "$@"
 
+# Tag the OCEANS snaps as single or multi person (writes people.jsonl)
+oceans-people *args:
+    uv run --locked python ml/experiments/oceans_snaps/people.py --images ml/datasets/oceans-snaps/images --out ml/datasets/oceans-snaps/people.jsonl "$@"
+
 # Translate OCEANS categories to English and map them into our 12 classes
 oceans-labels *args:
     uv run --locked python ml/experiments/oceans_snaps/labels.py "$@"

@@ -1,6 +1,6 @@
 # OCEANS street snaps (trial sample)
 
-Single-person street photos, each with a list of worn garments (category and brand).
+Street photos, each with a list of worn garments (category and brand).
 The photos and metadata are not committed; this card is.
 
 - Source: OCEANS (oceans.tokyo.jp), street snaps section (`/snap/list`, `/snap/detail/{id}`),
@@ -21,4 +21,5 @@ The photos and metadata are not committed; this card is.
 - **Licence: none granted.** The photos are the publisher's. Private evaluation only: do not
   redistribute, do not publish, do not train on them. Ask the publisher before collecting more or
   using them beyond local testing.
-- Single person only, so it says nothing about multi-person photos.
+- Not single person only: about a quarter of the first 30 snaps show two prominent people. `people.jsonl`
+  (`just oceans-people`) tags each snap `single`, `multi` or `none`, so evaluations can run on each subset.
