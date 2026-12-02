@@ -150,18 +150,21 @@ class PerturbationTest(unittest.TestCase):
         self.assertAlmostEqual(out["colour"][1], 0.8)
 
     def test_own_row_never_in_neighbours(self):
-        seen = []
-        real_search = eval_a.search
-
-        def spy(index, queries, k, subset=None):
-            indices, scores = real_search(index, queries, k, subset)
-            seen.append(indices)
-            return indices, scores
-
-        eval_a.search = spy
-        self.addCleanup(setattr, eval_a, "search", real_search)
-        eval_a.perturbation_test(self.embedder, self.rows, self.index, ks=(1, 2))
-        self.assertEqual(seen[0].shape[1], 3)
+        # every item's own vector is its nearest neighbour and no other row shares its type or colour,
+        # so the shares are 0.0 only when the item's own row is dropped (they would be 1.0 if it were kept)
+        rows = []
+        for i, (colour, kind, name) in enumerate(
+            [((200, 0, 0), "shirt", "red"), ((0, 200, 0), "pants", "green"), ((0, 0, 200), "coat", "blue")]
+        ):
+            path = Path(self.tmp.name) / f"distinct{i}.png"
+            Image.new("RGB", (40, 50), colour).save(path)
+            rows.append({"id": 900 + i, "path": path, "article_type": kind, "our_class": None,
+                         "colour": name, "gender": None})
+        index = make_index(self.embedder.embed([Image.open(r["path"]).convert("RGB") for r in rows]))
+        out = eval_a.perturbation_test(self.embedder, rows, index, ks=(1, 2))
+        self.assertEqual(out["n"], 3)
+        self.assertEqual(out["type"], {1: 0.0, 2: 0.0})
+        self.assertEqual(out["colour"], {1: 0.0, 2: 0.0})
 
     def test_rows_without_type_or_colour_are_not_sampled(self):
         rows = [dict(r) for r in self.rows]
