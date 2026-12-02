@@ -18,8 +18,9 @@ from pathlib import Path
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 import torch  # noqa: F401, I001
 import index as _index  # noqa: F401
-from catalog import load_catalog
-from queries import crop
+from catalog import cached_catalog
+from pipeline import Matcher
+from queries import best_per_slot, crop
 
 HERE = Path(__file__).resolve().parent
 MODELS = ["fashionclip", "dinov2", "openclip"]
@@ -102,29 +103,6 @@ def write_by_class_report(by_class, counts, path, k=5):
     data = {f"type@{k}": {m: {st: {n: v.get(k) for n, v in by_class[m][st].items()} for st in counts} for m in models},
             "counts": counts}
     path.with_suffix(".json").write_text(json.dumps(data, indent=2))
-
-
-def cached_catalog(root, cache_dir, refresh=False):
-    """load_catalog with a JSON cache (verifying every image header takes minutes on the full catalog)."""
-    cache = Path(cache_dir) / "catalog.json"
-    if cache.is_file() and not refresh:
-        data = json.loads(cache.read_text())
-        rows = [{**row, "path": Path(row["path"])} for row in data["rows"]]
-        return rows, data["stats"]
-    rows, stats = load_catalog(root)
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({"rows": [{**row, "path": str(row["path"])} for row in rows], "stats": stats}))
-    return rows, stats
-
-
-def best_per_slot(queries):
-    """Keep the highest-confidence query for each class (the first one on a tie)."""
-    best = {}
-    for query in queries:
-        kept = best.get(query["our_class"])
-        if kept is None or query["score"] > kept["score"]:
-            best[query["our_class"]] = query
-    return list(best.values())
 
 
 def crop_queries(queries, load_image, styles):
@@ -294,7 +272,7 @@ def street_photos(args):
 
 
 def run_sheets(args):
-    from index import build_index, search
+    from index import build_index, rows_by_class, search
     from judging import build_sheets
     from PIL import Image
     from queries import segmenter_queries
@@ -305,10 +283,7 @@ def run_sheets(args):
         raise SystemExit(f"no photos found: {args.photos_dir}/*/main.jpg is empty and --modanet-photos is 0")
     rows, _, embedders = prepare(args)
     indexes = {name: build_index(embedder, rows, args.cache_dir, verbose=True) for name, embedder in embedders.items()}
-    by_class = {}
-    for position, row in enumerate(rows):
-        if row["our_class"]:
-            by_class.setdefault(row["our_class"], []).append(position)
+    by_class = rows_by_class([row["our_class"] for row in rows])
     segmenter = YOLO(str(args.segmenter))
     retrieved, slots, skipped_total, no_detection, kept = {}, 0, 0, [], []
     for photo in photos:
@@ -339,8 +314,6 @@ def run_sheets(args):
 
 
 def run_match(args):
-    from pipeline import Matcher
-
     matcher = Matcher.from_paths(args.segmenter, args.models, args.cache_dir, args.catalog_root, args.device, args.style)
     print(json.dumps(matcher.match(args.photo, args.k), indent=2))
 

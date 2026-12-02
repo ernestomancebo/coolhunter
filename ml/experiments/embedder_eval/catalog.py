@@ -80,3 +80,16 @@ def load_catalog(root):
             })
             stats["rows"] += 1
     return rows, stats
+
+
+def cached_catalog(root, cache_dir, refresh=False):
+    """load_catalog with a JSON cache (verifying every image header takes minutes on the full catalog)."""
+    cache = Path(cache_dir) / "catalog.json"
+    if cache.is_file() and not refresh:
+        data = json.loads(cache.read_text())
+        rows = [{**row, "path": Path(row["path"])} for row in data["rows"]]
+        return rows, data["stats"]
+    rows, stats = load_catalog(root)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps({"rows": [{**row, "path": str(row["path"])} for row in rows], "stats": stats}))
+    return rows, stats

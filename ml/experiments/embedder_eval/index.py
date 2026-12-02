@@ -86,6 +86,18 @@ def build_index(embedder, rows, cache_dir, batch_size=64, verbose=False):
     return index
 
 
+def rows_by_class(classes):
+    """{class: [row positions]} from one class per row, in row order; rows whose class is None are skipped.
+
+    The lists are the `subset` argument of `search`.
+    """
+    positions = {}
+    for position, name in enumerate(classes):
+        if name is not None:
+            positions.setdefault(name, []).append(position)
+    return positions
+
+
 def search(index, queries, k, subset=None):
     """Return (indices, scores) of shape (n_queries, k); -1 and -inf pad missing results.
 

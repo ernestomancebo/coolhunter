@@ -4,60 +4,15 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
-from typing import ClassVar
 
 import numpy as np
+from embedder_fakes import BoxSegmenter, MeanColourEmbedder, catalog_index, swatch_rows
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
-import faiss
-import index as idx  # noqa: F401  (sets the OpenMP environment before faiss and torch load)
 import pipeline
 
 RED, GREEN, BLUE = (200, 0, 0), (0, 200, 0), (0, 0, 200)
-
-
-class Tensorish:
-    def __init__(self, array):
-        self.array = np.asarray(array)
-
-    def cpu(self):
-        return self
-
-    def numpy(self):
-        return self.array
-
-
-class FakeSegmenter:
-    names: ClassVar = {0: "top", 1: "pants", 2: "dress", 3: "skirt"}
-
-    def __init__(self, detections, shape):
-        self.detections = detections  # (class id, score, (top, bottom, left, right))
-        self.shape = shape
-        self.calls = 0
-
-    def predict(self, source, **kwargs):
-        self.calls += 1
-        masks = np.zeros((len(self.detections), *self.shape), dtype=np.float32)
-        for n, (_, _, (top, bottom, left, right)) in enumerate(self.detections):
-            masks[n, top:bottom, left:right] = 1.0
-        boxes = SimpleNamespace(
-            cls=Tensorish([d[0] for d in self.detections]), conf=Tensorish([d[1] for d in self.detections])
-        )
-        return [SimpleNamespace(masks=SimpleNamespace(data=Tensorish(masks)), boxes=boxes)]
-
-
-class MeanColourEmbedder:
-    name = "meancolour"
-
-    def __init__(self):
-        self.calls = 0
-
-    def embed(self, images):
-        self.calls += 1
-        vectors = np.stack([np.asarray(im.convert("RGB"), dtype=np.float32).mean(axis=(0, 1)) + 1e-3 for im in images])
-        return (vectors / np.linalg.norm(vectors, axis=1, keepdims=True)).astype(np.float32)
 
 
 # id, colour, article_type, class, colour name
@@ -76,16 +31,10 @@ class MatcherTest(unittest.TestCase):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         root = Path(self.tmp.name)
-        self.rows = []
-        for pid, colour, kind, our_class, name in CATALOG:
-            path = root / f"{pid}.png"
-            Image.new("RGB", (40, 50), colour).save(path)
-            self.rows.append({"id": pid, "path": path, "article_type": kind, "our_class": our_class, "colour": name})
+        self.rows = swatch_rows(root, CATALOG)
         self.embedder = MeanColourEmbedder()
-        vectors = self.embedder.embed([Image.open(r["path"]) for r in self.rows])
+        self.index = catalog_index(self.embedder, self.rows)
         self.embedder.calls = 0
-        self.index = faiss.IndexFlatIP(vectors.shape[1])
-        self.index.add(np.ascontiguousarray(vectors))
         self.photo = root / "photo.png"
         image = np.full((200, 100, 3), 128, dtype=np.uint8)
         image[10:70, 10:70] = RED  # top
@@ -93,7 +42,7 @@ class MatcherTest(unittest.TestCase):
         Image.fromarray(image).save(self.photo)
 
     def matcher(self, detections):
-        segmenter = FakeSegmenter(detections, (200, 100))
+        segmenter = BoxSegmenter(detections, (200, 100))
         return pipeline.Matcher(segmenter, self.embedder, self.index, self.rows), segmenter
 
     def test_class_filtered_ranked_items_with_box_and_score(self):

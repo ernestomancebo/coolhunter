@@ -7,12 +7,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
+from embedder_fakes import (
+    MeanColourEmbedder,
+    catalog_index,
+    identity_perturb,
+    make_index,
+    swatch_rows,
+)
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
 import eval_a
-import faiss
-import index as idx  # noqa: F401  (sets the OpenMP environment before faiss and torch load)
 
 REAL_PERTURB = eval_a.perturb
 
@@ -20,12 +25,6 @@ REAL_PERTURB = eval_a.perturb
 def angle_vectors(degrees):
     rad = np.radians(np.asarray(degrees, dtype=np.float32))
     return np.stack([np.cos(rad), np.sin(rad)], axis=1).astype(np.float32)
-
-
-def make_index(vectors):
-    index = faiss.IndexFlatIP(vectors.shape[1])
-    index.add(np.ascontiguousarray(vectors, dtype=np.float32))
-    return index
 
 
 class TypeAgreementByClassTest(unittest.TestCase):
@@ -137,14 +136,6 @@ class PerturbTest(unittest.TestCase):
         self.assertTrue(np.array_equal(before, np.asarray(self.image)))
 
 
-class MeanColourEmbedder:
-    name = "meancolour"
-
-    def embed(self, images):
-        vectors = np.stack([np.asarray(im.convert("RGB"), dtype=np.float32).mean(axis=(0, 1)) + 1e-3 for im in images])
-        return (vectors / np.linalg.norm(vectors, axis=1, keepdims=True)).astype(np.float32)
-
-
 COLOURS = [(200, 0, 0), (200, 0, 0), (0, 200, 0), (0, 0, 200), (0, 200, 0)]
 TYPES = ["shirt", "shirt", "pants", "pants", "shirt"]
 NAMES = ["red", "red", "green", "blue", "green"]
@@ -154,16 +145,11 @@ class PerturbationTest(unittest.TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.rows = []
-        for i, colour in enumerate(COLOURS):
-            path = Path(self.tmp.name) / f"{i}.png"
-            Image.new("RGB", (40, 50), colour).save(path)
-            self.rows.append({"id": 100 + i, "path": path, "article_type": TYPES[i], "our_class": None,
-                              "colour": NAMES[i], "gender": None})
+        specs = [(100 + i, COLOURS[i], TYPES[i], None, NAMES[i]) for i in range(len(COLOURS))]
+        self.rows = swatch_rows(Path(self.tmp.name), specs)
         self.embedder = MeanColourEmbedder()
-        self.index = make_index(self.embedder.embed([Image.open(r["path"]).convert("RGB") for r in self.rows]))
-        eval_a.perturb = lambda image, seed: image
-        self.addCleanup(setattr, eval_a, "perturb", REAL_PERTURB)
+        self.index = catalog_index(self.embedder, self.rows)
+        identity_perturb(self)
 
     def test_item_is_excluded_and_near_duplicates_do_not_make_it_trivial(self):
         out = eval_a.perturbation_test(self.embedder, self.rows, self.index, ks=(1,))
@@ -175,15 +161,12 @@ class PerturbationTest(unittest.TestCase):
     def test_own_row_never_in_neighbours(self):
         # every item's own vector is its nearest neighbour and no other row shares its type or colour,
         # so the shares are 0.0 only when the item's own row is dropped (they would be 1.0 if it were kept)
-        rows = []
-        for i, (colour, kind, name) in enumerate(
-            [((200, 0, 0), "shirt", "red"), ((0, 200, 0), "pants", "green"), ((0, 0, 200), "coat", "blue")]
-        ):
-            path = Path(self.tmp.name) / f"distinct{i}.png"
-            Image.new("RGB", (40, 50), colour).save(path)
-            rows.append({"id": 900 + i, "path": path, "article_type": kind, "our_class": None,
-                         "colour": name, "gender": None})
-        index = make_index(self.embedder.embed([Image.open(r["path"]).convert("RGB") for r in rows]))
+        rows = swatch_rows(Path(self.tmp.name), [
+            (900, (200, 0, 0), "shirt", None, "red"),
+            (901, (0, 200, 0), "pants", None, "green"),
+            (902, (0, 0, 200), "coat", None, "blue"),
+        ])
+        index = catalog_index(self.embedder, rows)
         out = eval_a.perturbation_test(self.embedder, rows, index, ks=(1, 2))
         self.assertEqual(out["n"], 3)
         self.assertEqual(out["type"], {1: 0.0, 2: 0.0})

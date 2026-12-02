@@ -6,12 +6,11 @@ its own class only, like production. A garment that cannot be searched is still 
 
 from pathlib import Path
 
-import index as _index  # noqa: F401  (sets the OpenMP environment before faiss and torch load)
 import numpy as np
-from index import search
+from catalog import cached_catalog
+from index import rows_by_class, search
 from PIL import Image
-from queries import crop, segmenter_queries
-from run import best_per_slot
+from queries import best_per_slot, crop, segmenter_queries
 
 
 def mask_box(mask):
@@ -32,17 +31,13 @@ class Matcher:
         self.index = index
         self.rows = rows
         self.style = style
-        self.by_class = {}
-        for position, row in enumerate(rows):
-            if row["our_class"]:
-                self.by_class.setdefault(row["our_class"], []).append(position)
+        self.by_class = rows_by_class([row["our_class"] for row in rows])
 
     @classmethod
     def from_paths(cls, segmenter_path, embedder_name, cache_dir, catalog_root, device="mps", style="masked"):
         """Load the segmenter, the embedder, the (cached) catalog and the (cached) index."""
         from embedders import load_embedder
         from index import build_index
-        from run import cached_catalog
         from ultralytics import YOLO
 
         rows, _ = cached_catalog(catalog_root, cache_dir)

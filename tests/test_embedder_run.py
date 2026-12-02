@@ -12,6 +12,7 @@ from typing import ClassVar
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
+import catalog
 import run
 
 
@@ -251,7 +252,7 @@ class CatalogCacheTest(unittest.TestCase):
 
     def test_second_call_reads_the_cache(self):
         with TemporaryDirectory() as tmp, mock.patch.object(
-            run, "load_catalog", return_value=(self.ROWS, self.STATS)
+            catalog, "load_catalog", return_value=(self.ROWS, self.STATS)
         ) as loader:
             first = run.cached_catalog(Path("root"), Path(tmp))
             second = run.cached_catalog(Path("root"), Path(tmp))
@@ -263,7 +264,7 @@ class CatalogCacheTest(unittest.TestCase):
 
     def test_refresh_reloads(self):
         with TemporaryDirectory() as tmp, mock.patch.object(
-            run, "load_catalog", return_value=(self.ROWS, self.STATS)
+            catalog, "load_catalog", return_value=(self.ROWS, self.STATS)
         ) as loader:
             run.cached_catalog(Path("root"), Path(tmp))
             run.cached_catalog(Path("root"), Path(tmp), refresh=True)

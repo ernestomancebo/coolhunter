@@ -6,16 +6,17 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import numpy as np
-from PIL import Image
+from embedder_fakes import (
+    MeanColourEmbedder,
+    catalog_index,
+    identity_perturb,
+    swatch_rows,
+)
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
 import eval_a
-import faiss
-import index as idx  # noqa: F401  (sets the OpenMP environment before faiss and torch load)
 import retrieval_metrics as rm
 
-REAL_PERTURB = eval_a.perturb
 IDCG_TWO = 1 + 1 / math.log2(3)
 
 
@@ -94,14 +95,6 @@ class SummariseTest(unittest.TestCase):
         self.assertEqual(out[1], {"recall": None, "hit": None, "map": None, "ndcg": None, "queries": 0})
 
 
-class MeanColourEmbedder:
-    name = "meancolour"
-
-    def embed(self, images):
-        vectors = np.stack([np.asarray(im.convert("RGB"), dtype=np.float32).mean(axis=(0, 1)) + 1e-3 for im in images])
-        return (vectors / np.linalg.norm(vectors, axis=1, keepdims=True)).astype(np.float32)
-
-
 RED, GREEN, BLUE = (200, 0, 0), (0, 200, 0), (0, 0, 200)
 # id, colour, article_type, class, colour name. Rows 0 and 1 are identical; row 5 has no class.
 SPECS = [
@@ -118,18 +111,10 @@ class PerturbationRetrievalTest(unittest.TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.rows = []
-        for i, (pid, colour, kind, our_class, name) in enumerate(SPECS):
-            path = Path(self.tmp.name) / f"{i}.png"
-            Image.new("RGB", (40, 50), colour).save(path)
-            self.rows.append({"id": pid, "path": path, "article_type": kind, "our_class": our_class,
-                              "colour": name, "gender": None})
+        self.rows = swatch_rows(Path(self.tmp.name), SPECS)
         self.embedder = MeanColourEmbedder()
-        vectors = self.embedder.embed([Image.open(r["path"]).convert("RGB") for r in self.rows])
-        self.index = faiss.IndexFlatIP(vectors.shape[1])
-        self.index.add(np.ascontiguousarray(vectors))
-        eval_a.perturb = lambda image, seed: image
-        self.addCleanup(setattr, eval_a, "perturb", REAL_PERTURB)
+        self.index = catalog_index(self.embedder, self.rows)
+        identity_perturb(self)
 
     def test_exact_keeps_own_row_and_skips_rows_without_a_class(self):
         out = rm.perturbation_retrieval(self.embedder, self.rows, self.index, ks=(1, 2))
@@ -153,9 +138,7 @@ class PerturbationRetrievalTest(unittest.TestCase):
     def test_search_is_class_filtered(self):
         # green trousers and a green shirt look identical, so unfiltered the lower row would win both queries
         rows = [self.rows[2], self.rows[4]]
-        vectors = self.embedder.embed([Image.open(r["path"]).convert("RGB") for r in rows])
-        index = faiss.IndexFlatIP(vectors.shape[1])
-        index.add(np.ascontiguousarray(vectors))
+        index = catalog_index(self.embedder, rows)
         out = rm.perturbation_retrieval(self.embedder, rows, index, ks=(1,))
         self.assertEqual(out["exact"][1]["queries"], 2)
         self.assertAlmostEqual(out["exact"][1]["hit"], 1.0)
@@ -166,6 +149,16 @@ class PerturbationRetrievalTest(unittest.TestCase):
         self.assertEqual(a, b)
         self.assertLessEqual(a["exact"][1]["queries"], 3)
 
+    def test_samples_the_same_rows_as_perturbation_test(self):
+        # the A2 table and the retrieval table must describe the same queries: the perturbation seed is the row's id hash
+        rows = [row | {"our_class": "top", "article_type": "Shirts", "colour": "red"} for row in self.rows]
+        seeds = []
+        eval_a.perturb = lambda image, seed: seeds.append(seed) or image  # restored by identity_perturb's cleanup
+        eval_a.perturbation_test(self.embedder, rows, self.index, n=4, seed=11, ks=(1,))
+        a2, seeds[:] = list(seeds), []
+        rm.perturbation_retrieval(self.embedder, rows, self.index, n=4, seed=11, ks=(1,))
+        self.assertEqual(len(a2), 4)
+        self.assertEqual(seeds, a2)
 
 if __name__ == "__main__":
     unittest.main()

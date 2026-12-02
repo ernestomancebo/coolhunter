@@ -77,6 +77,16 @@ class SearchTest(unittest.TestCase):
         self.assertTrue(np.all(np.isneginf(got_s)))
 
 
+class RowsByClassTest(unittest.TestCase):
+    def test_groups_row_positions_and_skips_none(self):
+        classes = ["top", None, "pants", "top", None, "top"]
+        self.assertEqual(idx.rows_by_class(classes), {"top": [0, 3, 5], "pants": [2]})
+
+    def test_empty_and_all_none(self):
+        self.assertEqual(idx.rows_by_class([]), {})
+        self.assertEqual(idx.rows_by_class([None, None]), {})
+
+
 class FakeEmbedder:
     name = "fake"
 

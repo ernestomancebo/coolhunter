@@ -5,10 +5,10 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import MappingProxyType
 
 import numpy as np
 import torch
+from embedder_fakes import FakeModel, FakeResult
 from PIL import Image
 from pycocotools import mask as mask_utils
 
@@ -126,27 +126,6 @@ class ModanetQueriesTest(unittest.TestCase):
             truth = write_truth(Path(tmp))
             result = queries.modanet_queries(truth, Path(tmp), per_class=50)
         self.assertEqual(len(result), 20)
-
-
-class FakeResult:
-    def __init__(self, masks, cls, conf):
-        if masks is None:
-            self.masks = None
-        else:
-            self.masks = type("Masks", (), {"data": masks})()
-        self.boxes = type("Boxes", (), {"cls": cls, "conf": conf})()
-
-
-class FakeModel:
-    names = MappingProxyType({0: "top", 1: "person", 2: "bag"})
-
-    def __init__(self, by_photo):
-        self.by_photo = by_photo
-        self.calls = []
-
-    def predict(self, source, **kwargs):
-        self.calls.append((source, kwargs))
-        return [self.by_photo[source]]
 
 
 class SegmenterQueriesTest(unittest.TestCase):

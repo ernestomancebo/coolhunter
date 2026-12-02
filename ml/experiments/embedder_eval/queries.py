@@ -87,3 +87,13 @@ def segmenter_queries(model, photos, conf=0.25):
                 found.append({"photo": str(photo), "our_class": name, "mask": mask, "score": float(score)})
         out.extend(sorted(found, key=lambda q: -q["score"]))
     return out
+
+
+def best_per_slot(queries):
+    """Keep the highest-confidence query for each class (the first one on a tie)."""
+    best = {}
+    for query in queries:
+        kept = best.get(query["our_class"])
+        if kept is None or query["score"] > kept["score"]:
+            best[query["our_class"]] = query
+    return list(best.values())

@@ -5,17 +5,14 @@ import zlib
 
 import index as _index  # noqa: F401  (sets the OpenMP environment before faiss and torch load)
 import numpy as np
-from index import search
+from index import rows_by_class, search
 from PIL import Image, ImageEnhance, ImageFilter
 
 
 def type_agreement(index, catalog_classes, query_vecs, query_classes, ks=(1, 5, 10), filtered=True):
     """Mean share of the top-k with the query's class; filtered shares use the filled slots, unusable queries are skipped."""
     query_vecs = np.asarray(query_vecs, dtype=np.float32)
-    by_class = {}
-    for row, name in enumerate(catalog_classes):
-        if name is not None:
-            by_class.setdefault(name, []).append(row)
+    by_class = rows_by_class(catalog_classes)
     usable = [q for q, name in enumerate(query_classes) if name in by_class]
     if not usable:
         return {k: None for k in ks}
@@ -61,22 +58,34 @@ def perturb(image, seed):
     return image
 
 
-def perturbation_test(embedder, rows, index, n=500, seed=0, ks=(1, 5, 10)):
-    """Search with perturbed catalog images; share of neighbours (own row removed) sharing type and colour."""
+def sample_perturbation_rows(rows, n, seed):
+    """Positions of up to n rows with an article type and a colour, sampled with Random(seed); all of them if n covers them."""
     eligible = [i for i, row in enumerate(rows) if row["article_type"] and row["colour"]]
     rng = random.Random(seed)
-    chosen = eligible if len(eligible) <= n else rng.sample(eligible, n)
-    top = max(ks)
-    neighbours = []
-    for start in range(0, len(chosen), 64):
+    return eligible if len(eligible) <= n else rng.sample(eligible, n)
+
+
+def perturbed_vectors(embedder, rows, chosen, batch_size=64):
+    """Embeddings of the perturbed images of rows[i] for i in chosen, in that order (seed: crc32 of the row id)."""
+    batches = []
+    for start in range(0, len(chosen), batch_size):
         images = []
-        for i in chosen[start : start + 64]:
+        for i in chosen[start : start + batch_size]:
             with Image.open(rows[i]["path"]) as source:
                 source.load()
                 images.append(perturb(source, zlib.crc32(str(rows[i]["id"]).encode())))
-        vectors = embedder.embed(images)
-        indices, _ = search(index, vectors, top + 1)
-        for i, found in zip(chosen[start : start + 64], indices):
+        batches.append(embedder.embed(images))
+    return np.concatenate(batches) if batches else np.empty((0, 0), dtype=np.float32)
+
+
+def perturbation_test(embedder, rows, index, n=500, seed=0, ks=(1, 5, 10)):
+    """Search with perturbed catalog images; share of neighbours (own row removed) sharing type and colour."""
+    chosen = sample_perturbation_rows(rows, n, seed)
+    top = max(ks)
+    neighbours = []
+    if chosen:
+        indices, _ = search(index, perturbed_vectors(embedder, rows, chosen), top + 1)
+        for i, found in zip(chosen, indices, strict=True):
             neighbours.append([int(j) for j in found if j >= 0 and j != i])
     out = {"type": {}, "colour": {}, "n": len(chosen)}
     for key, field in (("type", "article_type"), ("colour", "colour")):
