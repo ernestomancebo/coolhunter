@@ -1,0 +1,55 @@
+set positional-arguments
+
+mod dataset
+
+# Show the available workflows
+default:
+    @just --list --list-submodules
+
+# Install the project's locked environment
+setup:
+    uv sync --locked
+
+# Train the garment segmentation baseline
+train *args:
+    uv run --locked coolhunter-vision train "$@"
+
+# Exercise one training batch and a tiny validation set
+smoke *args:
+    uv run --locked coolhunter-vision smoke "$@"
+
+# Run screening arm A: yolo11s-seg at 640 px (the baseline)
+screen-a *args:
+    uv run --locked coolhunter-vision screen A "$@"
+
+# Run screening arm B: yolo11m-seg at 640 px
+screen-b *args:
+    uv run --locked coolhunter-vision screen B "$@"
+
+# Run screening arm C: yolo11s-seg at 960 px
+screen-c *args:
+    uv run --locked coolhunter-vision screen C "$@"
+
+# Rent a Vast.ai GPU and run arms A, B and C
+vast-screen *args:
+    uv run --locked python scripts/vast_screen.py "$@"
+
+# Rent a Vast.ai GPU for the full 960 px run, keeping this Mac from idle sleep
+vast-full *args:
+    caffeinate -is uv run --locked python scripts/vast_full.py "$@"
+
+# Pull OCEANS street snaps (photos plus garment lists) for private evaluation; resumable, rate-limited
+oceans-snaps *args:
+    uv run --locked python ml/experiments/oceans_snaps/snaps.py --out ml/datasets/oceans-snaps "$@"
+
+# Translate OCEANS categories to English and map them into our 12 classes
+oceans-labels *args:
+    uv run --locked python ml/experiments/oceans_snaps/labels.py "$@"
+
+# Evaluate a saved segmentation checkpoint
+evaluate *args:
+    uv run --locked coolhunter-vision evaluate "$@"
+
+# Compare two runs on validation and an independent street set
+compare *args:
+    uv run --locked coolhunter-vision compare "$@"

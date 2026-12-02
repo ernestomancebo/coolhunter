@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "coolhunter_vision",
+  "project_id": "058a40a0-ad84-4b87-b322-92f0731c3f0a"
+}

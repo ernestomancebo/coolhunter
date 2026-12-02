@@ -1,0 +1,21 @@
+# ml/
+
+Experiments and datasets for the Coolhunter pipeline.
+
+```
+ml/
+  datasets/     one folder per dataset, each with a README.md card (contents are gitignored)
+  experiments/  one folder per experiment: question, setup, results
+```
+
+## Where things are today
+
+Garment segmentation training predates this folder and still lives at the repo
+root: `src/coolhunter_vision/`, `scripts/` (Vast launchers), `tests/`, `data/`,
+`runs/`. It stays there until the 100-epoch run in `runs/vast-full-shoes-2/`
+finishes, because the running launcher and its checkpoint recovery depend on
+those paths. Move it into `ml/` afterwards in a separate change.
+
+## Planned
+
+- `api/` for the service that wraps the trained models.

@@ -1,0 +1,29 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Local credentials
+/.env
+
+# Local datasets, weights, and experiment outputs
+/data/
+/runs/
+*.pt
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
+
+# ml/: dataset contents stay local; their README.md cards are tracked
+/ml/datasets/*/*
+!/ml/datasets/*/README.md
