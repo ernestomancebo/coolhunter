@@ -76,6 +76,46 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(args.style, "masked")
 
 
+class DefaultSegmenterTest(unittest.TestCase):
+    def test_missing_default_segmenter_fails_before_any_loading(self):
+        with TemporaryDirectory() as tmp, \
+                mock.patch.object(run, "DEFAULT_SEGMENTER", str(Path(tmp) / "absent.pt")), \
+                mock.patch.object(run, "prepare") as prepare, \
+                mock.patch.object(run, "run_sheets") as run_sheets, \
+                contextlib.redirect_stderr(io.StringIO()) as err, \
+                self.assertRaises(SystemExit):
+            run.main(["sheets"])
+        self.assertIn("absent.pt", err.getvalue())
+        prepare.assert_not_called()
+        run_sheets.assert_not_called()
+
+
+class CropQueriesTest(unittest.TestCase):
+    def test_skipped_crops_are_counted_per_style_and_dropped(self):
+        queries = [{"photo": "p", "our_class": name, "mask": mask} for name, mask in
+                   (("top", "ok"), ("pants", "tiny"), ("footwear", "rect-tiny"))]
+
+        def fake_crop(image, mask, style):
+            if mask == "tiny" or (mask == "rect-tiny" and style == "rect"):
+                return None
+            return f"{mask}/{style}"
+
+        with mock.patch.object(run, "crop", fake_crop):
+            crops, classes, skipped = run.crop_queries(queries, lambda photo: "image", ("masked", "rect"))
+        self.assertEqual(skipped, {"masked": 1, "rect": 2})
+        self.assertEqual(crops["masked"], ["ok/masked", "rect-tiny/masked"])
+        self.assertEqual(classes["masked"], ["top", "footwear"])
+        self.assertEqual(crops["rect"], ["ok/rect"])
+        self.assertEqual(classes["rect"], ["top"])
+
+    def test_each_photo_is_loaded_once(self):
+        queries = [{"photo": "p", "our_class": "top", "mask": "m"}] * 3
+        loaded = []
+        with mock.patch.object(run, "crop", lambda image, mask, style: image):
+            run.crop_queries(queries, lambda photo: loaded.append(photo) or "img", ("masked", "rect"))
+        self.assertEqual(loaded, ["p"])
+
+
 class CatalogCacheTest(unittest.TestCase):
     ROWS: ClassVar = [{"id": 1, "path": Path("/x/1.jpg"), "article_type": "Tshirts", "our_class": "top",
                        "colour": "Blue", "gender": "Men"}]

@@ -17,6 +17,7 @@ os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 import torch  # noqa: F401, I001
 import index as _index  # noqa: F401
 from catalog import load_catalog
+from queries import crop
 
 HERE = Path(__file__).resolve().parent
 MODELS = ["fashionclip", "dinov2", "openclip"]
@@ -68,6 +69,29 @@ def best_per_slot(queries):
         if kept is None or query["score"] > kept["score"]:
             best[query["our_class"]] = query
     return list(best.values())
+
+
+def crop_queries(queries, load_image, styles):
+    """Crop every query in each style; returns (crops, classes, skipped) keyed by style.
+
+    A crop that comes back None (empty or too-small mask) is counted in skipped and left out of crops and classes,
+    so it is never embedded. load_image(photo) is called once per photo.
+    """
+    crops = {style: [] for style in styles}
+    classes = {style: [] for style in styles}
+    skipped = dict.fromkeys(styles, 0)
+    images = {}
+    for query in queries:
+        if query["photo"] not in images:
+            images[query["photo"]] = load_image(query["photo"])
+        for style in styles:
+            piece = crop(images[query["photo"]], query["mask"], style)
+            if piece is None:
+                skipped[style] += 1
+            else:
+                crops[style].append(piece)
+                classes[style].append(query["our_class"])
+    return crops, classes, skipped
 
 
 def existing_file(text):
@@ -135,26 +159,17 @@ def run_a(args):
     from eval_a import perturbation_test, type_agreement
     from index import build_index
     from PIL import Image
-    from queries import crop, modanet_queries
+    from queries import modanet_queries
 
     rows, stats, embedders = prepare(args)
     catalog_classes = [row["our_class"] for row in rows]
     queries = modanet_queries(args.truth, args.images_root, args.per_class, args.seed)
-    crops = {style: [] for style in STYLES}
-    classes = {style: [] for style in STYLES}
-    skipped = dict.fromkeys(STYLES, 0)
-    opened = {}
-    for query in queries:
-        if query["photo"] not in opened:
-            with Image.open(Path(args.images_root) / query["photo"]) as handle:
-                opened[query["photo"]] = handle.convert("RGB")
-        for style in STYLES:
-            piece = crop(opened[query["photo"]], query["mask"], style)
-            if piece is None:
-                skipped[style] += 1
-            else:
-                crops[style].append(piece)
-                classes[style].append(query["our_class"])
+
+    def load_image(photo):
+        with Image.open(Path(args.images_root) / photo) as handle:
+            return handle.convert("RGB")
+
+    crops, classes, skipped = crop_queries(queries, load_image, STYLES)
     print(f"queries: {len(queries)}; skipped crops {skipped}; used {{ {', '.join(f'{s}: {len(crops[s])}' for s in STYLES)} }}")
 
     results = {}
@@ -204,7 +219,7 @@ def run_sheets(args):
     from index import build_index, search
     from judging import build_sheets
     from PIL import Image
-    from queries import crop, segmenter_queries
+    from queries import segmenter_queries
     from ultralytics import YOLO
 
     photos = street_photos(args)
@@ -215,18 +230,16 @@ def run_sheets(args):
         if row["our_class"]:
             by_class.setdefault(row["our_class"], []).append(position)
     segmenter = YOLO(str(args.segmenter))
-    retrieved, slots, skipped = {}, 0, 0
+    retrieved, slots, skipped_total = {}, 0, 0
     for photo in photos:
         retrieved[str(photo)] = {name: {} for name in embedders}
         with Image.open(photo) as handle:
             image = handle.convert("RGB")
-        for query in best_per_slot(segmenter_queries(segmenter, [photo])):
-            piece = crop(image, query["mask"], args.style)
-            if piece is None:
-                skipped += 1
-                continue
+        best = best_per_slot(segmenter_queries(segmenter, [photo]))
+        crops, classes, skipped = crop_queries(best, lambda _, image=image: image, (args.style,))
+        skipped_total += skipped[args.style]
+        for piece, slot in zip(crops[args.style], classes[args.style], strict=True):
             slots += 1
-            slot = query["our_class"]
             for name, embedder in embedders.items():
                 hit = None
                 if by_class.get(slot):
@@ -235,7 +248,7 @@ def run_sheets(args):
                         hit = rows[int(found[0][0])]["path"]
                 retrieved[str(photo)][name][slot] = hit
     build_sheets(photos, retrieved, args.out, args.seed)
-    print(f"{len(photos)} photos, {slots} slots, {skipped} skipped crops; sheets in {args.out}")
+    print(f"{len(photos)} photos, {slots} slots, {skipped_total} skipped crops; sheets in {args.out}")
 
 
 def run_score(args):
@@ -261,7 +274,11 @@ def run_score(args):
 
 
 def main(argv=None):
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    # argparse does not run `type` on a default, so check the (possibly default) segmenter here, before any loading
+    if args.command == "sheets" and not args.segmenter.is_file():
+        parser.error(f"--segmenter: file not found: {args.segmenter}")
     {"a": run_a, "sheets": run_sheets, "score": run_score}[args.command](args)
 
 
