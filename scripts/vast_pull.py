@@ -6,6 +6,7 @@ parallel, retries a chunk that drops, and checks the SHA-256 of the result befor
 """
 
 import argparse
+import shlex
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -27,12 +28,14 @@ def plan_chunks(size, streams, min_chunk=MIN_CHUNK):
 def pull(run, remote_path, destination, *, streams=16, attempts=3, work_dir=WORK_DIR):
     """Fetch `remote_path` into `destination`; `run(command)` executes a shell command there, returns stdout bytes.
 
-    The file is first copied to a stable name on the machine, so a training job that rewrites it mid-download
-    cannot corrupt the result. The destination is only replaced after the checksum matches.
+    The file is first copied to a stable name on the machine, so it cannot change while the chunks are being
+    downloaded. This does not protect against a checkpoint that a running `torch.save` is rewriting at the moment
+    of the copy; copy only a finished file. The destination is only replaced after the checksum matches, and the
+    snapshot on the machine is removed after a successful pull.
     """
-    snapshot = f"{work_dir}/{Path(remote_path).name}"
-    size, expected = run(f"mkdir -p {work_dir} && cp -f {remote_path} {snapshot} && stat -c %s {snapshot}"
-                         f" && sha256sum {snapshot} | cut -d' ' -f1").decode().split()[:2]
+    snapshot = shlex.quote(f"{work_dir}/{Path(remote_path).name}")
+    size, expected = run(f"mkdir -p {shlex.quote(work_dir)} && cp -f {shlex.quote(remote_path)} {snapshot}"
+                         f" && stat -c %s {snapshot} && sha256sum {snapshot} | cut -d' ' -f1").decode().split()[:2]
 
     def fetch(piece):
         offset, length = piece
@@ -58,6 +61,10 @@ def pull(run, remote_path, destination, *, streams=16, attempts=3, work_dir=WORK
     partial = destination.with_name(destination.name + ".partial")
     partial.write_bytes(content)
     partial.replace(destination)
+    try:
+        run(f"rm -f {snapshot}")
+    except RETRYABLE:
+        pass  # the pull succeeded; a leftover snapshot only costs disk space
     return digest
 
 

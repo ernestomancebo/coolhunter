@@ -1,6 +1,7 @@
 """Downloads from a rented machine must survive a per-connection speed cap and never return a damaged file."""
 
 import re
+import shlex
 import sys
 import unittest
 from hashlib import sha256
@@ -22,8 +23,12 @@ class FakeMachine:
         self.fail_first, self.short_first = set(fail_first), set(short_first)
         self.chunks_asked = []
         self.copy_commands = 0
+        self.commands = []
 
     def __call__(self, command):
+        self.commands.append(command)
+        if command.startswith("rm -f"):
+            return b""
         if "sha256sum" in command:
             self.copy_commands += 1
             return f"{len(self.blob)}\n{sha256(self.blob).hexdigest()}\n".encode()
@@ -75,6 +80,35 @@ class PullTest(unittest.TestCase):
         machine = FakeMachine()
         self.pull(machine)
         self.assertEqual(machine.copy_commands, 1)
+
+    def test_paths_are_shell_quoted_in_every_remote_command(self):
+        machine = FakeMachine()
+        with TemporaryDirectory() as directory:
+            remote = "/workspace/my run; touch /tmp/x/it's.pt"
+            vast_pull.pull(machine, remote, Path(directory) / "out.pt", streams=2)
+        quoted = shlex.quote(remote)
+        self.assertIn(quoted, machine.commands[0])
+        snapshot = shlex.quote("/workspace/pull/" + "it's.pt")
+        self.assertTrue(all(snapshot in command for command in machine.commands))
+        self.assertNotIn(f" {remote} ", " ".join(machine.commands))
+
+    def test_snapshot_is_removed_after_the_chunks_on_success(self):
+        machine = FakeMachine()
+        self.pull(machine, streams=4)
+        self.assertTrue(machine.commands[-1].startswith("rm -f"))
+        self.assertIn("resume.pt", machine.commands[-1])
+        self.assertEqual(sum(c.startswith("rm -f") for c in machine.commands), 1)
+
+    def test_snapshot_is_kept_when_the_pull_fails(self):
+        machine = FakeMachine(blob=BLOB)
+
+        def corrupt(command):
+            data = machine(command)
+            return data[:-1] + b"X" if "skip=0 " in command else data
+
+        with self.assertRaises(ValueError):
+            self.pull(corrupt, streams=2)
+        self.assertFalse(any(c.startswith("rm -f") for c in machine.commands))
 
     def test_a_dropped_chunk_is_retried(self):
         machine = FakeMachine(fail_first={0})
