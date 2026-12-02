@@ -94,9 +94,22 @@ def score(judgments: Path, key: dict[str, str]) -> dict:
     """Mean outfit and slot ratings per model, and the share of photos where one model's outfit beats another's."""
     outfit: dict[str, dict[str, int]] = {model: {} for model in set(key.values())}
     slot_ratings: dict[str, list[int]] = {model: [] for model in outfit}
-    with Path(judgments).open(newline="") as handle:
-        for row in csv.DictReader(handle):
+    seen: dict[tuple[str, str], int] = {}
+    with Path(judgments).open(newline="", encoding="utf-8-sig") as handle:
+        header = handle.readline()
+        delimiter = max(",;\t", key=header.count)
+        handle.seek(0)
+        reader = csv.DictReader(handle, delimiter=delimiter)
+        names = [name.strip() for name in reader.fieldnames or []]
+        if not {"sheet", "slot", "rating"} <= set(names):
+            raise ValueError(f"judgments need the columns sheet, slot and rating; found {names}")
+        reader.fieldnames = names
+        for row in reader:
             sheet = row["sheet"]
+            position = (sheet, row["slot"])
+            if position in seen:
+                raise ValueError(f"line {reader.line_num} repeats (sheet, slot) {position} from line {seen[position]}")
+            seen[position] = reader.line_num
             if sheet not in key:
                 raise ValueError(f"sheet {sheet!r} is not in the key")
             text = (row["rating"] or "").strip()

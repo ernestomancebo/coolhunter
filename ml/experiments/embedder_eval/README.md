@@ -44,10 +44,14 @@ smoke run with `--limit-catalog` no longer overwrites a full index and needs no 
 
 1. Open only the `sheet_*.jpg` files in the sheets folder. Do NOT open `key.json` until scoring: it says which
    embedder made which sheet.
-2. Fill `judgments.csv`. Each sheet has one `outfit` row (does the set of retrieved items suit the photo as a
-   whole?) and one row per slot (does that item match the garment worn?). Rate 0 (wrong), 1 (partly) or 2 (good).
-   Leave unrated rows empty; they are ignored.
+2. Fill `judgments.csv` (Excel's "CSV UTF-8" with a BOM and `;` or tab delimiters are accepted; a repeated
+   `(sheet, slot)` row is an error). Each sheet has one `outfit` row and one row per slot. Rate each slot 0 miss,
+   1 same type, 2 looks alike; rate the overall outfit 0 to 2. Because retrieval is class-filtered, a slot rated 0
+   usually means the segmenter mislabelled the garment. Leave unrated rows empty; they are ignored.
 3. Run `just embedder-eval-score` with the filled file and the key.
+
+Masked crops use a grey (128) fill while the Myntra catalog sits on white, which may favour the rectangular
+style. To reach about 50 photos, add `--modanet-photos 20` next to the 30 OCEANS snaps.
 
 ## Outputs
 

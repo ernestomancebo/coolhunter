@@ -182,6 +182,37 @@ class ScoreTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     judging.score(self.write(tmp, [("1_A", "outfit", bad)]), self.KEY)
 
+    def raw(self, tmp, text, encoding="utf-8"):
+        path = Path(tmp) / "raw.csv"
+        path.write_bytes(text.encode(encoding))
+        return path
+
+    def test_excel_bom_is_accepted(self):
+        with TemporaryDirectory() as tmp:
+            path = self.raw(tmp, "sheet,slot,rating\n1_A,outfit,2\n", "utf-8-sig")
+            self.assertEqual(judging.score(path, self.KEY)["mean_outfit"]["x"], 2.0)
+
+    def test_semicolon_and_tab_delimiters_are_detected(self):
+        with TemporaryDirectory() as tmp:
+            for sep in (";", "\t"):
+                path = self.raw(tmp, f"sheet{sep}slot{sep}rating\n1_A{sep}outfit{sep}1\n1_A{sep}top{sep}2\n")
+                result = judging.score(path, self.KEY)
+                self.assertEqual(result["mean_outfit"]["x"], 1.0)
+                self.assertEqual(result["mean_slot"]["x"], 2.0)
+
+    def test_missing_column_names_the_columns_found(self):
+        with TemporaryDirectory() as tmp:
+            path = self.raw(tmp, "sheet,slot,score\n1_A,outfit,2\n")
+            with self.assertRaisesRegex(ValueError, r"rating.*sheet.*slot.*score|score.*rating"):
+                judging.score(path, self.KEY)
+
+    def test_repeated_slot_or_outfit_row_names_both_lines(self):
+        with TemporaryDirectory() as tmp:
+            for slot in ("top", "outfit"):
+                path = self.raw(tmp, f"sheet,slot,rating\n1_A,{slot},1\n1_B,{slot},1\n1_A,{slot},2\n")
+                with self.assertRaisesRegex(ValueError, "line 4.*line 2"):
+                    judging.score(path, self.KEY)
+
 
 if __name__ == "__main__":
     unittest.main()
