@@ -1,0 +1,133 @@
+"""The FAISS index must agree with a plain NumPy search and its cache must follow the row ids."""
+
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
+import index as idx
+
+
+def unit(n, d, seed=0):
+    v = np.random.default_rng(seed).normal(size=(n, d)).astype(np.float32)
+    return v / np.linalg.norm(v, axis=1, keepdims=True)
+
+
+def numpy_search(vectors, queries, k, subset=None):
+    n = len(vectors)
+    allowed = np.arange(n) if subset is None else np.unique(np.asarray(subset, dtype=np.int64))
+    out_i = np.full((len(queries), k), -1, dtype=np.int64)
+    out_s = np.full((len(queries), k), -np.inf, dtype=np.float32)
+    for q, query in enumerate(queries):
+        scores = vectors[allowed] @ query
+        order = np.lexsort((allowed, -scores))[:k]
+        out_i[q, : len(order)] = allowed[order]
+        out_s[q, : len(order)] = scores[order]
+    return out_i, out_s
+
+
+def make_index(vectors):
+    import faiss
+
+    index = faiss.IndexFlatIP(vectors.shape[1])
+    index.add(vectors)
+    return index
+
+
+class SearchTest(unittest.TestCase):
+    def setUp(self):
+        self.vectors = unit(50, 16)
+        self.queries = unit(5, 16, seed=1)
+        self.index = make_index(self.vectors)
+
+    def check(self, k, subset=None):
+        got_i, got_s = idx.search(self.index, self.queries, k, subset)
+        want_i, want_s = numpy_search(self.vectors, self.queries, k, subset)
+        self.assertEqual(got_i.shape, (5, k))
+        np.testing.assert_array_equal(got_i, want_i)
+        np.testing.assert_allclose(got_s, want_s, atol=1e-5)
+
+    def test_matches_oracle(self):
+        self.check(10)
+
+    def test_matches_oracle_with_subset(self):
+        self.check(7, np.array([3, 4, 9, 20, 21, 33, 40, 41, 49]))
+
+    def test_ties_break_by_lower_index(self):
+        vectors = np.vstack([self.vectors[:1]] * 4 + [self.vectors[1:10]])
+        index = make_index(vectors)
+        got_i, _ = idx.search(index, vectors[:1], 4)
+        np.testing.assert_array_equal(got_i[0], [0, 1, 2, 3])
+
+    def test_pads_when_k_exceeds_candidates(self):
+        got_i, got_s = idx.search(self.index, self.queries, 5, np.array([2, 7]))
+        np.testing.assert_array_equal(got_i[:, 2:], -1)
+        self.assertTrue(np.all(np.isneginf(got_s[:, 2:])))
+        self.assertTrue(np.all(got_i[:, :2] >= 0))
+
+    def test_empty_subset_returns_nothing(self):
+        got_i, got_s = idx.search(self.index, self.queries, 3, np.array([], dtype=np.int64))
+        np.testing.assert_array_equal(got_i, -1)
+        self.assertTrue(np.all(np.isneginf(got_s)))
+
+
+class FakeEmbedder:
+    name = "fake"
+
+    def __init__(self):
+        self.calls = []
+
+    def embed(self, images):
+        self.calls.append(len(images))
+        return np.stack([np.array([im.getpixel((0, 0))[0], 1.0, 0.0], dtype=np.float32) for im in images])
+
+
+class BuildIndexTest(unittest.TestCase):
+    def rows(self, root, ids):
+        rows = []
+        for i in ids:
+            path = root / f"{i}.png"
+            Image.new("RGB", (4, 4), (i, 0, 0)).save(path)
+            rows.append({"id": i, "path": path})
+        return rows
+
+    def test_cache_reused_and_rebuilt(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = root / "cache"
+            emb = FakeEmbedder()
+            rows = self.rows(root, [1, 2, 3])
+            index = idx.build_index(emb, rows, cache, batch_size=2)
+            self.assertEqual(index.ntotal, 3)
+            self.assertEqual(emb.calls, [2, 1])
+            self.assertTrue((cache / "fake.faiss").exists())
+            self.assertTrue((cache / "fake.ids.json").exists())
+            again = idx.build_index(emb, rows, cache, batch_size=2)
+            self.assertEqual(again.ntotal, 3)
+            self.assertEqual(emb.calls, [2, 1])
+            idx.build_index(emb, rows[:2], cache, batch_size=2)
+            self.assertEqual(emb.calls, [2, 1, 2])
+            idx.build_index(emb, list(reversed(rows[:2])), cache, batch_size=2)
+            self.assertEqual(emb.calls, [2, 1, 2, 2])
+
+    def test_empty_rows_rejected(self):
+        with TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+            idx.build_index(FakeEmbedder(), [], Path(tmp))
+
+    def test_unreadable_image_names_row_id(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows = self.rows(root, [1])
+            bad = root / "bad.png"
+            bad.write_bytes(b"nope")
+            rows.append({"id": 77, "path": bad})
+            with self.assertRaisesRegex(ValueError, "77"):
+                idx.build_index(FakeEmbedder(), rows, root / "c")
+
+
+if __name__ == "__main__":
+    unittest.main()
