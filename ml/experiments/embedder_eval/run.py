@@ -259,6 +259,8 @@ def run_sheets(args):
     from ultralytics import YOLO
 
     photos = street_photos(args)
+    if not photos:
+        raise SystemExit(f"no photos found: {args.photos_dir}/*/main.jpg is empty and --modanet-photos is 0")
     rows, _, embedders = prepare(args)
     indexes = {name: build_index(embedder, rows, args.cache_dir, verbose=True) for name, embedder in embedders.items()}
     by_class = {}
@@ -266,14 +268,18 @@ def run_sheets(args):
         if row["our_class"]:
             by_class.setdefault(row["our_class"], []).append(position)
     segmenter = YOLO(str(args.segmenter))
-    retrieved, slots, skipped_total = {}, 0, 0
+    retrieved, slots, skipped_total, no_detection, kept = {}, 0, 0, [], []
     for photo in photos:
-        retrieved[str(photo)] = {name: {} for name in embedders}
         with Image.open(photo) as handle:
             image = handle.convert("RGB")
         best = best_per_slot(segmenter_queries(segmenter, [photo]))
         crops, classes, skipped = crop_queries(best, lambda _, image=image: image, (args.style,))
         skipped_total += skipped[args.style]
+        if not crops[args.style]:
+            no_detection.append(photo)  # a sheet with only an outfit row would have nothing to rate
+            continue
+        kept.append(photo)
+        retrieved[str(photo)] = {name: {} for name in embedders}
         for piece, slot in zip(crops[args.style], classes[args.style], strict=True):
             slots += 1
             for name, embedder in embedders.items():
@@ -283,8 +289,11 @@ def run_sheets(args):
                     if found[0][0] >= 0:
                         hit = rows[int(found[0][0])]["path"]
                 retrieved[str(photo)][name][slot] = hit
-    build_sheets(photos, retrieved, args.out, args.seed)
-    print(f"{len(photos)} photos, {slots} slots, {skipped_total} skipped crops; sheets in {args.out}")
+    if not kept:
+        raise SystemExit("the segmenter found no usable garment in any photo; no sheets written")
+    build_sheets(kept, retrieved, args.out, args.seed)
+    print(f"{len(kept)} photos, {slots} slots, {skipped_total} skipped crops, "
+          f"{len(no_detection)} photos without detections skipped; sheets in {args.out}")
 
 
 def run_score(args):

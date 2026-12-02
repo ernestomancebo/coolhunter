@@ -43,6 +43,11 @@ class LoadEmbedderTests(unittest.TestCase):
             embedders.load_embedder("nope")
 
 
+class RevisionTests(unittest.TestCase):
+    def test_fashionclip_revision_is_a_pinned_commit_hash(self):
+        self.assertRegex(embedders.FASHIONCLIP_REVISION, r"^[0-9a-f]{40}$")
+
+
 @unittest.skipUnless(os.environ.get("EMBEDDER_WEIGHTS") == "1", "set EMBEDDER_WEIGHTS=1 to download weights")
 class WeightsTests(unittest.TestCase):
     def test_each_embedder_returns_unit_vectors(self):

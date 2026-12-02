@@ -3,6 +3,8 @@
 import numpy as np
 from PIL import Image
 
+# Snapshot of patrickjohncyh/fashion-clip the evaluation was run with.
+FASHIONCLIP_REVISION = "7e3ba62ce16b379a1ab479346b66f192e76f51b7"
 NAMES = ("fashionclip", "dinov2", "openclip")
 
 
@@ -49,8 +51,8 @@ def _load_fashionclip(device):
     from transformers import CLIPModel, CLIPProcessor
 
     repo = "patrickjohncyh/fashion-clip"
-    model = CLIPModel.from_pretrained(repo).to(device).eval()
-    processor = CLIPProcessor.from_pretrained(repo)
+    model = CLIPModel.from_pretrained(repo, revision=FASHIONCLIP_REVISION).to(device).eval()
+    processor = CLIPProcessor.from_pretrained(repo, revision=FASHIONCLIP_REVISION)
 
     def encode(images):
         inputs = processor(images=images, return_tensors="pt").to(device)

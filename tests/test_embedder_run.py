@@ -1,5 +1,6 @@
 """The embedder evaluation runner: report table, command line, catalog cache and slot selection."""
 
+import argparse
 import contextlib
 import io
 import json
@@ -109,6 +110,56 @@ class DefaultSegmenterTest(unittest.TestCase):
         self.assertIn("absent.pt", err.getvalue())
         prepare.assert_not_called()
         run_sheets.assert_not_called()
+
+
+class RunSheetsTest(unittest.TestCase):
+    def args(self, tmp, **extra):
+        values = {"photos_dir": Path(tmp) / "photos", "limit": None, "modanet_photos": 0, "seed": 0,
+                  "segmenter": Path(tmp) / "w.pt", "cache_dir": Path(tmp), "style": "masked", "out": Path(tmp) / "out"}
+        return argparse.Namespace(**{**values, **extra})
+
+    def test_no_photos_fails_before_loading_anything(self):
+        with TemporaryDirectory() as tmp:
+            (Path(tmp) / "photos").mkdir()
+            with mock.patch.object(run, "prepare") as prepare, self.assertRaises(SystemExit) as raised:
+                run.run_sheets(self.args(tmp))
+        self.assertIn("no photos", str(raised.exception))
+        prepare.assert_not_called()
+
+    def test_photos_without_detections_are_skipped_and_counted(self):
+        import numpy as np
+        from PIL import Image
+
+        class Embedder:
+            name = "m"
+
+            def embed(self, images):
+                return np.ones((len(images), 2), dtype=np.float32)
+
+        with TemporaryDirectory() as tmp:
+            for name in ("a", "b"):
+                (Path(tmp) / "photos" / name).mkdir(parents=True)
+                Image.new("RGB", (8, 8)).save(Path(tmp) / "photos" / name / "main.jpg")
+            rows = [{"our_class": "top", "path": Path(tmp) / "item.jpg"}]
+
+            def fake_segmenter_queries(_model, photos):
+                if photos[0].parent.name == "a":
+                    return [{"photo": str(photos[0]), "our_class": "top", "score": 0.9, "mask": "m"}]
+                return []
+
+            out = io.StringIO()
+            with mock.patch.object(run, "prepare", return_value=(rows, {}, {"m": Embedder()})), \
+                    mock.patch("index.build_index", return_value=object()), \
+                    mock.patch("index.search", return_value=(np.array([[0]]), np.array([[1.0]]))), \
+                    mock.patch("queries.segmenter_queries", fake_segmenter_queries), \
+                    mock.patch.object(run, "crop", return_value=Image.new("RGB", (4, 4))), \
+                    mock.patch("ultralytics.YOLO"), \
+                    mock.patch("judging.build_sheets") as build_sheets, \
+                    contextlib.redirect_stdout(out):
+                run.run_sheets(self.args(tmp))
+        built_photos = build_sheets.call_args.args[0]
+        self.assertEqual([photo.parent.name for photo in built_photos], ["a"])
+        self.assertIn("1 photos without detections skipped", out.getvalue())
 
 
 class CropQueriesTest(unittest.TestCase):
