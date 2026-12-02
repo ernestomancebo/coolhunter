@@ -53,3 +53,15 @@ evaluate *args:
 # Compare two runs on validation and an independent street set
 compare *args:
     uv run --locked coolhunter-vision compare "$@"
+
+# Embedder evaluation A: type agreement and perturbation test per embedder
+embedder-eval-a *args:
+    uv run --locked python ml/experiments/embedder_eval/run.py a "$@"
+
+# Embedder evaluation: write blind outfit sheets and the judgments template from street photos
+embedder-eval-sheets *args:
+    uv run --locked python ml/experiments/embedder_eval/run.py sheets "$@"
+
+# Embedder evaluation: score the filled judgments against the key
+embedder-eval-score *args:
+    uv run --locked python ml/experiments/embedder_eval/run.py score "$@"

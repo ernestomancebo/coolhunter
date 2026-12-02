@@ -1,0 +1,122 @@
+"""The embedder evaluation runner: report table, command line, catalog cache and slot selection."""
+
+import contextlib
+import io
+import json
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import ClassVar
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
+import run
+
+
+class WriteReportTest(unittest.TestCase):
+    def test_table_and_json(self):
+        results = {
+            "dinov2": {"A1 type@5": 0.5, "A2 colour@5": None},
+            "openclip": {"A1 type@5": 0.123456, "A2 colour@5": 0.9},
+        }
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.md"
+            run.write_report(results, path)
+            lines = path.read_text().strip().splitlines()
+            self.assertEqual(json.loads(path.with_suffix(".json").read_text()), results)
+        self.assertEqual(lines[0], "| model | A1 type@5 | A2 colour@5 |")
+        self.assertEqual(lines[1], "| --- | --- | --- |")
+        self.assertEqual(lines[2], "| dinov2 | 0.500 | - |")
+        self.assertEqual(lines[3], "| openclip | 0.123 | 0.900 |")
+
+    def test_metrics_in_order_of_first_appearance(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "r.md"
+            run.write_report({"x": {"b": 1.0}, "y": {"a": 2.0, "b": 3.0}}, path)
+            header = path.read_text().splitlines()[0]
+        self.assertEqual(header, "| model | b | a |")
+
+    def test_missing_metric_is_a_dash(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "r.md"
+            run.write_report({"x": {"b": 1.0}, "y": {"a": 2.0}}, path)
+            self.assertIn("| x | 1.000 | - |", path.read_text())
+
+
+class ParserTest(unittest.TestCase):
+    def parse(self, argv):
+        with contextlib.redirect_stderr(io.StringIO()):
+            return run.build_parser().parse_args(argv)
+
+    def test_unknown_subcommand_is_rejected(self):
+        with self.assertRaises(SystemExit):
+            self.parse(["frobnicate"])
+
+    def test_a_defaults(self):
+        args = self.parse(["a"])
+        self.assertEqual(args.models, ["fashionclip", "dinov2", "openclip"])
+        self.assertEqual((args.per_class, args.perturb_n, args.device), (20, 500, "mps"))
+        self.assertFalse(args.refresh_catalog)
+
+    def test_sheets_default_segmenter_is_shown_in_help(self):
+        sub = run.build_parser()._subparsers._group_actions[0].choices["sheets"]
+        self.assertIn("runs/vast-full-shoes-2/best.pt", sub.format_help())
+
+    def test_sheets_rejects_missing_segmenter_file(self):
+        with TemporaryDirectory() as tmp, self.assertRaises(SystemExit):
+            self.parse(["sheets", "--segmenter", str(Path(tmp) / "nope.pt")])
+
+    def test_sheets_accepts_existing_segmenter(self):
+        with TemporaryDirectory() as tmp:
+            weights = Path(tmp) / "w.pt"
+            weights.write_bytes(b"x")
+            args = self.parse(["sheets", "--segmenter", str(weights)])
+        self.assertEqual(args.segmenter, weights)
+        self.assertEqual(args.style, "masked")
+
+
+class CatalogCacheTest(unittest.TestCase):
+    ROWS: ClassVar = [{"id": 1, "path": Path("/x/1.jpg"), "article_type": "Tshirts", "our_class": "top",
+                       "colour": "Blue", "gender": "Men"}]
+    STATS: ClassVar = {"rows": 1, "missing_image": 0, "unreadable_image": 0, "unmapped_types": 0}
+
+    def test_second_call_reads_the_cache(self):
+        with TemporaryDirectory() as tmp, mock.patch.object(
+            run, "load_catalog", return_value=(self.ROWS, self.STATS)
+        ) as loader:
+            first = run.cached_catalog(Path("root"), Path(tmp))
+            second = run.cached_catalog(Path("root"), Path(tmp))
+            self.assertEqual(loader.call_count, 1)
+            self.assertIsInstance(json.loads((Path(tmp) / "catalog.json").read_text())["rows"][0]["path"], str)
+        self.assertEqual(first, second)
+        self.assertEqual(second[0][0]["path"], Path("/x/1.jpg"))
+        self.assertEqual(second[1], self.STATS)
+
+    def test_refresh_reloads(self):
+        with TemporaryDirectory() as tmp, mock.patch.object(
+            run, "load_catalog", return_value=(self.ROWS, self.STATS)
+        ) as loader:
+            run.cached_catalog(Path("root"), Path(tmp))
+            run.cached_catalog(Path("root"), Path(tmp), refresh=True)
+            self.assertEqual(loader.call_count, 2)
+
+
+class BestPerSlotTest(unittest.TestCase):
+    def test_keeps_highest_confidence_per_class(self):
+        queries = [
+            {"photo": "p", "our_class": "footwear", "mask": "a", "score": 0.4},
+            {"photo": "p", "our_class": "top", "mask": "b", "score": 0.6},
+            {"photo": "p", "our_class": "footwear", "mask": "c", "score": 0.9},
+            {"photo": "p", "our_class": "footwear", "mask": "d", "score": 0.5},
+        ]
+        best = run.best_per_slot(queries)
+        self.assertEqual({q["mask"] for q in best}, {"c", "b"})
+        self.assertEqual(len(best), 2)
+
+    def test_empty(self):
+        self.assertEqual(run.best_per_slot([]), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

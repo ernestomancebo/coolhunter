@@ -8,6 +8,10 @@ ml/
   experiments/  one folder per experiment: question, setup, results
 ```
 
+## Experiments
+
+- `experiments/embedder_eval/`: compares image embedders for catalog retrieval; see its README.md.
+
 ## Where things are today
 
 Garment segmentation training predates this folder and still lives at the repo

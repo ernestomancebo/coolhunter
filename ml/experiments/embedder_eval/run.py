@@ -1,0 +1,269 @@
+"""Command line runner for the embedder evaluation: `a` (automatic metrics), `sheets` (blind outfit sheets), `score`.
+
+Run it through the Just recipes embedder-eval-a, embedder-eval-sheets and embedder-eval-score.
+"""
+
+import argparse
+import json
+import os
+import random
+import sys
+import time
+from pathlib import Path
+
+# faiss-cpu and torch each bundle libomp on macOS arm64. With faiss loaded first, torch's parallel kernels
+# (timm's DINOv2 weight init) segfault, so torch is imported before faiss (index.py sets the same variable).
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+import torch  # noqa: F401, I001
+import index as _index  # noqa: F401
+from catalog import load_catalog
+
+HERE = Path(__file__).resolve().parent
+MODELS = ["fashionclip", "dinov2", "openclip"]
+STYLES = ("masked", "rect")
+KS = (1, 5, 10)
+DEFAULT_SEGMENTER = "runs/vast-full-shoes-2/best.pt"
+DEFAULT_CATALOG_ROOT = "ml/datasets/fashion-product-images-full"
+DEFAULT_CACHE_DIR = "ml/datasets/fashion-product-images-full/embeddings"
+DEFAULT_TRUTH = "data/prepared/modanet-shoes/validation-shoe-duplicates-collapsed.masks.json"
+DEFAULT_IMAGES_ROOT = "data/prepared/modanet-shoes"
+
+
+def write_report(results, path):
+    """Write a markdown table (one row per model, one column per metric) and the same dict as JSON beside it."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    metrics = []
+    for values in results.values():
+        metrics.extend(name for name in values if name not in metrics)
+
+    def cell(value):
+        return "-" if value is None else f"{value:.3f}"
+
+    lines = ["| model | " + " | ".join(metrics) + " |", "| --- |" + " --- |" * len(metrics)]
+    for model, values in results.items():
+        lines.append(f"| {model} | " + " | ".join(cell(values.get(name)) for name in metrics) + " |")
+    path.write_text("\n".join(lines) + "\n")
+    path.with_suffix(".json").write_text(json.dumps(results, indent=2))
+
+
+def cached_catalog(root, cache_dir, refresh=False):
+    """load_catalog with a JSON cache (verifying every image header takes minutes on the full catalog)."""
+    cache = Path(cache_dir) / "catalog.json"
+    if cache.is_file() and not refresh:
+        data = json.loads(cache.read_text())
+        rows = [{**row, "path": Path(row["path"])} for row in data["rows"]]
+        return rows, data["stats"]
+    rows, stats = load_catalog(root)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps({"rows": [{**row, "path": str(row["path"])} for row in rows], "stats": stats}))
+    return rows, stats
+
+
+def best_per_slot(queries):
+    """Keep the highest-confidence query for each class (the first one on a tie)."""
+    best = {}
+    for query in queries:
+        kept = best.get(query["our_class"])
+        if kept is None or query["score"] > kept["score"]:
+            best[query["our_class"]] = query
+    return list(best.values())
+
+
+def existing_file(text):
+    path = Path(text)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"file not found: {path}")
+    return path
+
+
+def add_common(sub, models=True):
+    sub.add_argument("--catalog-root", type=Path, default=Path(DEFAULT_CATALOG_ROOT))
+    sub.add_argument("--cache-dir", type=Path, default=Path(DEFAULT_CACHE_DIR))
+    sub.add_argument("--models", nargs="+", choices=MODELS, default=MODELS)
+    sub.add_argument("--device", default="mps")
+    sub.add_argument("--limit-catalog", type=int, default=None, help="use only the first N catalog rows (smoke runs)")
+    sub.add_argument("--refresh-catalog", action="store_true", help="re-read the catalog instead of using the cache")
+    sub.add_argument("--truth", type=Path, default=Path(DEFAULT_TRUTH))
+    sub.add_argument("--images-root", type=Path, default=Path(DEFAULT_IMAGES_ROOT))
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    a = commands.add_parser("a", help="type agreement and perturbation test")
+    add_common(a)
+    a.add_argument("--per-class", type=int, default=20)
+    a.add_argument("--perturb-n", type=int, default=500)
+    a.add_argument("--seed", type=int, default=0)
+    a.add_argument("--out", type=Path, default=HERE / "results" / "a.md")
+
+    s = commands.add_parser("sheets", help="blind outfit sheets for hand judging",
+                            formatter_class=argparse.RawDescriptionHelpFormatter,
+                            epilog=f"default segmenter: {DEFAULT_SEGMENTER}")
+    add_common(s)
+    s.add_argument("--segmenter", type=existing_file, default=Path(DEFAULT_SEGMENTER),
+                   help="Ultralytics segmentation weights; must exist")
+    s.add_argument("--photos-dir", type=Path, default=Path("ml/datasets/oceans-snaps/images"))
+    s.add_argument("--modanet-photos", type=int, default=0, help="extra ModaNet validation photos, cut with the segmenter")
+    s.add_argument("--limit", type=int, default=None, help="use only the first N street photos")
+    s.add_argument("--style", choices=STYLES, default="masked")
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--out", type=Path, default=Path("ml/datasets/embedder-eval-sheets"),
+                   help="gitignored: the sheets hold copyrighted images (default: %(default)s)")
+
+    c = commands.add_parser("score", help="score the filled judgments")
+    c.add_argument("--judgments", type=Path, required=True)
+    c.add_argument("--key", type=Path, required=True, help="key.json written with the sheets")
+    c.add_argument("--out", type=Path, default=HERE / "results" / "b.md")
+    return parser
+
+
+def prepare(args):
+    """Load the (cached) catalog and the embedders; returns (rows, stats, {name: embedder})."""
+    from embedders import load_embedder
+
+    rows, stats = cached_catalog(args.catalog_root, args.cache_dir, args.refresh_catalog)
+    if args.limit_catalog:
+        rows = rows[: args.limit_catalog]
+    print(f"catalog: {len(rows)} rows used; stats {stats}")
+    return rows, stats, {name: load_embedder(name, args.device) for name in args.models}
+
+
+def run_a(args):
+    from eval_a import perturbation_test, type_agreement
+    from index import build_index
+    from PIL import Image
+    from queries import crop, modanet_queries
+
+    rows, stats, embedders = prepare(args)
+    catalog_classes = [row["our_class"] for row in rows]
+    queries = modanet_queries(args.truth, args.images_root, args.per_class, args.seed)
+    crops = {style: [] for style in STYLES}
+    classes = {style: [] for style in STYLES}
+    skipped = dict.fromkeys(STYLES, 0)
+    opened = {}
+    for query in queries:
+        if query["photo"] not in opened:
+            with Image.open(Path(args.images_root) / query["photo"]) as handle:
+                opened[query["photo"]] = handle.convert("RGB")
+        for style in STYLES:
+            piece = crop(opened[query["photo"]], query["mask"], style)
+            if piece is None:
+                skipped[style] += 1
+            else:
+                crops[style].append(piece)
+                classes[style].append(query["our_class"])
+    print(f"queries: {len(queries)}; skipped crops {skipped}; used {{ {', '.join(f'{s}: {len(crops[s])}' for s in STYLES)} }}")
+
+    results = {}
+    for name, embedder in embedders.items():
+        started = time.time()
+        built = build_index(embedder, rows, args.cache_dir)
+        print(f"{name}: index ready in {time.time() - started:.1f}s")
+        values = {}
+        for style in STYLES:
+            vectors = embedder.embed(crops[style]) if crops[style] else None
+            for filtered in (False, True):
+                if vectors is None:
+                    shares = dict.fromkeys(KS)
+                else:
+                    shares = type_agreement(built, catalog_classes, vectors, classes[style], KS, filtered)
+                suffix = " (filtered)" if filtered else ""
+                for k in KS:
+                    values[f"A1 type@{k} {style}{suffix}"] = shares[k]
+        perturbed = perturbation_test(embedder, rows, built, args.perturb_n, args.seed, KS)
+        for k in KS:
+            values[f"A2 type@{k}"] = perturbed["type"][k]
+            values[f"A2 colour@{k}"] = perturbed["colour"][k]
+        results[name] = values
+        print(f"{name}: done in {time.time() - started:.1f}s")
+
+    write_report(results, args.out)
+    notes = args.out.with_name(args.out.stem + "-notes.json")
+    notes.write_text(json.dumps({"catalog_stats": stats, "catalog_rows_used": len(rows), "queries": len(queries),
+                                 "skipped_crops": skipped, "perturbation_n": perturbed["n"]}, indent=2))
+    print(args.out.read_text())
+    print(f"wrote {args.out}, {args.out.with_suffix('.json')} and {notes}")
+
+
+def street_photos(args):
+    photos = sorted(Path(args.photos_dir).glob("*/main.jpg"))
+    if args.limit:
+        photos = photos[: args.limit]
+    if args.modanet_photos:
+        data = json.loads(Path(args.truth).read_text())
+        files = sorted(image["file_name"] for image in data["images"])
+        chosen = random.Random(args.seed).sample(files, min(args.modanet_photos, len(files)))
+        photos += [Path(args.images_root) / name for name in sorted(chosen)]
+    return photos
+
+
+def run_sheets(args):
+    from index import build_index, search
+    from judging import build_sheets
+    from PIL import Image
+    from queries import crop, segmenter_queries
+    from ultralytics import YOLO
+
+    photos = street_photos(args)
+    rows, _, embedders = prepare(args)
+    indexes = {name: build_index(embedder, rows, args.cache_dir) for name, embedder in embedders.items()}
+    by_class = {}
+    for position, row in enumerate(rows):
+        if row["our_class"]:
+            by_class.setdefault(row["our_class"], []).append(position)
+    segmenter = YOLO(str(args.segmenter))
+    retrieved, slots, skipped = {}, 0, 0
+    for photo in photos:
+        retrieved[str(photo)] = {name: {} for name in embedders}
+        with Image.open(photo) as handle:
+            image = handle.convert("RGB")
+        for query in best_per_slot(segmenter_queries(segmenter, [photo])):
+            piece = crop(image, query["mask"], args.style)
+            if piece is None:
+                skipped += 1
+                continue
+            slots += 1
+            slot = query["our_class"]
+            for name, embedder in embedders.items():
+                hit = None
+                if by_class.get(slot):
+                    found, _ = search(indexes[name], embedder.embed([piece]), 1, subset=by_class[slot])
+                    if found[0][0] >= 0:
+                        hit = rows[int(found[0][0])]["path"]
+                retrieved[str(photo)][name][slot] = hit
+    build_sheets(photos, retrieved, args.out, args.seed)
+    print(f"{len(photos)} photos, {slots} slots, {skipped} skipped crops; sheets in {args.out}")
+
+
+def run_score(args):
+    from judging import score
+
+    result = score(args.judgments, json.loads(args.key.read_text()))
+    print(json.dumps(result, indent=2))
+    models = sorted(result["mean_outfit"])
+    table = {}
+    for model in models:
+        values = {"mean outfit": result["mean_outfit"][model], "mean slot": result["mean_slot"][model]}
+        for other in models:
+            if other == model:
+                continue
+            if f"{model}|{other}" in result["win_rate"]:
+                values[f"win vs {other}"] = result["win_rate"][f"{model}|{other}"]
+            else:
+                rate = result["win_rate"].get(f"{other}|{model}")
+                values[f"win vs {other}"] = None if rate is None else 1 - rate
+        table[model] = values
+    write_report(table, args.out)
+    print(f"wrote {args.out}")
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    {"a": run_a, "sheets": run_sheets, "score": run_score}[args.command](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
