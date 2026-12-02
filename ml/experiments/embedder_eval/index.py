@@ -1,11 +1,19 @@
 """Exact FAISS inner-product index over unit-norm embeddings, with a disk cache and subset search."""
 
 import json
+import os
 from pathlib import Path
+
+# faiss-cpu and torch each bundle libomp on macOS arm64, and loading both aborts the process.
+# The oracle tests in this file check search results against NumPy, so any corruption would show.
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 
 import faiss
 import numpy as np
 from PIL import Image
+
+# Avoid two OpenMP runtimes contending; a flat search of this size is fast single-threaded.
+faiss.omp_set_num_threads(1)
 
 
 def _embed_rows(embedder, rows, batch_size):

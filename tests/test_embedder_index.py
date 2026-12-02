@@ -1,5 +1,7 @@
 """The FAISS index must agree with a plain NumPy search and its cache must follow the row ids."""
 
+import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -127,6 +129,36 @@ class BuildIndexTest(unittest.TestCase):
             rows.append({"id": 77, "path": bad})
             with self.assertRaisesRegex(ValueError, "77"):
                 idx.build_index(FakeEmbedder(), rows, root / "c")
+
+
+CHILD = """
+import sys
+import torch
+sys.path.insert(0, {folder!r})
+import index
+import numpy as np
+import faiss
+
+v = np.random.default_rng(0).normal(size=(20, 8)).astype(np.float32)
+v /= np.linalg.norm(v, axis=1, keepdims=True)
+flat = faiss.IndexFlatIP(8)
+flat.add(v)
+index.search(flat, v[:3], 4)
+x = torch.ones(64, 64)
+assert (x @ x).sum().item() == 64 * 64 * 64
+print("ok")
+"""
+
+
+class SharedProcessTest(unittest.TestCase):
+    def test_torch_and_faiss_can_share_one_process(self):
+        env = {key: value for key, value in os.environ.items() if key != "KMP_DUPLICATE_LIB_OK"}
+        folder = str(Path(__file__).parents[1] / "ml/experiments/embedder_eval")
+        result = subprocess.run(
+            [sys.executable, "-c", CHILD.format(folder=folder)], check=False, env=env, capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ok", result.stdout)
 
 
 if __name__ == "__main__":
