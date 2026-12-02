@@ -5,10 +5,15 @@ import os
 from pathlib import Path
 
 # faiss-cpu and torch each bundle libomp on macOS arm64, and loading both aborts the process.
-# The oracle tests in this file check search results against NumPy, so any corruption would show.
+# This setting is unsupported by Intel; we accept that known risk and mitigate it by running FAISS
+# single-threaded. The NumPy-oracle tests cover search correctness but run without torch.
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 
+# Loading faiss before torch makes the torch ViT initialisation crash on macOS arm64.
+# isort: off
+import torch  # noqa: F401
 import faiss
+# isort: on
 import numpy as np
 from PIL import Image
 

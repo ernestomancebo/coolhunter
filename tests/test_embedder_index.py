@@ -161,5 +161,31 @@ class SharedProcessTest(unittest.TestCase):
         self.assertIn("ok", result.stdout)
 
 
+TIMM_CHILD = """
+import sys
+sys.path.insert(0, {folder!r})
+import index
+import timm
+
+timm.create_model("vit_tiny_patch16_224", pretrained=False, num_classes=0)
+print("ok")
+"""
+
+
+class ImportOrderTest(unittest.TestCase):
+    def test_a_timm_model_can_be_created_after_importing_index(self):
+        env = {key: value for key, value in os.environ.items() if key != "KMP_DUPLICATE_LIB_OK"}
+        folder = str(Path(__file__).parents[1] / "ml/experiments/embedder_eval")
+        result = subprocess.run(
+            [sys.executable, "-c", TIMM_CHILD.format(folder=folder)],
+            check=False,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ok", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
