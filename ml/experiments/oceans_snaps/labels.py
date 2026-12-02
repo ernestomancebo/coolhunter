@@ -36,6 +36,7 @@ TABLE = {
     "ショートパンツ": garment("shorts", "shorts"),  # not seen
     "スカート": garment("skirt", "skirt"),  # not seen
     "ワンピース": garment("dress", "dress"),  # not seen
+    "オーバーオール": garment("overalls", "pants", ambiguous=True),  # covers the legs but is also a one-piece
     # outerwear (the Notion plan puts cardigans with outerwear)
     "ジャケット": garment("jacket", "outer"),
     "ダウンジャケット": garment("down jacket", "outer"),

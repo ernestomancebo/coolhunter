@@ -49,6 +49,10 @@ class MapLabelTest(unittest.TestCase):
         self.assertEqual((result["our_class"], result["ambiguous"]), ("sunglasses", True))
         self.assertFalse(labels.map_label("パンツ")["ambiguous"])
 
+    def test_overalls_map_to_pants_and_are_ambiguous(self):
+        result = labels.map_label("オーバーオール")
+        self.assertEqual((result["english"], result["our_class"], result["ambiguous"]), ("overalls", "pants", True))
+
     def test_an_unseen_label_is_reported_not_guessed(self):
         result = labels.map_label("謎のアイテム")
         self.assertEqual((result["kind"], result["our_class"], result["english"]), ("unknown", None, None))
