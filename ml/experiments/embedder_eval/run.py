@@ -49,6 +49,32 @@ def write_report(results, path):
     path.with_suffix(".json").write_text(json.dumps(results, indent=2))
 
 
+def write_retrieval_section(retrieval, path, ks=KS):
+    """Append the "Retrieval (perturbed catalog images)" section to the markdown report and write the numbers as JSON.
+
+    retrieval[model][definition][k] holds recall, hit, map, ndcg and queries; one table per relevance definition
+    (rows: model, columns: each metric at each k). The JSON goes beside the markdown as <name>-retrieval.json.
+    """
+    path = Path(path)
+    metrics = ("recall", "hit", "map", "ndcg")
+
+    def cell(value):
+        return "-" if value is None else f"{value:.3f}"
+
+    lines = ["", "## Retrieval (perturbed catalog images)", ""]
+    for definition in ("exact", "style"):
+        lines += [f"### {definition}", ""]
+        header = [f"{metric}@{k}" for metric in metrics for k in ks]
+        lines += ["| model | queries | " + " | ".join(header) + " |", "| --- | --- |" + " --- |" * len(header)]
+        for model, found in retrieval.items():
+            values = [cell(found[definition][k][metric]) for metric in metrics for k in ks]
+            lines.append(f"| {model} | {found[definition][ks[0]]['queries']} | " + " | ".join(values) + " |")
+        lines.append("")
+    with path.open("a") as handle:
+        handle.write("\n".join(lines))
+    path.with_name(path.stem + "-retrieval.json").write_text(json.dumps(retrieval, indent=2))
+
+
 def write_by_class_report(by_class, counts, path, k=5):
     """Per-class weak spots: one table per style (rows: class, columns: query count and each model's type@k).
 
@@ -189,6 +215,7 @@ def run_a(args):
     from index import build_index
     from PIL import Image
     from queries import modanet_queries
+    from retrieval_metrics import perturbation_retrieval
 
     rows, stats, embedders = prepare(args)
     catalog_classes = [row["our_class"] for row in rows]
@@ -201,7 +228,7 @@ def run_a(args):
     crops, classes, skipped = crop_queries(queries, load_image, STYLES)
     print(f"queries: {len(queries)}; skipped crops {skipped}; used {{ {', '.join(f'{s}: {len(crops[s])}' for s in STYLES)} }}")
 
-    results, by_class = {}, {}
+    results, by_class, retrieval = {}, {}, {}
     counts = {style: dict(Counter(classes[style])) for style in STYLES}
     for name, embedder in embedders.items():
         started = time.time()
@@ -226,17 +253,19 @@ def run_a(args):
         for k in KS:
             values[f"A2 type@{k}"] = perturbed["type"][k]
             values[f"A2 colour@{k}"] = perturbed["colour"][k]
+        retrieval[name] = perturbation_retrieval(embedder, rows, built, args.perturb_n, args.seed, KS)
         results[name] = values
         print(f"{name}: done in {time.time() - started:.1f}s")
 
     write_report(results, args.out)
+    write_retrieval_section(retrieval, args.out)
     by_class_path = args.out.with_name(args.out.stem + "-by-class.md")
     write_by_class_report(by_class, counts, by_class_path)
     notes = args.out.with_name(args.out.stem + "-notes.json")
     notes.write_text(json.dumps({"catalog_stats": stats, "catalog_rows_used": len(rows), "queries": len(queries),
                                  "skipped_crops": skipped, "perturbation_n": perturbed["n"]}, indent=2))
     print(args.out.read_text())
-    print(f"wrote {args.out}, {args.out.with_suffix('.json')}, {by_class_path}, {by_class_path.with_suffix('.json')} and {notes}")
+    print(f"wrote {args.out}, {args.out.with_suffix('.json')}, {by_class_path}, {by_class_path.with_suffix('.json')}, {args.out.with_name(args.out.stem + '-retrieval.json')} and {notes}")
 
 
 def street_photos(args):

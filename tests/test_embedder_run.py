@@ -31,6 +31,24 @@ class WriteReportTest(unittest.TestCase):
         self.assertEqual(lines[2], "| dinov2 | 0.500 | - |")
         self.assertEqual(lines[3], "| openclip | 0.123 | 0.900 |")
 
+    def test_retrieval_section_is_appended_after_the_existing_table(self):
+        found = {"recall": 0.5, "hit": 1.0, "map": 0.25, "ndcg": None, "queries": 7}
+        retrieval = {"dinov2": {d: {1: found, 5: found} for d in ("exact", "style")}}
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.md"
+            run.write_report({"dinov2": {"A1 type@5": 0.5}}, path)
+            before = path.read_text()
+            run.write_retrieval_section(retrieval, path, ks=(1, 5))
+            text = path.read_text()
+            saved = json.loads((Path(tmp) / "a-retrieval.json").read_text())
+        self.assertTrue(text.startswith(before))
+        self.assertIn("## Retrieval (perturbed catalog images)", text)
+        self.assertIn("### exact", text)
+        self.assertIn("### style", text)
+        self.assertIn("| model | queries | recall@1 | recall@5 | hit@1 | hit@5 | map@1 | map@5 | ndcg@1 | ndcg@5 |", text)
+        self.assertIn("| dinov2 | 7 | 0.500 | 0.500 | 1.000 | 1.000 | 0.250 | 0.250 | - | - |", text)
+        self.assertEqual(saved["dinov2"]["exact"]["1"]["queries"], 7)
+
     def test_metrics_in_order_of_first_appearance(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "r.md"
