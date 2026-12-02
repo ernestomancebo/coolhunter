@@ -106,8 +106,8 @@ class BuildIndexTest(unittest.TestCase):
             index = idx.build_index(emb, rows, cache, batch_size=2)
             self.assertEqual(index.ntotal, 3)
             self.assertEqual(emb.calls, [2, 1])
-            self.assertTrue((cache / "fake.faiss").exists())
-            self.assertTrue((cache / "fake.ids.json").exists())
+            files = sorted(path.name for path in cache.iterdir())
+            self.assertEqual(files, [f"fake-3-{idx.ids_digest([1, 2, 3])}.faiss", f"fake-3-{idx.ids_digest([1, 2, 3])}.ids.json"])
             again = idx.build_index(emb, rows, cache, batch_size=2)
             self.assertEqual(again.ntotal, 3)
             self.assertEqual(emb.calls, [2, 1])
@@ -115,6 +115,78 @@ class BuildIndexTest(unittest.TestCase):
             self.assertEqual(emb.calls, [2, 1, 2])
             idx.build_index(emb, list(reversed(rows[:2])), cache, batch_size=2)
             self.assertEqual(emb.calls, [2, 1, 2, 2])
+
+    def test_different_subsets_live_side_by_side(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = root / "cache"
+            emb = FakeEmbedder()
+            rows = self.rows(root, [1, 2, 3])
+            idx.build_index(emb, rows, cache, batch_size=8)
+            idx.build_index(emb, rows[:2], cache, batch_size=8)
+            self.assertEqual(emb.calls, [3, 2])
+            idx.build_index(emb, rows, cache, batch_size=8)
+            idx.build_index(emb, rows[:2], cache, batch_size=8)
+            self.assertEqual(emb.calls, [3, 2])
+            self.assertEqual(len(list(cache.glob("*.faiss"))), 2)
+
+    def test_index_with_wrong_row_count_is_rebuilt(self):
+        import faiss
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = root / "cache"
+            emb = FakeEmbedder()
+            rows = self.rows(root, [1, 2, 3])
+            idx.build_index(emb, rows, cache, batch_size=8)
+            (faiss_path,) = cache.glob("*.faiss")
+            short = faiss.IndexFlatIP(3)
+            short.add(np.ones((2, 3), dtype=np.float32))
+            faiss.write_index(short, str(faiss_path))
+            self.assertEqual(idx.build_index(emb, rows, cache, batch_size=8).ntotal, 3)
+            self.assertEqual(emb.calls, [3, 3])
+
+    def test_corrupt_ids_file_is_rebuilt(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = root / "cache"
+            emb = FakeEmbedder()
+            rows = self.rows(root, [1, 2, 3])
+            idx.build_index(emb, rows, cache, batch_size=8)
+            (ids_path,) = cache.glob("*.ids.json")
+            ids_path.write_text("[1, 2")
+            self.assertEqual(idx.build_index(emb, rows, cache, batch_size=8).ntotal, 3)
+            self.assertEqual(emb.calls, [3, 3])
+
+    def test_verbose_reports_progress_and_default_is_silent(self):
+        import contextlib
+        import io
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows = self.rows(root, list(range(1, 6)))
+            quiet = io.StringIO()
+            with contextlib.redirect_stdout(quiet):
+                idx.build_index(FakeEmbedder(), rows, root / "a", batch_size=1)
+            self.assertEqual(quiet.getvalue(), "")
+            loud = io.StringIO()
+            with contextlib.redirect_stdout(loud):
+                idx.build_index(FakeEmbedder(), rows, root / "b", batch_size=1, verbose=True)
+            self.assertEqual(loud.getvalue(), "")  # 5 batches: fewer than 20
+            many = self.rows(root, list(range(10, 50)))
+            with contextlib.redirect_stdout(loud):
+                idx.build_index(FakeEmbedder(), many, root / "c", batch_size=1, verbose=True)
+            self.assertIn("fake: 20/40 images", loud.getvalue())
+            self.assertIn("fake: 40/40 images", loud.getvalue())
+
+    def test_jpeg_and_png_both_build(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            Image.new("RGB", (900, 600), (200, 0, 0)).save(root / "a.jpg")
+            Image.new("RGB", (30, 30), (100, 0, 0)).save(root / "b.png")
+            rows = [{"id": 1, "path": root / "a.jpg"}, {"id": 2, "path": root / "b.png"}]
+            index = idx.build_index(FakeEmbedder(), rows, root / "c")
+            self.assertEqual(index.ntotal, 2)
 
     def test_empty_rows_rejected(self):
         with TemporaryDirectory() as tmp, self.assertRaises(ValueError):

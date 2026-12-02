@@ -33,7 +33,8 @@ just embedder-eval-score --judgments ml/datasets/embedder-eval-sheets/judgments.
 
 The first run reads the catalog (about 2.5 minutes to verify every image header) and caches it as
 `catalog.json` in the cache directory; pass `--refresh-catalog` to read it again. Embeddings are cached per model
-in the same directory. Use a different `--cache-dir` for smoke runs.
+in the same directory, one file pair per model and row selection (named by row count and an id digest), so a
+smoke run with `--limit-catalog` no longer overwrites a full index and needs no separate `--cache-dir`.
 
 `sheets` takes `--segmenter` (default `runs/vast-full-shoes-2/best.pt`; a missing file is an error),
 `--photos-dir`, `--modanet-photos N` (extra ModaNet validation photos), `--style masked|rect`, `--models`,

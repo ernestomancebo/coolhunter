@@ -175,7 +175,7 @@ def run_a(args):
     results = {}
     for name, embedder in embedders.items():
         started = time.time()
-        built = build_index(embedder, rows, args.cache_dir)
+        built = build_index(embedder, rows, args.cache_dir, verbose=True)
         print(f"{name}: index ready in {time.time() - started:.1f}s")
         values = {}
         for style in STYLES:
@@ -224,7 +224,7 @@ def run_sheets(args):
 
     photos = street_photos(args)
     rows, _, embedders = prepare(args)
-    indexes = {name: build_index(embedder, rows, args.cache_dir) for name, embedder in embedders.items()}
+    indexes = {name: build_index(embedder, rows, args.cache_dir, verbose=True) for name, embedder in embedders.items()}
     by_class = {}
     for position, row in enumerate(rows):
         if row["our_class"]:

@@ -1,12 +1,14 @@
 """Exact FAISS inner-product index over unit-norm embeddings, with a disk cache and subset search."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
 
 # faiss-cpu and torch each bundle libomp on macOS arm64, and loading both aborts the process.
-# This setting is unsupported by Intel; we accept that known risk and mitigate it by running FAISS
-# single-threaded. The NumPy-oracle tests cover search correctness but run without torch.
+# KMP_DUPLICATE_LIB_OK is unsupported by Intel; we accept that known risk and mitigate it by running
+# FAISS single-threaded. The NumPy-oracle tests cover search correctness (with torch loaded too, since
+# torch is imported first), and a subprocess test checks that both libraries coexist.
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 
 # Loading faiss before torch makes the torch ViT initialisation crash on macOS arm64.
@@ -21,32 +23,61 @@ from PIL import Image
 faiss.omp_set_num_threads(1)
 
 
-def _embed_rows(embedder, rows, batch_size):
+PROGRESS_EVERY = 20  # batches between progress lines
+
+
+def ids_digest(ids):
+    """First 8 hex chars of the sha1 of the id list; names the cache files of one row selection."""
+    return hashlib.sha1(json.dumps(ids).encode()).hexdigest()[:8]
+
+
+def _embed_rows(embedder, rows, batch_size, verbose=False):
     chunks = []
-    for start in range(0, len(rows), batch_size):
+    for number, start in enumerate(range(0, len(rows), batch_size), 1):
         images = []
         for row in rows[start : start + batch_size]:
             try:
                 with Image.open(row["path"]) as image:
+                    image.draft("RGB", (448, 448))  # JPEG only: decode at reduced size, every model resizes to 224
                     image.load()
                     images.append(image.copy())
             except Exception as error:
                 raise ValueError(f"cannot read image for row id {row['id']}: {row['path']}") from error
         chunks.append(embedder.embed(images))
+        if verbose and number % PROGRESS_EVERY == 0:
+            print(f"{embedder.name}: {min(start + batch_size, len(rows))}/{len(rows)} images", flush=True)
     return np.vstack(chunks)
 
 
-def build_index(embedder, rows, cache_dir, batch_size=64):
-    """Embed every row in order and return an IndexFlatIP; reuse the cache only if the row ids match."""
+def _load_cached(index_path, ids_path, ids):
+    """The cached index if it matches the ids exactly and holds one vector per id, else None."""
+    if not (index_path.exists() and ids_path.exists()):
+        return None
+    try:
+        if json.loads(ids_path.read_text()) != ids:
+            return None
+        index = faiss.read_index(str(index_path))
+    except (json.JSONDecodeError, RuntimeError):
+        return None
+    return index if index.ntotal == len(ids) else None
+
+
+def build_index(embedder, rows, cache_dir, batch_size=64, verbose=False):
+    """Embed every row in order and return an IndexFlatIP; reuse the cache only if the row ids match.
+
+    Cache files are named by model, row count and id digest, so indexes of different selections coexist.
+    """
     if not rows:
         raise ValueError("rows is empty")
     cache_dir = Path(cache_dir)
-    index_path = cache_dir / f"{embedder.name}.faiss"
-    ids_path = cache_dir / f"{embedder.name}.ids.json"
     ids = [row["id"] for row in rows]
-    if index_path.exists() and ids_path.exists() and json.loads(ids_path.read_text()) == ids:
-        return faiss.read_index(str(index_path))
-    vectors = _embed_rows(embedder, rows, batch_size)
+    stem = f"{embedder.name}-{len(ids)}-{ids_digest(ids)}"
+    index_path = cache_dir / f"{stem}.faiss"
+    ids_path = cache_dir / f"{stem}.ids.json"
+    cached = _load_cached(index_path, ids_path, ids)
+    if cached is not None:
+        return cached
+    vectors = _embed_rows(embedder, rows, batch_size, verbose)
     index = faiss.IndexFlatIP(vectors.shape[1])
     index.add(vectors)
     cache_dir.mkdir(parents=True, exist_ok=True)
