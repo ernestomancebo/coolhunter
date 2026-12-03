@@ -201,6 +201,22 @@ left unassigned count for neither side; people flagged `can't tell` are left out
 detected` are false negatives for both strategies. The 11 images were chosen where the strategies disagree most, so the
 result compares them on contested cases and is not an absolute accuracy.
 
+Batch 2 labels the remaining multi-person photos, so that the two batches together are the whole population (22 photos:
+20 OCEANS multi snaps plus ern-01 and ern-02) and the union is not selected by disagreement. Build it into its own folder,
+skipping what batch 1 holds; `--select remaining` takes every other snap in the cache ordered by snap id ascending as text
+(not by score; `--n` caps the count), and `data.json` stays blind. Then label it and score both folders together:
+
+```
+just presence-build --select remaining --exclude-from ml/datasets/embedder-eval-presence \
+    --out ml/datasets/embedder-eval-presence-2 --extra-photos <ern-01 photo>
+just presence-label --dir ml/datasets/embedder-eval-presence-2
+just presence-score --dir ml/datasets/embedder-eval-presence --dir ml/datasets/embedder-eval-presence-2
+```
+
+With more than one `--dir` the snap ids must be disjoint (a repeated snap is refused), the scores are those of the union,
+and the report adds a per-batch micro table (precision, recall, F1 for A and B). From 15 snaps the paired comparison also
+reports a bootstrap over snaps (10,000 resamples, fixed seed): the mean F1 difference (B minus A) with a 95% interval.
+
 ### Adding your own photo
 
 To label a photo of your own next to the OCEANS snaps, append it to the existing folder (nothing already built or

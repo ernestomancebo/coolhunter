@@ -1,8 +1,9 @@
 """Build the data for hand-labelling which garment classes each detected person wears (the presence set).
 
-The images are chosen by a rule fixed before any labelling: the top N_SNAPS snaps by disagreement `score` in the
+The images are chosen by a rule fixed before any labelling. Batch 1 (the default): the top N_SNAPS snaps by disagreement `score` in the
 strategy benchmark's disagreement.json (highest first), ties broken by snap id ascending, comparing the ids as text (the
-folder name, so "10" comes before "9"). Under the output folder: photos/<id>.jpg (upright, no metadata),
+folder name, so "10" comes before "9"). Batch 2 (--select remaining --exclude-from <batch 1 folder>): all snaps not yet built, by snap id
+ascending as text, so the batches together are the whole population. Under the output folder: photos/<id>.jpg (upright, no metadata),
 masks/<id>-person<n>.png (white person masks), data.json (what the labelling page reads) and predictions.json
 (the class set each strategy assigned to each person, never served). data.json is blind: no score, no strategy name, no
 class a pipeline found, and the snaps are listed by id, not by score, so nothing says why a photo was chosen.
@@ -24,10 +25,28 @@ CLASSES = ("bag", "belt", "footwear", "outer", "dress", "sunglasses", "pants", "
            "scarf/tie")
 
 
-def select_snaps(disagreement, n=N_SNAPS):
-    """Ids of the n snaps with the highest `score`, highest first; equal scores by id as text, ascending."""
-    ranked = sorted(disagreement["snaps"].items(), key=lambda kv: (-kv[1]["score"], kv[0]))
-    return [snap for snap, _ in ranked[:n]]
+def select_snaps(disagreement, n=None, select="top", exclude=()):
+    """Ids of the snaps to build, skipping those in `exclude`. select "top" (default): the n (default N_SNAPS) with the
+    highest `score`, highest first, equal scores by id as text, ascending. select "remaining": every snap not excluded,
+    ordered by id ascending as text ("10" before "9"), never by score; n, when given, caps the count."""
+    snaps = {snap: info for snap, info in disagreement["snaps"].items() if snap not in set(exclude)}
+    if select == "remaining":
+        return sorted(snaps)[:n]
+    if select != "top":
+        raise ValueError(f"unknown selection {select!r}: use 'top' or 'remaining'")
+    ranked = sorted(snaps.items(), key=lambda kv: (-kv[1]["score"], kv[0]))
+    return [snap for snap, _ in ranked[:N_SNAPS if n is None else n]]
+
+
+def excluded_snaps(folders):
+    """The snap ids already listed in the data.json of each presence folder."""
+    found = set()
+    for folder in folders:
+        path = Path(folder) / "data.json"
+        if not path.is_file():
+            raise SystemExit(f"{path} not found: --exclude-from needs a folder presence-build already filled")
+        found.update(snap["snap"] for snap in json.loads(path.read_text())["snaps"])
+    return found
 
 
 def find_photos(snaps, photos_dir, extra_photos=()):

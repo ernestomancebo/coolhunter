@@ -1,6 +1,7 @@
 """presence-score on a small hand-computed example: counts, unsure people, undetected garments, the paired comparison."""
 
 import json
+import random
 import sys
 import unittest
 from pathlib import Path
@@ -124,6 +125,97 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual((micro["tp"], micro["fp"], micro["fn"]), (3, 0, 3))  # pants found, bag of person 1 missed
 
 
+GOLDEN_SINGLE = '# Presence labels: whole (A) against person_first (B)\n\nThe 2 images were chosen where the strategies disagree most, so these numbers compare the strategies on contested cases; they are not an absolute accuracy.\n\n3 detected people scored; 1 flagged "can\'t tell" and left out of every count. A (person, class) pair is a true positive when the person wears the class and the strategy assigned it to them; garments a strategy left unassigned count for neither side.\n\nClasses worn by people the detector missed (1, sunglasses 1) were missed because the person was not detected: they are false negatives for both strategies and are included in the fn column.\n\n## Per class\n\n| class | labelled pairs | A tp | A fp | A fn | A prec | A rec | A F1 | B tp | B fp | B fn | B prec | B rec | B F1 | fn, not detected |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| headwear (small sample) | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 | 0 | - | - | - | 0 |\n| sunglasses (small sample) | 1 | 0 | 0 | 1 | - | 0.000 | 0.000 | 0 | 0 | 1 | - | 0.000 | 0.000 | 1 |\n| scarf/tie (small sample) | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 | 0 | - | - | - | 0 |\n| top (small sample) | 1 | 1 | 0 | 0 | 1.000 | 1.000 | 1.000 | 1 | 0 | 0 | 1.000 | 1.000 | 1.000 | 0 |\n| outer (small sample) | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 | 0 | - | - | - | 0 |\n| dress (small sample) | 1 | 1 | 0 | 0 | 1.000 | 1.000 | 1.000 | 1 | 0 | 0 | 1.000 | 1.000 | 1.000 | 0 |\n| bag (small sample) | 1 | 1 | 0 | 0 | 1.000 | 1.000 | 1.000 | 0 | 1 | 1 | 0.000 | 0.000 | 0.000 | 0 |\n| belt (small sample) | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 | 0 | - | - | - | 0 |\n| pants (small sample) | 1 | 0 | 0 | 1 | - | 0.000 | 0.000 | 1 | 0 | 0 | 1.000 | 1.000 | 1.000 | 0 |\n| skirt (small sample) | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 | 0 | - | - | - | 0 |\n| shorts (small sample) | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 | 0 | - | - | - | 0 |\n| footwear (small sample) | 1 | 0 | 1 | 1 | 0.000 | 0.000 | 0.000 | 1 | 0 | 0 | 1.000 | 1.000 | 1.000 | 0 |\n\nSmall sample: fewer than 10 labelled pairs.\n\n## Overall (micro)\n\n| strategy | tp | fp | fn | precision | recall | F1 |\n| --- | --- | --- | --- | --- | --- | --- |\n| A whole | 3 | 1 | 3 | 0.750 | 0.500 | 0.600 |\n| B person_first | 4 | 1 | 2 | 0.800 | 0.667 | 0.727 |\n\n## Paired comparison over snaps\n\n| snap | A F1 | B F1 | B minus A | winner |\n| --- | --- | --- | --- | --- |\n| 1 | 0.667 | 0.800 | +0.133 | B |\n| 2 | 0.500 | 0.667 | +0.167 | B |\n\nB wins 2, A wins 0, ties 0; mean F1 difference (B minus A) 0.150.\n'
+
+
+def shifted(suffix):
+    """The example moved to snap ids 1<suffix>, 2<suffix> so two copies are disjoint."""
+    rename = {"1": "1" + suffix, "2": "2" + suffix}
+    data = {"classes": DATA["classes"], "snaps": [{**s, "snap": rename[s["snap"]]} for s in DATA["snaps"]]}
+    return (data, {rename[k]: v for k, v in PREDICTIONS.items()}, {rename[k]: v for k, v in LABELS.items()})
+
+
+class MergeTest(unittest.TestCase):
+    def test_single_dir_report_is_unchanged(self):
+        self.assertEqual(presence_score.format_report(presence_score.score(DATA, PREDICTIONS, LABELS)), GOLDEN_SINGLE)
+
+    def test_union_scores_like_one_dir_with_both_batches(self):
+        first, second = shifted("a"), shifted("b")
+        union = presence_score.score_batches([("one", *first), ("two", *second)])
+        merged = presence_score.merge(*zip(first, second, strict=True))
+        direct = presence_score.score(*merged)
+        for key in ("snaps", "people_scored", "unsure_people", "strategies", "paired"):
+            self.assertEqual(union[key], direct[key])
+        self.assertEqual(union["snaps"], 4)
+        self.assertEqual(union["strategies"]["whole"]["micro"]["tp"], 6)
+
+    def test_a_snap_in_two_dirs_is_refused_with_its_id(self):
+        with self.assertRaises(ValueError) as caught:
+            presence_score.score_batches([("one", DATA, PREDICTIONS, LABELS), ("two", DATA, PREDICTIONS, LABELS)])
+        self.assertIn("snap 1", str(caught.exception))
+        self.assertIn("one", str(caught.exception))
+
+    def test_per_batch_micro_and_the_header_statement(self):
+        result = presence_score.score_batches([("one", *shifted("a")), ("two", *shifted("b"))])
+        self.assertEqual([b["label"] for b in result["batches"]], ["one", "two"])
+        self.assertEqual(result["batches"][0]["whole"]["f1"], presence_score.score(DATA, PREDICTIONS, LABELS)
+                         ["strategies"]["whole"]["micro"]["f1"])
+        text = presence_score.format_report(result)
+        self.assertIn("the batches together cover every multi-person photo we have, so the union is not selected by "
+                      "disagreement", text)
+        self.assertNotIn("disagree most", text)
+        self.assertIn("## Per batch", text)
+        self.assertIn("| one | 2 |", text)
+        self.assertNotIn("## Per batch", GOLDEN_SINGLE)
+
+    def test_one_batch_through_score_batches_equals_plain_score(self):
+        result = presence_score.score_batches([("one", DATA, PREDICTIONS, LABELS)])
+        self.assertNotIn("batches", result)
+        self.assertEqual(presence_score.format_report(result), GOLDEN_SINGLE)
+
+    def test_unfinished_snaps_of_any_batch_are_named(self):
+        with self.assertRaises(presence_score.UnfinishedError) as caught:
+            presence_score.score_batches([("one", *shifted("a")), ("two", *shifted("b")[:2], {})])
+        self.assertIn("snap 1b person 0", str(caught.exception))
+
+
+class BootstrapTest(unittest.TestCase):
+    def test_constant_difference_gives_a_degenerate_interval(self):
+        low, high = presence_score.bootstrap_interval([0.1] * 20)
+        self.assertAlmostEqual(low, 0.1)
+        self.assertAlmostEqual(high, 0.1)
+
+    def test_interval_contains_the_mean_and_is_wider_with_more_spread(self):
+        narrow = [0.1, 0.12, 0.08, 0.1] * 5
+        wide = [0.5, -0.3, 0.4, -0.2] * 5
+        for values in (narrow, wide):
+            low, high = presence_score.bootstrap_interval(values)
+            self.assertLessEqual(low, sum(values) / len(values))
+            self.assertGreaterEqual(high, sum(values) / len(values))
+        n_low, n_high = presence_score.bootstrap_interval(narrow)
+        w_low, w_high = presence_score.bootstrap_interval(wide)
+        self.assertLess(n_high - n_low, w_high - w_low)
+
+    def test_is_seeded_and_does_not_touch_the_global_random_state(self):
+        values = [0.3, -0.1, 0.2, 0.0, 0.5] * 4
+        random.seed(5)
+        before = random.random()
+        random.seed(5)
+        first = presence_score.bootstrap_interval(values)
+        self.assertEqual(random.random(), before)
+        self.assertEqual(first, presence_score.bootstrap_interval(values))
+        self.assertEqual(presence_score.BOOTSTRAP_RESAMPLES, 10000)
+
+    def test_only_reported_from_fifteen_snaps(self):
+        self.assertNotIn("bootstrap", presence_score.score(DATA, PREDICTIONS, LABELS)["paired"])
+        many = presence_score.score_batches([(k, *shifted(k)) for k in "abcdefgh"])  # 16 snaps
+        boot = many["paired"]["bootstrap"]
+        self.assertEqual(boot["resamples"], 10000)
+        self.assertLessEqual(boot["low"], many["paired"]["mean_difference"])
+        self.assertGreaterEqual(boot["high"], many["paired"]["mean_difference"])
+        self.assertIn("95% interval", presence_score.format_report(many))
+
+
 class UnfinishedTest(unittest.TestCase):
     def test_names_every_unfinished_snap_person_and_undetected(self):
         labels = {"1": {"people": {"0": entry(["top"])}, "undetected": {"classes": [], "confirmed": False}}}
@@ -176,6 +268,30 @@ class CommandLineTest(unittest.TestCase):
             (folder / "labels.json").write_text(json.dumps(LABELS))
             run.main(["presence-score", "--dir", str(folder), "--out", str(folder / "r.md")])
             self.assertTrue((folder / "r.md").is_file())
+
+    def test_several_dirs_are_merged_and_a_repeated_snap_refused(self):
+        with TemporaryDirectory() as tmp:
+            folders = []
+            for suffix in ("a", "b"):
+                folder = Path(tmp) / suffix
+                folder.mkdir()
+                data, predictions, labels = shifted(suffix)
+                for name, body in (("data", data), ("predictions", predictions), ("labels", labels)):
+                    (folder / f"{name}.json").write_text(json.dumps(body))
+                folders.append(str(folder))
+            out = Path(tmp) / "r.md"
+            run.main(["presence-score", "--dir", folders[0], "--dir", folders[1], "--out", str(out)])
+            self.assertIn("## Per batch", out.read_text())
+            with self.assertRaises(SystemExit) as caught:
+                run.main(["presence-score", "--dir", folders[0], "--dir", folders[0], "--out", str(out)])
+            self.assertIn("snap 1a", str(caught.exception))
+
+    def test_default_dir_is_unchanged(self):
+        args = run.parse_args(run.build_parser(), ["presence-score"])
+        self.assertIsNone(args.dir)  # run_presence_score then uses DEFAULT_PRESENCE_DIR
+        self.assertEqual(run.DEFAULT_PRESENCE_DIR, "ml/datasets/embedder-eval-presence")
+        args = run.parse_args(run.build_parser(), ["presence-score", "--dir", "a", "--dir", "b"])
+        self.assertEqual(args.dir, [Path("a"), Path("b")])
 
 
 if __name__ == "__main__":

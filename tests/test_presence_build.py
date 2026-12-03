@@ -44,6 +44,40 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(presence_build.select_snaps(cache({"1": 3, "2": 4})), ["2", "1"])
 
 
+SCORES = {"9": 50, "10": 1, "2": 7, "ern-01": 99, "100": 3}
+
+
+class RemainingSelectionTest(unittest.TestCase):
+    def test_remaining_takes_every_snap_by_id_as_text_not_by_score(self):
+        chosen = presence_build.select_snaps(cache(SCORES), select="remaining")
+        self.assertEqual(chosen, ["10", "100", "2", "9", "ern-01"])
+
+    def test_exclude_skips_snaps_already_built_in_either_mode(self):
+        scores = cache(SCORES)
+        self.assertEqual(presence_build.select_snaps(scores, select="remaining", exclude={"2", "ern-01"}),
+                         ["10", "100", "9"])
+        self.assertEqual(presence_build.select_snaps(scores, 2, exclude={"ern-01"}), ["9", "2"])
+
+    def test_n_caps_the_remaining_count_after_the_id_order(self):
+        self.assertEqual(presence_build.select_snaps(cache(SCORES), 2, select="remaining"), ["10", "100"])
+
+    def test_the_default_stays_top_n_and_a_bad_mode_is_refused(self):
+        self.assertEqual(presence_build.select_snaps(cache(SCORES), 2), ["ern-01", "9"])
+        with self.assertRaises(ValueError):
+            presence_build.select_snaps(cache(SCORES), select="nope")
+
+    def test_excluded_snaps_read_data_json_of_each_folder(self):
+        with TemporaryDirectory() as tmp:
+            one, two = Path(tmp) / "a", Path(tmp) / "b"
+            for folder, ids in ((one, ["1", "2"]), (two, ["ern-01"])):
+                folder.mkdir()
+                (folder / "data.json").write_text(json.dumps({"classes": [], "snaps": [{"snap": i} for i in ids]}))
+            self.assertEqual(presence_build.excluded_snaps([one, two]), {"1", "2", "ern-01"})
+            with self.assertRaises(SystemExit) as caught:
+                presence_build.excluded_snaps([Path(tmp) / "missing"])
+            self.assertIn("data.json", str(caught.exception))
+
+
 class BuildTest(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
@@ -114,6 +148,15 @@ class BuildTest(unittest.TestCase):
         data = json.loads((self.out / "data.json").read_text())
         self.assertEqual([s["snap"] for s in data["snaps"]], ["12", "5"])
 
+    def test_data_json_is_blind_for_a_remaining_batch_and_ordered_by_id(self):
+        scores = {"5": 4321, "12": 9876, "3": 1}
+        chosen = presence_build.select_snaps(cache(scores), select="remaining", exclude={"3"})
+        self.build(scores, {snap: self.photos[snap] for snap in chosen})
+        text = (self.out / "data.json").read_text().lower()
+        for word in ("score", "whole", "person_first", "disagree", "strateg", "predict", "remaining", "exclude", "4321", "9876"):
+            self.assertNotIn(word, text)
+        self.assertEqual([s["snap"] for s in json.loads(text)["snaps"]], ["12", "5"])
+
     def test_stored_photo_is_upright_without_metadata(self):
         path = self.root / "mine" / "ern-01" / "p.jpeg"
         path.parent.mkdir(parents=True)
@@ -167,6 +210,13 @@ class CommandLineTest(unittest.TestCase):
         args = run.parse_args(run.build_parser(), ["presence-build", "--extra-photos", "a.jpg", "--force"])
         self.assertEqual(args.extra_photos, [Path("a.jpg")])
         self.assertTrue(args.force)
+
+    def test_select_and_exclude_flags(self):
+        args = run.parse_args(run.build_parser(), ["presence-build"])
+        self.assertEqual((args.select, args.n, args.exclude_from), ("top", None, None))
+        args = run.parse_args(run.build_parser(), ["presence-build", "--exclude-from", "a", "--exclude-from", "b",
+                                                   "--select", "remaining", "--n", "4"])
+        self.assertEqual((args.select, args.n, args.exclude_from), ("remaining", 4, [Path("a"), Path("b")]))
 
     def test_refuses_before_loading_any_model(self):
         with TemporaryDirectory() as tmp:

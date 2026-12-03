@@ -303,10 +303,18 @@ def build_parser():
     pb.add_argument("--cache-dir", type=Path, default=Path(DEFAULT_STRATEGY_DIR),
                     help="the strategy-bench cache holding disagreement.json (default: %(default)s)")
     pb.add_argument("--out", type=Path, default=Path(DEFAULT_PRESENCE_DIR), help="gitignored (default: %(default)s)")
+    pb.add_argument("--exclude-from", type=Path, action="append", default=None, metavar="DIR",
+                    help="skip the snaps already in DIR/data.json (repeatable)")
+    pb.add_argument("--select", choices=("top", "remaining"), default="top",
+                    help="top: the highest-disagreement snaps (default); remaining: every snap not excluded, ordered by "
+                    "snap id ascending as text")
+    pb.add_argument("--n", type=int, default=None, help="cap the count (top: default 11; remaining: no cap)")
     pb.add_argument("--force", action="store_true", help="build even when --out already holds labels.json")
 
     ps = commands.add_parser("presence-score", help="score both strategies against the presence labels")
-    ps.add_argument("--dir", type=Path, default=Path(DEFAULT_PRESENCE_DIR), help="presence-build folder (default: %(default)s)")
+    ps.add_argument("--dir", type=Path, action="append", default=None,
+                    help="presence-build folder, repeatable to score the union of batches "
+                    f"(default: {DEFAULT_PRESENCE_DIR})")
     ps.add_argument("--out", type=Path, default=OUTFIT_RESULTS / "presence.md",
                     help="report; the .json is written beside it (default: %(default)s)")
     return parser
@@ -680,7 +688,8 @@ def run_presence_build(args):
     if not path.is_file():
         raise SystemExit(f"{path} not found: run `just strategy-bench` first")
     disagreement = json.loads(path.read_text())
-    chosen = presence_build.select_snaps(disagreement)
+    chosen = presence_build.select_snaps(disagreement, args.n, args.select,
+                                         presence_build.excluded_snaps(args.exclude_from or []))
     photos = presence_build.find_photos(chosen, args.photos_dir, args.extra_photos or [])
     from ultralytics import YOLO
 
@@ -691,13 +700,15 @@ def run_presence_build(args):
 
 
 def run_presence_score(args):
-    labels_path = args.dir / "labels.json"
-    if not labels_path.is_file():
-        raise SystemExit(f"{labels_path} not found: label the snaps with `just presence-label` first")
+    batches = []
+    for folder in args.dir or [Path(DEFAULT_PRESENCE_DIR)]:
+        labels_path = folder / "labels.json"
+        if not labels_path.is_file():
+            raise SystemExit(f"{labels_path} not found: label the snaps with `just presence-label` first")
+        batches.append((str(folder), json.loads((folder / "data.json").read_text()),
+                        json.loads((folder / "predictions.json").read_text()), json.loads(labels_path.read_text())))
     try:
-        result = presence_score.score(json.loads((args.dir / "data.json").read_text()),
-                                      json.loads((args.dir / "predictions.json").read_text()),
-                                      json.loads(labels_path.read_text()))
+        result = presence_score.score_batches(batches)
     except ValueError as error:  # includes UnfinishedError
         raise SystemExit(str(error)) from error
     presence_score.write_report(result, args.out)

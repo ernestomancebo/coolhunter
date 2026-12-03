@@ -3,8 +3,11 @@
 Inputs are the files presence-build wrote (data.json, predictions.json) and the owner's labels.json
 ({snap: {"people": {"0": {"classes", "confirmed", "unsure"}}, "undetected": {"classes", "confirmed"}}}).
 
-The 11 images were chosen where the strategies disagree most, so the numbers compare the strategies on contested cases;
-they are not an absolute accuracy. For each strategy, over (person, class) pairs of the detected people, the prediction
+With a single folder, the images were chosen where the strategies disagree most, so the numbers compare the strategies on
+contested cases; they are not an absolute accuracy. With several folders (batches) that together hold every multi-person
+photo, the union is not selected by disagreement, the report adds a per-batch micro table, and the folders' snap ids must
+be disjoint. From 15 snaps the paired comparison adds a bootstrap (10,000 resamples over snaps, fixed seed) of the mean F1
+difference. For each strategy, over (person, class) pairs of the detected people, the prediction
 is the class set of garments the strategy assigned to that person (garments it left unassigned count for neither side).
 People flagged unsure are left out of every count and counted apart. Classes listed under "not detected" (worn by people
 the detector missed) are false negatives for both strategies; they are included in the false negatives and in the support,
@@ -12,11 +15,15 @@ and shown apart as `fn_undetected`. A snap's F1 is 2tp / (2tp + fp + fn), taken 
 """
 
 import json
+import random
 from pathlib import Path
 
 CLASS_ORDER = ("headwear", "sunglasses", "scarf/tie", "top", "outer", "dress", "bag", "belt", "pants", "skirt",
                "shorts", "footwear")
 STRATEGIES = ("whole", "person_first")
+BOOTSTRAP_RESAMPLES = 10000
+BOOTSTRAP_SEED = 20261203
+BOOTSTRAP_MIN_SNAPS = 15  # the paired bootstrap is reported from this many snaps
 SMALL_SAMPLE = 10  # classes with fewer labelled (person, class) pairs are marked small-sample
 _EPS = 1e-9
 
@@ -110,13 +117,52 @@ def score(data, predictions, labels):
         winner = "tie" if abs(difference) < _EPS else "person_first" if difference > 0 else "whole"
         rows.append({"snap": name, "whole_f1": f1["whole"], "person_first_f1": f1["person_first"],
                      "difference": difference, "winner": winner})
+    differences = [r["difference"] for r in rows]
     paired = {"snaps": rows, "person_first_wins": sum(r["winner"] == "person_first" for r in rows),
               "whole_wins": sum(r["winner"] == "whole" for r in rows), "ties": sum(r["winner"] == "tie" for r in rows),
-              "mean_difference": sum(r["difference"] for r in rows) / len(rows) if rows else None}
+              "mean_difference": sum(differences) / len(rows) if rows else None}
+    if len(rows) >= BOOTSTRAP_MIN_SNAPS:
+        low, high = bootstrap_interval(differences)
+        paired["bootstrap"] = {"resamples": BOOTSTRAP_RESAMPLES, "seed": BOOTSTRAP_SEED, "low": low, "high": high}
     return {"snaps": len(data["snaps"]), "people_scored": scored, "unsure_people": unsure,
             "missed_undetected": {"total": sum(undetected.values()),
                                   "by_class": {c: n for c, n in undetected.items() if n}},
             "strategies": strategies, "paired": paired}
+
+
+def bootstrap_interval(values, resamples=BOOTSTRAP_RESAMPLES, seed=BOOTSTRAP_SEED):
+    """(low, high): the 95% percentile interval of the mean of `values` over `resamples` resamples with replacement,
+    from a private seeded generator (the global random state is untouched)."""
+    rng = random.Random(seed)
+    n = len(values)
+    means = sorted(sum(rng.choices(values, k=n)) / n for _ in range(resamples))
+    return means[int(0.025 * resamples)], means[int(0.975 * resamples) - 1]
+
+
+def merge(datas, predictions, labels):
+    """One data, predictions and labels from sequences of each (snap ids assumed disjoint)."""
+    data = {"classes": list(datas[0]["classes"]), "snaps": [s for d in datas for s in d["snaps"]]}
+    return data, {k: v for p in predictions for k, v in p.items()}, {k: v for lab in labels for k, v in lab.items()}
+
+
+def score_batches(batches):
+    """Score the union of [(label, data, predictions, labels), ...]; raises ValueError when a snap id is in two batches.
+    More than one batch adds result["batches"]: per batch, the label, snap count and micro summary of each strategy."""
+    seen = {}
+    for label, data, _, _ in batches:
+        for snap in data["snaps"]:
+            if snap["snap"] in seen:
+                raise ValueError(f"snap {snap['snap']} is in both {seen[snap['snap']]} and {label}: "
+                                 "the folders must hold different snaps")
+            seen[snap["snap"]] = label
+    result = score(*merge(*zip(*(b[1:] for b in batches), strict=True)))
+    if len(batches) > 1:
+        result["batches"] = []
+        for label, data, predictions, labels in batches:
+            part = score(data, predictions, labels)
+            result["batches"].append({"label": str(label), "snaps": part["snaps"],
+                                      **{st: part["strategies"][st]["micro"] for st in STRATEGIES}})
+    return result
 
 
 def _num(value, digits=3):
@@ -130,10 +176,15 @@ def _ordered(names):
 def format_report(result):
     a, b = (result["strategies"][st] for st in STRATEGIES)
     paired, missed = result["paired"], result["missed_undetected"]
+    batches = result.get("batches")
+    chosen = (f"The {result['snaps']} images were chosen where the strategies disagree most, so these numbers compare the "
+              "strategies on contested cases; they are not an absolute accuracy.")
+    if batches:
+        chosen = (f"The {result['snaps']} images come from {len(batches)} batches; the batches together cover every "
+                  "multi-person photo we have, so the union is not selected by disagreement.")
     lines = [
         "# Presence labels: whole (A) against person_first (B)", "",
-        (f"The {result['snaps']} images were chosen where the strategies disagree most, so these numbers compare the "
-         "strategies on contested cases; they are not an absolute accuracy."), "",
+        chosen, "",
         (f"{result['people_scored']} detected people scored; {result['unsure_people']} flagged \"can't tell\" and left out "
          "of every count. A (person, class) pair is a true positive when the person wears the class and the strategy assigned "
          "it to them; garments a strategy left unassigned count for neither side."), "",
@@ -162,6 +213,18 @@ def format_report(result):
         lines.append(f"| {r['snap']} | {_num(r['whole_f1'])} | {_num(r['person_first_f1'])} | {r['difference']:+.3f} | {winner} |")
     lines += ["", (f"B wins {paired['person_first_wins']}, A wins {paired['whole_wins']}, ties {paired['ties']}; "
                    f"mean F1 difference (B minus A) {_num(paired['mean_difference'])}.")]
+    if "bootstrap" in paired:
+        boot = paired["bootstrap"]
+        lines += ["", (f"Bootstrap over snaps ({boot['resamples']:,} resamples, seed {boot['seed']}): mean F1 difference "
+                       f"(B minus A) {_num(paired['mean_difference'])}, 95% interval [{boot['low']:+.3f}, {boot['high']:+.3f}].")]
+    if batches:
+        lines += ["", "## Per batch", "",
+                  "| batch | snaps | A precision | A recall | A F1 | B precision | B recall | B F1 |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for b in batches:
+            a_, b_ = b["whole"], b["person_first"]
+            lines.append(f"| {b['label']} | {b['snaps']} | {_num(a_['precision'])} | {_num(a_['recall'])} | "
+                         f"{_num(a_['f1'])} | {_num(b_['precision'])} | {_num(b_['recall'])} | {_num(b_['f1'])} |")
     return "\n".join(lines) + "\n"
 
 
