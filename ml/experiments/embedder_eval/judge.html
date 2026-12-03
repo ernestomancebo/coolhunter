@@ -36,7 +36,7 @@
   <div id="chips"></div>
   <div id="opts">
     <label><input type="checkbox" id="unfinished"> unfinished only</label>
-    <button id="sort" title="Unfinished garments first, the most judged first; finished garments last. Applied on page load and when you press the button, never while you judge.">sort by selection: off</button>
+    <button id="sort" title="Show acceptable candidates first, then not acceptable, then unjudged. Applied on page load and when you press the button, never while you judge.">sort by selection: off</button>
   </div>
   <div id="list"></div>
 </div>
@@ -54,7 +54,7 @@ let judgments = {};
 let classFilter = null;
 let garmentIndex = 0;
 let candIndex = 0;
-let originalOrder = [];
+let originalCandidates = {};
 let sortOn = localStorage.getItem("sortBySelection") === "1";
 
 const el = (tag, cls, text) => {
@@ -66,17 +66,22 @@ const el = (tag, cls, text) => {
 const judged = (g) => g.candidates.filter((c) => (judgments[g.garment_id] || {})[c.cid] !== undefined).length;
 const finished = (g) => judged(g) === g.candidates.length;
 
-// Order is computed here only: on page load and when the button is pressed. Judging never re-sorts, so the
-// garment under your cursor does not move.
+// Candidate order is computed here only: on page load and when the button is pressed. Judging never re-sorts
+// (tiles would jump under your cursor); a reload or the button applies your latest selections.
 function applyOrder() {
-  const keep = (current() || {}).garment_id;
-  const position = new Map(originalOrder.map((id, i) => [id, i]));
-  const done = (g) => (finished(g) ? 1 : 0);
-  pool.garments.sort((a, b) => sortOn
-    ? done(a) - done(b) || judged(b) - judged(a) || position.get(a.garment_id) - position.get(b.garment_id)
-    : position.get(a.garment_id) - position.get(b.garment_id));
-  const at = visible().findIndex((g) => g.garment_id === keep);
-  garmentIndex = at >= 0 ? at : 0;
+  const g = current();
+  const keep = g ? g.candidates[candIndex].cid : null;
+  const place = (garment, cid) => originalCandidates[garment.garment_id].indexOf(cid);
+  const group = (garment, c) => {
+    const value = (judgments[garment.garment_id] || {})[c.cid];
+    return value === 1 ? 0 : value === 0 ? 1 : 2;  // acceptable, then not, then unjudged
+  };
+  for (const garment of pool.garments) {
+    garment.candidates.sort((a, b) => sortOn
+      ? group(garment, a) - group(garment, b) || place(garment, a.cid) - place(garment, b.cid)
+      : place(garment, a.cid) - place(garment, b.cid));
+  }
+  if (g) candIndex = Math.max(0, g.candidates.findIndex((c) => c.cid === keep));
   document.getElementById("sort").textContent = `sort by selection: ${sortOn ? "on" : "off"}`;
   document.getElementById("sort").className = sortOn ? "on" : "";
 }
@@ -188,8 +193,9 @@ document.addEventListener("keydown", (event) => {
 (async () => {
   pool = await (await fetch("/api/pool")).json();
   judgments = await (await fetch("/api/judgments")).json();
-  originalOrder = pool.garments.map((g) => g.garment_id);
+  originalCandidates = Object.fromEntries(pool.garments.map((g) => [g.garment_id, g.candidates.map((c) => c.cid)]));
   garmentIndex = 0;
+  candIndex = 0;
   applyOrder();
   render();
 })();
