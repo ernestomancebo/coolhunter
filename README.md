@@ -1,5 +1,7 @@
 # Coolhunter Vision
 
+New owner: start with [docs/HANDOFF.md](docs/HANDOFF.md).
+
 Use Just for the local garment segmentation workflow. Recipes forward arguments to the installed `coolhunter-vision` CLI. The CLI runs the checksum-verified shell downloader and the Python preparation, training, and validation code.
 
 ## Milestone 0
