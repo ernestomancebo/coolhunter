@@ -1,7 +1,8 @@
 """Command line runner for the embedder evaluation: `a` (automatic metrics), `sheets` (blind outfit sheets), `score`,
-and `match` (one street photo to catalog items).
+`match` (one street photo to catalog items), and the street test set: `street-build` and `street-score`.
 
-Run it through the Just recipes embedder-eval-a, embedder-eval-sheets, embedder-eval-score and embedder-match.
+Run it through the Just recipes embedder-eval-a, embedder-eval-sheets, embedder-eval-score, embedder-match,
+street-build and street-score (street-judge serves the page for hand judgment).
 """
 
 import argparse
@@ -31,6 +32,7 @@ DEFAULT_CATALOG_ROOT = "ml/datasets/fashion-product-images-full"
 DEFAULT_CACHE_DIR = "ml/datasets/fashion-product-images-full/embeddings"
 DEFAULT_TRUTH = "data/prepared/modanet-shoes/validation-shoe-duplicates-collapsed.masks.json"
 DEFAULT_IMAGES_ROOT = "data/prepared/modanet-shoes"
+DEFAULT_STREET_DIR = "ml/datasets/embedder-eval-street"
 
 
 def write_report(results, path):
@@ -190,6 +192,27 @@ def build_parser():
     c.add_argument("--judgments", type=Path, required=True)
     c.add_argument("--key", type=Path, required=True, help="key.json written with the sheets")
     c.add_argument("--out", type=Path, default=HERE / "results" / "b.md")
+
+    b = commands.add_parser("street-build", help="street queries, segmenter check, sample and pool for hand judging",
+                            epilog=f"default segmenter: {DEFAULT_SEGMENTER}")
+    add_common(b)
+    b.add_argument("--segmenter", type=existing_file, default=Path(DEFAULT_SEGMENTER),
+                   help="Ultralytics segmentation weights; must exist")
+    b.add_argument("--photos-dir", type=Path, default=Path("ml/datasets/oceans-snaps/images"))
+    b.add_argument("--snaps", type=Path, default=None, help="snaps-mapped.jsonl (default: next to --photos-dir)")
+    b.add_argument("--people", type=Path, default=None, help="people.jsonl (default: next to --photos-dir)")
+    b.add_argument("--crop-style", choices=STYLES, default="masked")
+    b.add_argument("--sample", type=int, default=40, help="test garments to pool for hand judgment")
+    b.add_argument("--seed", type=int, default=0)
+    b.add_argument("--top", type=int, default=5, help="results per embedder pooled per garment")
+    b.add_argument("--out", type=Path, default=Path(DEFAULT_STREET_DIR),
+                   help="gitignored: holds copyrighted images (default: %(default)s)")
+
+    t = commands.add_parser("street-score", help="score street retrieval: fine type (level 1) and judged (level 2)")
+    add_common(t)
+    t.add_argument("--dir", type=Path, default=Path(DEFAULT_STREET_DIR))
+    t.add_argument("--level1-only", action="store_true", help="skip the hand-judged level (judging not finished)")
+    t.add_argument("--out", type=Path, default=HERE / "results" / "street.md")
     return parser
 
 
@@ -356,13 +379,87 @@ def run_score(args):
     print(f"wrote {args.out}")
 
 
+def run_street_build(args):
+    import street_set
+    from index import build_index
+    from PIL import Image
+    from ultralytics import YOLO
+
+    photos = Path(args.photos_dir)
+    snaps_path = args.snaps or photos.parent / "snaps-mapped.jsonl"
+    if not snaps_path.is_file():
+        raise SystemExit(f"{snaps_path} not found: run `just oceans-labels` first")
+    snaps = [json.loads(line) for line in snaps_path.read_text().splitlines() if line]
+    people = people_subsets(args.people or photos.parent / "people.jsonl")
+
+    def load_image(path):
+        with Image.open(path) as handle:
+            return handle.convert("RGB")
+
+    try:
+        queries, stats = street_set.build_queries(snaps, people, YOLO(str(args.segmenter)), load_image, args.crop_style,
+                                                  args.out, photos)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    check = street_set.segmenter_check(snaps, people, stats["detected"])
+    (args.out / "queries.json").write_text(json.dumps(queries, indent=2))
+    (args.out / "segmenter-check.json").write_text(json.dumps(check, indent=2))
+    counts = Counter((q["split"], q["our_class"]) for q in queries)
+    print(f"{stats['snaps']} single-person snaps, {len(queries)} queries, {stats['skipped_crops']} skipped crops; "
+          f"per split and class: {dict(sorted(counts.items()))}")
+    rows, _, embedders = prepare(args)
+    indexes = {name: build_index(embedder, rows, args.cache_dir, verbose=True) for name, embedder in embedders.items()}
+    sample = street_set.sample_garments(queries, args.sample, args.seed)
+
+    def crop_loader(query):
+        return load_image(args.out / query["crop"])
+
+    pool, _ = street_set.build_pool(sample, embedders, indexes, rows, crop_loader, args.out, args.top, args.seed)
+    total = sum(len(g["candidates"]) for g in pool["garments"])
+    print(f"pooled {len(sample)} garments, {total} candidates to judge; run `just street-judge` "
+          f"(judge them without opening key.json)")
+
+
+def run_street_score(args):
+    import street_score
+    from index import build_index
+    from PIL import Image
+
+    queries = json.loads((args.dir / "queries.json").read_text())
+    check = json.loads((args.dir / "segmenter-check.json").read_text())
+    rows, _, embedders = prepare(args)
+    indexes = {name: build_index(embedder, rows, args.cache_dir, verbose=True) for name, embedder in embedders.items()}
+
+    def crop_loader(query):
+        with Image.open(args.dir / query["crop"]) as handle:
+            return handle.convert("RGB")
+
+    rankings = street_score.rank_queries(queries, embedders, indexes, rows, crop_loader)
+    level1 = street_score.score_fine_type(queries, rankings, rows)
+    level2 = None
+    if not args.level1_only:
+        judged = args.dir / "judgments.json"
+        if not judged.is_file():
+            raise SystemExit(f"{judged} not found: judge the pool with `just street-judge`, or pass --level1-only")
+        try:
+            level2 = street_score.score_judged(json.loads(judged.read_text()), json.loads((args.dir / "key.json").read_text()),
+                                               rankings, queries)
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+    street_score.write_report(level1, level2, check, args.out)
+    print(args.out.read_text())
+    print(f"wrote {args.out} and {args.out.with_suffix('.json')}")
+
+
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     # argparse does not run `type` on a default, so check the (possibly default) segmenter here, before any loading
-    if args.command in ("sheets", "match") and not args.segmenter.is_file():
+    if args.command in ("sheets", "match", "street-build") and not args.segmenter.is_file():
         parser.error(f"--segmenter: file not found: {args.segmenter}")
-    {"a": run_a, "sheets": run_sheets, "match": run_match, "score": run_score}[args.command](args)
+    commands = {"a": run_a, "sheets": run_sheets, "match": run_match, "score": run_score,
+                "street-build": run_street_build, "street-score": run_street_score}
+    commands[args.command](args)
 
 
 if __name__ == "__main__":

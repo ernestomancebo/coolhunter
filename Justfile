@@ -74,6 +74,14 @@ embedder-eval-score *args:
 embedder-match *args:
     uv run --locked python ml/experiments/embedder_eval/run.py match "$@"
 
+# Street test set: build the queries, the segmenter check and the pool for hand judging
+street-build *args:
+    uv run --locked python ml/experiments/embedder_eval/run.py street-build "$@"
+
 # Street test set: serve the local page for hand-judging pooled candidates (127.0.0.1 only)
 street-judge *args:
     uv run --locked python ml/experiments/embedder_eval/judge.py "$@"
+
+# Street test set: score fine-type and hand-judged retrieval into results/street.md
+street-score *args:
+    uv run --locked python ml/experiments/embedder_eval/run.py street-score "$@"

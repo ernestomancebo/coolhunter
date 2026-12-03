@@ -54,6 +54,29 @@ photos; a snap missing from it is an error), `--people`, `--modanet-photos N` (e
 Masked crops use a grey (128) fill while the Myntra catalog sits on white, which may favour the rectangular
 style. To reach about 50 photos, add `--modanet-photos 20` next to the 30 OCEANS snaps.
 
+## Street test set
+
+Similarity search on garments cut from real street photos (OCEANS snaps with one prominent person). Everything is
+written to `ml/datasets/embedder-eval-street/` (gitignored: the photos are licence restricted and never leave this
+machine). Design: `docs/superpowers/specs/2026-12-02-street-test-set-design.md`.
+
+1. `just street-build` cuts the queries (`queries.json`), checks the segmenter on the street photos
+   (`segmenter-check.json`), samples about 40 test garments and pools each embedder's top 5 per garment
+   (`pool.json` for the judge, `key.json` for scoring). Options: `--crop-style masked|rect`, `--models`,
+   `--segmenter`, `--sample 40`, `--seed 0`, `--top 5`.
+2. `just street-judge` serves the judging page on `http://127.0.0.1:8765/` (loopback only). Mark each candidate 1
+   (same garment type, similar shape, close colour) or 0 with the keys `1` and `0`, `u` clears, arrows move.
+   Judgments are saved to `judgments.json` as you go and survive a reload. The page shows no model, rank or score;
+   do not open `key.json`.
+3. `just street-score` writes `results/street.md` and `.json`: level 1 (automatic fine article type, all test
+   queries with a fine type) and level 2 (the hand judgments), per embedder and per class, dev and test apart, with
+   query counts and the segmenter table. The levels are never merged. `--level1-only` skips level 2; unfinished
+   garments are an error naming them. Unjudged catalog rows count as not relevant, so re-pool (`street-build`)
+   before comparing a newly added embedder.
+
+The split is computed, not stored: the 89 single-person snap ids ordered by `sha1(str(id))`, the first 25 are dev
+(use them for choices such as the crop style) and the other 64 are test (the numbers to report).
+
 ## Outputs
 
 - `results/a.md` and `results/a.json`: A1 and A2 tables; `results/a-notes.json`: catalog stats, crop and skip
