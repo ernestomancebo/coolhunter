@@ -132,7 +132,7 @@ class AssignServerTest(unittest.TestCase):
 
     def test_page_keys_and_controls(self):
         text = assign.PAGE.read_text()
-        for needle in ('"n"', '"t"', '"u"', '"["', '"]"', "ArrowLeft", "ArrowRight", "unfinished", "sort by selection",
+        for needle in ('"n"', '"t"', '"u"', '"["', '"]"', "ArrowLeft", "ArrowRight", "unfinished", "sort by selection", "sort by person",
                        "nobody", "can't tell", "/api/assign"):
             self.assertIn(needle, text)
 

@@ -9,8 +9,8 @@
   #side { width: 300px; background: #fff; border-right: 1px solid #ddd; display: flex; flex-direction: column; }
   #overall { padding: 8px 10px; border-bottom: 1px solid #eee; font-weight: 600; }
   #opts { padding: 6px 8px; border-bottom: 1px solid #eee; display: flex; flex-direction: column; gap: 6px; }
-  #sort { align-self: flex-start; border: 1px solid #bbb; border-radius: 4px; padding: 3px 8px; background: #fff; cursor: pointer; font-size: 12px; }
-  #sort.on { background: #222; color: #fff; border-color: #222; }
+  #sort, #sortperson { align-self: flex-start; border: 1px solid #bbb; border-radius: 4px; padding: 3px 8px; background: #fff; cursor: pointer; font-size: 12px; }
+  #sort.on, #sortperson.on { background: #222; color: #fff; border-color: #222; }
   #list { overflow-y: auto; flex: 1; }
   .row { padding: 5px 10px; cursor: pointer; display: flex; justify-content: space-between; }
   .row:hover { background: #f0f0f0; }
@@ -44,6 +44,7 @@
     <label><input type="checkbox" id="unfinished"> unfinished only</label>
     <label><input type="checkbox" id="pmasks"> show person masks</label>
     <button id="sort" title="Show garments assigned to a person first, then nobody, then can't tell, then unlabelled. Applied on page load and when you press the button, never while you label.">sort by selection: off</button>
+    <button id="sortperson" title="Group garments by where they are in the photo, left to right, so each person's garments sit together. Uses the garment positions only, never the model's guesses. Applied on page load and when you press the button, never while you label.">sort by person: off</button>
   </div>
   <div id="list"></div>
 </div>
@@ -65,7 +66,8 @@ let assignments = {};
 let snapIndex = 0;
 let garmentIndex = 0;
 let order = {};
-let sortOn = localStorage.getItem("assignSortBySelection") === "1";
+// one sort mode at a time: "none", "selection" (your labels) or "person" (left to right in the photo)
+let sortMode = localStorage.getItem("assignSortMode") || (localStorage.getItem("assignSortBySelection") === "1" ? "selection" : "none");
 
 const el = (tag, cls, text) => {
   const node = document.createElement(tag);
@@ -89,14 +91,20 @@ function applyOrder() {
   const keep = key ? key.garment_id : null;
   for (const snap of data.snaps) {
     const place = (g) => snap.garments.findIndex((x) => x.garment_id === g.garment_id);
-    order[snap.snap] = [...snap.garments].sort((a, b) => sortOn
+    const centreX = (g) => (g.box[0] + g.box[2]) / 2;
+    const centreY = (g) => (g.box[1] + g.box[3]) / 2;
+    order[snap.snap] = [...snap.garments].sort((a, b) => sortMode === "selection"
       ? group(a) - group(b) || (typeof assignments[a.garment_id] === "number" ? assignments[a.garment_id] - assignments[b.garment_id] : 0) || place(a) - place(b)
-      : place(a) - place(b));
+      : sortMode === "person"
+        ? centreX(a) - centreX(b) || centreY(a) - centreY(b) || place(a) - place(b)
+        : place(a) - place(b));
   }
   const now = current();
   if (now && keep) garmentIndex = Math.max(0, garmentsOf(now).findIndex((g) => g.garment_id === keep));
-  document.getElementById("sort").textContent = `sort by selection: ${sortOn ? "on" : "off"}`;
-  document.getElementById("sort").className = sortOn ? "on" : "";
+  document.getElementById("sort").textContent = `sort by selection: ${sortMode === "selection" ? "on" : "off"}`;
+  document.getElementById("sort").className = sortMode === "selection" ? "on" : "";
+  document.getElementById("sortperson").textContent = `sort by person: ${sortMode === "person" ? "on" : "off"}`;
+  document.getElementById("sortperson").className = sortMode === "person" ? "on" : "";
 }
 
 const garmentsOf = (snap) => order[snap.snap] || snap.garments;
@@ -219,12 +227,14 @@ async function set(value, advance) {
   render();
 }
 
-document.getElementById("sort").onclick = () => {
-  sortOn = !sortOn;
-  localStorage.setItem("assignSortBySelection", sortOn ? "1" : "0");
+const pressSort = (mode) => () => {
+  sortMode = sortMode === mode ? "none" : mode;
+  localStorage.setItem("assignSortMode", sortMode);
   applyOrder();
   render();
 };
+document.getElementById("sort").onclick = pressSort("selection");
+document.getElementById("sortperson").onclick = pressSort("person");
 document.getElementById("pmasks").onchange = renderPhoto;
 document.getElementById("unfinished").onchange = () => { snapIndex = 0; garmentIndex = 0; render(); };
 document.addEventListener("keydown", (event) => {
