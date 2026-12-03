@@ -7,6 +7,7 @@ query may take. The photos are licence restricted: everything written here stays
 
 import hashlib
 import json
+import os
 import random
 from pathlib import Path
 
@@ -142,14 +143,16 @@ def segmenter_check(snaps, people, detections_by_snap):
     return out
 
 
-def sample_garments(queries, n=40, seed=0):
+def sample_garments(queries, n=40, seed=0, exclude=frozenset()):
     """About n test-split garments, stratified by class: at least 2 per class when it has them, never more than it has.
 
     The remaining places go to the classes with the lowest sampled share, so the sample follows the class sizes.
+    Garment ids in `exclude` are never drawn (a class with fewer left than its quota gives what it has).
     Deterministic for a given seed; the result is ordered by garment id.
     """
     by_class = {}
-    for query in sorted((q for q in queries if q["split"] == "test"), key=lambda q: q["garment_id"]):
+    for query in sorted((q for q in queries if q["split"] == "test" and q["garment_id"] not in exclude),
+                        key=lambda q: q["garment_id"]):
         by_class.setdefault(query["our_class"], []).append(query)
     rng = random.Random(seed)
     for name in sorted(by_class):
@@ -164,19 +167,21 @@ def sample_garments(queries, n=40, seed=0):
     return sorted(chosen, key=lambda q: q["garment_id"])
 
 
-def build_pool(sample, embedders, indexes, rows, crop_loader, out_dir, top=5, seed=0):
-    """Pool each embedder's top results per sampled garment for blind hand judgment.
+META = "_meta"  # key.json entry that is not a candidate: {"seeds": [...], "pooled": {garment_id: [embedder names]}}
 
-    `embedders` and `indexes` are {name: embedder} and {name: index over rows}; crop_loader(query) returns the
-    garment's crop image. Search is class-filtered. The union of the models' top results per garment becomes the
-    candidate list; one opaque cid per distinct catalog row (assigned in shuffled order, so the numbering says
-    nothing about a model), the images are written to candidates/<cid>.jpg and the candidates of each garment
-    are shuffled. Writes pool.json (the only file the judging page reads: no model name, rank or score) and key.json
-    ({cid: {"row_id", "hits": {garment_id: {embedder: rank}}}}, never shown to the judge). Returns (pool, key).
-    """
-    out_dir = Path(out_dir)
+
+def _write_json_atomic(path, data):
+    """Write JSON through a temp file in the same directory and rename it over `path` (a server may be reading it)."""
+    path = Path(path)
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text(json.dumps(data, indent=2))
+    os.replace(temp, path)
+
+
+def _search_hits(sample, embedders, indexes, rows, crop_loader, top):
+    """{garment id: {row position: {embedder: rank}}}: each embedder's class-filtered top results per garment."""
     by_class = rows_by_class([row["our_class"] for row in rows])
-    found = {}  # garment id -> {row position: {embedder: rank}}
+    found = {}
     for query in sample:
         vectors = {name: embedder.embed([crop_loader(query)]) for name, embedder in embedders.items()}
         hits = {}
@@ -185,26 +190,82 @@ def build_pool(sample, embedders, indexes, rows, crop_loader, out_dir, top=5, se
             for rank, position in enumerate((int(p) for p in positions[0] if p >= 0), 1):
                 hits.setdefault(position, {})[name] = rank
         found[query["garment_id"]] = hits
+    return found
+
+
+def _assemble(sample, found, embedders, rows, out_dir, seed, pool, key):
+    """Add the sampled garments to `pool` and `key` (both mutated; empty for a fresh build) and write the images.
+
+    A catalog row that already has a cid in `key` keeps it; the others are numbered after the current maximum, in
+    shuffled order. Candidates of each garment are shuffled. Files are not written here, except the new images.
+    """
     rng = random.Random(seed)
-    used = sorted({position for hits in found.values() for position in hits})
+    cid_of = {entry["row_id"]: cid for cid, entry in key.items() if cid != META}
+    position_cid = {p: cid_of[rows[p]["id"]] for hits in found.values() for p in hits if rows[p]["id"] in cid_of}
+    used = sorted({p for hits in found.values() for p in hits} - set(position_cid))
     rng.shuffle(used)
-    cids = {position: f"c{number:04d}" for number, position in enumerate(used, 1)}
+    start = max((int(cid[1:]) for cid in key if cid != META), default=0)
+    for number, position in enumerate(used, start + 1):
+        position_cid[position] = f"c{number:04d}"
     (out_dir / "candidates").mkdir(parents=True, exist_ok=True)
-    for position, cid in cids.items():
+    for position in used:
+        cid = position_cid[position]
         with Image.open(rows[position]["path"]) as image:
             image.convert("RGB").save(out_dir / "candidates" / f"{cid}.jpg", quality=92)
-    garments, key = [], {cid: {"row_id": rows[position]["id"], "hits": {}} for position, cid in cids.items()}
+        key[cid] = {"row_id": rows[position]["id"], "hits": {}}
+    meta = key.setdefault(META, {"seeds": [], "pooled": {}})
+    meta["seeds"].append(seed)
     for query in sample:
         hits = found[query["garment_id"]]
         order = sorted(hits)
         rng.shuffle(order)
         for position in order:
-            key[cids[position]]["hits"][query["garment_id"]] = hits[position]
-        garments.append({
+            key[position_cid[position]]["hits"][query["garment_id"]] = hits[position]
+        meta["pooled"][query["garment_id"]] = sorted(embedders)
+        pool["garments"].append({
             "garment_id": query["garment_id"], "our_class": query["our_class"], "crop": query["crop"],
-            "candidates": [{"cid": cids[p], "image": f"candidates/{cids[p]}.jpg"} for p in order],
+            "candidates": [{"cid": position_cid[p], "image": f"candidates/{position_cid[p]}.jpg"} for p in order],
         })
-    pool = {"garments": garments}
-    (out_dir / "pool.json").write_text(json.dumps(pool, indent=2))
-    (out_dir / "key.json").write_text(json.dumps(key, indent=2))
+
+
+def build_pool(sample, embedders, indexes, rows, crop_loader, out_dir, top=5, seed=0):
+    """Pool each embedder's top results per sampled garment for blind hand judgment.
+
+    `embedders` and `indexes` are {name: embedder} and {name: index over rows}; crop_loader(query) returns the
+    garment's crop image. Search is class-filtered. The union of the models' top results per garment becomes the
+    candidate list; one opaque cid per distinct catalog row (assigned in shuffled order, so the numbering says
+    nothing about a model), the images are written to candidates/<cid>.jpg and the candidates of each garment
+    are shuffled. Writes pool.json (the only file the judging page reads: no model name, rank or score) and key.json
+    ({cid: {"row_id", "hits": {garment_id: {embedder: rank}}}} plus a "_meta" entry with the seeds used and the
+    embedders pooled per garment; never shown to the judge). Returns (pool, key).
+    """
+    out_dir = Path(out_dir)
+    found = _search_hits(sample, embedders, indexes, rows, crop_loader, top)
+    pool, key = {"garments": []}, {}
+    _assemble(sample, found, embedders, rows, out_dir, seed, pool, key)
+    _write_json_atomic(out_dir / "pool.json", pool)
+    _write_json_atomic(out_dir / "key.json", key)
+    return pool, key
+
+
+def extend_pool(queries, n, embedders, indexes, rows, crop_loader, out_dir, top=5, seed=1):
+    """Add about n new test garments to the pool in out_dir without disturbing it. Returns (pool, key).
+
+    The garments already in pool.json are excluded from the sample (drawn with the new seed); a catalog row that
+    already has a cid keeps it and new cids continue after the maximum, so existing cids, candidate images,
+    judgments and crop paths stay valid. New garments are appended to pool.json and their hits merged into key.json,
+    both written atomically. judgments.json is never touched. The seed must not have been used by this pool.
+    """
+    out_dir = Path(out_dir)
+    pool = json.loads((out_dir / "pool.json").read_text())
+    key = json.loads((out_dir / "key.json").read_text())
+    seeds = key.get(META, {}).get("seeds", [0])  # a key written before seeds were recorded came from seed 0
+    if seed in seeds:
+        raise ValueError(f"seed {seed} was already used for this pool (seeds used: {seeds}); pass a different --seed")
+    sample = sample_garments(queries, n, seed, exclude={g["garment_id"] for g in pool["garments"]})
+    found = _search_hits(sample, embedders, indexes, rows, crop_loader, top)
+    key.setdefault(META, {"seeds": seeds, "pooled": {}})
+    _assemble(sample, found, embedders, rows, out_dir, seed, pool, key)
+    _write_json_atomic(out_dir / "key.json", key)
+    _write_json_atomic(out_dir / "pool.json", pool)
     return pool, key

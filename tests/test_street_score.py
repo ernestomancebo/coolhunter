@@ -16,6 +16,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
 import run
 import street_score
+import street_set
 
 ROWS = [
     {"id": 1, "our_class": "top", "article_type": "Tshirts"},
@@ -157,6 +158,59 @@ class JudgedTest(unittest.TestCase):
             self.score(key=key, judgments={**self.judgments, "9-top": {"c0009": 1}})
 
 
+class PooledEmbedderTest(unittest.TestCase):
+    """An embedder is scored only on the garments it was pooled for; a pool built with every model is unchanged."""
+
+    def setUp(self):
+        self.judgments = {"1-top": {"c0001": 1, "c0002": 0, "c0003": 1}, "2-pants": {"c0004": 1}}
+        self.key = {c: e for c, e in KEY.items() if c != "c0005"}
+        self.rankings = {"A": {"1-top": [3, 1, 99, 4], "2-pants": [10, 11]},
+                         "B": {"1-top": [1, 4, 3], "2-pants": [11, 10]}}
+
+    def score(self, pooled=None):
+        key = dict(self.key)
+        if pooled is not None:
+            key["_meta"] = {"seeds": [0], "pooled": pooled}
+        return street_score.score_judged(self.judgments, key, self.rankings, QUERIES)["test"]
+
+    def test_a_pool_built_with_all_models_scores_exactly_as_before(self):
+        before = self.score()
+        self.assertEqual(self.score({"1-top": ["A", "B"], "2-pants": ["A", "B"]}), before)
+        self.assertEqual(before["embedders"]["B"]["all"]["queries"], 2)
+        self.assertAlmostEqual(before["embedders"]["B"]["all"]["metrics"][1]["recall"], (0.5 + 0.0) / 2)  # numbers by hand
+
+    def test_an_embedder_is_scored_only_on_its_pooled_garments(self):
+        result = self.score({"1-top": ["A", "B"], "2-pants": ["A"]})
+        b = result["embedders"]["B"]["all"]
+        self.assertEqual((b["queries"], b["metrics"][1]["queries"]), (1, 1))
+        self.assertAlmostEqual(b["metrics"][1]["recall"], 0.5)  # only 1-top; its unpooled 2-pants top 11 is not counted
+        self.assertEqual(set(result["embedders"]["B"]["by_class"]), {"top"})
+        self.assertEqual(result["embedders"]["A"]["all"]["queries"], 2)
+        self.assertEqual(result["scored_on"], {"A": 2, "B": 1})
+        self.assertEqual(result["garments"], 2)
+
+    def test_garments_missing_from_the_record_count_for_every_embedder(self):
+        result = self.score({"2-pants": ["A"]})  # 1-top has no record (a pool built before the record existed)
+        self.assertEqual(result["embedders"]["B"]["all"]["queries"], 1)
+        self.assertEqual(result["embedders"]["A"]["all"]["queries"], 2)
+
+    def test_the_meta_entry_is_not_a_candidate(self):
+        key = {**self.key, "_meta": {"seeds": [0], "pooled": {}}}
+        self.assertEqual(street_score.pooled_garments(key), street_score.pooled_garments(self.key))
+
+    def test_report_shows_the_garments_each_embedder_was_scored_on(self):
+        level1 = street_score.score_fine_type(QUERIES, RANKINGS, ROWS)
+        level2 = street_score.score_judged(self.judgments, {**self.key, "_meta": {"seeds": [0], "pooled": {
+            "1-top": ["A", "B"], "2-pants": ["A"]}}}, self.rankings, QUERIES)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "street.md"
+            street_score.write_report(level1, level2, {}, path)
+            text = path.read_text()
+        self.assertIn("| B | all | 1 / 1 |", text.split("### Level 2: hand-judged (test)")[1])
+        self.assertIn("| A | all | 2 / 2 |", text.split("### Level 2: hand-judged (test)")[1])
+        self.assertIn("scored on: A 2, B 1", text)
+
+
 class RankQueriesTest(unittest.TestCase):
     def test_class_filtered_ranking_of_row_ids(self):
         with TemporaryDirectory() as tmp:
@@ -218,6 +272,66 @@ class StreetCommandsTest(unittest.TestCase):
     def test_street_build_rejects_a_missing_segmenter(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             run.main(["street-build", "--segmenter", "/no/such/weights.pt"])
+
+    def test_extend_flag_and_models_parse(self):
+        args = run.build_parser().parse_args(["street-build", "--extend", "--seed", "1", "--models", "dinov2"])
+        self.assertTrue(args.extend)
+        self.assertEqual((args.seed, args.models), (1, ["dinov2"]))
+        self.assertFalse(run.build_parser().parse_args(["street-build"]).extend)
+
+    def test_plain_street_build_refuses_to_overwrite_judgments(self):
+        with TemporaryDirectory() as tmp:
+            (Path(tmp) / "judgments.json").write_text("{}")
+            args = run.build_parser().parse_args(["street-build", "--out", tmp])
+            with self.assertRaisesRegex(SystemExit, "--extend.*move"):
+                run.run_street_build(args)
+            self.assertEqual((Path(tmp) / "judgments.json").read_text(), "{}")
+
+    def extend_args(self, street, root, *more):
+        return run.build_parser().parse_args(["street-build", "--extend", "--out", str(street), "--cache-dir", str(root / "cache"),
+                                              "--sample", "1", *more])
+
+    def extend_fixture(self, root):
+        (root / "catalog").mkdir()
+        rows = swatch_rows(root / "catalog", [(1, (200, 0, 0), "Tshirts", "top", "red"), (2, (0, 0, 200), "Shirts", "top", "blue")])
+        street = root / "street"
+        (street / "crops").mkdir(parents=True)
+        queries = [query("1-top", "top", "test", None), query("2-top", "top", "test", None)]
+        for q in queries:
+            Image.new("RGB", (20, 20), (190, 10, 0)).save(street / q["crop"])
+        (street / "queries.json").write_text(json.dumps(queries))
+        embedder = MeanColourEmbedder()
+        street_set.build_pool(queries[:1], {"meancolour": embedder}, {"meancolour": catalog_index(embedder, rows)}, rows,
+                              lambda q: Image.new("RGB", (20, 20), (190, 10, 0)), street)
+        (street / "judgments.json").write_text('{"1-top": {"c0001": 1}}')
+        return rows, street
+
+    def test_street_build_extend_adds_garments_and_keeps_the_judgments(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows, street = self.extend_fixture(root)
+            args = self.extend_args(street, root, "--seed", "1")
+            with mock.patch.object(run, "prepare", return_value=(rows, {}, {"meancolour": MeanColourEmbedder()})), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                run.run_street_build(args)
+            pool = json.loads((street / "pool.json").read_text())
+            self.assertEqual([g["garment_id"] for g in pool["garments"]], ["1-top", "2-top"])
+            self.assertEqual((street / "judgments.json").read_text(), '{"1-top": {"c0001": 1}}')
+            self.assertEqual(json.loads((street / "key.json").read_text())["_meta"]["seeds"], [0, 1])
+
+    def test_street_build_extend_with_a_used_seed_fails_clearly(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows, street = self.extend_fixture(root)
+            before = (street / "pool.json").read_text()
+            with mock.patch.object(run, "prepare", return_value=(rows, {}, {"meancolour": MeanColourEmbedder()})), \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "seed 0 was already used"):
+                run.run_street_build(self.extend_args(street, root))
+            self.assertEqual((street / "pool.json").read_text(), before)
+
+    def test_street_build_extend_needs_an_existing_pool(self):
+        with TemporaryDirectory() as tmp, self.assertRaisesRegex(SystemExit, "pool.json"):
+            run.run_street_build(self.extend_args(Path(tmp), Path(tmp), "--seed", "1"))
 
     def test_street_score_end_to_end_with_fakes(self):
         with TemporaryDirectory() as tmp:

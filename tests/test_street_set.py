@@ -1,11 +1,13 @@
 """The street test set: split, fine types, query building and the segmenter street check."""
 
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import MappingProxyType
+from unittest import mock
 
 import numpy as np
 from embedder_fakes import BoxSegmenter, MeanColourEmbedder, catalog_index, swatch_rows
@@ -230,6 +232,22 @@ class SampleGarmentsTest(unittest.TestCase):
         self.assertGreater(sum(q["our_class"] == "top" for q in sample), sum(q["our_class"] == "pants" for q in sample) - 1)
 
 
+    def test_exclude_skips_those_garments(self):
+        first = street_set.sample_garments(self.queries, n=15, seed=3)
+        skip = {q["garment_id"] for q in first}
+        again = street_set.sample_garments(self.queries, n=15, seed=4, exclude=skip)
+        self.assertEqual(len(again), 15)
+        self.assertFalse(skip & {q["garment_id"] for q in again})
+
+    def test_empty_exclude_changes_nothing(self):
+        self.assertEqual(street_set.sample_garments(self.queries, n=15, seed=3),
+                         street_set.sample_garments(self.queries, n=15, seed=3, exclude=frozenset()))
+
+    def test_exclude_can_exhaust_a_class(self):
+        sample = street_set.sample_garments(self.queries, n=1000, exclude={"200-belt", "300-bag", "301-bag"})
+        self.assertEqual({q["our_class"] for q in sample}, {"top", "pants"})
+
+
 class InvertedColourEmbedder:
     """A second fake model that looks at the distance from mid grey, so its top results differ from mean colour."""
 
@@ -240,7 +258,12 @@ class InvertedColourEmbedder:
         return (vectors / np.linalg.norm(vectors, axis=1, keepdims=True)).astype(np.float32)
 
 
-class BuildPoolTest(unittest.TestCase):
+def candidates_of(key):
+    """The candidate entries of key.json, without its _meta record."""
+    return {cid: entry for cid, entry in key.items() if cid != street_set.META}
+
+
+class PoolFixture:
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -262,6 +285,9 @@ class BuildPoolTest(unittest.TestCase):
 
         return street_set.build_pool(self.sample, self.embedders, self.indexes, self.rows, load, self.out, top=top, seed=seed)
 
+
+class BuildPoolTest(PoolFixture, unittest.TestCase):
+
     def test_union_of_each_models_top_results_class_filtered(self):
         pool, _ = self.build(top=3)
         by_id = {g["garment_id"]: g for g in pool["garments"]}
@@ -275,6 +301,7 @@ class BuildPoolTest(unittest.TestCase):
     def test_shared_catalog_row_gets_one_cid(self):
         pool, key = self.build()
         cids = [c["cid"] for g in pool["garments"] for c in g["candidates"]]
+        key = candidates_of(key)
         self.assertEqual(len(key), len(set(cids)))
         first, second = (g for g in pool["garments"] if g["our_class"] == "top")
         self.assertEqual({c["cid"] for c in first["candidates"]}, {c["cid"] for c in second["candidates"]})  # same crop
@@ -284,6 +311,7 @@ class BuildPoolTest(unittest.TestCase):
 
     def test_hits_record_each_models_rank(self):
         _, key = self.build(top=3)
+        key = candidates_of(key)
         ranks = [h for entry in key.values() for per_garment in entry["hits"].values() for h in per_garment.values()]
         self.assertTrue(ranks)
         self.assertTrue(all(1 <= r <= 3 for r in ranks))
@@ -306,12 +334,119 @@ class BuildPoolTest(unittest.TestCase):
         self.assertEqual(set(json.loads(text)["garments"][0]), {"garment_id", "our_class", "crop", "candidates"})
         self.assertTrue((self.out / "key.json").is_file())
 
+    def test_key_records_the_seed_and_the_embedders_pooled_per_garment(self):
+        _, key = self.build(seed=4)
+        self.assertEqual(key[street_set.META], {"seeds": [4], "pooled": {g["garment_id"]: ["inverted", "meancolour"] for g in self.sample}})
+
     def test_cid_numbering_does_not_follow_the_first_models_order(self):
         _, key = self.build(top=3)
+        key = candidates_of(key)
         by_cid = sorted(key)
         firsts = [cid for cid in by_cid if key[cid]["hits"].get("1-top", {}).get("meancolour") == 1]
         self.assertGreater(len(key), 3)
         self.assertNotEqual(by_cid[: len(firsts)], firsts)
+
+
+class ExtendPoolTest(PoolFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.sample = [query("1-top", "top"), query("3-pants", "pants")]
+        self.queries = self.sample + [query("2-top", "top"), query("4-pants", "pants"), query("5-top", "top", split="dev")]
+        self.crops.update({"4-pants": (70, 30, 150)})
+        self.judgments = self.out / "judgments.json"
+
+    def load(self, q):
+        return Image.new("RGB", (30, 30), self.crops[q["garment_id"]])
+
+    def extend(self, n=2, seed=1, embedders=None, top=3):
+        names = embedders or list(self.embedders)
+        return street_set.extend_pool(self.queries, n, {k: self.embedders[k] for k in names},
+                                      {k: self.indexes[k] for k in names}, self.rows, self.load, self.out, top=top, seed=seed)
+
+    def read(self, name):
+        return json.loads((self.out / name).read_text())
+
+    def test_existing_cids_images_and_garments_stay_and_new_ones_follow_the_maximum(self):
+        old_pool, old_key = self.build(top=3)
+        old_images = {c: (self.out / "candidates" / f"{c}.jpg").read_bytes() for c in old_key if c != street_set.META}
+        self.judgments.write_text('{"1-top": {"x": 1}}')
+        pool, key = self.extend()
+        self.assertEqual(self.read("pool.json"), pool)
+        self.assertEqual(pool["garments"][: len(old_pool["garments"])], old_pool["garments"])
+        self.assertEqual([g["garment_id"] for g in pool["garments"][2:]], ["2-top", "4-pants"])
+        for cid, entry in old_key.items():
+            if cid == street_set.META:
+                continue
+            self.assertEqual(key[cid]["row_id"], entry["row_id"])
+            self.assertEqual((self.out / "candidates" / f"{cid}.jpg").read_bytes(), old_images[cid])
+            for garment, hits in entry["hits"].items():
+                self.assertEqual(key[cid]["hits"][garment], hits)
+        top = max(c for c in old_key if c != street_set.META)
+        self.assertTrue(all(c > top for c in key if c != street_set.META and c not in old_key))
+        self.assertEqual(self.judgments.read_text(), '{"1-top": {"x": 1}}')
+
+    def test_a_row_already_pooled_reuses_its_cid(self):
+        _, old_key = self.build(top=3)
+        pool, key = self.extend()
+        old_cid = {e["row_id"]: c for c, e in old_key.items() if c != street_set.META}
+        rows_of = {c: e["row_id"] for c, e in key.items() if c != street_set.META}
+        self.assertEqual(len(rows_of), len(set(rows_of.values())))  # still one cid per row
+        new_top = next(g for g in pool["garments"] if g["garment_id"] == "2-top")  # same crop as 1-top: all rows reused
+        self.assertTrue(all(c["cid"] == old_cid[rows_of[c["cid"]]] for c in new_top["candidates"]))
+        self.assertTrue(any("2-top" in key[c["cid"]]["hits"] and "1-top" in key[c["cid"]]["hits"] for c in new_top["candidates"]))
+
+    def test_only_new_garments_test_split_and_no_repeats(self):
+        self.build()
+        pool, _ = self.extend(n=10)
+        ids = [g["garment_id"] for g in pool["garments"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertNotIn("5-top", ids)  # dev split
+        self.assertEqual(sorted(ids), ["1-top", "2-top", "3-pants", "4-pants"])
+
+    def test_pool_stays_free_of_model_names_and_key_records_seeds_and_pooled_models(self):
+        self.build(seed=0)
+        self.extend(seed=1, embedders=["inverted"])
+        text = (self.out / "pool.json").read_text()
+        for word in ("meancolour", "inverted", "rank", "score", "hits", "row_id", "seeds", "pooled"):
+            self.assertNotIn(word, text)
+        meta = self.read("key.json")[street_set.META]
+        self.assertEqual(meta["seeds"], [0, 1])
+        self.assertEqual(meta["pooled"], {"1-top": ["inverted", "meancolour"], "3-pants": ["inverted", "meancolour"],
+                                          "2-top": ["inverted"], "4-pants": ["inverted"]})
+        hits = [m for e in candidates_of(self.read("key.json")).values() for g in ("2-top", "4-pants") for m in e["hits"].get(g, {})]
+        self.assertEqual(set(hits), {"inverted"})
+
+    def test_reusing_a_seed_fails_clearly(self):
+        self.build(seed=0)
+        with self.assertRaisesRegex(ValueError, "seed 0 was already used"):
+            self.extend(seed=0)
+        self.extend(seed=1)
+        with self.assertRaisesRegex(ValueError, "seed 1 was already used"):
+            self.extend(seed=1)
+
+    def test_a_key_without_recorded_seeds_counts_as_seed_0(self):
+        self.build(seed=0)
+        key = self.read("key.json")
+        del key[street_set.META]
+        (self.out / "key.json").write_text(json.dumps(key))
+        with self.assertRaisesRegex(ValueError, "seed 0"):
+            self.extend(seed=0)
+        pool, _ = self.extend(seed=2)
+        self.assertEqual(len(pool["garments"]), 4)
+
+    def test_extend_is_deterministic(self):
+        self.build()
+        first, _ = self.extend(seed=5)
+        self.build()
+        again, _ = self.extend(seed=5)
+        self.assertEqual(first, again)
+
+    def test_files_are_replaced_atomically(self):
+        self.build()
+        with mock.patch.object(street_set.os, "replace", wraps=os.replace) as replace:
+            self.extend()
+        self.assertEqual({Path(c.args[1]).name for c in replace.call_args_list}, {"pool.json", "key.json"})
+        self.assertEqual(sorted(p.name for p in self.out.glob("*.tmp")), [])
 
 
 if __name__ == "__main__":

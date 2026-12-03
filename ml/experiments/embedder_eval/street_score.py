@@ -11,6 +11,7 @@ from pathlib import Path
 
 import retrieval_metrics
 from index import rows_by_class, search
+from street_set import META
 
 KS = (1, 5, 10)
 METRICS = ("recall", "hit", "map", "ndcg")
@@ -64,13 +65,18 @@ def pooled_garments(key):
     """{garment id: {cid, ...}}: the candidates each garment was pooled with, from key.json."""
     garments = {}
     for cid, entry in key.items():
+        if cid == META:
+            continue
         for garment in entry["hits"]:
             garments.setdefault(garment, set()).add(cid)
     return garments
 
 
 def score_judged(judgments, key, rankings_by_embedder, queries):
-    """Level 2: {split: {"embedders": {...}, "no_relevant": [garment ids], "garments": n}}.
+    """Level 2: {split: {"embedders": {...}, "no_relevant": [garment ids], "garments": n, "scored_on": {name: n}}}.
+
+    An embedder is scored only on the garments it was pooled for (key["_meta"]["pooled"]); its unpooled top results
+    would otherwise count as not relevant. A garment with no record counts for every embedder.
 
     Raises ValueError naming every pooled garment that still has an unjudged candidate. Garments with no candidate
     judged acceptable are listed and left out of the means.
@@ -83,18 +89,21 @@ def score_judged(judgments, key, rankings_by_embedder, queries):
     unknown = sorted(set(pooled) - set(known))
     if unknown:
         raise ValueError(f"pooled garments missing from queries.json: {', '.join(unknown)}")
-    cid_of = {entry["row_id"]: cid for cid, entry in key.items()}
+    cid_of = {entry["row_id"]: cid for cid, entry in key.items() if cid != META}
+    recorded = key.get(META, {}).get("pooled", {})
     out = {}
     for split in sorted({known[g]["split"] for g in pooled}):
         garments = sorted(g for g in pooled if known[g]["split"] == split)
         relevants = {g: {c for c in pooled[g] if judgments[g][c] == 1} for g in garments}
-        items = [(g, known[g]["our_class"]) for g in garments]
-        embedders = {}
+        embedders, scored_on = {}, {}
         for name, rankings in rankings_by_embedder.items():
+            own = [g for g in garments if name in recorded.get(g, [name])]
+            items = [(g, known[g]["our_class"]) for g in own]
             # a row nobody judged keeps its rank but can never be relevant
-            mapped = {g: [cid_of.get(r, f"row:{r}") for r in rankings[g]] for g in garments}
+            mapped = {g: [cid_of.get(r, f"row:{r}") for r in rankings[g]] for g in own}
             embedders[name] = _cells(items, mapped, relevants)
-        out[split] = {"embedders": embedders, "garments": len(garments),
+            scored_on[name] = len(own)
+        out[split] = {"embedders": embedders, "garments": len(garments), "scored_on": scored_on,
                       "no_relevant": [g for g in garments if not relevants[g]]}
     return out
 
@@ -121,7 +130,7 @@ def write_report(level1, level2, check, path):
     """Write results/street.md and the same numbers as .json. level2 may be None (not scored yet).
 
     A queries cell reads "used / total": the queries that have at least one relevant row, over all of the level's
-    queries for that row. Dev and test are separate sections; the two levels are separate tables.
+    queries for that row; in level 2 the total counts only the garments the embedder was pooled for. Dev and test are separate sections; the two levels are separate tables.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -138,6 +147,10 @@ def write_report(level1, level2, check, path):
         else:
             lines += [f"{level2[split]['garments']} judged garments; no relevant candidate (left out of the means): "
                       + (", ".join(level2[split]["no_relevant"]) or "none"), ""]
+            scored = level2[split].get("scored_on")
+            if scored:
+                lines += ["Each embedder is scored only on the garments it was pooled for; scored on: "
+                          + ", ".join(f"{name} {count}" for name, count in scored.items()), ""]
             lines += _table(_flat(level2[split]["embedders"]))
     lines += ["## Segmenter street check", ""]
     for split in sorted(check):

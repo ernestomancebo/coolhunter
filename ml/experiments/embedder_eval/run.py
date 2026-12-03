@@ -203,7 +203,9 @@ def build_parser():
     b.add_argument("--people", type=Path, default=None, help="people.jsonl (default: next to --photos-dir)")
     b.add_argument("--crop-style", choices=STYLES, default="masked")
     b.add_argument("--sample", type=int, default=40, help="test garments to pool for hand judgment")
-    b.add_argument("--seed", type=int, default=0)
+    b.add_argument("--seed", type=int, default=0, help="with --extend it must differ from every seed used before")
+    b.add_argument("--extend", action="store_true",
+                   help="add --sample new test garments to the existing pool in --out, keeping its cids and judgments")
     b.add_argument("--top", type=int, default=5, help="results per embedder pooled per garment")
     b.add_argument("--out", type=Path, default=Path(DEFAULT_STREET_DIR),
                    help="gitignored: holds copyrighted images (default: %(default)s)")
@@ -379,7 +381,37 @@ def run_score(args):
     print(f"wrote {args.out}")
 
 
+def run_street_extend(args):
+    import street_set
+    from index import build_index
+    from PIL import Image
+
+    missing = [name for name in ("pool.json", "key.json", "queries.json") if not (args.out / name).is_file()]
+    if missing:
+        raise SystemExit(f"--extend needs an existing build in {args.out}; missing {', '.join(missing)}: run `just street-build` first")
+    queries = json.loads((args.out / "queries.json").read_text())
+    before = len(json.loads((args.out / "pool.json").read_text())["garments"])
+    rows, _, embedders = prepare(args)
+    indexes = {name: build_index(embedder, rows, args.cache_dir, verbose=True) for name, embedder in embedders.items()}
+
+    def crop_loader(query):
+        with Image.open(args.out / query["crop"]) as handle:
+            return handle.convert("RGB")
+
+    try:
+        pool, _ = street_set.extend_pool(queries, args.sample, embedders, indexes, rows, crop_loader, args.out, args.top, args.seed)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    print(f"pool extended from {before} to {len(pool['garments'])} garments (pooled with {', '.join(embedders)}); judgments.json "
+          f"untouched; reload `just street-judge` (judge them without opening key.json)")
+
+
 def run_street_build(args):
+    if args.extend:
+        return run_street_extend(args)
+    if (args.out / "judgments.json").exists():
+        raise SystemExit(f"{args.out / 'judgments.json'} exists and a rebuild would renumber the candidates it refers to: "
+                         "use --extend to add garments to this pool, or move the file away first")
     import street_set
     from index import build_index
     from PIL import Image

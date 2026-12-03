@@ -74,6 +74,15 @@ machine). Design: `docs/superpowers/specs/2026-12-02-street-test-set-design.md`.
    garments are an error naming them. Unjudged catalog rows count as not relevant, so re-pool (`street-build`)
    before comparing a newly added embedder.
 
+To judge more garments without disturbing the pool, run `just street-build --extend --seed 1` (optionally
+`--sample 40`, `--models dinov2 fashionclip`). It reads the existing `queries.json`, samples new test garments that
+are not in `pool.json` with the new seed (a seed already used is refused; they are recorded in `key.json`), reuses the
+cid of every catalog row already pooled, numbers new cids after the maximum, appends to `pool.json` and merges into
+`key.json` (both replaced atomically, so a running judging server keeps working; reload the page). `judgments.json` is
+never touched, and a plain `street-build` refuses to run while it exists. `key.json` records which embedders were
+pooled for each garment (`_meta`); level 2 scores an embedder only on the garments it was pooled for, and the report
+shows the count per embedder.
+
 The split is computed, not stored: the 89 single-person snap ids ordered by `sha1(str(id))`, the first 25 are dev
 (use them for choices such as the crop style) and the other 64 are test (the numbers to report).
 
