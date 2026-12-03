@@ -11,6 +11,18 @@ from stores", phase 3 "Outfit understanding". Similarity search only; no generat
   89 `single` snaps. Thresholds below are fixed up front and evaluated once: no tuning on these photos.
 - A wrong person is worse than "unknown": the plan says uncertain associations are unknown, never forced.
 
+- **Amendment (owner, 2026-12-03): person boxes -> person instance masks (still no pose).** On the 11 multi-person
+  OCEANS snaps person boxes overlap and the segmenter sometimes returns ONE garment mask spanning two adjacent people
+  (e.g. one pants mask 52% / 51% inside two boxes); 22 of 127 garments have at least 25% of their mask inside two person
+  boxes, and box overlap cannot say which pixels belong to whom. Association now uses COCO person instance masks
+  (`yolo11n-seg.pt`, class 0): a pixel in exactly one person mask is that person's, a pixel in two or more is contested
+  (nobody's), a pixel in none is unowned. A garment mask that two or more people each own at least `SPLIT_SHARE = 0.25`
+  of (and at least `MIN_PIECE_AREA = 400` px of) is split into one garment per person; otherwise the best owner needs
+  `MIN_SHARE = 0.6` and a `MARGIN = 0.15` lead (both unchanged). Paired classes (`PAIRED`: footwear) of one person are
+  one item in the response. The thresholds stay fixed a priori and evaluated once: no tuning on these photos. Caveat:
+  `SPLIT_SHARE` and `MIN_PIECE_AREA` were set after viewing the 11 multi snaps, so the multi-person score may be
+  optimistic; the 89 single-person snaps are the independent check.
+
 ## Global constraints
 
 - Code under `ml/experiments/` (new package `ml/experiments/outfit_assembly/` for the new modules; the Matcher change stays

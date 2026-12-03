@@ -109,6 +109,22 @@ class ScoreTest(unittest.TestCase):
             self.assertIn(needle, text)
 
 
+class SplitPieceTest(unittest.TestCase):
+    def test_pieces_are_counted_and_documented_in_the_report_header(self):
+        predictions = {**PREDICTIONS, "1-5": {**pred(1), "split_from": "1-9"}, "1-4": {**pred(1), "split_from": "1-9"}}
+        result = outfit_score.score(DATA, predictions, ASSIGNMENTS)
+        self.assertEqual(result["split_pieces"], 2)
+        self.assertEqual(outfit_score.score(DATA, PREDICTIONS, ASSIGNMENTS)["split_pieces"], 0)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "outfit.md"
+            outfit_score.write_report(result, path)
+            self.assertIn("pieces of masks split between people (2 pieces", path.read_text())
+            single = outfit_score.score_single(DATA, predictions)
+            outfit_score.write_single_report(single, path)
+            self.assertEqual(single["split_pieces"], 2)
+            self.assertIn("individual garment", path.read_text())
+
+
 class SingleTest(unittest.TestCase):
     DATA: ClassVar = {"snaps": [
         {"snap": "3", "photo": "photos/3.jpg", "width": 10, "height": 100,

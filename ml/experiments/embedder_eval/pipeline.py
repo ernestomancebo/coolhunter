@@ -17,7 +17,7 @@ from queries import best_per_slot, crop, segmenter_queries
 _EXPERIMENTS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(_EXPERIMENTS / "outfit_assembly"), str(_EXPERIMENTS / "oceans_snaps")]
 import associate
-from people import detect
+from person_masks import DEFAULT_WEIGHTS, person_masks
 
 
 def mask_box(mask):
@@ -142,20 +142,22 @@ class Matcher:
 
 
 class OutfitMatcher:
-    """Groups the matched garments of a photo by person: person boxes, geometric association, no pose.
+    """Groups the matched garments of a photo by person: person instance masks, mask association, no pose.
 
-    Every segmenter instance is searched (not one per class). Garments that cannot be tied to one person with
-    confidence, and duplicates of a class already worn by the same person, go to `unassigned`.
+    Every segmenter instance is searched (not one per class). A garment mask spanning several people is split into
+    one piece per person and each piece is searched with its own crop. A person's instances of a paired class
+    (footwear) are one item. Garments that cannot be tied to one person with confidence, and duplicates of a class
+    already worn by the same person, go to `unassigned`.
     """
 
     def __init__(self, matcher, person_model, conf=0.3):
         self.matcher = matcher
-        self.person_model = person_model
+        self.person_model = person_model  # a COCO segmentation model (person = class 0), see person_masks
         self.conf = conf
 
     @classmethod
-    def from_paths(cls, segmenter_path, embedder_name, cache_dir, catalog_root, person_weights, device="mps",
-                   style="masked", conf=0.3):
+    def from_paths(cls, segmenter_path, embedder_name, cache_dir, catalog_root, person_weights=DEFAULT_WEIGHTS,
+                   device="mps", style="masked", conf=0.3):
         from ultralytics import YOLO
 
         matcher = Matcher.from_paths(segmenter_path, embedder_name, cache_dir, catalog_root, device, style)
@@ -164,17 +166,22 @@ class OutfitMatcher:
     def match(self, photo_path, k=5):
         """{"photo", "people": [{"person": {"index", "box", "score"}, "garments": [...]}], "unassigned": [...], "notes"}.
 
-        A garment is the Matcher's garment dict plus "association" ({"status", "person", "share", "reason"}) and
-        "region" (head, upper, lower, full, feet or accessory).
+        A garment is the Matcher's garment dict plus "id" ("<n>", or "<n>-p<person>" for a piece of a split mask),
+        "split_from" on a piece (the parent's id), "association" ({"status", "person", "share", "reason"}) and
+        "region" (head, upper, lower, full, feet or accessory). A paired-class garment assigned to a person also has
+        "instances" (how many were grouped) and "instance_boxes"; its items come from the most confident instance.
         """
         with Image.open(photo_path) as handle:
             image = handle.convert("RGB")
         queries = segmenter_queries(self.matcher.segmenter, [photo_path])
-        garments = self.matcher.retrieve(image, queries, k)
-        boxes, _ = detect(self.person_model, photo_path, self.conf)
-        people = [{"box": box["xyxy"], "conf": box["conf"]} for box in boxes]
-        inputs = [{"class": q["our_class"], "mask": q["mask"], "score": q["score"]} for q in queries]
-        results = associate.dedupe(inputs, associate.associate(inputs, people))
+        people = person_masks(self.person_model, photo_path, self.conf)
+        inputs = [{"id": str(n), "class": q["our_class"], "mask": q["mask"], "score": q["score"]}
+                  for n, q in enumerate(queries)]
+        entries = associate.dedupe(associate.associate(inputs, people))
+        groups = self.group_paired(entries)
+        shown = [group[0] for group in groups]
+        garments = self.matcher.retrieve(
+            image, [{"our_class": e["class"], "score": e["score"], "mask": e["mask"]} for e in shown], k)
         out = {
             "photo": str(Path(photo_path)),
             "people": [
@@ -184,9 +191,34 @@ class OutfitMatcher:
             "unassigned": [],
             "notes": [] if people else ["no person detected: every garment is unassigned"],
         }
-        for garment, result in zip(garments, results, strict=True):
-            garment["association"] = {key: result[key] for key in ("status", "person", "share", "reason")}
+        for garment, group in zip(garments, groups, strict=True):
+            entry = group[0]
+            garment["id"] = entry["id"]
+            if entry["split_from"] is not None:
+                garment["split_from"] = entry["split_from"]
+            garment["association"] = {key: entry[key] for key in ("status", "person", "share", "reason")}
             garment["region"] = associate.REGION_GROUP[garment["class"]]
-            target = out["people"][result["person"]]["garments"] if result["status"] == "assigned" else out["unassigned"]
+            if entry["status"] == "assigned" and entry["class"] in associate.PAIRED:
+                garment["instances"] = len(group)
+                garment["instance_boxes"] = [mask_box(e["mask"]) for e in group]
+            target = out["people"][entry["person"]]["garments"] if entry["status"] == "assigned" else out["unassigned"]
             target.append(garment)
         return out
+
+    @staticmethod
+    def group_paired(entries):
+        """Lists of entries, one per item shown: assigned instances of a paired class held by one person are grouped
+        (most confident first, the group sits where its first instance was); every other entry is a group of one."""
+        groups, slots = [], {}
+        for entry in entries:
+            if entry["status"] == "assigned" and entry["class"] in associate.PAIRED:
+                slot = (entry["person"], entry["class"])
+                if slot not in slots:
+                    slots[slot] = []
+                    groups.append(slots[slot])
+                slots[slot].append(entry)
+            else:
+                groups.append([entry])
+        for group in groups:
+            group.sort(key=lambda e: -e["score"])
+        return groups

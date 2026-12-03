@@ -196,9 +196,9 @@ def build_parser():
     m.add_argument("--device", default="mps")
     m.add_argument("--style", choices=STYLES, default="masked")
     m.add_argument("--outfit", action="store_true",
-                   help="group the garments by person (every segmenter instance, person boxes, geometric association)")
-    m.add_argument("--person-weights", default="yolo11n.pt",
-                   help="Ultralytics detection weights for the people, used with --outfit (default: %(default)s)")
+                   help="group the garments by person (every segmenter instance, person masks, mask association)")
+    m.add_argument("--person-weights", default="yolo11n-seg.pt",
+                   help="Ultralytics segmentation weights for the people (class 0), used with --outfit (default: %(default)s)")
     m.add_argument("--person-conf", type=float, default=0.3, help="person detection confidence with --outfit")
 
     c = commands.add_parser("score", help="score the filled judgments")
@@ -236,13 +236,16 @@ def build_parser():
                              "person of each garment (no retrieval)", epilog=f"default segmenter: {DEFAULT_SEGMENTER}")
     ob.add_argument("--segmenter", type=existing_file, default=Path(DEFAULT_SEGMENTER),
                     help="Ultralytics segmentation weights; must exist")
-    ob.add_argument("--person-weights", default="yolo11n.pt", help="Ultralytics detection weights (default: %(default)s)")
+    ob.add_argument("--person-weights", default="yolo11n-seg.pt",
+                    help="Ultralytics segmentation weights for the people (default: %(default)s)")
     ob.add_argument("--person-conf", type=float, default=0.3)
     ob.add_argument("--photos-dir", type=Path, default=Path("ml/datasets/oceans-snaps/images"))
     ob.add_argument("--people", type=Path, default=None, help="people.jsonl (default: next to --photos-dir)")
     ob.add_argument("--subset", choices=("multi", "single", "all"), default="multi")
     ob.add_argument("--out", type=Path, default=None, help="gitignored: holds the photos (default: "
                     f"{DEFAULT_OUTFIT_DIR}, with -single or -all appended for the other subsets)")
+    ob.add_argument("--force", action="store_true", help="build even when --out already holds assignments.json (the "
+                    "labels would not match the new garment ids)")
 
     os_ = commands.add_parser("outfit-score", help="score the person association against the hand labels, or --single")
     os_.add_argument("--single", action="store_true", help="the single-person check (no labels) over an outfit-build "
@@ -560,12 +563,14 @@ def run_street_score(args):
 
 
 def run_outfit_build(args):
+    outfit_build.refuse_if_labelled(args.out, args.force)  # before loading any model
     from ultralytics import YOLO
 
     subsets = {} if args.subset == "all" else people_subsets(args.people or Path(args.photos_dir).parent / "people.jsonl")
     photos = outfit_build.select_snaps(args.photos_dir, subsets, args.subset)
     args.out.mkdir(parents=True, exist_ok=True)
-    count = outfit_build.build(photos, YOLO(str(args.segmenter)), YOLO(str(args.person_weights)), args.out, args.person_conf)
+    count = outfit_build.build(photos, YOLO(str(args.segmenter)), YOLO(str(args.person_weights)), args.out, args.person_conf,
+                               force=args.force)
     print(f"{count} {args.subset} snaps -> {args.out} (label them with `just outfit-assign --dir {args.out}`)")
 
 

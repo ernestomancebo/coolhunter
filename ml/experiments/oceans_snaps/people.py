@@ -18,9 +18,14 @@ def classify(boxes, height):
     return {"people": len(boxes), "prominent": prominent, "subset": subset}
 
 
+def predict(model, path, conf=0.3, **options):
+    """The ultralytics result for the person class (COCO class 0) of one photo; options go to `model.predict`."""
+    return model.predict(str(path), classes=[0], conf=conf, verbose=False, **options)[0]
+
+
 def detect(model, path, conf=0.3):
     """Person boxes ({"conf", "xyxy"} in pixels) and the photo height, from an ultralytics detection model."""
-    result = model.predict(str(path), classes=[0], conf=conf, verbose=False)[0]
+    result = predict(model, path, conf)
     boxes = [
         {"conf": float(score), "xyxy": [float(v) for v in xyxy]}
         for xyxy, score in zip(result.boxes.xyxy.tolist(), result.boxes.conf.tolist())

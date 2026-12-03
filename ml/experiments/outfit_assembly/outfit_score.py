@@ -3,6 +3,10 @@
 Inputs are the files outfit-build wrote (data.json, predictions.json) and the owner's assignments.json
 ({garment_id: person index | "nobody" | "unsure"}). Scoring is before dedupe: a garment flagged duplicate counts as
 assigned to its person. "unsure" labels are left out of every denominator and counted separately.
+
+Garments are the detected instances plus the pieces of garment masks that were split between people (a piece is
+`<parent id>-p<person index>`, `split_from` in predictions.json); each piece counts as one individual garment and its
+parent does not appear. Paired classes (footwear) are never grouped here, each instance is its own garment.
 """
 
 import json
@@ -39,6 +43,11 @@ def _garments(data):
 def _predicted_person(prediction):
     """The person a garment is assigned to before dedupe (a duplicate keeps its person), else None."""
     return prediction["person"] if prediction["status"] in ("assigned", "duplicate") else None
+
+
+def _split_pieces(data, predictions):
+    """How many of the garments are pieces of a split garment mask."""
+    return sum(predictions[g["garment_id"]].get("split_from") is not None for _, g in _garments(data))
 
 
 def _validate(data, assignments):
@@ -97,7 +106,7 @@ def _duplicates(data, predictions, assignments):
 
 
 def score(data, predictions, assignments):
-    """{"classes": {class: counts}, "all": counts, "duplicates": {...}}; raises UnfinishedError if a garment is unlabelled."""
+    """{"classes": {class: counts}, "all": counts, "duplicates": {...}, "split_pieces": int}; raises UnfinishedError if a garment is unlabelled."""
     _validate(data, assignments)
     blank = {"n": 0, "unsure": 0, **dict.fromkeys(OUTCOMES, 0)}
     per_class = {}
@@ -120,7 +129,7 @@ def score(data, predictions, assignments):
         for key in blank:
             total[key] += counts[key]
     return {"classes": {c: _finish(per_class[c]) for c in _ordered(per_class)}, "all": _finish(total),
-            "duplicates": _duplicates(data, predictions, assignments)}
+            "duplicates": _duplicates(data, predictions, assignments), "split_pieces": _split_pieces(data, predictions)}
 
 
 def prominent_person(people):
@@ -149,7 +158,8 @@ def score_single(data, predictions):
     for counts in (*per_class.values(), total):
         for key in ("prominent", "other", "unknown"):
             counts[f"{key}_rate"] = _rate(counts[key], counts["n"])
-    return {"classes": {c: per_class[c] for c in _ordered(per_class)}, "all": total}
+    return {"classes": {c: per_class[c] for c in _ordered(per_class)}, "all": total,
+            "split_pieces": _split_pieces(data, predictions)}
 
 
 def _pct(value):
@@ -167,6 +177,12 @@ def _table(result, columns):
     return lines
 
 
+def _split_note(result):
+    return (f"Garments are detected instances and the pieces of masks split between people ({result['split_pieces']} "
+            "pieces in this report); each piece counts as one individual garment, its parent does not, and paired "
+            "classes are not grouped.")
+
+
 def write_report(result, path):
     """results/outfit.md plus the same dict as JSON beside it."""
     path = Path(path)
@@ -180,7 +196,8 @@ def write_report(result, path):
         ("unsure (not counted)", "unsure"),
     ]
     lines = ["# Outfit assembly: person association against hand labels", "",
-             "Before dedupe. Percentages are of the labelled garments (n); \"unsure\" labels are excluded from n.", ""]
+             "Before dedupe. Percentages are of the labelled garments (n); \"unsure\" labels are excluded from n.",
+             _split_note(result), ""]
     lines += _table(result, columns)
     overall = result["all"]
     wrong_text = f"Of the garments assigned to some person, {_pct(overall['assigned_wrong_rate'])} are wrong"
@@ -207,7 +224,8 @@ def write_single_report(result, path):
         ("unknown", "unknown"),
     ]
     lines = ["# Outfit assembly: single-person check", "",
-             "Snaps with one prominent person, no labels. Prominent = the person with the tallest box. Before dedupe.", ""]
+             "Snaps with one prominent person, no labels. Prominent = the person with the tallest box. Before dedupe.",
+             _split_note(result), ""]
     lines += _table(result, columns)
     path.write_text("\n".join(lines) + "\n")
     path.with_suffix(".json").write_text(json.dumps(result, indent=2))

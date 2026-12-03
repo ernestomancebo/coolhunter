@@ -15,6 +15,7 @@ from embedder_fakes import (
     FakePersonModel,
     MeanColourEmbedder,
     catalog_index,
+    rect_masks,
     swatch_rows,
 )
 from PIL import Image
@@ -30,6 +31,8 @@ CATALOG = [
     (3, GREEN, "Jeans", "pants", "green"),
     (4, BLUE, "Jeans", "pants", "blue"),
     (5, (200, 100, 0), "Skirts", "skirt", "orange"),
+    (6, RED, "Sandals", "footwear", "red"),
+    (7, BLUE, "Sandals", "footwear", "blue"),
 ]
 SHAPE = (200, 200)
 
@@ -49,12 +52,15 @@ class OutfitMatcherTest(unittest.TestCase):
         image[120:190, 20:80] = GREEN  # left person's pants
         image[120:190, 120:180] = BLUE  # right person's pants
         Image.fromarray(image).save(self.photo)
-        self.people = [(0, 0, 100, 200, 0.9), (100, 0, 200, 200, 0.8)]
+        self.people = [(0, 0, 100, 200, 0.9), (100, 0, 200, 200, 0.8)]  # boxes; their masks are the same rectangles
 
-    def outfit(self, detections, people=None, conf=0.3):
+    def outfit(self, detections, people=None, conf=0.3, masks=None):
         segmenter = BoxSegmenter(detections, SHAPE)
         matcher = pipeline.Matcher.single(segmenter, self.embedder, self.index, self.rows)
-        model = FakePersonModel(self.people if people is None else people, SHAPE)
+        people = self.people if people is None else people
+        if masks is None:
+            masks = rect_masks(SHAPE, [(int(y1), int(y2), int(x1), int(x2)) for x1, y1, x2, y2, _ in people])
+        model = FakePersonModel(people, SHAPE, masks)
         return pipeline.OutfitMatcher(matcher, model, conf), matcher, model
 
     def two_person_detections(self):
@@ -82,19 +88,66 @@ class OutfitMatcherTest(unittest.TestCase):
         self.assertEqual(left[0]["association"]["status"], "assigned")
         self.assertEqual(left[0]["association"]["person"], 0)
         self.assertEqual(set(left[0]["association"]), {"status", "person", "share", "reason"})
+        self.assertEqual([g["id"] for g in left], ["0", "2"])
+        self.assertNotIn("split_from", left[0])
+        self.assertNotIn("instances", left[0])
         self.assertEqual(model.calls[0][1]["conf"], 0.3)
+        self.assertTrue(model.calls[0][1]["retina_masks"])
 
     def test_ambiguous_garment_goes_to_unassigned(self):
-        # a skirt straddling both people (half in each box) is unknown, not forced onto one of them
-        detections = [(0, 0.9, (40, 100, 10, 90)), (3, 0.8, (130, 180, 60, 140))]
-        out = self.outfit(detections)[0].match(self.photo)
+        # the people's masks overlap in columns 90-110; a skirt wholly inside the overlap is owned by nobody
+        masks = rect_masks(SHAPE, [(0, 200, 0, 110), (0, 200, 90, 200)])
+        detections = [(0, 0.9, (40, 100, 10, 90)), (3, 0.8, (130, 180, 92, 108))]
+        out = self.outfit(detections, masks=masks)[0].match(self.photo)
         self.assertEqual([g["class"] for g in out["people"][0]["garments"]], ["top"])
         self.assertEqual(out["people"][1]["garments"], [])  # a person with no garment is still listed
         (skirt,) = out["unassigned"]
         self.assertEqual((skirt["class"], skirt["association"]["status"]), ("skirt", "unknown"))
         self.assertIsNone(skirt["association"]["person"])
+        self.assertEqual(skirt["association"]["reason"], "no person owns it")
         self.assertEqual(skirt["region"], "lower")
         self.assertIn("items", skirt)
+
+    def test_a_mask_spanning_two_people_becomes_two_garments_with_their_own_crops(self):
+        image = np.full((*SHAPE, 3), 128, dtype=np.uint8)
+        image[120:190, 60:100] = GREEN  # the part over the left person
+        image[120:190, 100:140] = BLUE  # the part over the right person
+        Image.fromarray(image).save(self.photo)
+        detections = [(1, 0.7, (120, 190, 60, 140))]
+        outfit, _, _ = self.outfit(detections)
+        before = self.embedder.calls
+        out = outfit.match(self.photo, k=1)
+        self.assertEqual(self.embedder.calls, before + 1)  # one batch holding both pieces
+        left, right = out["people"][0]["garments"], out["people"][1]["garments"]
+        self.assertEqual(out["unassigned"], [])
+        self.assertEqual(([g["id"] for g in left], [g["id"] for g in right]), (["0-p0"], ["0-p1"]))
+        self.assertEqual((left[0]["split_from"], right[0]["split_from"]), ("0", "0"))
+        self.assertEqual((left[0]["items"][0]["id"], right[0]["items"][0]["id"]), (3, 4))  # green and blue pants
+        self.assertEqual(left[0]["box"], [60, 120, 100, 190])
+        self.assertEqual(right[0]["box"], [100, 120, 140, 190])
+        self.assertEqual(left[0]["association"]["status"], "assigned")
+
+    def test_paired_footwear_of_one_person_is_one_item(self):
+        shoes = [(4, 0.6, (165, 199, 50, 85)), (4, 0.9, (165, 199, 10, 45)), (4, 0.8, (165, 199, 120, 155))]
+        out = self.outfit(shoes)[0].match(self.photo)
+        self.assertEqual(out["unassigned"], [])
+        (pair,) = out["people"][0]["garments"]
+        self.assertEqual((pair["class"], pair["instances"]), ("footwear", 2))
+        self.assertEqual(pair["instance_boxes"], [[10, 165, 45, 199], [50, 165, 85, 199]])  # most confident first
+        self.assertEqual(pair["box"], [10, 165, 45, 199])
+        self.assertAlmostEqual(pair["score"], 0.9, places=5)
+        self.assertEqual(pair["association"]["status"], "assigned")
+        (single,) = out["people"][1]["garments"]  # the other person's shoe is a separate item
+        self.assertEqual((single["class"], single["instances"]), ("footwear", 1))
+        self.assertEqual(len(single["instance_boxes"]), 1)
+
+    def test_paired_footwear_retrieves_from_the_most_confident_crop(self):
+        image = np.full((*SHAPE, 3), 128, dtype=np.uint8)
+        image[165:199, 10:45] = RED
+        image[165:199, 50:85] = BLUE
+        Image.fromarray(image).save(self.photo)
+        out = self.outfit([(4, 0.6, (165, 199, 50, 85)), (4, 0.9, (165, 199, 10, 45))])[0].match(self.photo, k=1)
+        self.assertEqual(out["people"][0]["garments"][0]["items"][0]["id"], 6)  # the red one, the 0.9 instance
 
     def test_duplicate_keeps_items_and_the_person_index(self):
         detections = [(0, 0.9, (40, 100, 10, 90)), (0, 0.5, (45, 95, 15, 85))]
@@ -109,6 +162,7 @@ class OutfitMatcherTest(unittest.TestCase):
         outfit, matcher, _ = self.outfit(detections)
         outfit_out = outfit.match(self.photo)
         self.assertEqual(sum(len(p["garments"]) for p in outfit_out["people"]), 4)
+        self.assertNotIn("instances", outfit_out["people"][0]["garments"][0])
         plain = matcher.match(self.photo)
         self.assertEqual(set(plain), {"photo", "garments"})
         self.assertEqual([g["class"] for g in plain["garments"]], ["top", "pants"])
@@ -153,7 +207,7 @@ class OutfitCommandTest(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue()), result)
         outfit.match.assert_called_once_with(photo, 3)
         plain.assert_not_called()
-        self.assertEqual(from_paths.call_args.args[4], "yolo11n.pt")
+        self.assertEqual(from_paths.call_args.args[4], "yolo11n-seg.pt")
 
     def test_flag_defaults_off(self):
         with TemporaryDirectory() as tmp:

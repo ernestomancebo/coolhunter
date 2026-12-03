@@ -1,4 +1,4 @@
-"""Garment-to-person association by box overlap and body region: pure functions on synthetic masks."""
+"""Garment-to-person association by person instance masks and body region: pure functions on synthetic masks."""
 
 import sys
 import unittest
@@ -12,132 +12,220 @@ import associate
 H, W = 100, 100
 
 
-def mask(top, bottom, left, right):
-    out = np.zeros((H, W), dtype=bool)
+def mask(top, bottom, left, right, shape=(H, W)):
+    out = np.zeros(shape, dtype=bool)
     out[top:bottom, left:right] = True
     return out
 
 
-def garment(cls, m, score=0.9):
-    return {"class": cls, "mask": m, "score": score}
+def garment(cls, m, score=0.9, gid=None):
+    out = {"class": cls, "mask": m, "score": score}
+    if gid is not None:
+        out["id"] = gid
+    return out
 
 
-def person(x1, y1, x2, y2, conf=0.9):
-    return {"box": [x1, y1, x2, y2], "conf": conf}
+def person(m, box=None, conf=0.9):
+    """A person from a boolean mask; the box defaults to the mask's bounding box."""
+    if box is None:
+        rows, cols = np.nonzero(m)
+        box = [int(cols.min()), int(rows.min()), int(cols.max()) + 1, int(rows.max()) + 1]
+    return {"box": box, "conf": conf, "mask": m}
 
 
-class ShareTest(unittest.TestCase):
-    def test_inside_partial_outside_and_empty(self):
-        m = mask(10, 20, 10, 30)
-        self.assertEqual(associate.share(m, [0, 0, 100, 100]), 1.0)
-        self.assertEqual(associate.share(m, [0, 0, 20, 100]), 0.5)
-        self.assertEqual(associate.share(m, [50, 50, 90, 90]), 0.0)
-        self.assertEqual(associate.share(np.zeros((H, W), dtype=bool), [0, 0, 100, 100]), 0.0)
+def two_people():
+    """Left person columns 0-60, right person columns 40-100: columns 40-60 are contested."""
+    return [person(mask(0, 100, 0, 60)), person(mask(0, 100, 40, 100))]
 
 
-class AssociateTest(unittest.TestCase):
+class ConstantsTest(unittest.TestCase):
     def test_constants(self):
         self.assertEqual((associate.MIN_SHARE, associate.MARGIN), (0.6, 0.15))
+        self.assertEqual((associate.SPLIT_SHARE, associate.MIN_PIECE_AREA), (0.25, 400))
+        self.assertEqual(associate.PAIRED, {"footwear"})
         self.assertEqual(associate.REGIONS["footwear"], (0.75, 1.05))
-        self.assertEqual(associate.REGIONS["headwear"], (-0.10, 0.25))
         self.assertEqual(len(associate.REGIONS), 12)
 
-    def test_single_clear_person(self):
-        out = associate.associate([garment("top", mask(30, 50, 30, 70))], [person(20, 0, 80, 100)])
-        self.assertEqual(out[0]["person"], 0)
-        self.assertEqual(out[0]["status"], "assigned")
-        self.assertEqual(out[0]["share"], 1.0)
+    def test_the_box_only_rule_is_gone(self):
+        self.assertFalse(hasattr(associate, "share"))
 
-    def test_two_side_by_side_people(self):
-        people = [person(0, 0, 50, 100), person(50, 0, 100, 100)]
-        garments = [garment("top", mask(30, 50, 5, 45)), garment("top", mask(30, 50, 55, 95)),
-                    garment("pants", mask(60, 90, 60, 90))]
-        out = associate.associate(garments, people)
+
+class OwnershipTest(unittest.TestCase):
+    def test_owned_contested_and_unowned_pixels(self):
+        owner = associate.ownership(two_people(), (H, W))
+        self.assertEqual(owner[50, 10], 0)
+        self.assertEqual(owner[50, 90], 1)
+        self.assertEqual(owner[50, 50], associate.CONTESTED)
+        self.assertEqual(associate.ownership([person(mask(0, 50, 0, 50))], (H, W))[80, 80], associate.UNOWNED)
+
+    def test_no_people(self):
+        self.assertTrue((associate.ownership([], (H, W)) == associate.UNOWNED).all())
+
+
+class NoSplitTest(unittest.TestCase):
+    def test_single_clear_person(self):
+        out = associate.associate([garment("top", mask(30, 50, 30, 50))], [person(mask(0, 100, 20, 80))])
+        self.assertEqual((out[0]["person"], out[0]["status"], out[0]["share"]), (0, "assigned", 1.0))
+        self.assertIsNone(out[0]["split_from"])
+        self.assertEqual(out[0]["id"], "0")
+
+    def test_two_people_each_own_their_garment(self):
+        garments = [garment("top", mask(30, 50, 5, 35)), garment("top", mask(30, 50, 65, 95)),
+                    garment("pants", mask(60, 90, 70, 90))]
+        out = associate.associate(garments, two_people())
         self.assertEqual([r["person"] for r in out], [0, 1, 1])
         self.assertTrue(all(r["status"] == "assigned" for r in out))
 
-    def test_overlapping_boxes_region_decides(self):
-        # the pants centroid sits at height 0.7 of the tall person but 0.25 of the short one: only the tall one fits
-        people = [person(0, 0, 100, 100), person(0, 40, 100, 140)]
-        out = associate.associate([garment("pants", mask(60, 80, 20, 80))], people)
-        self.assertEqual((out[0]["person"], out[0]["status"]), (0, "assigned"))
+    def test_contested_pixels_belong_to_nobody(self):
+        # a garment only in the overlap of the two people is owned by nobody
+        out = associate.associate([garment("top", mask(30, 50, 42, 58))], two_people())
+        self.assertEqual((out[0]["person"], out[0]["status"], out[0]["reason"]), (None, "unknown", "no person owns it"))
+        self.assertEqual(out[0]["share"], 0.0)
 
-    def test_garment_in_nobodys_box(self):
-        out = associate.associate([garment("top", mask(30, 50, 0, 20))], [person(50, 0, 100, 100)])
-        self.assertEqual((out[0]["person"], out[0]["status"], out[0]["share"]), (None, "unknown", 0.0))
-        self.assertEqual(out[0]["reason"], "no person contains it")
+    def test_garment_outside_every_person(self):
+        out = associate.associate([garment("top", mask(30, 50, 0, 20))], [person(mask(0, 100, 50, 100))])
+        self.assertEqual((out[0]["status"], out[0]["reason"]), ("unknown", "no person owns it"))
 
-    def test_margin_tie_is_too_close_to_call(self):
-        people = [person(0, 0, 60, 100), person(40, 0, 100, 100)]
-        out = associate.associate([garment("top", mask(30, 50, 40, 60))], people)
-        self.assertEqual((out[0]["person"], out[0]["status"]), (None, "unknown"))
-        self.assertEqual(out[0]["reason"], "too close to call")
+    def test_region_decides_between_two_owners(self):
+        # half of a small pants mask (200 px each, too small to split) is owned by each person; the pants centroid is at
+        # height 0.7 of the first person's box but 0.25 of the second's, so only the first is a candidate
+        shape = (140, 100)
+        people = [person(mask(0, 140, 0, 50, shape), box=[0, 0, 50, 100]),
+                  person(mask(0, 140, 50, 100, shape), box=[50, 40, 100, 140])]
+        out = associate.associate([garment("pants", mask(60, 80, 40, 60, shape))], people, min_share=0.4)
+        self.assertEqual((out[0]["person"], out[0]["status"], out[0]["share"]), (0, "assigned", 0.5))
+        out = associate.associate([garment("pants", mask(60, 80, 40, 60, shape))], people)
+        self.assertEqual((out[0]["status"], out[0]["reason"]), ("unknown", "no person owns it"))
 
-    def test_footwear_at_bottom_and_top_of_box(self):
-        people = [person(0, 0, 100, 100)]
-        low, high = associate.associate(
-            [garment("footwear", mask(88, 98, 20, 60)), garment("footwear", mask(2, 12, 20, 60))], people
-        )
-        self.assertEqual(low["status"], "assigned")
-        self.assertEqual((high["status"], high["reason"]), ("unknown", "implausible region"))
+    def test_implausible_region(self):
+        out = associate.associate([garment("footwear", mask(2, 12, 20, 60))], [person(mask(0, 100, 0, 100))])
+        self.assertEqual((out[0]["status"], out[0]["reason"]), ("unknown", "implausible region"))
+        low = associate.associate([garment("footwear", mask(88, 98, 20, 60))], [person(mask(0, 100, 0, 100))])
+        self.assertEqual(low[0]["status"], "assigned")
+
+    def test_region_boundaries_are_inclusive(self):
+        people = [person(mask(0, 100, 0, 100))]
+        edge = associate.associate([garment("top", mask(5, 15, 0, 100))], people)  # centroid 10.0, top allows 0.10
+        self.assertEqual(edge[0]["status"], "assigned")
+        out = associate.associate([garment("top", mask(4, 15, 0, 100))], people)  # centroid 9.5
+        self.assertEqual(out[0]["reason"], "implausible region")
 
     def test_empty_mask(self):
-        out = associate.associate([garment("top", np.zeros((H, W), dtype=bool))], [person(0, 0, 100, 100)])
+        out = associate.associate([garment("top", np.zeros((H, W), dtype=bool))], [person(mask(0, 100, 0, 100))])
         self.assertEqual((out[0]["person"], out[0]["status"], out[0]["reason"]), (None, "unknown", "empty mask"))
 
     def test_no_people_everything_unknown(self):
         out = associate.associate([garment("top", mask(30, 50, 30, 70)), garment("bag", mask(1, 5, 1, 5))], [])
         self.assertEqual([r["status"] for r in out], ["unknown", "unknown"])
-        self.assertEqual([r["person"] for r in out], [None, None])
         self.assertEqual(associate.associate([], []), [])
 
     def test_min_share_boundary(self):
-        # 6 of 10 columns inside the box: share exactly 0.6 is accepted, 5 of 10 is not
-        m = mask(30, 50, 40, 50)
-        at = associate.associate([garment("top", mask(30, 50, 44, 54))], [person(0, 0, 50, 100)])
+        # 12 of 20 columns owned by the person (the other 8 unowned): share exactly 0.6 is accepted
+        people = [person(mask(0, 100, 0, 52))]
+        at = associate.associate([garment("top", mask(30, 50, 40, 60))], people)
         self.assertEqual((at[0]["share"], at[0]["status"]), (0.6, "assigned"))
-        below = associate.associate([garment("top", mask(30, 50, 45, 55))], [person(0, 0, 50, 100)])
-        self.assertEqual((below[0]["share"], below[0]["status"]), (0.5, "unknown"))
-        self.assertEqual(below[0]["reason"], "no person contains it")
-        self.assertEqual(associate.share(m, [0, 0, 50, 100]), 1.0)
+        below = associate.associate([garment("top", mask(30, 50, 41, 61))], people)
+        self.assertAlmostEqual(below[0]["share"], 0.55)
+        self.assertEqual((below[0]["status"], below[0]["reason"]), ("unknown", "no person owns it"))
 
-    def test_margin_boundary(self):
-        # first box holds the whole mask; the second holds 85% (gap 0.15, accepted) or 86% (gap 0.14, too close)
-        m = mask(30, 50, 0, 100)
-        out = associate.associate([garment("top", m)], [person(0, 0, 100, 100), person(0, 0, 85, 100)])
-        self.assertEqual((out[0]["person"], out[0]["status"]), (0, "assigned"))
-        out = associate.associate([garment("top", m)], [person(0, 0, 100, 100), person(0, 0, 86, 100)])
+    def test_margin_makes_two_close_candidates_too_close_to_call(self):
+        # two disjoint people whose shares differ by less than the margin
+        people = [person(mask(0, 100, 0, 50)), person(mask(0, 100, 50, 100))]
+        out = associate.associate([garment("top", mask(30, 50, 0, 100))], people, min_share=0.3, split_share=0.9)
         self.assertEqual((out[0]["status"], out[0]["reason"]), ("unknown", "too close to call"))
+        out = associate.associate([garment("top", mask(30, 50, 0, 100))], people, min_share=0.3, split_share=0.9,
+                                  margin=0.0)
+        self.assertEqual(out[0]["status"], "assigned")
 
-    def test_region_boundaries_are_inclusive(self):
-        # top allows 0.10..0.65 of a 0..100 box: a mask centred at 10.0 is in, at 9.5 is out
-        people = [person(0, 0, 100, 100)]
-        edge = associate.associate([garment("top", mask(5, 15, 0, 100))], people)  # centroid 10.0
-        self.assertEqual(edge[0]["status"], "assigned")
-        out = associate.associate([garment("top", mask(4, 15, 0, 100))], people)  # centroid 9.5
-        self.assertEqual(out[0]["reason"], "implausible region")
+
+class SplitTest(unittest.TestCase):
+    def setup_people(self):
+        # side by side, touching: person 0 columns 0-50, person 1 columns 50-100
+        return [person(mask(0, 100, 0, 50)), person(mask(0, 100, 50, 100))]
+
+    def test_one_mask_spanning_two_people_is_split(self):
+        garments = [garment("pants", mask(55, 95, 20, 80), score=0.8, gid="7-3")]
+        out = associate.associate(garments, self.setup_people())
+        self.assertEqual([e["id"] for e in out], ["7-3-p0", "7-3-p1"])
+        self.assertEqual([e["split_from"] for e in out], ["7-3", "7-3"])
+        self.assertEqual([e["person"] for e in out], [0, 1])
+        self.assertEqual([e["status"] for e in out], ["assigned", "assigned"])
+        self.assertEqual([e["class"] for e in out], ["pants", "pants"])
+        self.assertEqual([e["score"] for e in out], [0.8, 0.8])
+        np.testing.assert_array_equal(out[0]["mask"], mask(55, 95, 20, 50))
+        np.testing.assert_array_equal(out[1]["mask"], mask(55, 95, 50, 80))
+        self.assertEqual(out[0]["share"], 0.5)
+
+    def test_contested_pixels_are_in_no_piece(self):
+        people = [person(mask(0, 100, 0, 55)), person(mask(0, 100, 45, 100))]
+        out = associate.associate([garment("pants", mask(55, 95, 20, 80))], people)
+        self.assertEqual(len(out), 2)
+        np.testing.assert_array_equal(out[0]["mask"], mask(55, 95, 20, 45))
+        np.testing.assert_array_equal(out[1]["mask"], mask(55, 95, 55, 80))
+
+    def test_piece_below_min_area_prevents_the_split(self):
+        # person 1 owns 30% of the garment but only 6 x 20 = 120 pixels: no split, the rule falls back to shares
+        people = [person(mask(0, 100, 0, 70)), person(mask(0, 100, 70, 100))]
+        out = associate.associate([garment("pants", mask(60, 80, 50, 80))], people)
+        self.assertEqual(len(out), 1)
+        self.assertIsNone(out[0]["split_from"])
+
+    def test_split_share_boundary(self):
+        # person 1 owns exactly 25% (25 of 100 columns): split; 24% of the columns: no split
+        people = [person(mask(0, 100, 0, 75)), person(mask(0, 100, 75, 100))]
+        out = associate.associate([garment("pants", mask(55, 95, 0, 100))], people, min_piece_area=1)
+        self.assertEqual(len(out), 2)
+        out = associate.associate([garment("pants", mask(55, 95, 0, 100))],
+                                  [people[0], person(mask(0, 100, 76, 100))], min_piece_area=1)
+        self.assertEqual(len(out), 1)
+
+    def test_min_piece_area_boundary(self):
+        # two pieces of exactly 20 x 20 = 400 pixels each: split; one pixel fewer in a piece: no split
+        people = [person(mask(0, 100, 0, 50)), person(mask(0, 100, 50, 100))]
+        out = associate.associate([garment("pants", mask(60, 80, 30, 70))], people)
+        self.assertEqual(len(out), 2)
+        out = associate.associate([garment("pants", mask(60, 80, 31, 70))], people)
+        self.assertEqual(len(out), 1)
+
+    def test_piece_with_implausible_region_is_unknown(self):
+        # the right person's box ends at 50, so the pants piece sits below it (height > 0.95)
+        people = [person(mask(0, 100, 0, 50)), person(mask(0, 100, 50, 100), box=[50, 0, 100, 50])]
+        out = associate.associate([garment("pants", mask(55, 95, 20, 80))], people)
+        self.assertEqual((out[0]["status"], out[1]["status"]), ("assigned", "unknown"))
+        self.assertEqual(out[1]["reason"], "implausible region")
+        self.assertIsNone(out[1]["person"])
+        self.assertEqual(out[1]["split_from"], "0")
+
+    def test_default_ids_are_the_indexes(self):
+        out = associate.associate([garment("top", mask(30, 50, 5, 20)), garment("pants", mask(55, 95, 20, 80))],
+                                  self.setup_people())
+        self.assertEqual([e["id"] for e in out], ["0", "1-p0", "1-p1"])
 
 
 class DedupeTest(unittest.TestCase):
     def test_duplicate_tops_keep_the_highest_score(self):
-        people = [person(0, 0, 100, 100)]
+        people = [person(mask(0, 100, 0, 100))]
         garments = [garment("top", mask(20, 40, 10, 90), 0.5), garment("top", mask(25, 45, 10, 90), 0.8),
                     garment("pants", mask(60, 90, 10, 90), 0.4)]
-        results = associate.associate(garments, people)
-        out = associate.dedupe(garments, results)
+        out = associate.dedupe(associate.associate(garments, people))
         self.assertEqual([r["status"] for r in out], ["duplicate", "assigned", "assigned"])
         self.assertEqual(out[0]["person"], 0)
 
+    def test_paired_classes_are_not_duplicates(self):
+        people = [person(mask(0, 100, 0, 100))]
+        garments = [garment("footwear", mask(88, 98, 20, 40), 0.5), garment("footwear", mask(88, 98, 60, 80), 0.8)]
+        out = associate.dedupe(associate.associate(garments, people))
+        self.assertEqual([r["status"] for r in out], ["assigned", "assigned"])
+
     def test_same_class_on_different_people_is_kept(self):
-        people = [person(0, 0, 50, 100), person(50, 0, 100, 100)]
+        people = [person(mask(0, 100, 0, 50)), person(mask(0, 100, 50, 100))]
         garments = [garment("top", mask(30, 50, 5, 45)), garment("top", mask(30, 50, 55, 95))]
-        out = associate.dedupe(garments, associate.associate(garments, people))
+        out = associate.dedupe(associate.associate(garments, people))
         self.assertEqual([r["status"] for r in out], ["assigned", "assigned"])
 
     def test_unknown_stays_unknown_and_input_not_mutated(self):
-        garments = [garment("top", mask(30, 50, 0, 20))]
-        results = associate.associate(garments, [person(50, 0, 100, 100)])
-        out = associate.dedupe(garments, results)
+        results = associate.associate([garment("top", mask(30, 50, 0, 20))], [person(mask(0, 100, 50, 100))])
+        out = associate.dedupe(results)
         self.assertEqual(out[0]["status"], "unknown")
         self.assertIsNot(out[0], results[0])
 

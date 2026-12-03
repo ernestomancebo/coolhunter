@@ -22,6 +22,8 @@
   #photo { max-height: 88vh; max-width: 55vw; display: block; }
   #stage .box { position: absolute; border: 3px solid; }
   #stage .box span { position: absolute; top: 0; left: 0; color: #fff; font: bold 16px system-ui, sans-serif; padding: 1px 6px; line-height: 1.2; }
+  #stage .pmask { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0.25; pointer-events: none;
+    -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
   #overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
   #panel { min-width: 260px; }
   #head { font-weight: 600; margin-bottom: 8px; }
@@ -40,6 +42,7 @@
   <div id="overall"></div>
   <div id="opts">
     <label><input type="checkbox" id="unfinished"> unfinished only</label>
+    <label><input type="checkbox" id="pmasks"> show person masks</label>
     <button id="sort" title="Show garments assigned to a person first, then nobody, then can't tell, then unlabelled. Applied on page load and when you press the button, never while you label.">sort by selection: off</button>
   </div>
   <div id="list"></div>
@@ -135,11 +138,20 @@ function renderSide() {
 function renderPhoto() {
   const snap = current();
   const stage = document.getElementById("stage");
-  stage.querySelectorAll(".box").forEach((n) => n.remove());
+  stage.querySelectorAll(".box, .pmask").forEach((n) => n.remove());
   const photo = document.getElementById("photo");
   const overlay = document.getElementById("overlay");
   if (!snap) { photo.removeAttribute("src"); overlay.removeAttribute("src"); return; }
   photo.src = "/" + snap.photo;
+  if (document.getElementById("pmasks").checked) {
+    for (const person of snap.people) {
+      if (!person.mask) continue;
+      const pm = el("div", "pmask");
+      pm.style.background = colour(person.index);
+      pm.style.webkitMaskImage = pm.style.maskImage = "url(/" + person.mask + ")";
+      stage.insertBefore(pm, document.getElementById("overlay"));
+    }
+  }
   for (const person of snap.people) {
     const [x1, y1, x2, y2] = person.box;
     const box = el("div", "box");
@@ -213,6 +225,7 @@ document.getElementById("sort").onclick = () => {
   applyOrder();
   render();
 };
+document.getElementById("pmasks").onchange = renderPhoto;
 document.getElementById("unfinished").onchange = () => { snapIndex = 0; garmentIndex = 0; render(); };
 document.addEventListener("keydown", (event) => {
   const snap = current();

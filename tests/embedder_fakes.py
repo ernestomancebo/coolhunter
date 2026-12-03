@@ -94,7 +94,7 @@ class FakeModel:
 class BoxSegmenter:
     """Segmenter that returns the same box masks for any photo; `calls` counts predict calls."""
 
-    names = MappingProxyType({0: "top", 1: "pants", 2: "dress", 3: "skirt"})
+    names = MappingProxyType({0: "top", 1: "pants", 2: "dress", 3: "skirt", 4: "footwear"})
 
     def __init__(self, detections, shape):
         self.detections = detections  # (class id, score, (top, bottom, left, right))
@@ -112,15 +112,34 @@ class BoxSegmenter:
 
 
 class FakePersonModel:
-    """Detection model returning fixed person boxes (x1, y1, x2, y2, conf) for a photo of `shape`, recording its calls."""
+    """Person model returning fixed person boxes (x1, y1, x2, y2, conf) for a photo of `shape`, recording its calls.
 
-    def __init__(self, boxes, shape):
+    With `masks` (one bool HxW array per box) it behaves like a segmentation model, with torch mask tensors; without,
+    like a detection model (no masks).
+    """
+
+    def __init__(self, boxes, shape, masks=None):
         self.boxes = boxes
         self.shape = shape
+        self.masks = masks
         self.calls = []
 
     def predict(self, source, **kwargs):
         self.calls.append((source, kwargs))
         xyxy = np.array([b[:4] for b in self.boxes], dtype=float).reshape(-1, 4)
         conf = np.array([b[4] for b in self.boxes], dtype=float)
-        return [SimpleNamespace(boxes=SimpleNamespace(xyxy=xyxy, conf=conf), orig_shape=self.shape)]
+        masks = None
+        if self.masks is not None:
+            data = torch.tensor(np.array(self.masks, dtype=np.float32).reshape(-1, *self.shape))
+            masks = SimpleNamespace(data=data)
+        return [SimpleNamespace(boxes=SimpleNamespace(xyxy=xyxy, conf=conf), masks=masks, orig_shape=self.shape)]
+
+
+def rect_masks(shape, rects):
+    """Bool masks of (top, bottom, left, right) rectangles."""
+    out = []
+    for top, bottom, left, right in rects:
+        mask = np.zeros(shape, dtype=bool)
+        mask[top:bottom, left:right] = True
+        out.append(mask)
+    return out

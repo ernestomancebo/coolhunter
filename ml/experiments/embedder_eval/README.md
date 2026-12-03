@@ -57,14 +57,18 @@ same content-named cache as the evaluation, so nothing is re-embedded once they 
 ## Outfit output
 
 ```
-just embedder-match --photo path/to/photo.jpg --outfit [--person-weights yolo11n.pt] [--person-conf 0.3]
+just embedder-match --photo path/to/photo.jpg --outfit [--person-weights yolo11n-seg.pt] [--person-conf 0.3]
 ```
 
 Same chain, but every segmenter instance is searched (not one per class) and the garments are grouped by person.
-People come from a YOLO person detector (boxes only, no pose); a garment goes to a person when most of its mask lies
-in that person's box and its centroid is at a plausible body height for its class (`outfit_assembly/associate.py`:
-`MIN_SHARE` 0.6, `MARGIN` 0.15, `REGIONS`). Uncertain garments are left unassigned, never forced. The plain `match`
-output is unchanged.
+People come from a COCO segmentation model (class 0, `retina_masks`, so each person has an instance mask at the photo's
+resolution; no pose). A pixel inside exactly one person mask belongs to that person; a pixel inside two or more is
+contested (nobody's); a pixel in none is unowned. A garment goes to the person owning at least `MIN_SHARE` 0.6 of its
+pixels, beating the next candidate by `MARGIN` 0.15, when its centroid is at a plausible body height for its class
+(`outfit_assembly/associate.py`: `REGIONS`, measured down the person's box). When two or more people each own at least
+`SPLIT_SHARE` 0.25 of one garment mask (and at least `MIN_PIECE_AREA` 400 pixels of it), the mask spans several people
+and is split: one garment per person, with the mask restricted to what that person owns, each checked against
+`REGIONS`. Uncertain garments are left unassigned, never forced. The plain `match` output is unchanged.
 
 ```
 {"photo": str,
@@ -73,29 +77,44 @@ output is unchanged.
  "unassigned": [garment, ...],                      # unknown or duplicate garments
  "notes": [str]}                                    # e.g. no person detected
 garment = the plain match garment {"class", "score", "box", "items", ["note"]} plus
+  "id": str,                                        # "<n>", or "<n>-p<person index>" for a piece of a split mask
+  ["split_from": str,]                              # the parent garment's id, on a piece only
   "association": {"status": "assigned" | "unknown" | "duplicate", "person": int | null, "share": float, "reason": str},
-  "region": "head" | "upper" | "lower" | "full" | "feet" | "accessory"
+  "region": "head" | "upper" | "lower" | "full" | "feet" | "accessory",
+  ["instances": int, "instance_boxes": [[x1, y1, x2, y2], ...]]   # assigned paired-class garments only
 ```
 
-A duplicate (a second garment of a class the same person already has, lower score) keeps its items and its
-`association.person`. With no person detected every garment is unassigned and `notes` says so.
+Changed from the box-only version: `association.share` is the share of the garment's pixels the person owns (a piece's
+share of its parent), split pieces are separate garments (retrieval runs per piece, on the piece's mask), and a
+person's several instances of a paired class (`PAIRED`: footwear) are grouped into one garment with `instances` and
+`instance_boxes` (most confident first; `box`, `score` and the items come from the most confident instance), so they no
+longer appear as duplicates. Other classes keep the duplicate behaviour: a second garment of a class the same person
+already has (lower score) goes to `unassigned` with its items and `association.person`. With no person detected every
+garment is unassigned and `notes` says so.
 
 ## Labelling who wears what
 
 Checks the person association on the multi-person OCEANS snaps (no retrieval, no catalog needed):
 
 ```
-just outfit-build [--subset multi|single|all]   # -> ml/datasets/embedder-eval-outfit (gitignored): photos, masks, data.json, predictions.json
+just outfit-build [--subset multi|single|all] [--force]   # -> ml/datasets/embedder-eval-outfit (gitignored): photos, masks, data.json, predictions.json
 just outfit-assign                              # http://127.0.0.1:8766/ : click who wears each garment
 just outfit-score                               # -> ml/experiments/outfit_assembly/results/outfit.md (+ .json)
 ```
+
+Every detected garment instance and every piece of a split garment mask is labelled individually (paired instances are
+not grouped here); `data.json` also lists each person's mask (`people[i].mask`, shown by the page's "show person masks"
+checkbox) and never holds a prediction. `outfit-build` refuses to run when `assignments.json` already exists in the
+output folder (the garment ids change with the association, so old labels would not match): move it away, or pass
+`--force`.
 
 In the page, pick a garment (its mask is highlighted) and click a numbered person, `nobody` (no detected person wears
 it) or `can't tell`; keys: number, `n`, `t`, `u` to clear, arrows between garments, `[` and `]` between snaps. Labels are
 saved to `assignments.json` after every click. The page never sees `predictions.json`, so the labelling is blind.
 `outfit-score` refuses unfinished snaps (naming the garments), leaves "can't tell" out of the rates and reports, per
 class and before dedupe, correct, wrong person (the critical rate), missed, correct abstain and assigned-to-nobody, plus
-how the dedupe's kept garments compare to your labels. The free check on single-person snaps needs no labels:
+how the dedupe's kept garments compare to your labels. Split pieces count as individual garments (the report header says
+how many there are). The free check on single-person snaps needs no labels:
 `just outfit-build --subset single` then `just outfit-score --single` (`outfit-single.md`; the folder defaults to
 `embedder-eval-outfit-single`).
 

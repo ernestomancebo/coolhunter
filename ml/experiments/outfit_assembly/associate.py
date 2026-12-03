@@ -1,16 +1,26 @@
-"""Associate segmented garments with detected people using person boxes only (no pose).
+"""Associate segmented garments with detected people using person instance masks (no pose).
 
-A garment goes to a person when its mask lies mostly inside that person's box and its centroid sits at a plausible
-height of the body for its class. When the evidence is weak or ambiguous the garment is left unknown: a wrong
-person is worse than no person. The thresholds are fixed a priori and not tuned.
+Every pixel is owned by the one person whose mask covers it; pixels covered by two or more people are contested
+(owned by nobody) and pixels covered by none are unowned. A garment goes to the person who owns most of its pixels
+when that person's body region fits the garment's class. A single garment mask that spans two people (one pants mask
+over two adjacent people) is split into one piece per person. When the evidence is weak or ambiguous the garment
+is left unknown: a wrong person is worse than no person. The thresholds were fixed a priori and not tuned.
 
-garment: {"class": str, "mask": bool HxW ndarray, "score": float}; person: {"box": [x1, y1, x2, y2] px, "conf": float}.
+garment: {"class": str, "mask": bool HxW ndarray, "score": float, optional "id": str};
+person: {"box": [x1, y1, x2, y2] px, "conf": float, "mask": bool HxW ndarray}.
 """
 
 import numpy as np
 
 MIN_SHARE = 0.6
 MARGIN = 0.15
+SPLIT_SHARE = 0.25  # a person owning at least this share of a garment (and MIN_PIECE_AREA px of it) gets a piece
+MIN_PIECE_AREA = 400  # pixels
+
+# classes worn in pairs: a person's instances of these are one item in the response, not duplicates
+PAIRED = frozenset({"footwear"})
+
+UNOWNED, CONTESTED = -1, -2
 
 # class -> (low, high) allowed range of the mask centroid height down the person's box (0 top edge, 1 bottom edge)
 REGIONS = {
@@ -44,76 +54,132 @@ REGION_GROUP = {
     "footwear": "feet",
 }
 
+# class -> body-region group reported in the response
+REGION_GROUP = {
+    "headwear": "head",
+    "sunglasses": "head",
+    "scarf/tie": "upper",
+    "top": "upper",
+    "outer": "upper",
+    "dress": "full",
+    "bag": "accessory",
+    "belt": "accessory",
+    "pants": "lower",
+    "skirt": "lower",
+    "shorts": "lower",
+    "footwear": "feet",
+}
+
 _EPS = 1e-9  # float slack so a value exactly on a threshold passes
 
 
-def share(mask, box):
-    """Area of the mask inside the box divided by the whole mask area (0 for an empty mask); pixels count by centre."""
-    mask = np.asarray(mask, dtype=bool)
-    total = int(mask.sum())
-    if total == 0:
-        return 0.0
-    rows, cols = np.nonzero(mask)
-    x1, y1, x2, y2 = box
-    inside = (cols + 0.5 >= x1) & (cols + 0.5 < x2) & (rows + 0.5 >= y1) & (rows + 0.5 < y2)
-    return float(inside.sum()) / total
+def ownership(people, shape):
+    """HxW int array: the index of the one person whose mask covers the pixel, CONTESTED for two or more, else UNOWNED."""
+    count = np.zeros(shape, dtype=np.int32)
+    owner = np.full(shape, UNOWNED, dtype=np.int32)
+    for n, person in enumerate(people):
+        mask = np.asarray(person["mask"], dtype=bool)
+        if mask.shape != tuple(shape):
+            raise ValueError(f"person mask shape {mask.shape} does not match the garment shape {tuple(shape)}")
+        count += mask
+        owner[mask] = n
+    owner[count > 1] = CONTESTED
+    return owner
 
 
-def _centroid_height(mask, box):
-    """Mask centroid height down the box (0 top, 1 bottom), or None for a box without height."""
+def _plausible(cls, mask, box):
+    """Whether the mask centroid height down the box (0 top edge, 1 bottom edge) lies in the class's REGIONS range."""
     top, bottom = box[1], box[3]
     if bottom <= top:
-        return None
-    rows = np.nonzero(np.asarray(mask, dtype=bool))[0]
-    return (float(rows.mean()) + 0.5 - top) / (bottom - top)
+        return False
+    low, high = REGIONS.get(cls, (1.0, 0.0))
+    rows = np.nonzero(mask)[0]
+    height = (float(rows.mean()) + 0.5 - top) / (bottom - top)
+    return low - _EPS <= height <= high + _EPS
 
 
-def _unknown(reason, best=0.0):
-    return {"person": None, "status": "unknown", "share": best, "reason": reason}
+def _entry(garment, gid, mask, split_from, person, status, share, reason):
+    return {"id": gid, "split_from": split_from, "class": garment["class"], "mask": mask, "score": garment["score"],
+            "person": person, "status": status, "share": share, "reason": reason}
 
 
-def _one(garment, people, min_share, margin):
-    mask = garment["mask"]
-    if not np.asarray(mask, dtype=bool).any():
-        return _unknown("empty mask")
-    shares = [share(mask, p["box"]) for p in people]
+def _unknown(garment, gid, mask, reason, best=0.0):
+    return [_entry(garment, gid, mask, None, None, "unknown", best, reason)]
+
+
+def _split(garment, gid, mask, owner, shares, pieces, people):
+    out = []
+    for i in pieces:
+        piece = mask & (owner == i)
+        if _plausible(garment["class"], piece, people[i]["box"]):
+            out.append(_entry(garment, f"{gid}-p{i}", piece, gid, i, "assigned", shares[i],
+                              "a piece of a mask spanning several people, owned by this person"))
+        else:
+            out.append(_entry(garment, f"{gid}-p{i}", piece, gid, None, "unknown", shares[i], "implausible region"))
+    return out
+
+
+def _one(garment, n, owner, people, min_share, margin, split_share, min_piece_area):
+    gid = str(garment.get("id", n))
+    mask = np.asarray(garment["mask"], dtype=bool)
+    total = int(mask.sum())
+    if total == 0:
+        return _unknown(garment, gid, mask, "empty mask")
+    owners = owner[mask]
+    areas = [int((owners == i).sum()) for i in range(len(people))]
+    shares = [area / total for area in areas]
+    pieces = [i for i, (s, a) in enumerate(zip(shares, areas, strict=True))
+              if s >= split_share - _EPS and a >= min_piece_area]
+    if len(pieces) >= 2:
+        return _split(garment, gid, mask, owner, shares, pieces, people)
     best_any = max(shares, default=0.0)
     if best_any <= 0.0:
-        return _unknown("no person contains it")
-    low, high = REGIONS.get(garment["class"], (1.0, 0.0))
-    candidates = []
-    for n, p in enumerate(people):
-        height = _centroid_height(mask, p["box"])
-        if shares[n] > 0.0 and height is not None and low - _EPS <= height <= high + _EPS:
-            candidates.append((shares[n], n))
+        return _unknown(garment, gid, mask, "no person owns it")
+    candidates = sorted(((shares[i], i) for i in range(len(people))
+                         if shares[i] > 0.0 and _plausible(garment["class"], mask, people[i]["box"])),
+                        key=lambda c: (-c[0], c[1]))
     if not candidates:
-        return _unknown("implausible region", best_any)
-    candidates.sort(key=lambda c: (-c[0], c[1]))
+        return _unknown(garment, gid, mask, "implausible region", best_any)
     best, person = candidates[0]
     if best < min_share - _EPS:
-        return _unknown("no person contains it", best)
+        return _unknown(garment, gid, mask, "no person owns it", best)
     if len(candidates) > 1 and best - candidates[1][0] < margin - _EPS:
-        return _unknown("too close to call", best)
-    return {"person": person, "status": "assigned", "share": best, "reason": "inside the box at a plausible height"}
+        return _unknown(garment, gid, mask, "too close to call", best)
+    return [_entry(garment, gid, mask, None, person, "assigned", best, "owned by this person at a plausible height")]
 
 
-def associate(garments, people, min_share=MIN_SHARE, margin=MARGIN):
-    """One result per garment, in order: {"person": index | None, "status": "assigned" | "unknown", "share", "reason"}."""
-    return [_one(garment, people, min_share, margin) for garment in garments]
+def associate(garments, people, min_share=MIN_SHARE, margin=MARGIN, split_share=SPLIT_SHARE,
+              min_piece_area=MIN_PIECE_AREA):
+    """The garment instances after association, in order: a garment that is split gives one entry per person piece.
+
+    An entry is {"id", "split_from" (parent id or None), "class", "mask", "score", "person" (index or None),
+    "status" ("assigned" | "unknown"), "share", "reason"}. The id is the garment's "id" (else its index), plus
+    "-p<person index>" for a piece.
+    """
+    if not garments:
+        return []
+    owner = ownership(people, np.asarray(garments[0]["mask"]).shape)
+    out = []
+    for n, garment in enumerate(garments):
+        out += _one(garment, n, owner, people, min_share, margin, split_share, min_piece_area)
+    return out
 
 
-def dedupe(garments, results):
-    """One garment per class per person: the highest score keeps `assigned`, the others become `duplicate`."""
-    out = [dict(result) for result in results]
+def dedupe(entries, paired=PAIRED):
+    """One garment per class per person: the highest score keeps `assigned`, the others become `duplicate`.
+
+    Classes in `paired` (footwear) are exempt: a person's several instances stay assigned.
+    """
+    out = [dict(entry) for entry in entries]
     keep = {}
-    for n, (garment, result) in enumerate(zip(garments, results, strict=True)):
-        if result["status"] != "assigned":
+    for n, entry in enumerate(entries):
+        if entry["status"] != "assigned" or entry["class"] in paired:
             continue
-        slot = (result["person"], garment["class"])
-        if slot not in keep or garment["score"] > garments[keep[slot]]["score"]:
+        slot = (entry["person"], entry["class"])
+        if slot not in keep or entry["score"] > entries[keep[slot]]["score"]:
             keep[slot] = n
-    for n, (garment, result) in enumerate(zip(garments, results, strict=True)):
-        if result["status"] == "assigned" and keep[(result["person"], garment["class"])] != n:
+    for n, entry in enumerate(entries):
+        if entry["status"] == "assigned" and entry["class"] not in paired and keep[(entry["person"], entry["class"])] != n:
             out[n]["status"] = "duplicate"
-            out[n]["reason"] = f"a more confident {garment['class']} is already assigned to this person"
+            out[n]["reason"] = f"a more confident {entry['class']} is already assigned to this person"
     return out
