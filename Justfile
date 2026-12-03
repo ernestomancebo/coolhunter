@@ -73,3 +73,7 @@ embedder-eval-score *args:
 # Embedder evaluation: match the garments of one street photo to catalog items (JSON)
 embedder-match *args:
     uv run --locked python ml/experiments/embedder_eval/run.py match "$@"
+
+# Street test set: serve the local page for hand-judging pooled candidates (127.0.0.1 only)
+street-judge *args:
+    uv run --locked python ml/experiments/embedder_eval/judge.py "$@"
