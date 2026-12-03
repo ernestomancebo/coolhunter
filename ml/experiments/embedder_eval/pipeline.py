@@ -4,6 +4,7 @@ One garment per class per photo (the most confident one). Each garment is search
 its own class only, like production. A garment that cannot be searched is still returned, with no items and a note.
 """
 
+import sys
 from pathlib import Path
 
 import fusion
@@ -12,6 +13,11 @@ from catalog import cached_catalog
 from index import rows_by_class, search
 from PIL import Image
 from queries import best_per_slot, crop, segmenter_queries
+
+_EXPERIMENTS = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(_EXPERIMENTS / "outfit_assembly"), str(_EXPERIMENTS / "oceans_snaps")]
+import associate
+from people import detect
 
 
 def mask_box(mask):
@@ -109,6 +115,10 @@ class Matcher:
         with Image.open(photo_path) as handle:
             image = handle.convert("RGB")
         queries = best_per_slot(segmenter_queries(self.segmenter, [photo_path]))
+        return {"photo": str(Path(photo_path)), "garments": self.retrieve(image, queries, k)}
+
+    def retrieve(self, image, queries, k):
+        """One garment dict per query, in order, with its catalog items (see `match`)."""
         garments, pieces = [], []
         for query in queries:
             garment = {"class": query["our_class"], "score": query["score"], "box": mask_box(query["mask"]), "items": []}
@@ -128,4 +138,55 @@ class Matcher:
                      "article_type": self.rows[j]["article_type"], "colour": self.rows[j]["colour"], **extra}
                     for j, score, extra in self.retriever.rank(vector, self.by_class[garment["class"]], k)
                 ]
-        return {"photo": str(Path(photo_path)), "garments": garments}
+        return garments
+
+
+class OutfitMatcher:
+    """Groups the matched garments of a photo by person: person boxes, geometric association, no pose.
+
+    Every segmenter instance is searched (not one per class). Garments that cannot be tied to one person with
+    confidence, and duplicates of a class already worn by the same person, go to `unassigned`.
+    """
+
+    def __init__(self, matcher, person_model, conf=0.3):
+        self.matcher = matcher
+        self.person_model = person_model
+        self.conf = conf
+
+    @classmethod
+    def from_paths(cls, segmenter_path, embedder_name, cache_dir, catalog_root, person_weights, device="mps",
+                   style="masked", conf=0.3):
+        from ultralytics import YOLO
+
+        matcher = Matcher.from_paths(segmenter_path, embedder_name, cache_dir, catalog_root, device, style)
+        return cls(matcher, YOLO(str(person_weights)), conf)
+
+    def match(self, photo_path, k=5):
+        """{"photo", "people": [{"person": {"index", "box", "score"}, "garments": [...]}], "unassigned": [...], "notes"}.
+
+        A garment is the Matcher's garment dict plus "association" ({"status", "person", "share", "reason"}) and
+        "region" (head, upper, lower, full, feet or accessory).
+        """
+        with Image.open(photo_path) as handle:
+            image = handle.convert("RGB")
+        queries = segmenter_queries(self.matcher.segmenter, [photo_path])
+        garments = self.matcher.retrieve(image, queries, k)
+        boxes, _ = detect(self.person_model, photo_path, self.conf)
+        people = [{"box": box["xyxy"], "conf": box["conf"]} for box in boxes]
+        inputs = [{"class": q["our_class"], "mask": q["mask"], "score": q["score"]} for q in queries]
+        results = associate.dedupe(inputs, associate.associate(inputs, people))
+        out = {
+            "photo": str(Path(photo_path)),
+            "people": [
+                {"person": {"index": n, "box": [float(v) for v in p["box"]], "score": p["conf"]}, "garments": []}
+                for n, p in enumerate(people)
+            ],
+            "unassigned": [],
+            "notes": [] if people else ["no person detected: every garment is unassigned"],
+        }
+        for garment, result in zip(garments, results, strict=True):
+            garment["association"] = {key: result[key] for key in ("status", "person", "share", "reason")}
+            garment["region"] = associate.REGION_GROUP[garment["class"]]
+            target = out["people"][result["person"]]["garments"] if result["status"] == "assigned" else out["unassigned"]
+            target.append(garment)
+        return out

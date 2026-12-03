@@ -54,6 +54,32 @@ when outside it). A single model gives cosine scores and no `ranks`. Crops are `
 same content-named cache as the evaluation, so nothing is re-embedded once they exist. Why rrf is the default:
 `results/street-rrf.md` (80 hand-judged garments).
 
+## Outfit output
+
+```
+just embedder-match --photo path/to/photo.jpg --outfit [--person-weights yolo11n.pt] [--person-conf 0.3]
+```
+
+Same chain, but every segmenter instance is searched (not one per class) and the garments are grouped by person.
+People come from a YOLO person detector (boxes only, no pose); a garment goes to a person when most of its mask lies
+in that person's box and its centroid is at a plausible body height for its class (`outfit_assembly/associate.py`:
+`MIN_SHARE` 0.6, `MARGIN` 0.15, `REGIONS`). Uncertain garments are left unassigned, never forced. The plain `match`
+output is unchanged.
+
+```
+{"photo": str,
+ "people": [{"person": {"index": int, "box": [x1, y1, x2, y2], "score": float},
+             "garments": [garment, ...]}],          # people with no garment are listed too
+ "unassigned": [garment, ...],                      # unknown or duplicate garments
+ "notes": [str]}                                    # e.g. no person detected
+garment = the plain match garment {"class", "score", "box", "items", ["note"]} plus
+  "association": {"status": "assigned" | "unknown" | "duplicate", "person": int | null, "share": float, "reason": str},
+  "region": "head" | "upper" | "lower" | "full" | "feet" | "accessory"
+```
+
+A duplicate (a second garment of a class the same person already has, lower score) keeps its items and its
+`association.person`. With no person detected every garment is unassigned and `notes` says so.
+
 ## Judging
 
 1. Open only the `sheet_*.jpg` files in the sheets folder. Do NOT open `key.json` until scoring: it says which

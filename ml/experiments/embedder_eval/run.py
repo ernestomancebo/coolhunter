@@ -21,7 +21,7 @@ import torch  # noqa: F401, I001
 import index as _index  # noqa: F401
 import fusion
 from catalog import cached_catalog
-from pipeline import Matcher
+from pipeline import Matcher, OutfitMatcher
 from queries import best_per_slot, crop
 
 HERE = Path(__file__).resolve().parent
@@ -190,6 +190,11 @@ def build_parser():
     m.add_argument("--cache-dir", type=Path, default=Path(DEFAULT_CACHE_DIR))
     m.add_argument("--device", default="mps")
     m.add_argument("--style", choices=STYLES, default="masked")
+    m.add_argument("--outfit", action="store_true",
+                   help="group the garments by person (every segmenter instance, person boxes, geometric association)")
+    m.add_argument("--person-weights", default="yolo11n.pt",
+                   help="Ultralytics detection weights for the people, used with --outfit (default: %(default)s)")
+    m.add_argument("--person-conf", type=float, default=0.3, help="person detection confidence with --outfit")
 
     c = commands.add_parser("score", help="score the filled judgments")
     c.add_argument("--judgments", type=Path, required=True)
@@ -361,6 +366,11 @@ def run_sheets(args):
 
 
 def run_match(args):
+    if args.outfit:
+        outfit = OutfitMatcher.from_paths(args.segmenter, args.model, args.cache_dir, args.catalog_root,
+                                          args.person_weights, args.device, args.style, args.person_conf)
+        print(json.dumps(outfit.match(args.photo, args.k), indent=2))
+        return
     matcher = Matcher.from_paths(args.segmenter, args.model, args.cache_dir, args.catalog_root, args.device, args.style)
     print(json.dumps(matcher.match(args.photo, args.k), indent=2))
 
