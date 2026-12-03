@@ -203,8 +203,8 @@ def write_report(result, path):
     wrong_text = f"Of the garments assigned to some person, {_pct(overall['assigned_wrong_rate'])} are wrong"
     lines += ["", wrong_text + " (wrong person, or the truth is nobody).", ""]
     dup = result["duplicates"]
-    intro = (f"{dup['flagged']} garments flagged duplicate in {dup['groups']} groups (class and person already held by a "
-             "more confident garment). Kept garment against the owner's labels:")
+    intro = (f"{dup['flagged']} garments flagged duplicate in {dup['groups']} groups (same class and person, masks that "
+             "overlap: near-identical, or nested in a larger one). Kept garment against the owner's labels:")
     lines += ["## Duplicates", "", intro, "",
               f"- kept is the one the owner assigned to that person: {dup['kept_is_owners']}",
               f"- owner assigned several to that person (the dedupe dropped a real second garment): {dup['owner_kept_several']}",

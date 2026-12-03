@@ -146,8 +146,9 @@ class OutfitMatcher:
 
     Every segmenter instance is searched (not one per class). A garment mask spanning several people is split into
     one piece per person and each piece is searched with its own crop. A person's instances of a paired class
-    (footwear) are one item. Garments that cannot be tied to one person with confidence, and duplicates of a class
-    already worn by the same person, go to `unassigned`.
+    (footwear) are one item. Garments that cannot be tied to one person with confidence, and duplicates of a garment
+    the same person already has (same class, overlapping masks, see `associate.dedupe`), go to `unassigned`. Distinct
+    same-class items of one person (masks that hardly overlap) are separate garments of that person.
     """
 
     def __init__(self, matcher, person_model, conf=0.3):

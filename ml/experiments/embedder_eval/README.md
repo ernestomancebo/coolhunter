@@ -88,8 +88,13 @@ Changed from the box-only version: `association.share` is the share of the garme
 share of its parent), split pieces are separate garments (retrieval runs per piece, on the piece's mask), and a
 person's several instances of a paired class (`PAIRED`: footwear) are grouped into one garment with `instances` and
 `instance_boxes` (most confident first; `box`, `score` and the items come from the most confident instance), so they no
-longer appear as duplicates. Other classes keep the duplicate behaviour: a second garment of a class the same person
-already has (lower score) goes to `unassigned` with its items and `association.person`. With no person detected every
+longer appear as duplicates. Other classes are deduplicated per person and class (`associate.dedupe`, `DUP_IOU` 0.5, `NEST_SHARE` 0.5): of two
+instances whose masks have IoU >= 0.5 (the same garment detected twice) the more confident stays; of two with
+intersection / smaller area >= 0.5 (one mostly inside the other) the larger stays, whatever its score; the loser goes to
+`unassigned` as `duplicate` with its items, `association.person` and a reason naming the winner. Two instances that
+hardly overlap are distinct: both stay assigned and are returned as separate garments of that person (each with its own
+retrieval), so a person may hold several garments of one class. This relaxes the earlier "one garment per class per
+person" rule. With no person detected every
 garment is unassigned and `notes` says so.
 
 ## Labelling who wears what

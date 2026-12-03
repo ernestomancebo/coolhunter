@@ -238,6 +238,104 @@ class DedupeTest(unittest.TestCase):
         self.assertIsNot(out[0], results[0])
 
 
+def entry(gid, cls, m, score, person_=0, status="assigned"):
+    return {"id": gid, "split_from": None, "class": cls, "mask": m, "score": score, "person": person_,
+            "status": status, "share": 1.0, "reason": "owned"}
+
+
+def statuses(out):
+    return {e["id"]: e["status"] for e in out}
+
+
+class DedupeRulesTest(unittest.TestCase):
+    def test_constants(self):
+        self.assertEqual((associate.DUP_IOU, associate.NEST_SHARE), (0.5, 0.5))
+
+    def test_near_identical_pair_keeps_the_higher_score(self):
+        out = associate.dedupe([entry("a", "top", mask(20, 60, 10, 90), 0.6), entry("b", "top", mask(21, 60, 10, 90), 0.9)])
+        self.assertEqual(statuses(out), {"a": "duplicate", "b": "assigned"})
+        self.assertIn("b", out[0]["reason"])
+        self.assertIn("duplicate", out[0]["reason"])
+
+    def test_nested_pair_keeps_the_larger_even_when_lower_scoring(self):
+        sliver, coat = mask(20, 40, 10, 30), mask(10, 70, 10, 50)  # inside the coat, IoU 400/2400
+        out = associate.dedupe([entry("sliver", "outer", sliver, 0.9), entry("coat", "outer", coat, 0.6)])
+        self.assertEqual(statuses(out), {"sliver": "duplicate", "coat": "assigned"})
+        self.assertIn("nested", out[0]["reason"])
+        self.assertIn("coat", out[0]["reason"])
+
+    def test_nested_pair_where_the_higher_scoring_is_larger_drops_the_small_one(self):
+        out = associate.dedupe([entry("coat", "outer", mask(10, 70, 10, 50), 0.9),
+                                entry("sliver", "outer", mask(20, 40, 10, 30), 0.6)])
+        self.assertEqual(statuses(out), {"coat": "assigned", "sliver": "duplicate"})
+        self.assertIn("nested", out[1]["reason"])
+
+    def test_disjoint_pair_keeps_both(self):
+        out = associate.dedupe([entry("a", "outer", mask(10, 70, 10, 50), 0.9), entry("b", "outer", mask(80, 90, 60, 70), 0.5)])
+        self.assertEqual(statuses(out), {"a": "assigned", "b": "assigned"})
+        self.assertEqual(out[1]["reason"], "owned")
+
+    def test_three_instances_mix_the_rules(self):
+        big = mask(0, 40, 0, 40)  # 1600
+        out = associate.dedupe([
+            entry("big", "top", big, 0.9),
+            entry("twin", "top", mask(0, 40, 0, 39), 0.8),  # IoU high with big: duplicate
+            entry("far", "top", mask(60, 80, 60, 80), 0.7),  # disjoint: distinct
+        ])
+        self.assertEqual(statuses(out), {"big": "assigned", "twin": "duplicate", "far": "assigned"})
+        # a lower-scoring larger one replaces the kept small one but a distinct one survives
+        out = associate.dedupe([
+            entry("small", "top", mask(10, 20, 10, 20), 0.9),
+            entry("far", "top", mask(60, 80, 60, 80), 0.8),
+            entry("large", "top", mask(0, 40, 0, 40), 0.5),
+        ])
+        self.assertEqual(statuses(out), {"small": "duplicate", "far": "assigned", "large": "assigned"})
+
+    def test_candidate_replaces_every_kept_instance_nested_in_it(self):
+        out = associate.dedupe([entry("s1", "top", mask(0, 10, 0, 10), 0.9), entry("s2", "top", mask(20, 30, 20, 30), 0.8),
+                                entry("large", "top", mask(0, 40, 0, 40), 0.5)])
+        self.assertEqual(statuses(out), {"s1": "duplicate", "s2": "duplicate", "large": "assigned"})
+
+    def test_iou_exactly_at_the_threshold_is_a_duplicate(self):
+        a, b = mask(0, 10, 0, 10), mask(0, 10, 0, 5)  # IoU 50/100
+        out = associate.dedupe([entry("a", "top", a, 0.5), entry("b", "top", b, 0.9)])
+        self.assertEqual(statuses(out), {"a": "duplicate", "b": "assigned"})
+        self.assertIn("duplicate of", out[0]["reason"])
+        # just below: nested, the larger one (a) stays
+        out = associate.dedupe([entry("a", "top", a, 0.5), entry("b", "top", mask(0, 10, 0, 4), 0.9)])
+        self.assertEqual(statuses(out), {"a": "assigned", "b": "duplicate"})
+        self.assertIn("nested", out[1]["reason"])
+
+    def test_nest_share_exactly_at_the_threshold_is_nested(self):
+        a, b = mask(0, 10, 0, 10), mask(0, 10, 5, 20)  # 50 shared of 100 (smaller); IoU 50/150
+        out = associate.dedupe([entry("a", "top", a, 0.9), entry("b", "top", b, 0.5)])
+        self.assertEqual(statuses(out), {"a": "duplicate", "b": "assigned"})  # b is larger
+        self.assertIn("nested", out[0]["reason"])
+        out = associate.dedupe([entry("a", "top", a, 0.9), entry("b", "top", mask(0, 10, 6, 21), 0.5)])  # 40 shared
+        self.assertEqual(statuses(out), {"a": "assigned", "b": "assigned"})
+
+    def test_other_person_or_class_never_interacts(self):
+        m = mask(0, 40, 0, 40)
+        out = associate.dedupe([entry("a", "top", m, 0.9), entry("b", "top", m, 0.8, person_=1),
+                                entry("c", "outer", m, 0.7)])
+        self.assertEqual(statuses(out), {"a": "assigned", "b": "assigned", "c": "assigned"})
+
+    def test_unknown_stays_unknown_and_never_blocks(self):
+        m = mask(0, 40, 0, 40)
+        out = associate.dedupe([entry("u", "top", m, 0.99, person_=None, status="unknown"), entry("a", "top", m, 0.5)])
+        self.assertEqual(statuses(out), {"u": "unknown", "a": "assigned"})
+
+    def test_equal_scores_are_decided_by_id_not_input_order(self):
+        m = mask(0, 40, 0, 40)
+        forward = [entry("a", "top", m, 0.7), entry("b", "top", m, 0.7)]
+        self.assertEqual(statuses(associate.dedupe(forward)), {"a": "assigned", "b": "duplicate"})
+        self.assertEqual(statuses(associate.dedupe(forward[::-1])), {"b": "duplicate", "a": "assigned"})
+
+    def test_output_keeps_the_input_order(self):
+        out = associate.dedupe([entry("b", "top", mask(0, 5, 0, 5), 0.2), entry("a", "top", mask(50, 60, 50, 60), 0.9)])
+        self.assertEqual([e["id"] for e in out], ["b", "a"])
+
+
 class RegionGroupTest(unittest.TestCase):
     def test_every_class_has_a_group(self):
         self.assertEqual(set(associate.REGION_GROUP), set(associate.REGIONS))

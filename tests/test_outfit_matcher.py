@@ -157,6 +157,16 @@ class OutfitMatcherTest(unittest.TestCase):
         self.assertEqual((dup["association"]["status"], dup["association"]["person"]), ("duplicate", 0))
         self.assertEqual(len(dup["items"]), 1)
 
+    def test_distinct_same_class_items_are_separate_garments_of_the_person(self):
+        detections = [(1, 0.9, (120, 190, 5, 45)), (1, 0.6, (120, 190, 55, 99))]  # side by side: two distinct pants
+        out = self.outfit(detections)[0].match(self.photo, k=1)
+        garments = out["people"][0]["garments"]
+        self.assertEqual([g["class"] for g in garments], ["pants", "pants"])
+        self.assertEqual([g["association"]["status"] for g in garments], ["assigned", "assigned"])
+        self.assertNotIn("instances", garments[0])
+        self.assertTrue(all(len(g["items"]) == 1 for g in garments))
+        self.assertEqual(out["unassigned"], [])
+
     def test_every_instance_is_searched_but_plain_match_keeps_one_per_class(self):
         detections = self.two_person_detections()
         outfit, matcher, _ = self.outfit(detections)

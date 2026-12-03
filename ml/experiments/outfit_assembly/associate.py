@@ -20,6 +20,10 @@ MIN_PIECE_AREA = 400  # pixels
 # classes worn in pairs: a person's instances of these are one item in the response, not duplicates
 PAIRED = frozenset({"footwear"})
 
+# dedupe, fixed a priori then revised after hand-checking 9 duplicate groups (see the plan's Decisions)
+DUP_IOU = 0.5  # two instances of one class and person with a mask IoU of at least this are the same garment
+NEST_SHARE = 0.5  # else, intersection over the smaller mask of at least this: one sits inside the other
+
 UNOWNED, CONTESTED = -1, -2
 
 # class -> (low, high) allowed range of the mask centroid height down the person's box (0 top edge, 1 bottom edge)
@@ -171,21 +175,65 @@ def associate(garments, people, min_share=MIN_SHARE, margin=MARGIN, split_share=
     return out
 
 
-def dedupe(entries, paired=PAIRED):
-    """One garment per class per person: the highest score keeps `assigned`, the others become `duplicate`.
+def _area(mask):
+    return int(np.count_nonzero(mask))
 
-    Classes in `paired` (footwear) are exempt: a person's several instances stay assigned.
+
+def _verdict(candidate, kept):
+    """How `candidate` relates to the kept entry `kept`: ("dup", iou), ("nested_in", share) when the candidate is the
+    smaller (or equal) one, ("contains", share) when it is the larger one, else None (distinct)."""
+    a, b = np.asarray(candidate["mask"], dtype=bool), np.asarray(kept["mask"], dtype=bool)
+    inter = _area(a & b)
+    area_a, area_b = _area(a), _area(b)
+    union = area_a + area_b - inter
+    if union and inter / union >= DUP_IOU - _EPS:
+        return "dup", inter / union
+    smaller = min(area_a, area_b)
+    if smaller and inter / smaller >= NEST_SHARE - _EPS:
+        return ("contains" if area_a > area_b else "nested_in"), inter / smaller
+    return None
+
+
+def dedupe(entries, paired=PAIRED):
+    """Drop repeated detections of one garment: same class, same person, `assigned` entries only.
+
+    Within each (person, class) the entries are processed by descending score (ties by id). Each is compared with the
+    ones already kept:
+    - mask IoU >= DUP_IOU with a kept one: the same garment detected twice; the kept (higher-scoring) one stays and
+      the candidate becomes `duplicate`.
+    - else, intersection / smaller area >= NEST_SHARE (one mostly inside the other): the larger of the two stays; a
+      larger candidate replaces the kept one(s) nested in it, which become `duplicate`.
+    - else the two are distinct and both stay `assigned`. This relaxes "one garment per class per person": a person
+      can hold several same-class items when their masks hardly overlap.
+    Classes in `paired` (footwear) are exempt: a person's several instances stay assigned. Unknown entries are never
+    touched and never block another. Returns copies in the input order.
     """
     out = [dict(entry) for entry in entries]
-    keep = {}
+    slots = {}
     for n, entry in enumerate(entries):
-        if entry["status"] != "assigned" or entry["class"] in paired:
-            continue
-        slot = (entry["person"], entry["class"])
-        if slot not in keep or entry["score"] > entries[keep[slot]]["score"]:
-            keep[slot] = n
-    for n, entry in enumerate(entries):
-        if entry["status"] == "assigned" and entry["class"] not in paired and keep[(entry["person"], entry["class"])] != n:
-            out[n]["status"] = "duplicate"
-            out[n]["reason"] = f"a more confident {entry['class']} is already assigned to this person"
+        if entry["status"] == "assigned" and entry["class"] not in paired:
+            slots.setdefault((entry["person"], entry["class"]), []).append(n)
+    for members in slots.values():
+        kept = []
+        for n in sorted(members, key=lambda m: (-entries[m]["score"], str(entries[m]["id"]))):
+            cand = entries[n]
+            verdicts = [(k, _verdict(cand, entries[k])) for k in kept]
+            loser = next(((k, v) for k, v in verdicts if v and v[0] in ("dup", "nested_in")), None)
+            if loser is not None:
+                k, (kind, value) = loser
+                win = entries[k]["id"]
+                out[n]["status"] = "duplicate"
+                if kind == "dup":
+                    out[n]["reason"] = (f"duplicate of {win}: same {cand['class']} detected twice (mask IoU "
+                                        f"{value:.2f}), the more confident one is kept")
+                else:
+                    out[n]["reason"] = (f"nested in {win}: {value:.0%} of this {cand['class']} lies inside a larger "
+                                        "one of this person, the larger one is kept")
+                continue
+            for k, v in verdicts:
+                if v and v[0] == "contains":
+                    out[k]["status"] = "duplicate"
+                    out[k]["reason"] = (f"nested in {cand['id']}: {v[1]:.0%} of this {cand['class']} lies inside a "
+                                        "larger one of this person, the larger one is kept")
+            kept = [k for k, v in verdicts if not (v and v[0] == "contains")] + [n]
     return out

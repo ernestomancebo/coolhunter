@@ -23,6 +23,15 @@ from stores", phase 3 "Outfit understanding". Similarity search only; no generat
   `SPLIT_SHARE` and `MIN_PIECE_AREA` were set after viewing the 11 multi snaps, so the multi-person score may be
   optimistic; the 89 single-person snaps are the independent check.
 
+- **Dedupe rule changed (2026-12-03).** After hand-checking 9 duplicate groups, "keep the highest score per class and
+  person" was wrong in 2: a high-scoring sleeve sliver beat the whole coat it sits in, and a separate small outer that
+  does not touch the kept one was dropped. New rule in `associate.dedupe`: per (person, class), by descending score,
+  mask IoU >= `DUP_IOU` 0.5 is a true duplicate (higher score stays); else intersection / smaller area >=
+  `NEST_SHARE` 0.5 means nested (the larger stays, whatever its score); else both stay assigned, which relaxes "one
+  garment per class per person". The constants were set a posteriori, after seeing those 9 groups, so results on them
+  are optimistic. `outfit-score`'s duplicates section is unchanged (kept versus dropped against the owner's labels;
+  the group counts no longer split by rule).
+
 ## Global constraints
 
 - Code under `ml/experiments/` (new package `ml/experiments/outfit_assembly/` for the new modules; the Matcher change stays
