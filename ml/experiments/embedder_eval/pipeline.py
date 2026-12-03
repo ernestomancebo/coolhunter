@@ -6,6 +6,7 @@ its own class only, like production. A garment that cannot be searched is still 
 
 from pathlib import Path
 
+import fusion
 import numpy as np
 from catalog import cached_catalog
 from index import rows_by_class, search
@@ -22,30 +23,89 @@ def mask_box(mask):
     return [int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1]
 
 
-class Matcher:
-    """Matches the garments of one photo to catalog items. `rows` is the catalog the index was built from, in order."""
+class SingleRetriever:
+    """One embedder, one index: the items of a crop are its cosine nearest rows of the class."""
 
-    def __init__(self, segmenter, embedder, index, rows, style="masked"):
-        self.segmenter = segmenter
+    def __init__(self, embedder, index):
         self.embedder = embedder
         self.index = index
+
+    def embed(self, crops):
+        """One query per crop."""
+        return list(self.embedder.embed(crops))
+
+    def rank(self, query, class_rows, k):
+        """[(row index, cosine score, {})] best first."""
+        found, scores = search(self.index, query[None, :], k, subset=class_rows)
+        return [(int(j), float(s), {}) for j, s in zip(found[0], scores[0], strict=True) if j >= 0]
+
+
+class RrfRetriever:
+    """Reciprocal rank fusion of several embedders: the items of a crop are the fused top of the class's rows."""
+
+    def __init__(self, embedders, indexes, depth=fusion.DEPTH):
+        self.embedders = embedders  # {name: embedder}
+        self.indexes = indexes  # {name: index}
+        self.depth = depth
+
+    def embed(self, crops):
+        """One query per crop: {name: (1, d) vector in that model's space}."""
+        vectors = {name: embedder.embed(crops) for name, embedder in self.embedders.items()}
+        return [{name: vecs[n][None, :] for name, vecs in vectors.items()} for n in range(len(crops))]
+
+    def rank(self, query, class_rows, k):
+        """[(row index, fused score, {"ranks": {name: 1-based rank or None}})] best first."""
+        lists = fusion.deep_lists(self.indexes, query, class_rows, self.depth)
+        fused = fusion.rrf_scored(list(lists.values()))[:k]
+        return [
+            (row, float(score), {"ranks": {name: found.index(row) + 1 if row in found else None for name, found in lists.items()}})
+            for row, score in fused
+        ]
+
+
+class Matcher:
+    """Matches the garments of one photo to catalog items. `rows` is the catalog the indexes were built from, in order.
+
+    `retriever` has `embed(crops)` (one query per crop) and `rank(query, class_rows, k)` (see SingleRetriever).
+    """
+
+    def __init__(self, segmenter, retriever, rows, style="masked"):
+        self.segmenter = segmenter
+        self.retriever = retriever
         self.rows = rows
         self.style = style
         self.by_class = rows_by_class([row["our_class"] for row in rows])
 
     @classmethod
+    def single(cls, segmenter, embedder, index, rows, style="masked"):
+        return cls(segmenter, SingleRetriever(embedder, index), rows, style)
+
+    @classmethod
+    def rrf(cls, segmenter, embedders, indexes, rows, style="masked", depth=fusion.DEPTH):
+        return cls(segmenter, RrfRetriever(embedders, indexes, depth), rows, style)
+
+    @classmethod
     def from_paths(cls, segmenter_path, embedder_name, cache_dir, catalog_root, device="mps", style="masked"):
-        """Load the segmenter, the embedder, the (cached) catalog and the (cached) index."""
+        """Load the segmenter, the embedder(s) (`rrf` is dinov2 and fashionclip fused), the (cached) catalog and indexes."""
         from embedders import load_embedder
         from index import build_index
         from ultralytics import YOLO
 
         rows, _ = cached_catalog(catalog_root, cache_dir)
-        embedder = load_embedder(embedder_name, device)
-        return cls(YOLO(str(segmenter_path)), embedder, build_index(embedder, rows, cache_dir, verbose=True), rows, style)
+        segmenter = YOLO(str(segmenter_path))
+        names = fusion.INPUTS if embedder_name == fusion.FUSED else (embedder_name,)
+        embedders = {name: load_embedder(name, device) for name in names}
+        indexes = {name: build_index(embedder, rows, cache_dir, verbose=True) for name, embedder in embedders.items()}
+        if embedder_name == fusion.FUSED:
+            return cls.rrf(segmenter, embedders, indexes, rows, style)
+        return cls.single(segmenter, embedders[embedder_name], indexes[embedder_name], rows, style)
 
     def match(self, photo_path, k=5):
-        """{"photo": path, "garments": [{"class", "score", "box", "items", ["note"]}]}; items best score first."""
+        """{"photo": path, "garments": [{"class", "score", "box", "items", ["note"]}]}; items best score first.
+
+        Items carry id, path, score, article_type, colour; with rrf the score is the fused score and `ranks` is
+        added: {model: 1-based rank in that model's class-filtered list, or None}.
+        """
         with Image.open(photo_path) as handle:
             image = handle.convert("RGB")
         queries = best_per_slot(segmenter_queries(self.segmenter, [photo_path]))
@@ -61,12 +121,11 @@ class Matcher:
             else:
                 pieces.append((garment, piece))
         if pieces:
-            vectors = self.embedder.embed([piece for _, piece in pieces])
+            vectors = self.retriever.embed([piece for _, piece in pieces])
             for (garment, _), vector in zip(pieces, vectors, strict=True):
-                found, scores = search(self.index, vector[None, :], k, subset=self.by_class[garment["class"]])
                 garment["items"] = [
-                    {"id": self.rows[int(j)]["id"], "path": str(self.rows[int(j)]["path"]), "score": float(s),
-                     "article_type": self.rows[int(j)]["article_type"], "colour": self.rows[int(j)]["colour"]}
-                    for j, s in zip(found[0], scores[0], strict=True) if j >= 0
+                    {"id": self.rows[j]["id"], "path": str(self.rows[j]["path"]), "score": score,
+                     "article_type": self.rows[j]["article_type"], "colour": self.rows[j]["colour"], **extra}
+                    for j, score, extra in self.retriever.rank(vector, self.by_class[garment["class"]], k)
                 ]
         return {"photo": str(Path(photo_path)), "garments": garments}

@@ -41,6 +41,19 @@ smoke run with `--limit-catalog` no longer overwrites a full index and needs no 
 photos; a snap missing from it is an error), `--people`, `--modanet-photos N` (extra ModaNet validation photos), `--style masked|rect`, `--models`,
 `--seed` and `--out`.
 
+## Matching one photo
+
+```
+just embedder-match --photo path/to/photo.jpg [--k 5] [--model rrf|dinov2|fashionclip|openclip]
+```
+
+Prints JSON: per detected garment (one per class) its class, segmenter score, box and ranked catalog items of that
+class. The default `--model rrf` (`--models` is an accepted alias) fuses the class-filtered top 50 of dinov2 and
+fashionclip; each item's `score` is the fused score and `ranks` holds its 1-based rank in each model's list (null
+when outside it). A single model gives cosine scores and no `ranks`. Crops are `masked`. The indexes come from the
+same content-named cache as the evaluation, so nothing is re-embedded once they exist. Why rrf is the default:
+`results/street-rrf.md` (80 hand-judged garments).
+
 ## Judging
 
 1. Open only the `sheet_*.jpg` files in the sheets folder. Do NOT open `key.json` until scoring: it says which

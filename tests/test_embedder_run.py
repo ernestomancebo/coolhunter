@@ -132,7 +132,7 @@ class MatchCommandTest(unittest.TestCase):
                 run.main(["match", "--photo", str(photo), "--k", "3", "--segmenter", str(weights)])
         self.assertEqual(json.loads(out.getvalue()), result)
         matcher.match.assert_called_once_with(photo, 3)
-        self.assertEqual(from_paths.call_args.args[1], "fashionclip")
+        self.assertEqual(from_paths.call_args.args[1], "rrf")
 
     def test_defaults_and_required_photo(self):
         parser = run.build_parser()
@@ -142,7 +142,18 @@ class MatchCommandTest(unittest.TestCase):
             photo = Path(tmp) / "p.jpg"
             photo.write_bytes(b"x")
             args = parser.parse_args(["match", "--photo", str(photo)])
-        self.assertEqual((args.k, args.models, args.style, args.device), (5, "fashionclip", "masked", "mps"))
+        self.assertEqual((args.k, args.model, args.style, args.device), (5, "rrf", "masked", "mps"))
+
+    def test_model_choices_and_the_models_alias(self):
+        parser = run.build_parser()
+        with TemporaryDirectory() as tmp:
+            photo = Path(tmp) / "p.jpg"
+            photo.write_bytes(b"x")
+            for name in ("rrf", "dinov2", "fashionclip", "openclip"):
+                self.assertEqual(parser.parse_args(["match", "--photo", str(photo), "--model", name]).model, name)
+            self.assertEqual(parser.parse_args(["match", "--photo", str(photo), "--models", "dinov2"]).model, "dinov2")
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parser.parse_args(["match", "--photo", str(photo), "--model", "nope"])
 
     def test_missing_default_segmenter_fails_before_any_loading(self):
         with TemporaryDirectory() as tmp:

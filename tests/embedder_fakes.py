@@ -16,16 +16,17 @@ from PIL import Image
 
 
 class MeanColourEmbedder:
-    """Unit-norm mean RGB of each image; `calls` counts embed calls."""
+    """Unit-norm mean RGB of each image (raised to `power`, which makes two fakes rank differently); `calls` counts
+    embed calls."""
 
-    name = "meancolour"
-
-    def __init__(self):
+    def __init__(self, name="meancolour", power=1.0):
+        self.name = name
+        self.power = power
         self.calls = 0
 
     def embed(self, images):
         self.calls += 1
-        vectors = np.stack([np.asarray(im.convert("RGB"), dtype=np.float32).mean(axis=(0, 1)) + 1e-3 for im in images])
+        vectors = np.stack([np.asarray(im.convert("RGB"), dtype=np.float32).mean(axis=(0, 1)) + 1e-3 for im in images]) ** self.power
         return (vectors / np.linalg.norm(vectors, axis=1, keepdims=True)).astype(np.float32)
 
 

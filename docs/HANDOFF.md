@@ -124,13 +124,19 @@ OpenCLIP, exact `IndexFlatIP`, against the Myntra catalog.
 | --- | --- | --- |
 | A: type agreement and perturbation | `just embedder-eval-a` | running on this Mac (FashionCLIP and DINOv2 indexes built, OpenCLIP in progress) |
 | B: blind outfit sheets, hand rating, scoring | `just embedder-eval-sheets`, `just embedder-eval-score` | pending; sheets use single-person OCEANS snaps (`--subset single`, default) |
-| One photo to ranked items (JSON) | `just embedder-match` | built, tested with fakes; not run on real models |
+| One photo to ranked items (JSON) | `just embedder-match` | built, tested with fakes; default is RRF of DINOv2 and FashionCLIP; not run on real models |
 | Street test set | `just street-build`, `just street-judge`, `just street-score` | code done and tested with fakes; real run pending |
 
 Street set: build the queries after evaluation A, hand-judge about 40 garments on a local page, then score.
 Level 1 (automatic fine article type) and level 2 (hand judgments) are never merged. Split: the 89 single snap ids
 ordered by `sha1(str(id))`, first 25 dev, other 64 test. Metrics (Recall, hit, mAP, NDCG at K, perturbation
 retrieval) are in `retrieval_metrics.py`. Results go to `ml/experiments/embedder_eval/results/`.
+
+Default retrieval for `just embedder-match` is reciprocal rank fusion (RRF) of DINOv2 and FashionCLIP on masked
+crops: on 80 hand-judged street garments it scored hit@1 0.50, hit@5 0.90, NDCG@5 0.51 against 0.425/0.825/0.471
+(DINOv2) and 0.325/0.850/0.403 (FashionCLIP); see `ml/experiments/embedder_eval/results/street-rrf.md`. Caveats: only
+80 garments, DINOv2 beats it on footwear, and routing by class (DINOv2 for footwear) is an untested hypothesis.
+OpenCLIP was clearly behind and is not part of it.
 
 Design docs: `docs/superpowers/specs/2026-12-02-embedder-eval-design.md`,
 `docs/superpowers/specs/2026-12-02-street-test-set-design.md`; plans in `docs/superpowers/plans/`

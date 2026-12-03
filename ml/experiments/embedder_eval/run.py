@@ -181,7 +181,9 @@ def build_parser():
                             epilog=f"default segmenter: {DEFAULT_SEGMENTER}")
     m.add_argument("--photo", type=existing_file, required=True)
     m.add_argument("--k", type=int, default=5)
-    m.add_argument("--models", choices=MODELS, default="fashionclip", help="the embedder to use (one)")
+    m.add_argument("--model", "--models", dest="model", choices=[fusion.FUSED, *MODELS], default=fusion.FUSED,
+                   help="retrieval method: rrf (reciprocal rank fusion of dinov2 and fashionclip) or one embedder "
+                        "(default: %(default)s)")
     m.add_argument("--segmenter", type=existing_file, default=Path(DEFAULT_SEGMENTER),
                    help="Ultralytics segmentation weights; must exist")
     m.add_argument("--catalog-root", type=Path, default=Path(DEFAULT_CATALOG_ROOT))
@@ -359,7 +361,7 @@ def run_sheets(args):
 
 
 def run_match(args):
-    matcher = Matcher.from_paths(args.segmenter, args.models, args.cache_dir, args.catalog_root, args.device, args.style)
+    matcher = Matcher.from_paths(args.segmenter, args.model, args.cache_dir, args.catalog_root, args.device, args.style)
     print(json.dumps(matcher.match(args.photo, args.k), indent=2))
 
 

@@ -55,6 +55,26 @@ class RrfTest(unittest.TestCase):
         self.assertEqual(fusion.rrf([[5, 2, 7], [8, 2, 5]]), [5, 2, 8, 7])
 
 
+class RrfScoredTest(unittest.TestCase):
+    def test_rows_with_their_exact_fused_scores_in_rrf_order(self):
+        from fractions import Fraction
+
+        got = fusion.rrf_scored([[5, 2, 7], [8, 2, 5]])
+        self.assertEqual([row for row, _ in got], fusion.rrf([[5, 2, 7], [8, 2, 5]]))
+        self.assertEqual(dict(got)[2], Fraction(1, 62) + Fraction(1, 62))
+        self.assertEqual(dict(got)[7], Fraction(1, 63))
+
+
+class DeepListsTest(unittest.TestCase):
+    def test_one_class_filtered_list_per_model_down_to_depth(self):
+        a = make_index(np.array([[1, 0], [0.9, 0.1], [0, 1], [1, 0]], dtype=np.float32))
+        b = make_index(np.array([[0, 1], [0.1, 0.9], [0, 1], [1, 0]], dtype=np.float32))
+        vectors = {"a": np.array([[1, 0]], dtype=np.float32), "b": np.array([[1, 0]], dtype=np.float32)}
+        got = fusion.deep_lists({"a": a, "b": b}, vectors, [0, 1, 2], depth=2)
+        self.assertEqual(got, {"a": [0, 1], "b": [1, 0]})
+        self.assertEqual(fusion.deep_lists({"a": a}, vectors, [], depth=2), {"a": []})
+
+
 class FusedTopTest(unittest.TestCase):
     def setUp(self):
         # six catalog rows in 2 dimensions; rows 0-3 are "top", rows 4-5 are "pants"
