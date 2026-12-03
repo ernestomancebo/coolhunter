@@ -10,7 +10,9 @@
   #chips { padding: 8px; display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #eee; }
   .chip { border: 1px solid #bbb; border-radius: 12px; padding: 2px 8px; background: #fff; cursor: pointer; font-size: 12px; }
   .chip.on { background: #222; color: #fff; border-color: #222; }
-  #opts { padding: 6px 8px; border-bottom: 1px solid #eee; }
+  #opts { padding: 6px 8px; border-bottom: 1px solid #eee; display: flex; flex-direction: column; gap: 6px; }
+  #sort { align-self: flex-start; border: 1px solid #bbb; border-radius: 4px; padding: 3px 8px; background: #fff; cursor: pointer; font-size: 12px; }
+  #sort.on { background: #222; color: #fff; border-color: #222; }
   #list { overflow-y: auto; flex: 1; }
   .row { padding: 5px 10px; cursor: pointer; display: flex; justify-content: space-between; }
   .row:hover { background: #f0f0f0; }
@@ -32,7 +34,10 @@
 <body>
 <div id="side">
   <div id="chips"></div>
-  <div id="opts"><label><input type="checkbox" id="unfinished"> unfinished only</label></div>
+  <div id="opts">
+    <label><input type="checkbox" id="unfinished"> unfinished only</label>
+    <button id="sort" title="Unfinished garments first, the most judged first; finished garments last. Applied on page load and when you press the button, never while you judge.">sort by selection: off</button>
+  </div>
   <div id="list"></div>
 </div>
 <div id="main">
@@ -49,6 +54,8 @@ let judgments = {};
 let classFilter = null;
 let garmentIndex = 0;
 let candIndex = 0;
+let originalOrder = [];
+let sortOn = localStorage.getItem("sortBySelection") === "1";
 
 const el = (tag, cls, text) => {
   const node = document.createElement(tag);
@@ -58,6 +65,21 @@ const el = (tag, cls, text) => {
 };
 const judged = (g) => g.candidates.filter((c) => (judgments[g.garment_id] || {})[c.cid] !== undefined).length;
 const finished = (g) => judged(g) === g.candidates.length;
+
+// Order is computed here only: on page load and when the button is pressed. Judging never re-sorts, so the
+// garment under your cursor does not move.
+function applyOrder() {
+  const keep = (current() || {}).garment_id;
+  const position = new Map(originalOrder.map((id, i) => [id, i]));
+  const rank = (g) => (finished(g) ? 1 : 0);
+  pool.garments.sort((a, b) => sortOn
+    ? rank(a) - rank(b) || judged(b) - judged(a) || position.get(a.garment_id) - position.get(b.garment_id)
+    : position.get(a.garment_id) - position.get(b.garment_id));
+  const at = visible().findIndex((g) => g.garment_id === keep);
+  garmentIndex = at >= 0 ? at : 0;
+  document.getElementById("sort").textContent = `sort by selection: ${sortOn ? "on" : "off"}`;
+  document.getElementById("sort").className = sortOn ? "on" : "";
+}
 
 function visible() {
   const only = document.getElementById("unfinished").checked;
@@ -141,6 +163,12 @@ async function set(value, advance) {
   render();
 }
 
+document.getElementById("sort").onclick = () => {
+  sortOn = !sortOn;
+  localStorage.setItem("sortBySelection", sortOn ? "1" : "0");
+  applyOrder();
+  render();
+};
 document.getElementById("unfinished").onchange = () => { garmentIndex = 0; candIndex = 0; render(); };
 document.addEventListener("keydown", (event) => {
   const g = current();
@@ -160,6 +188,9 @@ document.addEventListener("keydown", (event) => {
 (async () => {
   pool = await (await fetch("/api/pool")).json();
   judgments = await (await fetch("/api/judgments")).json();
+  originalOrder = pool.garments.map((g) => g.garment_id);
+  garmentIndex = 0;
+  applyOrder();
   render();
 })();
 </script>
