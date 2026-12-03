@@ -1,0 +1,15 @@
+{
+  "catalog_stats": {
+    "rows": 44441,
+    "missing_image": 5,
+    "unreadable_image": 0,
+    "unmapped_types": 13310
+  },
+  "catalog_rows_used": 44441,
+  "queries": 240,
+  "skipped_crops": {
+    "masked": 44,
+    "rect": 44
+  },
+  "perturbation_n": 500
+}
