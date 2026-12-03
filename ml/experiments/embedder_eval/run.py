@@ -244,6 +244,9 @@ def build_parser():
     ob.add_argument("--subset", choices=("multi", "single", "all"), default="multi")
     ob.add_argument("--out", type=Path, default=None, help="gitignored: holds the photos (default: "
                     f"{DEFAULT_OUTFIT_DIR}, with -single or -all appended for the other subsets)")
+    ob.add_argument("--extra-photos", type=Path, nargs="+", default=None, metavar="PATH",
+                    help="append mode: process only these photos (snap id = parent folder name) and merge them into "
+                    "the existing --out; ignores --subset, --people and --photos-dir")
     ob.add_argument("--force", action="store_true", help="build even when --out already holds assignments.json (the "
                     "labels would not match the new garment ids)")
 
@@ -562,7 +565,20 @@ def run_street_score(args):
     print(f"wrote {args.out} and {args.out.with_suffix('.json')}")
 
 
+def run_outfit_extra(args):
+    outfit_build.check_extra(args.out, args.extra_photos)  # before loading any model
+    from ultralytics import YOLO
+
+    added = outfit_build.build_extra(args.extra_photos, YOLO(str(args.segmenter)), YOLO(str(args.person_weights)), args.out,
+                                     args.person_conf)
+    data = json.loads((args.out / "data.json").read_text())
+    garments = sum(len(s["garments"]) for s in data["snaps"] if s["snap"] in added)
+    print(f"{len(added)} extra photo(s) appended to {args.out}: {', '.join(added)}; {garments} garments to label")
+
+
 def run_outfit_build(args):
+    if args.extra_photos:
+        return run_outfit_extra(args)
     outfit_build.refuse_if_labelled(args.out, args.force)  # before loading any model
     from ultralytics import YOLO
 

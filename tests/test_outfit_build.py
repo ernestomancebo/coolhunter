@@ -1,6 +1,7 @@
 """outfit-build: photos, masks, the page's data.json (no predictions in it) and predictions.json from fake models."""
 
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -8,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from embedder_fakes import BoxSegmenter, FakePersonModel, rect_masks
-from PIL import Image
+from PIL import Image, ImageOps
 
 ROOT = Path(__file__).parents[1] / "ml/experiments"
 sys.path[:0] = [str(ROOT / "embedder_eval"), str(ROOT / "outfit_assembly")]
@@ -186,6 +187,148 @@ class OutfitBuildTest(unittest.TestCase):
         self.assertFalse(args.force)
         self.assertEqual(args.person_weights, "yolo11n-seg.pt")
         self.assertTrue(run.parse_args(run.build_parser(), ["outfit-build", "--force"]).force)
+
+
+class ExtraPhotosTest(unittest.TestCase):
+    """--extra-photos: append the given photos to an existing outfit-build folder without touching anything in it."""
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.out = self.root / "out"
+        photos = []
+        for snap in ("12", "5"):
+            folder = self.root / "images" / snap
+            folder.mkdir(parents=True)
+            Image.new("RGB", SHAPE[::-1], (30, 60, 90)).save(folder / "main.jpg")
+            photos.append(folder / "main.jpg")
+        self.models()
+        outfit_build.build(photos, *self.fakes, self.out)
+        (self.out / "assignments.json").write_text('{"12-0": 0}')
+        self.extra = self.make_extra("ern-01", size=(200, 100))  # stored size 200 wide x 100 tall
+
+    def models(self, detections=DETECTIONS):
+        segmenter = BoxSegmenter(detections, SHAPE)
+        persons = FakePersonModel(PEOPLE, SHAPE, rect_masks(SHAPE, [(0, 200, 0, 100), (0, 200, 100, 200)]))
+        self.fakes = (segmenter, persons)
+
+    def make_extra(self, folder, size=(200, 100), orientation=None, gps=False):
+        path = self.root / "mine" / folder / "photo.jpeg"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        exif = Image.Exif()
+        if orientation:
+            exif[0x0112] = orientation
+        if gps:
+            exif[0x8825] = {1: "N", 2: (40.0, 26.0, 46.0)}
+        Image.new("RGB", size, (200, 10, 10)).save(path, quality=90, exif=exif)
+        return path
+
+    def snapshot(self):
+        return {str(p.relative_to(self.out)): p.read_bytes() for p in sorted(self.out.rglob("*")) if p.is_file()}
+
+    def append(self, photos=None, **options):
+        return outfit_build.build_extra([self.extra] if photos is None else photos, *self.fakes, self.out, **options)
+
+    def test_append_keeps_existing_entries_and_files(self):
+        before = self.snapshot()
+        data_before = json.loads((self.out / "data.json").read_text())
+        predictions_before = json.loads((self.out / "predictions.json").read_text())
+        self.assertEqual(self.append([self.extra]), ["ern-01"])
+        after = self.snapshot()
+        for name, content in before.items():
+            if name not in ("data.json", "predictions.json"):
+                self.assertEqual(after[name], content, name)
+        self.assertEqual(after["assignments.json"], b'{"12-0": 0}')
+        data = json.loads((self.out / "data.json").read_text())
+        self.assertEqual(data["snaps"][:2], data_before["snaps"])
+        self.assertEqual([s["snap"] for s in data["snaps"]], ["12", "5", "ern-01"])
+        predictions = json.loads((self.out / "predictions.json").read_text())
+        for key, value in predictions_before.items():
+            self.assertEqual(predictions[key], value)
+        self.assertEqual({k for k in predictions if k.startswith("ern-01-")},
+                         {"ern-01-0", "ern-01-1", "ern-01-2", "ern-01-3", "ern-01-4-s0", "ern-01-4-s1"})
+        new = data["snaps"][2]
+        self.assertEqual((new["photo"], new["width"], new["height"]), ("photos/ern-01.jpg", 200, 100))
+        self.assertEqual([p["mask"] for p in new["people"]], ["masks/ern-01-person0.png", "masks/ern-01-person1.png"])
+        self.assertTrue((self.out / "masks/ern-01-4-s1.png").is_file())
+
+    def test_appended_snap_is_blind(self):
+        self.append()
+        text = (self.out / "data.json").read_text()
+        for word in ("status", "share", "reason", "unknown", "duplicate", '"person"', "assigned", "split_from"):
+            self.assertNotIn(word, text)
+
+    def test_refuses_an_existing_snap_id_and_writes_nothing(self):
+        clash = self.make_extra("12")
+        before = self.snapshot()
+        with self.assertRaises(SystemExit) as caught:
+            self.append([clash])
+        self.assertIn("12", str(caught.exception))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_refuses_without_a_normal_build_first(self):
+        for name in ("data.json", "predictions.json"):
+            (self.out / name).unlink()
+            with self.assertRaises(SystemExit) as caught:
+                self.append()
+            self.assertIn("outfit-build", str(caught.exception))
+            (self.out / name).write_text('{"snaps": []}' if name == "data.json" else "{}")
+        self.assertFalse((self.out / "photos/ern-01.jpg").exists())
+
+    def test_refuses_two_extras_with_the_same_folder_name(self):
+        other = self.root / "elsewhere" / "ern-01" / "b.jpeg"
+        other.parent.mkdir(parents=True)
+        Image.new("RGB", (50, 50)).save(other)
+        before = self.snapshot()
+        with self.assertRaises(SystemExit) as caught:
+            self.append([self.extra, other])
+        self.assertIn("ern-01", str(caught.exception))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_stored_copy_is_upright_and_has_no_metadata(self):
+        photo = self.make_extra("ern-02", size=(100, 200), orientation=6, gps=True)  # displayed rotated: 200 wide x 100 tall
+        with Image.open(photo) as handle:
+            self.assertIn(0x8825, handle.getexif())
+        self.append([photo])
+        with Image.open(self.out / "photos/ern-02.jpg") as stored:
+            self.assertEqual(stored.format, "JPEG")
+            self.assertEqual(stored.size, (200, 100))
+            self.assertEqual(len(stored.getexif()), 0)
+            self.assertNotIn("exif", stored.info)
+        self.assertNotIn(b"GPS", (self.out / "photos/ern-02.jpg").read_bytes())
+        snap = json.loads((self.out / "data.json").read_text())["snaps"][-1]
+        self.assertEqual((snap["width"], snap["height"]), (200, 100))
+        self.assertEqual(ImageOps.exif_transpose(Image.open(photo)).size, (200, 100))
+
+    def test_detectors_run_on_the_stored_copy(self):
+        seen = []
+        original = outfit_build.segmenter_queries
+        outfit_build.segmenter_queries = lambda segmenter, paths, conf: seen.extend(paths) or original(segmenter, paths, conf)
+        self.addCleanup(setattr, outfit_build, "segmenter_queries", original)
+        self.append()
+        self.assertEqual([Path(p) for p in seen], [self.out / "photos/ern-01.jpg"])
+
+    def test_writes_are_atomic_and_leave_no_temp_files(self):
+        replaced = []
+        real = os.replace
+        os.replace = lambda src, dst: (replaced.append(Path(dst).name), real(src, dst))[1]
+        self.addCleanup(setattr, os, "replace", real)
+        self.append()
+        self.assertEqual(sorted(replaced), ["data.json", "predictions.json"])
+        self.assertEqual(sorted(p.name for p in self.out.iterdir()),
+                         ["assignments.json", "data.json", "masks", "photos", "predictions.json"])
+
+    def test_command_line_and_refusal_before_loading_models(self):
+        args = run.parse_args(run.build_parser(), ["outfit-build", "--extra-photos", "a.jpg", "b.jpg"])
+        self.assertEqual(args.extra_photos, [Path("a.jpg"), Path("b.jpg")])
+        self.assertIsNone(run.parse_args(run.build_parser(), ["outfit-build"]).extra_photos)
+        weights = self.root / "w.pt"
+        weights.write_bytes(b"x")
+        (self.out / "data.json").unlink()
+        with self.assertRaises(SystemExit) as caught:
+            run.main(["outfit-build", "--out", str(self.out), "--segmenter", str(weights), "--extra-photos", str(self.extra)])
+        self.assertIn("outfit-build", str(caught.exception))
 
 
 if __name__ == "__main__":

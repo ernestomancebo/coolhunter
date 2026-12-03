@@ -118,6 +118,19 @@ how many there are). The free check on single-person snaps needs no labels:
 `just outfit-build --subset single` then `just outfit-score --single` (`outfit-single.md`; the folder defaults to
 `embedder-eval-outfit-single`).
 
+### Adding your own photo
+
+To label a photo of your own next to the OCEANS snaps, append it to the existing folder (nothing already built or
+labelled changes, `assignments.json` stays; the snap id is the photo's parent folder name, so `ern-01` here):
+
+```
+just outfit-build --extra-photos ml/datasets/oceans-snaps/images/ern-01/22A961A1-6711-4C49-BC7C-F82AEDF855F5_1_105_c.jpeg
+```
+
+It needs a finished normal `outfit-build` first and refuses a snap id that already exists. The stored copy
+(`photos/ern-01.jpg`) is rotated upright and re-saved without metadata, so the GPS data in the original is not kept.
+Reload the labelling page afterwards; the new snap comes last.
+
 ## Judging
 
 1. Open only the `sheet_*.jpg` files in the sheets folder. Do NOT open `key.json` until scoring: it says which
