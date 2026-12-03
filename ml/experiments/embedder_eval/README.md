@@ -68,7 +68,10 @@ pixels, beating the next candidate by `MARGIN` 0.15, when its centroid is at a p
 (`outfit_assembly/associate.py`: `REGIONS`, measured down the person's box). When two or more people each own at least
 `SPLIT_SHARE` 0.25 of one garment mask (and at least `MIN_PIECE_AREA` 400 pixels of it), the mask spans several people
 and is split: one garment per person, with the mask restricted to what that person owns, each checked against
-`REGIONS`. Uncertain garments are left unassigned, never forced. The plain `match` output is unchanged.
+`REGIONS`. Uncertain garments are left unassigned, never forced. A carried bag hangs outside its owner's mask, so a bag nobody
+owns by pixels goes to the person whose mask it is within `PROX_MAX` 0.08 of (gap over that person's box height) and
+that passes the bag height check, if that person leads the next one by `PROX_MARGIN` 0.04 (`--no-proximity` turns this
+off, on `match --outfit` and `outfit-build`; `predictions.json` then has no `distance`). The plain `match` output is unchanged.
 
 ```
 {"photo": str,

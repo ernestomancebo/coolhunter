@@ -336,6 +336,123 @@ class DedupeRulesTest(unittest.TestCase):
         self.assertEqual([e["id"] for e in out], ["b", "a"])
 
 
+OLD_KEYS = {"id", "split_from", "class", "mask", "score", "person", "status", "share", "reason"}
+
+
+def side_by_side():
+    """Left person columns 0-29, right person columns 47-76, both full height (box height 100).
+
+    A bag spanning columns L..R-1 is L-30 px from the left person and 47-R px from the right one (touching is 0).
+    """
+    return [person(mask(0, 100, 0, 30)), person(mask(0, 100, 47, 77))]
+
+
+def bag(left, right, top=40, bottom=60):
+    return garment("bag", mask(top, bottom, left, right))
+
+
+def one(g, people, **options):
+    out = associate.associate([g], people, **options)
+    return out[0]
+
+
+class ProximityTest(unittest.TestCase):
+    def test_constants(self):
+        self.assertEqual(associate.PROX_MAX, 0.08)
+        self.assertEqual(associate.PROX_MARGIN, 0.04)
+        self.assertEqual(associate.PROXIMITY_CLASSES, {"bag"})
+
+    def test_bag_hanging_close_to_one_person_gets_that_person(self):
+        out = one(bag(33, 40), [person(mask(0, 100, 0, 30))])  # 3 px of a 100 px box: 3%
+        self.assertEqual((out["status"], out["person"]), ("assigned", 0))
+        self.assertEqual(out["reason"], associate.PROXIMITY_ASSIGNED)
+        self.assertEqual(out["share"], 0.0)
+        self.assertAlmostEqual(out["distance"], 0.03)
+
+    def test_bag_between_two_people_goes_to_the_nearer_by_more_than_the_margin(self):
+        out = one(bag(33, 39), side_by_side())  # 3 px to the left person, 8 px to the right: 0.05 apart
+        self.assertEqual((out["status"], out["person"]), ("assigned", 0))
+        out = one(bag(38, 44), side_by_side())  # 8 px left, 3 px right
+        self.assertEqual((out["status"], out["person"]), ("assigned", 1))
+
+    def test_equidistant_bag_stays_unknown_with_the_proximity_reason(self):
+        out = one(bag(35, 42), side_by_side())  # 5 px and 5 px
+        self.assertEqual((out["status"], out["person"]), ("unknown", None))
+        self.assertEqual(out["reason"], "too close to call (proximity)")
+
+    def test_bag_farther_than_prox_max_stays_unknown(self):
+        out = one(bag(41, 44), [person(mask(0, 100, 0, 30))])  # 11 px
+        self.assertEqual((out["status"], out["reason"]), ("unknown", "no person owns it"))
+        self.assertNotIn("distance", out)
+
+    def test_exact_prox_max_passes_and_one_pixel_more_fails(self):
+        people = [person(mask(0, 100, 0, 30))]
+        self.assertEqual(one(bag(38, 44), people)["status"], "assigned")  # 8 px = 0.08
+        self.assertEqual(one(bag(39, 44), people)["status"], "unknown")  # 9 px
+
+    def test_exact_prox_margin_passes_and_one_pixel_less_fails(self):
+        self.assertEqual(one(bag(34, 39), side_by_side())["person"], 0)  # 4 px vs 8 px: exactly 0.04 apart
+        out = one(bag(35, 40), side_by_side())  # 5 px vs 7 px
+        self.assertEqual((out["status"], out["reason"]), ("unknown", "too close to call (proximity)"))
+
+    def test_implausible_region_stays_unknown(self):
+        out = one(bag(33, 40, top=0, bottom=10), [person(mask(0, 100, 0, 30))])  # centroid 0.05 down the box
+        self.assertEqual((out["status"], out["reason"]), ("unknown", "no person owns it"))
+        self.assertNotIn("distance", out)
+        touching = one(bag(20, 40, top=0, bottom=10), [person(mask(0, 100, 0, 30))])  # owned in part, wrong height
+        self.assertEqual((touching["status"], touching["reason"]), ("unknown", "implausible region"))
+        self.assertNotIn("distance", touching)
+
+    def test_only_candidates_plausible_for_the_bag_count(self):
+        short = person(mask(0, 100, 47, 77), box=[47, 0, 77, 100])
+        low = person(mask(0, 100, 0, 30), box=[0, 60, 30, 100])  # box height 40: bag centroid above its box
+        out = one(bag(33, 39), [low, short])
+        self.assertEqual((out["status"], out["person"]), ("assigned", 1))  # the near one is implausible: not a candidate
+
+    def test_touching_or_overlapping_is_distance_zero(self):
+        people = [person(mask(0, 100, 0, 30))]
+        touching = one(bag(30, 40), people)  # adjacent pixels
+        self.assertEqual((touching["status"], touching["distance"]), ("assigned", 0.0))
+        overlapping = one(bag(28, 50), people)  # 2 of 22 columns owned: share below MIN_SHARE
+        self.assertEqual((overlapping["status"], overlapping["distance"]), ("assigned", 0.0))
+        self.assertAlmostEqual(overlapping["share"], 2 / 22)
+
+    def test_other_classes_are_untouched(self):
+        people = [person(mask(0, 100, 0, 30))]
+        for g in (garment("top", mask(40, 60, 33, 40)), garment("top", mask(40, 60, 20, 60))):  # none owned, 25% owned
+            out = one(g, people)
+            self.assertEqual((out["status"], out["reason"]), ("unknown", "no person owns it"))
+            self.assertNotIn("distance", out)
+
+    def test_too_close_to_call_is_untouched(self):
+        people = [person(mask(0, 100, 0, 70)), person(mask(0, 100, 75, 100))]
+        out = one(garment("bag", mask(40, 50, 0, 100)), people, margin=0.5)  # shares 0.7 and 0.25
+        self.assertEqual((out["status"], out["reason"]), ("unknown", "too close to call"))
+
+    def test_assigned_and_split_garments_are_untouched(self):
+        owned = one(garment("bag", mask(40, 60, 0, 30)), two_people())
+        self.assertEqual((owned["status"], owned["person"], owned["reason"]),
+                         ("assigned", 0, "owned by this person at a plausible height"))
+        pants = associate.associate([garment("pants", mask(50, 90, 20, 80))], two_people())
+        self.assertEqual(len(pants), 2)
+        for entry in (owned, *pants):
+            self.assertEqual(set(entry), OLD_KEYS)
+
+    def test_proximity_false_reproduces_the_old_results_exactly(self):
+        garments = [bag(33, 40), garment("top", mask(40, 60, 0, 30)), bag(35, 42), garment("top", mask(40, 60, 33, 40))]
+        old = associate.associate(garments, side_by_side(), proximity=False)
+        self.assertTrue(all(set(e) == OLD_KEYS for e in old))
+        self.assertEqual([old[n]["reason"] for n in (0, 2, 3)], ["no person owns it"] * 3)
+        self.assertEqual((old[1]["status"], old[1]["person"]), ("assigned", 0))
+        new = associate.associate(garments, side_by_side())
+        self.assertEqual(new[0]["status"], "assigned")
+        self.assertEqual(new[2]["reason"], associate.PROXIMITY_TIE)
+        for n in (1, 3):
+            for key in OLD_KEYS - {"mask"}:
+                self.assertEqual(new[n][key], old[n][key])
+            self.assertTrue(np.array_equal(new[n]["mask"], old[n]["mask"]))
+
+
 class RegionGroupTest(unittest.TestCase):
     def test_every_class_has_a_group(self):
         self.assertEqual(set(associate.REGION_GROUP), set(associate.REGIONS))

@@ -58,7 +58,7 @@ def refuse_if_labelled(out, force=False):
                          "garment ids, so the labels would not match), or pass --force to build anyway")
 
 
-def build(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, force=False):
+def build(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, force=False, proximity=True):
     """Write photos/, masks/, data.json and predictions.json under `out` (previous ones are replaced); returns the snap count.
 
     Refuses (SystemExit) when `out` holds assignments.json, unless `force`.
@@ -72,7 +72,8 @@ def build(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, 
     for photo in photos:
         snap = Path(photo).parent.name
         shutil.copyfile(photo, out / "photos" / f"{snap}.jpg")
-        entry, found = process_photo(snap, out / "photos" / f"{snap}.jpg", segmenter, person_model, out, person_conf, seg_conf)
+        entry, found = process_photo(snap, out / "photos" / f"{snap}.jpg", segmenter, person_model, out, person_conf, seg_conf,
+                                    proximity)
         snaps.append(entry)
         predictions.update(found)
     (out / "data.json").write_text(json.dumps({"snaps": snaps}, indent=2))
@@ -80,7 +81,7 @@ def build(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, 
     return len(snaps)
 
 
-def process_photo(snap, stored, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25):
+def process_photo(snap, stored, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, proximity=True):
     """Segment, find people, associate and dedupe the stored photo; write its masks under out/masks.
 
     Returns (the snap's data.json entry, {garment_id: prediction}). Width and height come from `stored`.
@@ -92,12 +93,14 @@ def process_photo(snap, stored, segmenter, person_model, out, person_conf=0.3, s
     inputs = [{"id": f"{snap}-{n}", "class": q["our_class"], "mask": q["mask"], "score": q["score"]}
               for n, q in enumerate(queries)]
     garments, predictions = [], {}
-    for entry in associate.dedupe(associate.associate(inputs, people)):
+    for entry in associate.dedupe(associate.associate(inputs, people, proximity=proximity)):
         _write_mask(entry["mask"], out / "masks" / f"{entry['id']}.png")
         garments.append({"garment_id": entry["id"], "class": entry["class"], "mask": f"masks/{entry['id']}.png",
                          "box": _box(entry["mask"])})
         predictions[entry["id"]] = {"person": entry["person"], "status": entry["status"], "share": entry["share"],
                                     "split_from": entry["split_from"]}
+        if "distance" in entry:  # only a proximity decision has one; predictions.json only, never the labelling page
+            predictions[entry["id"]]["distance"] = entry["distance"]
     listed = []
     for n, person in enumerate(people):
         _write_mask(person["mask"], out / "masks" / f"{snap}-person{n}.png", PERSON)
@@ -135,7 +138,7 @@ def check_extra(out, photos):
     return data, predictions
 
 
-def build_extra(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25):
+def build_extra(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, proximity=True):
     """Append `photos` (snap id = parent folder name) to the existing build in `out`; returns the new snap ids.
 
     Existing snaps, photos, masks and assignments.json are untouched. The stored copy is upright (EXIF orientation applied)
@@ -149,7 +152,7 @@ def build_extra(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=
         stored = out / "photos" / f"{snap}.jpg"
         with Image.open(photo) as handle:
             ImageOps.exif_transpose(handle).convert("RGB").save(stored, "JPEG", quality=95)
-        entry, found = process_photo(snap, stored, segmenter, person_model, out, person_conf, seg_conf)
+        entry, found = process_photo(snap, stored, segmenter, person_model, out, person_conf, seg_conf, proximity)
         data["snaps"].append(entry)
         predictions.update(found)
         added.append(snap)

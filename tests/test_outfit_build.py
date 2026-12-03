@@ -6,6 +6,7 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import MappingProxyType
 
 import numpy as np
 from embedder_fakes import BoxSegmenter, FakePersonModel, rect_masks
@@ -98,6 +99,27 @@ class OutfitBuildTest(unittest.TestCase):
         expected = np.zeros(SHAPE, dtype=bool)
         expected[130:180, 60:100] = True
         np.testing.assert_array_equal(alpha > 0, expected)
+
+    def build_bag(self, **options):
+        class BagSegmenter(BoxSegmenter):
+            names = MappingProxyType({0: "bag"})
+
+        people = [(0, 0, 100, 200, 0.9)]
+        segmenter = BagSegmenter([(0, 0.9, (80, 120, 104, 130))], SHAPE)  # hangs 4 px outside the person
+        persons = FakePersonModel(people, SHAPE, rect_masks(SHAPE, [(0, 200, 0, 100)]))
+        outfit_build.build(self.photos[:1], segmenter, persons, self.out, **options)
+        return json.loads((self.out / "predictions.json").read_text())["12-0"]
+
+    def test_proximity_is_on_by_default_and_kept_out_of_data_json(self):
+        prediction = self.build_bag()
+        self.assertEqual((prediction["status"], prediction["person"]), ("assigned", 0))
+        self.assertAlmostEqual(prediction["distance"], 0.02)
+        self.assertNotIn("distance", (self.out / "data.json").read_text())
+
+    def test_proximity_can_be_switched_off(self):
+        prediction = self.build_bag(proximity=False)
+        self.assertEqual((prediction["status"], prediction["person"]), ("unknown", None))
+        self.assertNotIn("distance", prediction)
 
     def test_data_json_holds_no_prediction(self):
         self.build()

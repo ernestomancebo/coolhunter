@@ -151,18 +151,19 @@ class OutfitMatcher:
     same-class items of one person (masks that hardly overlap) are separate garments of that person.
     """
 
-    def __init__(self, matcher, person_model, conf=0.3):
+    def __init__(self, matcher, person_model, conf=0.3, proximity=True):
+        self.proximity = proximity  # tie an unowned carried bag to the person it hangs next to, see associate
         self.matcher = matcher
         self.person_model = person_model  # a COCO segmentation model (person = class 0), see person_masks
         self.conf = conf
 
     @classmethod
     def from_paths(cls, segmenter_path, embedder_name, cache_dir, catalog_root, person_weights=DEFAULT_WEIGHTS,
-                   device="mps", style="masked", conf=0.3):
+                   device="mps", style="masked", conf=0.3, proximity=True):
         from ultralytics import YOLO
 
         matcher = Matcher.from_paths(segmenter_path, embedder_name, cache_dir, catalog_root, device, style)
-        return cls(matcher, YOLO(str(person_weights)), conf)
+        return cls(matcher, YOLO(str(person_weights)), conf, proximity)
 
     def match(self, photo_path, k=5):
         """{"photo", "people": [{"person": {"index", "box", "score"}, "garments": [...]}], "unassigned": [...], "notes"}.
@@ -178,7 +179,7 @@ class OutfitMatcher:
         people = person_masks(self.person_model, photo_path, self.conf)
         inputs = [{"id": str(n), "class": q["our_class"], "mask": q["mask"], "score": q["score"]}
                   for n, q in enumerate(queries)]
-        entries = associate.dedupe(associate.associate(inputs, people))
+        entries = associate.dedupe(associate.associate(inputs, people, proximity=self.proximity))
         groups = self.group_paired(entries)
         shown = [group[0] for group in groups]
         garments = self.matcher.retrieve(

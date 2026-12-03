@@ -32,6 +32,19 @@ from stores", phase 3 "Outfit understanding". Similarity search only; no generat
   are optimistic. `outfit-score`'s duplicates section is unchanged (kept versus dropped against the owner's labels;
   the group counts no longer split by rule).
 
+- **Proximity rule for bags (2026-12-03).** On 146 hand-labelled garments the association never assigned a wrong person
+  (0.0%), but 8 of the 10 garments it left unknown were bags (2 of 10 bags assigned); on the 89 single-person snaps 15
+  of 22 detected bags are unknown. A carried bag hangs outside the person's mask, so the share rule leaves it unknown.
+  Rule added in `associate.associate(..., proximity=True)` for `PROXIMITY_CLASSES = {"bag"}` only, and only for a bag the
+  pixel rules left unknown as "no person owns it" (never "too close to call", "implausible region" or "empty mask";
+  assigned and split garments are untouched): distance to a person = smallest pixel gap from the bag mask to that
+  person's mask (`cv2.distanceTransform`, 0 when touching or overlapping) over that person's box height;
+  `PROX_MAX = 0.08`, `PROX_MARGIN = 0.04`; candidates are people within `PROX_MAX` whose box passes the `REGIONS['bag']`
+  height check; the nearest wins when alone or ahead of the second by `PROX_MARGIN`, else unknown ("too close to call
+  (proximity)"). `--no-proximity` on `outfit-build` and `match --outfit` reproduces the earlier behaviour exactly. The
+  constants were fixed a priori from the principle, before the 9 new multi-person photos were built or labelled; the 11
+  older multi-person snaps and the single-person snaps were used only to see the failure, so the NEW photos are the test.
+
 ## Global constraints
 
 - Code under `ml/experiments/` (new package `ml/experiments/outfit_assembly/` for the new modules; the Matcher change stays

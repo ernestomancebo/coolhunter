@@ -10,6 +10,7 @@ garment: {"class": str, "mask": bool HxW ndarray, "score": float, optional "id":
 person: {"box": [x1, y1, x2, y2] px, "conf": float, "mask": bool HxW ndarray}.
 """
 
+import cv2
 import numpy as np
 
 MIN_SHARE = 0.6
@@ -23,6 +24,13 @@ PAIRED = frozenset({"footwear"})
 # dedupe, fixed a priori then revised after hand-checking 9 duplicate groups (see the plan's Decisions)
 DUP_IOU = 0.5  # two instances of one class and person with a mask IoU of at least this are the same garment
 NEST_SHARE = 0.5  # else, intersection over the smaller mask of at least this: one sits inside the other
+
+# proximity, fixed a priori from the principle that a carried bag hangs outside its owner's mask (see the plan's Decisions)
+PROXIMITY_CLASSES = frozenset({"bag"})
+PROX_MAX = 0.08  # a bag within this fraction of a person's box height of that person's mask may be theirs
+PROX_MARGIN = 0.04  # the nearest such person must beat the second nearest by this much (same unit)
+PROXIMITY_ASSIGNED = "carried item near this person (proximity)"
+PROXIMITY_TIE = "too close to call (proximity)"
 
 UNOWNED, CONTESTED = -1, -2
 
@@ -40,22 +48,6 @@ REGIONS = {
     "skirt": (0.40, 0.90),
     "shorts": (0.40, 0.80),
     "footwear": (0.75, 1.05),
-}
-
-# class -> body-region group reported in the response
-REGION_GROUP = {
-    "headwear": "head",
-    "sunglasses": "head",
-    "scarf/tie": "upper",
-    "top": "upper",
-    "outer": "upper",
-    "dress": "full",
-    "bag": "accessory",
-    "belt": "accessory",
-    "pants": "lower",
-    "skirt": "lower",
-    "shorts": "lower",
-    "footwear": "feet",
 }
 
 # class -> body-region group reported in the response
@@ -102,6 +94,36 @@ def _plausible(cls, mask, box):
     return low - _EPS <= height <= high + _EPS
 
 
+def _gap(mask, person_mask, height):
+    """Smallest pixel gap from `mask` to the person's mask over the person's box height: 0 when they touch or overlap."""
+    person_mask = np.asarray(person_mask, dtype=bool)
+    if not person_mask.any() or height <= 0:
+        return float("inf")
+    dist = cv2.distanceTransform((~person_mask).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    return max(float(dist[mask].min()) - 1.0, 0.0) / height  # adjacent pixels are 1 apart centre to centre, and touch
+
+
+def _proximity(garment, gid, mask, people, best):
+    """The proximity verdict for a bag no person owns by pixels: one entry (assigned, or unknown when tied or out of range)."""
+    near = []
+    for i, p in enumerate(people):
+        box = p["box"]
+        gap = _gap(mask, p["mask"], box[3] - box[1])
+        if gap <= PROX_MAX + _EPS and _plausible(garment["class"], mask, box):
+            near.append((gap, i))
+    near.sort()
+    if not near:
+        return _unknown(garment, gid, mask, "no person owns it", best)
+    if len(near) > 1 and near[1][0] - near[0][0] < PROX_MARGIN - _EPS:
+        out = _unknown(garment, gid, mask, PROXIMITY_TIE, best)
+        out[0]["distance"] = near[0][0]
+        return out
+    gap, person = near[0]
+    out = [_entry(garment, gid, mask, None, person, "assigned", best, PROXIMITY_ASSIGNED)]
+    out[0]["distance"] = gap
+    return out
+
+
 def _entry(garment, gid, mask, split_from, person, status, share, reason):
     return {"id": gid, "split_from": split_from, "class": garment["class"], "mask": mask, "score": garment["score"],
             "person": person, "status": status, "share": share, "reason": reason}
@@ -129,7 +151,7 @@ def _split(garment, gid, mask, owner, shares, pieces, people):
     return out
 
 
-def _one(garment, n, owner, people, min_share, margin, split_share, min_piece_area):
+def _one(garment, n, owner, people, min_share, margin, split_share, min_piece_area, proximity=False):
     gid = str(garment.get("id", n))
     mask = np.asarray(garment["mask"], dtype=bool)
     total = int(mask.sum())
@@ -143,8 +165,9 @@ def _one(garment, n, owner, people, min_share, margin, split_share, min_piece_ar
     if len(pieces) >= 2:
         return _split(garment, gid, mask, owner, shares, pieces, people)
     best_any = max(shares, default=0.0)
+    near = proximity and garment["class"] in PROXIMITY_CLASSES
     if best_any <= 0.0:
-        return _unknown(garment, gid, mask, "no person owns it")
+        return _proximity(garment, gid, mask, people, 0.0) if near else _unknown(garment, gid, mask, "no person owns it")
     candidates = sorted(((shares[i], i) for i in range(len(people))
                          if shares[i] > 0.0 and _plausible(garment["class"], mask, people[i]["box"])),
                         key=lambda c: (-c[0], c[1]))
@@ -152,26 +175,30 @@ def _one(garment, n, owner, people, min_share, margin, split_share, min_piece_ar
         return _unknown(garment, gid, mask, "implausible region", best_any)
     best, person = candidates[0]
     if best < min_share - _EPS:
-        return _unknown(garment, gid, mask, "no person owns it", best)
+        return _proximity(garment, gid, mask, people, best) if near else _unknown(garment, gid, mask, "no person owns it", best)
     if len(candidates) > 1 and best - candidates[1][0] < margin - _EPS:
         return _unknown(garment, gid, mask, "too close to call", best)
     return [_entry(garment, gid, mask, None, person, "assigned", best, "owned by this person at a plausible height")]
 
 
 def associate(garments, people, min_share=MIN_SHARE, margin=MARGIN, split_share=SPLIT_SHARE,
-              min_piece_area=MIN_PIECE_AREA):
+              min_piece_area=MIN_PIECE_AREA, proximity=True):
     """The garment instances after association, in order: a garment that is split gives one entry per person piece.
 
     An entry is {"id", "split_from" (parent id or None), "class", "mask", "score", "person" (index or None),
     "status" ("assigned" | "unknown"), "share", "reason"}. The id is the garment's "id" (else its index), plus
     "-s<k>" for a piece (k counts the pieces left to right, so the id does not reveal the person).
+
+    With `proximity`, a PROXIMITY_CLASSES garment (bag) that no person reached MIN_SHARE of is tied to the person whose
+    mask it hangs next to (see `_proximity`); such an entry also has "distance" (gap over the person's box height).
+    Every other entry, and every entry with proximity=False, is exactly the pixel-share result with no "distance".
     """
     if not garments:
         return []
     owner = ownership(people, np.asarray(garments[0]["mask"]).shape)
     out = []
     for n, garment in enumerate(garments):
-        out += _one(garment, n, owner, people, min_share, margin, split_share, min_piece_area)
+        out += _one(garment, n, owner, people, min_share, margin, split_share, min_piece_area, proximity)
     return out
 
 
