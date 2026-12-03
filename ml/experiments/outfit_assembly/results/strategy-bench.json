@@ -1,0 +1,247 @@
+{
+  "params": {
+    "person_conf": 0.3,
+    "seg_conf": 0.25,
+    "proximity": true,
+    "pad": 0.1,
+    "min_side": 64,
+    "max_people": 8,
+    "min_gain": 0.05,
+    "max_unlisted_rise": 0.1,
+    "small_sample": 20
+  },
+  "single": {
+    "snaps": 180,
+    "strategies": {
+      "whole": {
+        "median_seconds": 0.14325697952881455,
+        "classes": {
+          "footwear": {
+            "labelled": 180,
+            "detected": 179,
+            "recall": 0.9944444444444445,
+            "unlisted": 0
+          },
+          "pants": {
+            "labelled": 176,
+            "detected": 171,
+            "recall": 0.9715909090909091,
+            "unlisted": 2
+          },
+          "top": {
+            "labelled": 159,
+            "detected": 122,
+            "recall": 0.7672955974842768,
+            "unlisted": 14
+          },
+          "outer": {
+            "labelled": 156,
+            "detected": 152,
+            "recall": 0.9743589743589743,
+            "unlisted": 17
+          },
+          "headwear": {
+            "labelled": 84,
+            "detected": 82,
+            "recall": 0.9761904761904762,
+            "unlisted": 7
+          },
+          "sunglasses": {
+            "labelled": 110,
+            "detected": 49,
+            "recall": 0.44545454545454544,
+            "unlisted": 0
+          },
+          "bag": {
+            "labelled": 78,
+            "detected": 52,
+            "recall": 0.6666666666666666,
+            "unlisted": 6
+          },
+          "belt": {
+            "labelled": 49,
+            "detected": 7,
+            "recall": 0.14285714285714285,
+            "unlisted": 6
+          }
+        }
+      },
+      "person_first": {
+        "median_seconds": 0.11163645854685456,
+        "classes": {
+          "footwear": {
+            "labelled": 180,
+            "detected": 178,
+            "recall": 0.9888888888888889,
+            "unlisted": 0
+          },
+          "pants": {
+            "labelled": 176,
+            "detected": 169,
+            "recall": 0.9602272727272727,
+            "unlisted": 2
+          },
+          "top": {
+            "labelled": 159,
+            "detected": 125,
+            "recall": 0.7861635220125787,
+            "unlisted": 13
+          },
+          "outer": {
+            "labelled": 156,
+            "detected": 150,
+            "recall": 0.9615384615384616,
+            "unlisted": 17
+          },
+          "headwear": {
+            "labelled": 84,
+            "detected": 81,
+            "recall": 0.9642857142857143,
+            "unlisted": 6
+          },
+          "sunglasses": {
+            "labelled": 110,
+            "detected": 50,
+            "recall": 0.45454545454545453,
+            "unlisted": 0
+          },
+          "bag": {
+            "labelled": 78,
+            "detected": 53,
+            "recall": 0.6794871794871795,
+            "unlisted": 9
+          },
+          "belt": {
+            "labelled": 49,
+            "detected": 8,
+            "recall": 0.16326530612244897,
+            "unlisted": 8
+          }
+        }
+      }
+    },
+    "verdicts": {
+      "footwear": {
+        "verdict": "no clear difference",
+        "recall_gain": -0.005555555555555536,
+        "unlisted_change": null,
+        "small_sample": false
+      },
+      "pants": {
+        "verdict": "no clear difference",
+        "recall_gain": -0.011363636363636354,
+        "unlisted_change": 0.0,
+        "small_sample": false
+      },
+      "top": {
+        "verdict": "no clear difference",
+        "recall_gain": 0.018867924528301883,
+        "unlisted_change": -0.07142857142857142,
+        "small_sample": false
+      },
+      "outer": {
+        "verdict": "no clear difference",
+        "recall_gain": -0.012820512820512775,
+        "unlisted_change": 0.0,
+        "small_sample": false
+      },
+      "headwear": {
+        "verdict": "no clear difference",
+        "recall_gain": -0.011904761904761862,
+        "unlisted_change": -0.14285714285714285,
+        "small_sample": false
+      },
+      "sunglasses": {
+        "verdict": "no clear difference",
+        "recall_gain": 0.009090909090909094,
+        "unlisted_change": null,
+        "small_sample": false
+      },
+      "bag": {
+        "verdict": "no clear difference",
+        "recall_gain": 0.012820512820512886,
+        "unlisted_change": 0.5,
+        "small_sample": false
+      },
+      "belt": {
+        "verdict": "no clear difference",
+        "recall_gain": 0.020408163265306117,
+        "unlisted_change": 0.3333333333333333,
+        "small_sample": false
+      }
+    }
+  },
+  "multi": {
+    "snaps": 22,
+    "extra_photos": 2,
+    "whole_only": 6,
+    "person_first_only": 23,
+    "total_disagreement": 29,
+    "median_seconds": {
+      "whole": 0.18765852053184062,
+      "person_first": 0.23400877101812512
+    },
+    "top": [
+      {
+        "snap": "12990",
+        "score": 5
+      },
+      {
+        "snap": "12951",
+        "score": 4
+      },
+      {
+        "snap": "12929",
+        "score": 3
+      },
+      {
+        "snap": "13115",
+        "score": 3
+      },
+      {
+        "snap": "12964",
+        "score": 2
+      },
+      {
+        "snap": "13028",
+        "score": 2
+      },
+      {
+        "snap": "13094",
+        "score": 2
+      },
+      {
+        "snap": "13099",
+        "score": 2
+      },
+      {
+        "snap": "ern-02",
+        "score": 2
+      },
+      {
+        "snap": "12974",
+        "score": 1
+      },
+      {
+        "snap": "12983",
+        "score": 1
+      },
+      {
+        "snap": "12987",
+        "score": 1
+      },
+      {
+        "snap": "13032",
+        "score": 1
+      },
+      {
+        "snap": "13075",
+        "score": 0
+      },
+      {
+        "snap": "13090",
+        "score": 0
+      }
+    ]
+  }
+}
