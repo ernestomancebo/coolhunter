@@ -14,10 +14,10 @@ Garments are detected instances and the pieces of masks split between people (36
 | belt | 2 | 2 (100.0%) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 1 |
 | pants | 40 | 37 (92.5%) | 0 (0.0%) | 0 (0.0%) | 3 (7.5%) | 0 (0.0%) | 1 |
 | skirt | 3 | 3 (100.0%) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 2 |
-| footwear | 77 | 68 (88.3%) | 1 (1.3%) | 4 (5.2%) | 4 (5.2%) | 0 (0.0%) | 0 |
-| all | 261 | 238 (91.2%) | 1 (0.4%) | 13 (5.0%) | 9 (3.4%) | 0 (0.0%) | 7 |
+| footwear | 77 | 69 (89.6%) | 0 (0.0%) | 4 (5.2%) | 4 (5.2%) | 0 (0.0%) | 0 |
+| all | 261 | 239 (91.6%) | 0 (0.0%) | 13 (5.0%) | 9 (3.4%) | 0 (0.0%) | 7 |
 
-Of the garments assigned to some person, 0.4% are wrong (wrong person, or the truth is nobody).
+Of the garments assigned to some person, 0.0% are wrong (wrong person, or the truth is nobody).
 
 ## Duplicates
 

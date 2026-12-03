@@ -138,33 +138,33 @@
     "footwear": {
       "n": 77,
       "unsure": 0,
-      "correct": 68,
-      "wrong": 1,
+      "correct": 69,
+      "wrong": 0,
       "missed": 4,
       "abstain_correct": 4,
       "assigned_nobody": 0,
-      "correct_rate": 0.8831168831168831,
-      "wrong_rate": 0.012987012987012988,
+      "correct_rate": 0.8961038961038961,
+      "wrong_rate": 0.0,
       "missed_rate": 0.05194805194805195,
       "abstain_correct_rate": 0.05194805194805195,
       "assigned_nobody_rate": 0.0,
-      "assigned_wrong_rate": 0.014492753623188406
+      "assigned_wrong_rate": 0.0
     }
   },
   "all": {
     "n": 261,
     "unsure": 7,
-    "correct": 238,
-    "wrong": 1,
+    "correct": 239,
+    "wrong": 0,
     "missed": 13,
     "abstain_correct": 9,
     "assigned_nobody": 0,
-    "correct_rate": 0.9118773946360154,
-    "wrong_rate": 0.0038314176245210726,
+    "correct_rate": 0.9157088122605364,
+    "wrong_rate": 0.0,
     "missed_rate": 0.04980842911877394,
     "abstain_correct_rate": 0.034482758620689655,
     "assigned_nobody_rate": 0.0,
-    "assigned_wrong_rate": 0.0041841004184100415
+    "assigned_wrong_rate": 0.0
   },
   "duplicates": {
     "flagged": 16,
