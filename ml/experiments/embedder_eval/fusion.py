@@ -5,6 +5,7 @@ from fractions import Fraction
 from index import search
 
 FUSED = "rrf"  # the name the fused ranking goes by next to the embedders
+INPUTS = ("dinov2", "fashionclip")  # the models whose rankings rrf fuses
 DEPTH = 50  # results per model that enter the fusion
 RRF_K = 60
 

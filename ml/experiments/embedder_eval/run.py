@@ -19,6 +19,7 @@ from pathlib import Path
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 import torch  # noqa: F401, I001
 import index as _index  # noqa: F401
+import fusion
 from catalog import cached_catalog
 from pipeline import Matcher
 from queries import best_per_slot, crop
@@ -206,6 +207,9 @@ def build_parser():
     b.add_argument("--seed", type=int, default=0, help="with --extend it must differ from every seed used before")
     b.add_argument("--extend", action="store_true",
                    help="add --sample new test garments to the existing pool in --out, keeping its cids and judgments")
+    b.add_argument("--add-model", choices=(fusion.FUSED,), default=None,
+                   help="pool the reciprocal rank fusion of dinov2 and fashionclip for the garments already in --out, "
+                        "adding only new candidates (needs a new --seed; --models, --sample and --extend are ignored)")
     b.add_argument("--top", type=int, default=5, help="results per embedder pooled per garment")
     b.add_argument("--out", type=Path, default=Path(DEFAULT_STREET_DIR),
                    help="gitignored: holds copyrighted images (default: %(default)s)")
@@ -381,14 +385,41 @@ def run_score(args):
     print(f"wrote {args.out}")
 
 
+def _need_build(args, flag):
+    missing = [name for name in ("pool.json", "key.json", "queries.json") if not (args.out / name).is_file()]
+    if missing:
+        raise SystemExit(f"{flag} needs an existing build in {args.out}; missing {', '.join(missing)}: run `just street-build` first")
+
+
+def run_street_add_model(args):
+    import street_set
+    from index import build_index
+    from PIL import Image
+
+    _need_build(args, "--add-model")
+    queries = json.loads((args.out / "queries.json").read_text())
+    args.models = list(fusion.INPUTS)  # load exactly the models the fusion needs
+    rows, _, embedders = prepare(args)
+    indexes = {name: build_index(embedder, rows, args.cache_dir, verbose=True) for name, embedder in embedders.items()}
+
+    def crop_loader(query):
+        with Image.open(args.out / query["crop"]) as handle:
+            return handle.convert("RGB")
+
+    try:
+        _, _, stats = street_set.add_fused_pool(queries, embedders, indexes, rows, crop_loader, args.out, args.top, args.seed)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    print(f"{fusion.FUSED} pooled for {stats['pooled']} garments: {stats['new_candidates']} new candidates to judge in "
+          f"{stats['garments']} garments; judgments.json untouched; reload `just street-judge` (judge them without opening key.json)")
+
+
 def run_street_extend(args):
     import street_set
     from index import build_index
     from PIL import Image
 
-    missing = [name for name in ("pool.json", "key.json", "queries.json") if not (args.out / name).is_file()]
-    if missing:
-        raise SystemExit(f"--extend needs an existing build in {args.out}; missing {', '.join(missing)}: run `just street-build` first")
+    _need_build(args, "--extend")
     queries = json.loads((args.out / "queries.json").read_text())
     before = len(json.loads((args.out / "pool.json").read_text())["garments"])
     rows, _, embedders = prepare(args)
@@ -407,6 +438,8 @@ def run_street_extend(args):
 
 
 def run_street_build(args):
+    if args.add_model:
+        return run_street_add_model(args)
     if args.extend:
         return run_street_extend(args)
     if (args.out / "judgments.json").exists():
@@ -459,6 +492,11 @@ def run_street_score(args):
 
     queries = json.loads((args.dir / "queries.json").read_text())
     check = json.loads((args.dir / "segmenter-check.json").read_text())
+    key_path = args.dir / "key.json"
+    key = json.loads(key_path.read_text()) if key_path.is_file() else {}
+    # the fusion is scored when the pool has it; its two models must then be loaded, whatever --models says
+    fuse = fusion.INPUTS if any(fusion.FUSED in names for names in key.get("_meta", {}).get("pooled", {}).values()) else None
+    args.models = [*args.models, *(name for name in fuse or () if name not in args.models)]
     rows, _, embedders = prepare(args)
     indexes = {name: build_index(embedder, rows, args.cache_dir, verbose=True) for name, embedder in embedders.items()}
 
@@ -466,16 +504,17 @@ def run_street_score(args):
         with Image.open(args.dir / query["crop"]) as handle:
             return handle.convert("RGB")
 
-    rankings = street_score.rank_queries(queries, embedders, indexes, rows, crop_loader)
+    rankings = street_score.rank_queries(queries, embedders, indexes, rows, crop_loader, fuse=fuse)
     level1 = street_score.score_fine_type(queries, rankings, rows)
     level2 = None
     if not args.level1_only:
         judged = args.dir / "judgments.json"
         if not judged.is_file():
             raise SystemExit(f"{judged} not found: judge the pool with `just street-judge`, or pass --level1-only")
+        if not key_path.is_file():
+            raise SystemExit(f"{key_path} not found: run `just street-build` first")
         try:
-            level2 = street_score.score_judged(json.loads(judged.read_text()), json.loads((args.dir / "key.json").read_text()),
-                                               rankings, queries)
+            level2 = street_score.score_judged(json.loads(judged.read_text()), key, rankings, queries)
         except ValueError as error:
             raise SystemExit(str(error)) from error
     street_score.write_report(level1, level2, check, args.out)

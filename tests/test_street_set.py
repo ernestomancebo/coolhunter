@@ -15,6 +15,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
 import catalog
+import fusion
 import street_set
 
 SHAPE = (100, 80)  # height, width of the fake photos
@@ -445,6 +446,153 @@ class ExtendPoolTest(PoolFixture, unittest.TestCase):
         self.build()
         with mock.patch.object(street_set.os, "replace", wraps=os.replace) as replace:
             self.extend()
+        self.assertEqual({Path(c.args[1]).name for c in replace.call_args_list}, {"pool.json", "key.json"})
+        self.assertEqual(sorted(p.name for p in self.out.glob("*.tmp")), [])
+
+
+class AddFusedPoolTest(PoolFixture, unittest.TestCase):
+    """The rrf pooling: new candidates are added to the garments already pooled, nothing existing moves."""
+
+    def setUp(self):
+        super().setUp()
+        self.sample = [query("1-top", "top"), query("3-pants", "pants")]
+        self.queries = self.sample + [query("2-top", "top")]
+        self.judgments = self.out / "judgments.json"
+
+    def load(self, q):
+        return Image.new("RGB", (30, 30), self.crops[q["garment_id"]])
+
+    def add(self, seed=1, top=4, depth=8, k=60, embedders=None):
+        names = embedders or list(self.embedders)
+        return street_set.add_fused_pool(self.queries, {n: self.embedders[n] for n in names}, {n: self.indexes[n] for n in names},
+                                         self.rows, self.load, self.out, top=top, seed=seed, depth=depth, k=k)
+
+    def read(self, name):
+        return json.loads((self.out / name).read_text())
+
+    def expected_fused(self, garment, top=4, depth=8):
+        crop = self.crops[garment]
+        our_class = next(q["our_class"] for q in self.queries if q["garment_id"] == garment)
+        subset = street_set.rows_by_class([r["our_class"] for r in self.rows])[our_class]
+        vectors = {n: e.embed([Image.new("RGB", (30, 30), crop)]) for n, e in self.embedders.items()}
+        return fusion.fused_top(self.indexes, vectors, subset, depth=depth, top=top)
+
+    def test_existing_candidates_keep_their_cids_order_and_images_and_new_ones_come_last(self):
+        old_pool, old_key = self.build(top=1)
+        old_images = {c: (self.out / "candidates" / f"{c}.jpg").read_bytes() for c in candidates_of(old_key)}
+        self.judgments.write_text('{"1-top": {"c0001": 1}}')
+        pool, key, _ = self.add()
+        self.assertEqual(self.read("pool.json"), pool)
+        self.assertEqual([g["garment_id"] for g in pool["garments"]], ["1-top", "3-pants"])
+        top = max(candidates_of(old_key))
+        for old, new in zip(old_pool["garments"], pool["garments"]):
+            kept = len(old["candidates"])
+            self.assertEqual(new["candidates"][:kept], old["candidates"])
+            self.assertGreater(len(new["candidates"]), kept)
+            self.assertTrue(all(c["cid"] > top for c in new["candidates"][kept:]))
+        for cid, entry in candidates_of(old_key).items():
+            self.assertEqual((self.out / "candidates" / f"{cid}.jpg").read_bytes(), old_images[cid])
+            self.assertEqual(key[cid]["row_id"], entry["row_id"])
+            for garment, hits in entry["hits"].items():
+                self.assertEqual({m: r for m, r in key[cid]["hits"][garment].items() if m != "rrf"}, hits)
+        self.assertEqual(self.judgments.read_text(), '{"1-top": {"c0001": 1}}')
+        for cid in candidates_of(key):
+            self.assertTrue((self.out / "candidates" / f"{cid}.jpg").is_file())
+
+    def test_the_fused_top_is_recorded_as_rrf_ranks_and_pooled(self):
+        self.build(top=1)
+        pool, key, _ = self.add()
+        for garment in ("1-top", "3-pants"):
+            ranked = {key[c["cid"]]["row_id"]: key[c["cid"]]["hits"][garment]["rrf"] for c in
+                      next(g for g in pool["garments"] if g["garment_id"] == garment)["candidates"] if "rrf" in key[c["cid"]]["hits"][garment]}
+            expected = [self.rows[p]["id"] for p in self.expected_fused(garment)]
+            self.assertEqual(sorted(ranked, key=ranked.get), expected)
+            self.assertEqual(sorted(ranked.values()), list(range(1, len(expected) + 1)))
+        self.assertEqual(key[street_set.META]["pooled"], {"1-top": ["inverted", "meancolour", "rrf"],
+                                                        "3-pants": ["inverted", "meancolour", "rrf"]})
+        self.assertEqual(key[street_set.META]["seeds"], [0, 1])
+
+    def test_a_row_already_a_candidate_of_the_garment_is_not_duplicated(self):
+        self.build(top=4)  # the old pool already holds every row the fused top 4 can pick for the pants
+        pool, key, _ = self.add(top=4)
+        for garment in pool["garments"]:
+            cids = [c["cid"] for c in garment["candidates"]]
+            self.assertEqual(len(cids), len(set(cids)))
+            rows = [key[c]["row_id"] for c in cids]
+            self.assertEqual(len(rows), len(set(rows)))
+        self.assertEqual(len(next(g for g in pool["garments"] if g["garment_id"] == "3-pants")["candidates"]), 4)
+
+    def test_a_row_pooled_for_another_garment_reuses_its_cid_and_is_appended(self):
+        _, old_key = self.build(top=1)
+        old_cid = {e["row_id"]: c for c, e in candidates_of(old_key).items()}
+        _, key, _ = self.add()
+        self.assertEqual({e["row_id"]: c for c, e in candidates_of(key).items() if c in old_cid.values()}, old_cid)
+        rows_of = [e["row_id"] for e in candidates_of(key).values()]
+        self.assertEqual(len(rows_of), len(set(rows_of)))  # still one cid per row
+
+    def test_new_candidates_are_shuffled_among_themselves_deterministically(self):
+        self.build(top=1)
+        first, _, _ = self.add(seed=5)
+        self.build(top=1)
+        again, _, _ = self.add(seed=5)
+        self.assertEqual(first, again)
+        self.build(top=1)
+        other, _, _ = self.add(seed=6)
+        self.assertNotEqual(first, other)
+
+    def test_pool_stays_free_of_model_names_ranks_and_scores(self):
+        self.build(top=1)
+        self.add()
+        text = (self.out / "pool.json").read_text()
+        for word in ("meancolour", "inverted", "rrf", "rank", "score", "hits", "row_id", "seeds", "pooled"):
+            self.assertNotIn(word, text)
+
+    def test_reports_how_many_candidates_need_judging_and_garments_affected(self):
+        old_pool, _ = self.build(top=1)
+        pool, _, stats = self.add()
+        added = sum(len(n["candidates"]) - len(o["candidates"]) for o, n in zip(old_pool["garments"], pool["garments"]))
+        affected = sum(len(n["candidates"]) > len(o["candidates"]) for o, n in zip(old_pool["garments"], pool["garments"]))
+        self.assertEqual(stats, {"new_candidates": added, "garments": affected, "pooled": 2})
+        self.assertGreater(added, 0)
+
+    def test_nothing_new_when_the_old_pool_already_covers_the_fused_top(self):
+        self.build(top=8)
+        before = self.read("pool.json")
+        pool, _, stats = self.add(top=4)
+        self.assertEqual(pool, before)
+        self.assertEqual((stats["new_candidates"], stats["garments"]), (0, 0))
+
+    def test_reusing_a_seed_fails_clearly_and_changes_nothing(self):
+        self.build(top=1, seed=0)
+        before = (self.read("pool.json"), self.read("key.json"))
+        with self.assertRaisesRegex(ValueError, "seed 0 was already used"):
+            self.add(seed=0)
+        self.assertEqual((self.read("pool.json"), self.read("key.json")), before)
+        self.add(seed=1)
+        with self.assertRaisesRegex(ValueError, "seed 1 was already used"):
+            self.add(seed=1)
+
+    def test_garments_already_pooled_with_rrf_are_skipped(self):
+        self.build(top=1)
+        self.add(seed=1)
+        key = self.read("key.json")
+        pool = self.read("pool.json")
+        _, _, stats = self.add(seed=2)
+        self.assertEqual((self.read("pool.json"), self.read("key.json")["_meta"]["seeds"]), (pool, [0, 1, 2]))
+        self.assertEqual((stats["pooled"], stats["new_candidates"]), (0, 0))
+        self.assertEqual({c: e for c, e in self.read("key.json").items() if c != street_set.META},
+                         {c: e for c, e in key.items() if c != street_set.META})
+
+    def test_a_pooled_garment_missing_from_queries_is_an_error(self):
+        self.build(top=1)
+        self.queries = [q for q in self.queries if q["garment_id"] != "3-pants"]
+        with self.assertRaisesRegex(ValueError, "3-pants"):
+            self.add()
+
+    def test_files_are_replaced_atomically(self):
+        self.build(top=1)
+        with mock.patch.object(street_set.os, "replace", wraps=os.replace) as replace:
+            self.add()
         self.assertEqual({Path(c.args[1]).name for c in replace.call_args_list}, {"pool.json", "key.json"})
         self.assertEqual(sorted(p.name for p in self.out.glob("*.tmp")), [])
 

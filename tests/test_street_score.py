@@ -10,10 +10,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
+import numpy as np
 from embedder_fakes import MeanColourEmbedder, catalog_index, swatch_rows
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
+import fusion
 import run
 import street_score
 import street_set
@@ -27,6 +29,16 @@ ROWS = [
     {"id": 11, "our_class": "pants", "article_type": "Trousers"},
     {"id": 20, "our_class": "bag", "article_type": "Tshirts"},  # another class with a matching type: never relevant
 ]
+
+
+class InvertedColourEmbedder:
+    """A second fake model: distance from mid grey, so its ranking differs from the mean colour."""
+
+    name = "inverted"
+
+    def embed(self, images):
+        vectors = np.stack([np.abs(np.asarray(im.convert("RGB"), dtype=np.float32).mean(axis=(0, 1)) - 128) + 1e-3 for im in images])
+        return (vectors / np.linalg.norm(vectors, axis=1, keepdims=True)).astype(np.float32)
 
 
 def query(garment_id, our_class, split, fine):
@@ -211,6 +223,113 @@ class PooledEmbedderTest(unittest.TestCase):
         self.assertIn("scored on: A 2, B 1", text)
 
 
+class FusedRankingTest(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        shades = [(250 - 25 * n, 20 + 25 * n, 60 + 10 * n) for n in range(8)]
+        self.rows = swatch_rows(Path(tmp.name), [(10 + n, shade, "Tshirts", "top", f"c{n}") for n, shade in enumerate(shades)]
+                                + [(50, (1, 2, 3), "Jeans", "pants", "p")])
+        self.embedders = {"dinov2": MeanColourEmbedder(), "fashionclip": InvertedColourEmbedder()}
+        self.indexes = {n: catalog_index(e, self.rows) for n, e in self.embedders.items()}
+        self.queries = [query("1-top", "top", "test", None), query("2-pants", "pants", "test", None)]
+        self.load = lambda q: Image.new("RGB", (10, 10), (60, 200, 100))
+
+    def rank(self, **kwargs):
+        return street_score.rank_queries(self.queries, self.embedders, self.indexes, self.rows, self.load, **kwargs)
+
+    def test_rrf_is_the_fused_top_ten_of_the_two_models_and_class_filtered(self):
+        ranked = self.rank(fuse=("dinov2", "fashionclip"))
+        vectors = {n: e.embed([self.load(None)]) for n, e in self.embedders.items()}
+        by_class = street_score.rows_by_class([r["our_class"] for r in self.rows])
+        expected = fusion.fused_top(self.indexes, vectors, by_class["top"], depth=fusion.DEPTH, top=10)
+        self.assertEqual(ranked["rrf"]["1-top"], [self.rows[p]["id"] for p in expected])
+        self.assertEqual(len(ranked["rrf"]["1-top"]), 8)  # the class has 8 rows, fewer than 10
+        self.assertEqual(ranked["rrf"]["2-pants"], [50])
+
+    def test_the_other_embedders_are_unchanged_by_asking_for_rrf(self):
+        plain = self.rank()
+        self.assertNotIn("rrf", plain)
+        fused = self.rank(fuse=("dinov2", "fashionclip"))
+        self.assertEqual({n: fused[n] for n in self.embedders}, plain)
+
+    def test_fusing_a_model_that_is_not_loaded_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "openclip"):
+            self.rank(fuse=("dinov2", "openclip"))
+
+    def test_rrf_gets_a_fine_type_row_from_the_same_code(self):
+        ranked = self.rank(fuse=("dinov2", "fashionclip"))
+        queries = [query("1-top", "top", "test", ["Tshirts"])]
+        level1 = street_score.score_fine_type(queries, ranked, self.rows)["test"]["embedders"]
+        self.assertEqual(set(level1), {"dinov2", "fashionclip", "rrf"})
+        self.assertAlmostEqual(level1["rrf"]["all"]["metrics"][10]["recall"], 1.0)  # all 8 tops are t-shirts and in the top 10
+
+
+class RrfJudgedTest(unittest.TestCase):
+    def setUp(self):
+        # c0001..c0003 are old candidates of 1-top; c0006 is a new one pooled for rrf only
+        self.key = {
+            "c0001": {"row_id": 1, "hits": {"1-top": {"A": 1, "B": 2}}},
+            "c0002": {"row_id": 2, "hits": {"1-top": {"A": 2, "B": 1}}},
+            "c0006": {"row_id": 3, "hits": {"1-top": {"rrf": 1}}},
+            "_meta": {"seeds": [0, 2], "pooled": {"1-top": ["A", "B", "rrf"]}},
+        }
+        self.judgments = {"1-top": {"c0001": 1, "c0002": 0, "c0006": 1}}
+        self.rankings = {"A": {"1-top": [1, 2]}, "B": {"1-top": [2, 1]}, "rrf": {"1-top": [3, 1, 2], "4-top": [1]}}
+
+    def score(self, **changes):
+        args = {"judgments": self.judgments, "key": self.key, "rankings": self.rankings, **changes}
+        return street_score.score_judged(args["judgments"], args["key"], args["rankings"], QUERIES)
+
+    def test_rrf_is_scored_like_an_embedder_on_the_garments_it_was_pooled_for(self):
+        result = self.score()["test"]
+        rrf = result["embedders"]["rrf"]["all"]
+        self.assertEqual(rrf["queries"], 1)
+        self.assertAlmostEqual(rrf["metrics"][1]["recall"], 0.5)  # top is c0006 (acceptable); relevant {c0001, c0006}
+        self.assertAlmostEqual(rrf["metrics"][10]["recall"], 1.0)
+        self.assertEqual(result["scored_on"], {"A": 1, "B": 1, "rrf": 1})
+        # A and B cannot find c0006: they rank only rows 1 and 2
+        self.assertAlmostEqual(result["embedders"]["A"]["all"]["metrics"][5]["recall"], 0.5)
+
+    def test_an_unjudged_new_candidate_is_an_unfinished_garment(self):
+        del self.judgments["1-top"]["c0006"]
+        with self.assertRaisesRegex(ValueError, "unfinished garments.*1-top"):
+            self.score()
+
+    def test_rrf_is_not_scored_on_garments_without_a_record_even_in_an_old_style_pool(self):
+        key = {c: e for c, e in self.key.items() if c != "c0006"}
+        key["_meta"] = {"seeds": [0], "pooled": {"1-top": ["A", "B"]}}
+        result = self.score(key=key, judgments={"1-top": {"c0001": 1, "c0002": 0}})["test"]
+        self.assertNotIn("rrf", result["embedders"])
+        self.assertNotIn("rrf", result["scored_on"])
+        del key["_meta"]  # no record at all: legacy rule counts A and B, never rrf
+        result = self.score(key=key, judgments={"1-top": {"c0001": 1, "c0002": 0}})["test"]
+        self.assertEqual(set(result["embedders"]), {"A", "B"})
+
+    def test_results_of_a_pool_without_rrf_are_numerically_unchanged(self):
+        key = {c: e for c, e in self.key.items() if c != "c0006"}
+        key["_meta"] = {"seeds": [0], "pooled": {"1-top": ["A", "B"]}}
+        judgments = {"1-top": {"c0001": 1, "c0002": 0}}
+        without = street_score.score_judged(judgments, key, {n: r for n, r in self.rankings.items() if n != "rrf"}, QUERIES)
+        with_rrf_rankings = street_score.score_judged(judgments, key, self.rankings, QUERIES)
+        self.assertEqual(with_rrf_rankings, without)
+        a = without["test"]["embedders"]["A"]["all"]["metrics"]
+        self.assertAlmostEqual(a[1]["recall"], 1.0)
+        self.assertAlmostEqual(without["test"]["embedders"]["B"]["all"]["metrics"][1]["recall"], 0.0)
+
+    def test_the_report_lists_rrf_and_counts_it(self):
+        level1 = street_score.score_fine_type(QUERIES, {**RANKINGS, "rrf": RANKINGS["A"]}, ROWS)
+        level2 = self.score()
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "street.md"
+            street_score.write_report(level1, level2, {}, path)
+            text = path.read_text()
+        section = text.split("### Level 2: hand-judged (test)")[1]
+        self.assertIn("| rrf | all | 1 / 1 |", section)
+        self.assertIn("scored on: A 1, B 1, rrf 1", section)
+        self.assertIn("| rrf | all |", text.split("### Level 2: hand-judged (test)")[0])
+
+
 class RankQueriesTest(unittest.TestCase):
     def test_class_filtered_ranking_of_row_ids(self):
         with TemporaryDirectory() as tmp:
@@ -358,6 +477,111 @@ class StreetCommandsTest(unittest.TestCase):
             with mock.patch.object(run, "prepare", return_value=(rows, {}, {"meancolour": MeanColourEmbedder()})), \
                     contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "1-top"):
                 run.run_street_score(args)
+
+    def rrf_fixture(self, root):
+        """A pool of one garment built with dinov2 and fashionclip (top 1 each) over 6 t-shirt rows, plus its files."""
+        (root / "catalog").mkdir()
+        shades = [(250 - 25 * n, 20 + 25 * n, 60 + 10 * n) for n in range(6)]
+        rows = swatch_rows(root / "catalog", [(n, shade, "Tshirts", "top", f"c{n}") for n, shade in enumerate(shades)])
+        street = root / "street"
+        (street / "crops").mkdir(parents=True)
+        queries = [query("1-top", "top", "test", ["Tshirts"])]
+        Image.new("RGB", (20, 20), (60, 200, 100)).save(street / queries[0]["crop"])
+        (street / "queries.json").write_text(json.dumps(queries))
+        (street / "segmenter-check.json").write_text(json.dumps({"dev": {}, "test": {}}))
+        embedders = {"dinov2": MeanColourEmbedder(), "fashionclip": InvertedColourEmbedder()}
+        street_set.build_pool(queries, embedders, {n: catalog_index(e, rows) for n, e in embedders.items()}, rows,
+                              lambda q: Image.new("RGB", (20, 20), (60, 200, 100)), street, top=1)
+        return rows, street
+
+    def prepared(self, rows, seen=None):
+        def fake(args):
+            if seen is not None:
+                seen.append(list(args.models))
+            return rows, {}, {"dinov2": MeanColourEmbedder(), "fashionclip": InvertedColourEmbedder()}
+
+        return mock.patch.object(run, "prepare", side_effect=fake)
+
+    def add_model_args(self, street, root, *more):
+        return run.build_parser().parse_args(["street-build", "--add-model", "rrf", "--out", str(street),
+                                              "--cache-dir", str(root / "cache"), *more])
+
+    def test_add_model_flag_parses_and_only_rrf_is_a_choice(self):
+        parser = run.build_parser()
+        self.assertEqual(parser.parse_args(["street-build", "--add-model", "rrf", "--seed", "2"]).add_model, "rrf")
+        self.assertIsNone(parser.parse_args(["street-build"]).add_model)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            parser.parse_args(["street-build", "--add-model", "dinov2"])
+
+    def test_street_build_add_model_pools_the_fusion_and_reports_what_to_judge(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows, street = self.rrf_fixture(root)
+            (street / "judgments.json").write_text('{"1-top": {"c0001": 1}}')
+            old = json.loads((street / "pool.json").read_text())
+            seen, out = [], io.StringIO()
+            with self.prepared(rows, seen), contextlib.redirect_stdout(out):
+                run.run_street_build(self.add_model_args(street, root, "--seed", "2", "--models", "openclip"))
+            self.assertEqual(seen, [["dinov2", "fashionclip"]])  # exactly the two models rrf fuses are loaded
+            pool = json.loads((street / "pool.json").read_text())
+            kept = len(old["garments"][0]["candidates"])
+            self.assertEqual(pool["garments"][0]["candidates"][:kept], old["garments"][0]["candidates"])
+            added = len(pool["garments"][0]["candidates"]) - kept
+            self.assertGreater(added, 0)
+            self.assertIn(f"{added} new candidates to judge in 1 garments", out.getvalue())
+            self.assertEqual((street / "judgments.json").read_text(), '{"1-top": {"c0001": 1}}')
+            key = json.loads((street / "key.json").read_text())
+            self.assertEqual(key["_meta"]["seeds"], [0, 2])
+            self.assertIn("rrf", key["_meta"]["pooled"]["1-top"])
+
+    def test_street_build_add_model_with_a_used_seed_fails_clearly(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows, street = self.rrf_fixture(root)
+            before = (street / "pool.json").read_text()
+            with self.prepared(rows), contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "seed 0 was already used"):
+                run.run_street_build(self.add_model_args(street, root, "--seed", "0"))
+            self.assertEqual((street / "pool.json").read_text(), before)
+
+    def test_street_build_add_model_needs_an_existing_pool(self):
+        with TemporaryDirectory() as tmp, self.assertRaisesRegex(SystemExit, "pool.json"):
+            run.run_street_build(self.add_model_args(Path(tmp), Path(tmp), "--seed", "2"))
+
+    def test_street_score_scores_rrf_next_to_the_models_when_the_pool_has_it(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows, street = self.rrf_fixture(root)
+            with self.prepared(rows), contextlib.redirect_stdout(io.StringIO()):
+                run.run_street_build(self.add_model_args(street, root, "--seed", "2"))
+            key = json.loads((street / "key.json").read_text())
+            cids = [c for c in key if c != "_meta"]
+            args = run.build_parser().parse_args(["street-score", "--dir", str(street), "--cache-dir", str(root / "cache"),
+                                                   "--out", str(root / "street.md")])
+            (street / "judgments.json").write_text(json.dumps({"1-top": {c: 1 for c in cids[:-1]}}))
+            with self.prepared(rows), contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "unfinished.*1-top"):
+                run.run_street_score(args)
+            (street / "judgments.json").write_text(json.dumps({"1-top": {c: 1 for c in cids}}))
+            with self.prepared(rows), contextlib.redirect_stdout(io.StringIO()):
+                run.run_street_score(args)
+            saved = json.loads((root / "street.json").read_text())
+            self.assertEqual(set(saved["level2"]["test"]["embedders"]), {"dinov2", "fashionclip", "rrf"})
+            self.assertEqual(saved["level2"]["test"]["scored_on"], {"dinov2": 1, "fashionclip": 1, "rrf": 1})
+            self.assertIn("rrf", saved["level1"]["test"]["embedders"])
+            self.assertIn("| rrf | all |", (root / "street.md").read_text())
+
+    def test_street_score_without_rrf_in_the_pool_has_no_rrf_row(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows, street = self.rrf_fixture(root)
+            key = json.loads((street / "key.json").read_text())
+            (street / "judgments.json").write_text(json.dumps({"1-top": {c: 1 for c in key if c != "_meta"}}))
+            args = run.build_parser().parse_args(["street-score", "--dir", str(street), "--cache-dir", str(root / "cache"),
+                                                   "--out", str(root / "street.md")])
+            with self.prepared(rows), contextlib.redirect_stdout(io.StringIO()):
+                run.run_street_score(args)
+            saved = json.loads((root / "street.json").read_text())
+            self.assertEqual(set(saved["level2"]["test"]["embedders"]), {"dinov2", "fashionclip"})
+            self.assertEqual(set(saved["level1"]["test"]["embedders"]), {"dinov2", "fashionclip"})
 
 
 if __name__ == "__main__":

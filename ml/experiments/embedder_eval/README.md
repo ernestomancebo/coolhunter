@@ -83,6 +83,24 @@ never touched, and a plain `street-build` refuses to run while it exists. `key.j
 pooled for each garment (`_meta`); level 2 scores an embedder only on the garments it was pooled for, and the report
 shows the count per embedder.
 
+### RRF
+
+Reciprocal rank fusion of dinov2 and fashionclip is tested as a third "embedder" named `rrf`, without touching the
+pool: it adds candidates to the garments already there, keeps every cid, image and judgment, and appends only the
+fused hits that were not candidates yet. Per garment each model searches its own class-filtered top 50, the two lists
+are fused (`1/(60 + rank)` summed, ties to the lower row) and the fused top 5 is pooled; scoring uses the fused top 10.
+
+```
+just street-build --add-model rrf --seed 2   # a seed not used before; prints how many new candidates need judging
+just street-judge                            # judge only the new candidates (reload the page)
+just street-score                            # rrf appears next to the models, at both levels
+```
+
+The build loads dinov2 and fashionclip (not the other models) and refuses a seed already recorded in `key.json`.
+`street-score` adds `rrf` by itself once `key.json` records it, and scores it only on the garments it was pooled for;
+a new candidate left unjudged is an "unfinished garments" error naming the garment. The level 1 (fine type) table
+gets an `rrf` row from the same fused ranking.
+
 The split is computed, not stored: the 89 single-person snap ids ordered by `sha1(str(id))`, the first 25 are dev
 (use them for choices such as the crop style) and the other 64 are test (the numbers to report).
 

@@ -11,6 +11,7 @@ import os
 import random
 from pathlib import Path
 
+import fusion
 from catalog import ARTICLE_TYPE_TO_CLASS
 from index import rows_by_class, search
 from PIL import Image
@@ -269,3 +270,71 @@ def extend_pool(queries, n, embedders, indexes, rows, crop_loader, out_dir, top=
     _write_json_atomic(out_dir / "key.json", key)
     _write_json_atomic(out_dir / "pool.json", pool)
     return pool, key
+
+
+def add_fused_pool(queries, embedders, indexes, rows, crop_loader, out_dir, top=5, seed=2, depth=fusion.DEPTH, k=fusion.RRF_K):
+    """Pool the reciprocal rank fusion of `embedders` for the garments already in out_dir. Returns (pool, key, stats).
+
+    The fused top `top` of each pooled garment (class-filtered, fused from the models' top `depth`) is added to the
+    garment's candidates unless it is there already. A catalog row that has a cid keeps it (also across garments);
+    new cids continue after the maximum, in shuffled order. New candidates are appended after the garment's existing
+    ones and shuffled among themselves; nothing existing is reordered or removed. key.json gets the fused ranks under
+    the name "rrf", `_meta.pooled` gains "rrf" and the seed is recorded; pool.json stays free of model names, ranks and
+    scores. Garments already pooled with rrf are left alone. Files are replaced atomically and judgments.json is never
+    touched. The seed must not have been used by this pool. stats: new_candidates (to judge), garments (that gain
+    some) and pooled (garments pooled with rrf now).
+    """
+    out_dir = Path(out_dir)
+    pool = json.loads((out_dir / "pool.json").read_text())
+    key = json.loads((out_dir / "key.json").read_text())
+    seeds = key.get(META, {}).get("seeds", [0])
+    if seed in seeds:
+        raise ValueError(f"seed {seed} was already used for this pool (seeds used: {seeds}); pass a different --seed")
+    known = {q["garment_id"]: q for q in queries}
+    missing = sorted(g["garment_id"] for g in pool["garments"] if g["garment_id"] not in known)
+    if missing:
+        raise ValueError(f"pooled garments missing from queries.json: {', '.join(missing)}")
+    meta = key.setdefault(META, {"seeds": seeds, "pooled": {}})
+    todo = [g for g in pool["garments"] if fusion.FUSED not in meta["pooled"].get(g["garment_id"], [])]
+    by_class = rows_by_class([row["our_class"] for row in rows])
+    fused = {}
+    for garment in todo:
+        query = known[garment["garment_id"]]
+        piece = crop_loader(query)
+        vectors = {name: embedder.embed([piece]) for name, embedder in embedders.items()}
+        fused[garment["garment_id"]] = fusion.fused_top(indexes, vectors, by_class.get(query["our_class"], []), depth, top, k)
+    rng = random.Random(seed)
+    cid_of = {entry["row_id"]: cid for cid, entry in key.items() if cid != META}
+    fresh = sorted({p for found in fused.values() for p in found if rows[p]["id"] not in cid_of})
+    rng.shuffle(fresh)
+    start = max((int(cid[1:]) for cid in key if cid != META), default=0)
+    (out_dir / "candidates").mkdir(parents=True, exist_ok=True)
+    for number, position in enumerate(fresh, start + 1):
+        cid = f"c{number:04d}"
+        cid_of[rows[position]["id"]] = cid
+        with Image.open(rows[position]["path"]) as image:
+            image.convert("RGB").save(out_dir / "candidates" / f"{cid}.jpg", quality=92)
+        key[cid] = {"row_id": rows[position]["id"], "hits": {}}
+    added = affected = 0
+    for garment in todo:
+        garment_id = garment["garment_id"]
+        have = {c["cid"] for c in garment["candidates"]}
+        new = []
+        for rank, position in enumerate(fused[garment_id], 1):
+            cid = cid_of[rows[position]["id"]]
+            key[cid]["hits"].setdefault(garment_id, {})["rrf"] = rank
+            if cid not in have:
+                have.add(cid)
+                new.append(cid)
+        rng.shuffle(new)
+        garment["candidates"] += [{"cid": cid, "image": f"candidates/{cid}.jpg"} for cid in new]
+        added += len(new)
+        affected += bool(new)
+        if garment_id not in meta["pooled"]:  # a pool recorded before the record existed: take it from the hits
+            meta["pooled"][garment_id] = sorted({m for cid, e in key.items() if cid != META
+                                                 for m in e["hits"].get(garment_id, {}) if m != fusion.FUSED})
+        meta["pooled"][garment_id] = sorted({*meta["pooled"][garment_id], fusion.FUSED})
+    meta["seeds"] = [*seeds, seed]
+    _write_json_atomic(out_dir / "key.json", key)
+    _write_json_atomic(out_dir / "pool.json", pool)
+    return pool, key, {"new_candidates": added, "garments": affected, "pooled": len(todo)}

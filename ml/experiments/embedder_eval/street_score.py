@@ -9,6 +9,7 @@ ids]}}, class-filtered, best first. Dev and test are scored separately.
 import json
 from pathlib import Path
 
+import fusion
 import retrieval_metrics
 from index import rows_by_class, search
 from street_set import META
@@ -17,15 +18,29 @@ KS = (1, 5, 10)
 METRICS = ("recall", "hit", "map", "ndcg")
 
 
-def rank_queries(queries, embedders, indexes, rows, crop_loader, top=10):
-    """{embedder: {garment_id: [catalog row ids]}}: each query's crop searched against rows of its own class only."""
+def rank_queries(queries, embedders, indexes, rows, crop_loader, top=10, fuse=None):
+    """{embedder: {garment_id: [catalog row ids]}}: each query's crop searched against rows of its own class only.
+
+    With `fuse` (names of loaded embedders) the result also has "rrf": the reciprocal rank fusion of those models,
+    computed by fusion.fused_top from the same crop embeddings and indexes (the same code the pooling uses).
+    """
+    unknown = [name for name in fuse or () if name not in embedders]
+    if unknown:
+        raise ValueError(f"cannot fuse {', '.join(unknown)}: not loaded (loaded: {', '.join(embedders)})")
     by_class = rows_by_class([row["our_class"] for row in rows])
     ranked = {name: {} for name in embedders}
+    if fuse:
+        ranked[fusion.FUSED] = {}
     for query in queries:
         piece = crop_loader(query)
-        for name, embedder in embedders.items():
-            found, _ = search(indexes[name], embedder.embed([piece]), top, subset=by_class.get(query["our_class"], []))
+        subset = by_class.get(query["our_class"], [])
+        vectors = {name: embedder.embed([piece]) for name, embedder in embedders.items()}
+        for name in embedders:
+            found, _ = search(indexes[name], vectors[name], top, subset=subset)
             ranked[name][query["garment_id"]] = [rows[int(p)]["id"] for p in found[0] if p >= 0]
+        if fuse:
+            positions = fusion.fused_top({n: indexes[n] for n in fuse}, vectors, subset, top=top)
+            ranked[fusion.FUSED][query["garment_id"]] = [rows[p]["id"] for p in positions]
     return ranked
 
 
@@ -76,7 +91,8 @@ def score_judged(judgments, key, rankings_by_embedder, queries):
     """Level 2: {split: {"embedders": {...}, "no_relevant": [garment ids], "garments": n, "scored_on": {name: n}}}.
 
     An embedder is scored only on the garments it was pooled for (key["_meta"]["pooled"]); its unpooled top results
-    would otherwise count as not relevant. A garment with no record counts for every embedder.
+    would otherwise count as not relevant. A garment with no record counts for every embedder except "rrf", which
+    is scored only where it was pooled (and not at all when nowhere).
 
     Raises ValueError naming every pooled garment that still has an unjudged candidate. Garments with no candidate
     judged acceptable are listed and left out of the means.
@@ -97,7 +113,10 @@ def score_judged(judgments, key, rankings_by_embedder, queries):
         relevants = {g: {c for c in pooled[g] if judgments[g][c] == 1} for g in garments}
         embedders, scored_on = {}, {}
         for name, rankings in rankings_by_embedder.items():
-            own = [g for g in garments if name in recorded.get(g, [name])]
+            # a garment with no record counts for every embedder, but never for the fusion, which is pooled on request
+            own = [g for g in garments if name in recorded.get(g, [] if name == fusion.FUSED else [name])]
+            if name == fusion.FUSED and not own:
+                continue
             items = [(g, known[g]["our_class"]) for g in own]
             # a row nobody judged keeps its rank but can never be relevant
             mapped = {g: [cid_of.get(r, f"row:{r}") for r in rankings[g]] for g in own}
