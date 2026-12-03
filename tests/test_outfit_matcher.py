@@ -7,11 +7,16 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
-from embedder_fakes import BoxSegmenter, MeanColourEmbedder, catalog_index, swatch_rows
+from embedder_fakes import (
+    BoxSegmenter,
+    FakePersonModel,
+    MeanColourEmbedder,
+    catalog_index,
+    swatch_rows,
+)
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
@@ -27,20 +32,6 @@ CATALOG = [
     (5, (200, 100, 0), "Skirts", "skirt", "orange"),
 ]
 SHAPE = (200, 200)
-
-
-class FakePersonModel:
-    """Detection model returning fixed person boxes (x1, y1, x2, y2, conf) and recording its calls."""
-
-    def __init__(self, boxes):
-        self.boxes = boxes
-        self.calls = []
-
-    def predict(self, source, **kwargs):
-        self.calls.append((source, kwargs))
-        xyxy = np.array([b[:4] for b in self.boxes], dtype=float).reshape(-1, 4)
-        conf = np.array([b[4] for b in self.boxes], dtype=float)
-        return [SimpleNamespace(boxes=SimpleNamespace(xyxy=xyxy, conf=conf), orig_shape=SHAPE)]
 
 
 class OutfitMatcherTest(unittest.TestCase):
@@ -63,7 +54,7 @@ class OutfitMatcherTest(unittest.TestCase):
     def outfit(self, detections, people=None, conf=0.3):
         segmenter = BoxSegmenter(detections, SHAPE)
         matcher = pipeline.Matcher.single(segmenter, self.embedder, self.index, self.rows)
-        model = FakePersonModel(self.people if people is None else people)
+        model = FakePersonModel(self.people if people is None else people, SHAPE)
         return pipeline.OutfitMatcher(matcher, model, conf), matcher, model
 
     def two_person_detections(self):

@@ -24,6 +24,9 @@ from catalog import cached_catalog
 from pipeline import Matcher, OutfitMatcher
 from queries import best_per_slot, crop
 
+import outfit_build  # pipeline puts outfit_assembly on sys.path
+import outfit_score
+
 HERE = Path(__file__).resolve().parent
 MODELS = ["fashionclip", "dinov2", "openclip"]
 STYLES = ("masked", "rect")
@@ -34,6 +37,8 @@ DEFAULT_CACHE_DIR = "ml/datasets/fashion-product-images-full/embeddings"
 DEFAULT_TRUTH = "data/prepared/modanet-shoes/validation-shoe-duplicates-collapsed.masks.json"
 DEFAULT_IMAGES_ROOT = "data/prepared/modanet-shoes"
 DEFAULT_STREET_DIR = "ml/datasets/embedder-eval-street"
+DEFAULT_OUTFIT_DIR = "ml/datasets/embedder-eval-outfit"
+OUTFIT_RESULTS = HERE.parent / "outfit_assembly" / "results"
 
 
 def write_report(results, path):
@@ -226,6 +231,26 @@ def build_parser():
     t.add_argument("--dir", type=Path, default=Path(DEFAULT_STREET_DIR))
     t.add_argument("--level1-only", action="store_true", help="skip the hand-judged level (judging not finished)")
     t.add_argument("--out", type=Path, default=HERE / "results" / "street.md")
+
+    ob = commands.add_parser("outfit-build", help="photos, masks, data.json and predictions.json for hand-labelling the "
+                             "person of each garment (no retrieval)", epilog=f"default segmenter: {DEFAULT_SEGMENTER}")
+    ob.add_argument("--segmenter", type=existing_file, default=Path(DEFAULT_SEGMENTER),
+                    help="Ultralytics segmentation weights; must exist")
+    ob.add_argument("--person-weights", default="yolo11n.pt", help="Ultralytics detection weights (default: %(default)s)")
+    ob.add_argument("--person-conf", type=float, default=0.3)
+    ob.add_argument("--photos-dir", type=Path, default=Path("ml/datasets/oceans-snaps/images"))
+    ob.add_argument("--people", type=Path, default=None, help="people.jsonl (default: next to --photos-dir)")
+    ob.add_argument("--subset", choices=("multi", "single", "all"), default="multi")
+    ob.add_argument("--out", type=Path, default=None, help="gitignored: holds the photos (default: "
+                    f"{DEFAULT_OUTFIT_DIR}, with -single or -all appended for the other subsets)")
+
+    os_ = commands.add_parser("outfit-score", help="score the person association against the hand labels, or --single")
+    os_.add_argument("--single", action="store_true", help="the single-person check (no labels) over an outfit-build "
+                     "--subset single folder")
+    os_.add_argument("--dir", type=Path, default=None, help=f"outfit-build folder (default: {DEFAULT_OUTFIT_DIR}, "
+                     "-single with --single)")
+    os_.add_argument("--out", type=Path, default=None, help="report (default: ml/experiments/outfit_assembly/results/"
+                     "outfit.md, outfit-single.md with --single)")
     return parser
 
 
@@ -534,14 +559,55 @@ def run_street_score(args):
     print(f"wrote {args.out} and {args.out.with_suffix('.json')}")
 
 
+def run_outfit_build(args):
+    from ultralytics import YOLO
+
+    subsets = {} if args.subset == "all" else people_subsets(args.people or Path(args.photos_dir).parent / "people.jsonl")
+    photos = outfit_build.select_snaps(args.photos_dir, subsets, args.subset)
+    args.out.mkdir(parents=True, exist_ok=True)
+    count = outfit_build.build(photos, YOLO(str(args.segmenter)), YOLO(str(args.person_weights)), args.out, args.person_conf)
+    print(f"{count} {args.subset} snaps -> {args.out} (label them with `just outfit-assign --dir {args.out}`)")
+
+
+def run_outfit_score(args):
+    data = json.loads((args.dir / "data.json").read_text())
+    predictions = json.loads((args.dir / "predictions.json").read_text())
+    if args.single:
+        result = outfit_score.score_single(data, predictions)
+        outfit_score.write_single_report(result, args.out)
+    else:
+        assignments_path = args.dir / "assignments.json"
+        if not assignments_path.is_file():
+            raise SystemExit(f"{assignments_path} not found: label the garments with `just outfit-assign` first")
+        try:
+            result = outfit_score.score(data, predictions, json.loads(assignments_path.read_text()))
+        except ValueError as error:  # includes UnfinishedError
+            raise SystemExit(str(error)) from error
+        outfit_score.write_report(result, args.out)
+    print(args.out.read_text())
+    print(f"wrote {args.out} and {args.out.with_suffix('.json')}")
+
+
+def parse_args(parser, argv=None):
+    """Parse the command line and fill the defaults that depend on other options (the outfit folders and report)."""
+    args = parser.parse_args(argv)
+    if args.command == "outfit-build" and args.out is None:
+        args.out = Path(DEFAULT_OUTFIT_DIR + ("" if args.subset == "multi" else f"-{args.subset}"))
+    if args.command == "outfit-score":
+        args.dir = args.dir or Path(DEFAULT_OUTFIT_DIR + ("-single" if args.single else ""))
+        args.out = args.out or OUTFIT_RESULTS / ("outfit-single.md" if args.single else "outfit.md")
+    return args
+
+
 def main(argv=None):
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parse_args(parser, argv)
     # argparse does not run `type` on a default, so check the (possibly default) segmenter here, before any loading
-    if args.command in ("sheets", "match", "street-build") and not args.segmenter.is_file():
+    if args.command in ("sheets", "match", "street-build", "outfit-build") and not args.segmenter.is_file():
         parser.error(f"--segmenter: file not found: {args.segmenter}")
     commands = {"a": run_a, "sheets": run_sheets, "match": run_match, "score": run_score,
-                "street-build": run_street_build, "street-score": run_street_score}
+                "street-build": run_street_build, "street-score": run_street_score,
+                "outfit-build": run_outfit_build, "outfit-score": run_outfit_score}
     commands[args.command](args)
 
 

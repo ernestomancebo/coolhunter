@@ -85,3 +85,15 @@ street-judge *args:
 # Street test set: score fine-type and hand-judged retrieval into results/street.md
 street-score *args:
     uv run --locked python ml/experiments/embedder_eval/run.py street-score "$@"
+
+# Outfit assembly: photos, masks and predictions for hand-labelling who wears each garment (no retrieval)
+outfit-build *args:
+    uv run --locked python ml/experiments/embedder_eval/run.py outfit-build "$@"
+
+# Outfit assembly: serve the click-to-assign page (127.0.0.1 only)
+outfit-assign *args:
+    uv run --locked python ml/experiments/outfit_assembly/assign.py "$@"
+
+# Outfit assembly: score the person association against the hand labels (--single: the single-person check)
+outfit-score *args:
+    uv run --locked python ml/experiments/embedder_eval/run.py outfit-score "$@"

@@ -80,6 +80,25 @@ garment = the plain match garment {"class", "score", "box", "items", ["note"]} p
 A duplicate (a second garment of a class the same person already has, lower score) keeps its items and its
 `association.person`. With no person detected every garment is unassigned and `notes` says so.
 
+## Labelling who wears what
+
+Checks the person association on the multi-person OCEANS snaps (no retrieval, no catalog needed):
+
+```
+just outfit-build [--subset multi|single|all]   # -> ml/datasets/embedder-eval-outfit (gitignored): photos, masks, data.json, predictions.json
+just outfit-assign                              # http://127.0.0.1:8766/ : click who wears each garment
+just outfit-score                               # -> ml/experiments/outfit_assembly/results/outfit.md (+ .json)
+```
+
+In the page, pick a garment (its mask is highlighted) and click a numbered person, `nobody` (no detected person wears
+it) or `can't tell`; keys: number, `n`, `t`, `u` to clear, arrows between garments, `[` and `]` between snaps. Labels are
+saved to `assignments.json` after every click. The page never sees `predictions.json`, so the labelling is blind.
+`outfit-score` refuses unfinished snaps (naming the garments), leaves "can't tell" out of the rates and reports, per
+class and before dedupe, correct, wrong person (the critical rate), missed, correct abstain and assigned-to-nobody, plus
+how the dedupe's kept garments compare to your labels. The free check on single-person snaps needs no labels:
+`just outfit-build --subset single` then `just outfit-score --single` (`outfit-single.md`; the folder defaults to
+`embedder-eval-outfit-single`).
+
 ## Judging
 
 1. Open only the `sheet_*.jpg` files in the sheets folder. Do NOT open `key.json` until scoring: it says which

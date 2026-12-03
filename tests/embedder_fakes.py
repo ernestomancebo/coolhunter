@@ -4,7 +4,7 @@ the identity perturbation patch and fake ultralytics segmenters.
 Import this after the test has put ml/experiments/embedder_eval on sys.path.
 """
 
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 
 import numpy as np
 
@@ -109,3 +109,18 @@ class BoxSegmenter:
         cls = torch.tensor([float(d[0]) for d in self.detections])
         conf = torch.tensor([d[1] for d in self.detections])
         return [FakeResult(masks, cls, conf)]
+
+
+class FakePersonModel:
+    """Detection model returning fixed person boxes (x1, y1, x2, y2, conf) for a photo of `shape`, recording its calls."""
+
+    def __init__(self, boxes, shape):
+        self.boxes = boxes
+        self.shape = shape
+        self.calls = []
+
+    def predict(self, source, **kwargs):
+        self.calls.append((source, kwargs))
+        xyxy = np.array([b[:4] for b in self.boxes], dtype=float).reshape(-1, 4)
+        conf = np.array([b[4] for b in self.boxes], dtype=float)
+        return [SimpleNamespace(boxes=SimpleNamespace(xyxy=xyxy, conf=conf), orig_shape=self.shape)]

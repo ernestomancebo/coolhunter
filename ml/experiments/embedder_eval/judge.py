@@ -25,10 +25,10 @@ MAX_BODY = 4096
 class JudgeServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, directory, port=8765):
+    def __init__(self, directory, port=8765, handler=None):
         self.directory = Path(directory).resolve()
         self.lock = threading.Lock()
-        super().__init__((HOST, port), Handler)
+        super().__init__((HOST, port), handler or Handler)
 
 
 def make_server(directory, port=8765):
