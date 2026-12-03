@@ -71,9 +71,9 @@ const finished = (g) => judged(g) === g.candidates.length;
 function applyOrder() {
   const keep = (current() || {}).garment_id;
   const position = new Map(originalOrder.map((id, i) => [id, i]));
-  const rank = (g) => (finished(g) ? 1 : 0);
+  const done = (g) => (finished(g) ? 1 : 0);
   pool.garments.sort((a, b) => sortOn
-    ? rank(a) - rank(b) || judged(b) - judged(a) || position.get(a.garment_id) - position.get(b.garment_id)
+    ? done(a) - done(b) || judged(b) - judged(a) || position.get(a.garment_id) - position.get(b.garment_id)
     : position.get(a.garment_id) - position.get(b.garment_id));
   const at = visible().findIndex((g) => g.garment_id === keep);
   garmentIndex = at >= 0 ? at : 0;
