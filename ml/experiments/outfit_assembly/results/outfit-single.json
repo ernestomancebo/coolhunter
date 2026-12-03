@@ -1,0 +1,122 @@
+{
+  "classes": {
+    "headwear": {
+      "n": 50,
+      "prominent": 48,
+      "other": 0,
+      "unknown": 2,
+      "prominent_rate": 0.96,
+      "other_rate": 0.0,
+      "unknown_rate": 0.04
+    },
+    "sunglasses": {
+      "n": 27,
+      "prominent": 26,
+      "other": 0,
+      "unknown": 1,
+      "prominent_rate": 0.9629629629629629,
+      "other_rate": 0.0,
+      "unknown_rate": 0.037037037037037035
+    },
+    "scarf/tie": {
+      "n": 3,
+      "prominent": 3,
+      "other": 0,
+      "unknown": 0,
+      "prominent_rate": 1.0,
+      "other_rate": 0.0,
+      "unknown_rate": 0.0
+    },
+    "top": {
+      "n": 80,
+      "prominent": 79,
+      "other": 1,
+      "unknown": 0,
+      "prominent_rate": 0.9875,
+      "other_rate": 0.0125,
+      "unknown_rate": 0.0
+    },
+    "outer": {
+      "n": 91,
+      "prominent": 87,
+      "other": 4,
+      "unknown": 0,
+      "prominent_rate": 0.9560439560439561,
+      "other_rate": 0.04395604395604396,
+      "unknown_rate": 0.0
+    },
+    "dress": {
+      "n": 1,
+      "prominent": 0,
+      "other": 0,
+      "unknown": 1,
+      "prominent_rate": 0.0,
+      "other_rate": 0.0,
+      "unknown_rate": 1.0
+    },
+    "bag": {
+      "n": 22,
+      "prominent": 7,
+      "other": 0,
+      "unknown": 15,
+      "prominent_rate": 0.3181818181818182,
+      "other_rate": 0.0,
+      "unknown_rate": 0.6818181818181818
+    },
+    "belt": {
+      "n": 8,
+      "prominent": 7,
+      "other": 0,
+      "unknown": 1,
+      "prominent_rate": 0.875,
+      "other_rate": 0.0,
+      "unknown_rate": 0.125
+    },
+    "pants": {
+      "n": 91,
+      "prominent": 89,
+      "other": 2,
+      "unknown": 0,
+      "prominent_rate": 0.978021978021978,
+      "other_rate": 0.02197802197802198,
+      "unknown_rate": 0.0
+    },
+    "skirt": {
+      "n": 1,
+      "prominent": 1,
+      "other": 0,
+      "unknown": 0,
+      "prominent_rate": 1.0,
+      "other_rate": 0.0,
+      "unknown_rate": 0.0
+    },
+    "shorts": {
+      "n": 1,
+      "prominent": 1,
+      "other": 0,
+      "unknown": 0,
+      "prominent_rate": 1.0,
+      "other_rate": 0.0,
+      "unknown_rate": 0.0
+    },
+    "footwear": {
+      "n": 176,
+      "prominent": 167,
+      "other": 2,
+      "unknown": 7,
+      "prominent_rate": 0.9488636363636364,
+      "other_rate": 0.011363636363636364,
+      "unknown_rate": 0.03977272727272727
+    }
+  },
+  "all": {
+    "n": 551,
+    "prominent": 515,
+    "other": 9,
+    "unknown": 27,
+    "prominent_rate": 0.9346642468239564,
+    "other_rate": 0.016333938294010888,
+    "unknown_rate": 0.04900181488203267
+  },
+  "split_pieces": 0
+}
