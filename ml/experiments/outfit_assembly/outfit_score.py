@@ -5,7 +5,7 @@ Inputs are the files outfit-build wrote (data.json, predictions.json) and the ow
 assigned to its person. "unsure" labels are left out of every denominator and counted separately.
 
 Garments are the detected instances plus the pieces of garment masks that were split between people (a piece is
-`<parent id>-p<person index>`, `split_from` in predictions.json); each piece counts as one individual garment and its
+`<parent id>-s<k>`, `split_from` in predictions.json); each piece counts as one individual garment and its
 parent does not appear. Paired classes (footwear) are never grouped here, each instance is its own garment.
 """
 

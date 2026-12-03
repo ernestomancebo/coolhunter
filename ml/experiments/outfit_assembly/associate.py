@@ -107,15 +107,21 @@ def _unknown(garment, gid, mask, reason, best=0.0):
     return [_entry(garment, gid, mask, None, None, "unknown", best, reason)]
 
 
+def _centre_x(mask):
+    return float(np.nonzero(mask)[1].mean()) if mask.any() else 0.0
+
+
 def _split(garment, gid, mask, owner, shares, pieces, people):
+    # Piece ids number the pieces left to right, never by person index: the labelling page shows the ids and must not
+    # reveal which person the model gave a piece to.
+    cut = sorted(((mask & (owner == i), i) for i in pieces), key=lambda pair: (_centre_x(pair[0]), pair[1]))
     out = []
-    for i in pieces:
-        piece = mask & (owner == i)
+    for k, (piece, i) in enumerate(cut):
         if _plausible(garment["class"], piece, people[i]["box"]):
-            out.append(_entry(garment, f"{gid}-p{i}", piece, gid, i, "assigned", shares[i],
+            out.append(_entry(garment, f"{gid}-s{k}", piece, gid, i, "assigned", shares[i],
                               "a piece of a mask spanning several people, owned by this person"))
         else:
-            out.append(_entry(garment, f"{gid}-p{i}", piece, gid, None, "unknown", shares[i], "implausible region"))
+            out.append(_entry(garment, f"{gid}-s{k}", piece, gid, None, "unknown", shares[i], "implausible region"))
     return out
 
 
@@ -154,7 +160,7 @@ def associate(garments, people, min_share=MIN_SHARE, margin=MARGIN, split_share=
 
     An entry is {"id", "split_from" (parent id or None), "class", "mask", "score", "person" (index or None),
     "status" ("assigned" | "unknown"), "share", "reason"}. The id is the garment's "id" (else its index), plus
-    "-p<person index>" for a piece.
+    "-s<k>" for a piece (k counts the pieces left to right, so the id does not reveal the person).
     """
     if not garments:
         return []

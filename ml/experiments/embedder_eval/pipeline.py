@@ -166,7 +166,7 @@ class OutfitMatcher:
     def match(self, photo_path, k=5):
         """{"photo", "people": [{"person": {"index", "box", "score"}, "garments": [...]}], "unassigned": [...], "notes"}.
 
-        A garment is the Matcher's garment dict plus "id" ("<n>", or "<n>-p<person>" for a piece of a split mask),
+        A garment is the Matcher's garment dict plus "id" ("<n>", or "<n>-s<k>" for a piece of a split mask, k counting pieces left to right),
         "split_from" on a piece (the parent's id), "association" ({"status", "person", "share", "reason"}) and
         "region" (head, upper, lower, full, feet or accessory). A paired-class garment assigned to a person also has
         "instances" (how many were grouped) and "instance_boxes"; its items come from the most confident instance.

@@ -143,10 +143,18 @@ class SplitTest(unittest.TestCase):
         # side by side, touching: person 0 columns 0-50, person 1 columns 50-100
         return [person(mask(0, 100, 0, 50)), person(mask(0, 100, 50, 100))]
 
+    def test_piece_ids_do_not_reveal_the_person_index(self):
+        # same picture, people listed in the opposite order: ids still count the pieces left to right
+        swapped = list(reversed(self.setup_people()))
+        garments = [garment("pants", mask(55, 95, 20, 80), score=0.8, gid="7-3")]
+        out = associate.associate(garments, swapped)
+        self.assertEqual([e["id"] for e in out], ["7-3-s0", "7-3-s1"])
+        self.assertEqual([e["person"] for e in out], [1, 0])
+
     def test_one_mask_spanning_two_people_is_split(self):
         garments = [garment("pants", mask(55, 95, 20, 80), score=0.8, gid="7-3")]
         out = associate.associate(garments, self.setup_people())
-        self.assertEqual([e["id"] for e in out], ["7-3-p0", "7-3-p1"])
+        self.assertEqual([e["id"] for e in out], ["7-3-s0", "7-3-s1"])
         self.assertEqual([e["split_from"] for e in out], ["7-3", "7-3"])
         self.assertEqual([e["person"] for e in out], [0, 1])
         self.assertEqual([e["status"] for e in out], ["assigned", "assigned"])
@@ -199,7 +207,7 @@ class SplitTest(unittest.TestCase):
     def test_default_ids_are_the_indexes(self):
         out = associate.associate([garment("top", mask(30, 50, 5, 20)), garment("pants", mask(55, 95, 20, 80))],
                                   self.setup_people())
-        self.assertEqual([e["id"] for e in out], ["0", "1-p0", "1-p1"])
+        self.assertEqual([e["id"] for e in out], ["0", "1-s0", "1-s1"])
 
 
 class DedupeTest(unittest.TestCase):

@@ -59,7 +59,7 @@ class OutfitBuildTest(unittest.TestCase):
         self.assertEqual(snap["people"], [{"index": 0, "box": [0.0, 0.0, 100.0, 200.0], "mask": "masks/12-person0.png"},
                                           {"index": 1, "box": [100.0, 0.0, 200.0, 200.0], "mask": "masks/12-person1.png"}])
         # the skirt spans both people: it is labelled as one piece per person, never as the whole mask
-        ids = ["12-0", "12-1", "12-2", "12-3", "12-4-p0", "12-4-p1"]
+        ids = ["12-0", "12-1", "12-2", "12-3", "12-4-s0", "12-4-s1"]
         self.assertEqual([g["garment_id"] for g in snap["garments"]], ids)
         self.assertEqual([g["class"] for g in snap["garments"]], ["top", "top", "pants", "top", "skirt", "skirt"])
         for garment in snap["garments"]:
@@ -92,7 +92,7 @@ class OutfitBuildTest(unittest.TestCase):
 
     def test_split_pieces_are_masked_to_their_person(self):
         self.build()
-        with Image.open(self.out / "masks/12-4-p0.png") as handle:
+        with Image.open(self.out / "masks/12-4-s0.png") as handle:
             alpha = np.asarray(handle)[..., 3]
         expected = np.zeros(SHAPE, dtype=bool)
         expected[130:180, 60:100] = True
@@ -117,8 +117,8 @@ class OutfitBuildTest(unittest.TestCase):
         self.assertIsNone(predictions["12-0"]["split_from"])
         # the skirt spanning both people is split into one assigned piece per person
         self.assertNotIn("12-4", predictions)
-        self.assertEqual([(predictions[f"12-4-p{n}"]["person"], predictions[f"12-4-p{n}"]["status"],
-                           predictions[f"12-4-p{n}"]["split_from"]) for n in (0, 1)],
+        self.assertEqual([(predictions[f"12-4-s{n}"]["person"], predictions[f"12-4-s{n}"]["status"],
+                           predictions[f"12-4-s{n}"]["split_from"]) for n in (0, 1)],
                          [(0, "assigned", "12-4"), (1, "assigned", "12-4")])
         self.assertAlmostEqual(predictions["12-0"]["share"], 1.0)
 

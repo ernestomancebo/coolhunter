@@ -77,7 +77,7 @@ and is split: one garment per person, with the mask restricted to what that pers
  "unassigned": [garment, ...],                      # unknown or duplicate garments
  "notes": [str]}                                    # e.g. no person detected
 garment = the plain match garment {"class", "score", "box", "items", ["note"]} plus
-  "id": str,                                        # "<n>", or "<n>-p<person index>" for a piece of a split mask
+  "id": str,                                        # "<n>", or "<n>-s<k>" for a piece of a split mask (left to right)
   ["split_from": str,]                              # the parent garment's id, on a piece only
   "association": {"status": "assigned" | "unknown" | "duplicate", "person": int | null, "share": float, "reason": str},
   "region": "head" | "upper" | "lower" | "full" | "feet" | "accessory",

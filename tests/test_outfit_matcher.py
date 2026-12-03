@@ -120,7 +120,7 @@ class OutfitMatcherTest(unittest.TestCase):
         self.assertEqual(self.embedder.calls, before + 1)  # one batch holding both pieces
         left, right = out["people"][0]["garments"], out["people"][1]["garments"]
         self.assertEqual(out["unassigned"], [])
-        self.assertEqual(([g["id"] for g in left], [g["id"] for g in right]), (["0-p0"], ["0-p1"]))
+        self.assertEqual(([g["id"] for g in left], [g["id"] for g in right]), (["0-s0"], ["0-s1"]))
         self.assertEqual((left[0]["split_from"], right[0]["split_from"]), ("0", "0"))
         self.assertEqual((left[0]["items"][0]["id"], right[0]["items"][0]["id"]), (3, 4))  # green and blue pants
         self.assertEqual(left[0]["box"], [60, 120, 100, 190])
