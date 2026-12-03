@@ -170,6 +170,37 @@ how many there are). The free check on single-person snaps needs no labels:
 `just outfit-build --subset single` then `just outfit-score --single` (`outfit-single.md`; the folder defaults to
 `embedder-eval-outfit-single`).
 
+### Presence labelling
+
+A small hand-labelled set that measures both strategies (A whole-photo, B person-first) on garment accuracy and person
+assignment together, without trusting either pipeline. For each image and each detected person you tick which of the 12
+classes they wear and that are visible.
+
+```
+just presence-build --extra-photos <ern-01 photo> <ern-02 photo>   # -> ml/datasets/embedder-eval-presence (gitignored)
+just presence-label                                                # http://127.0.0.1:8767/
+just presence-score                                                # -> ml/experiments/outfit_assembly/results/presence.md (+ .json)
+```
+
+The images are fixed by a rule: the top 11 snaps by disagreement `score` in `embedder-eval-strategy/disagreement.json`
+(highest first; ties by snap id ascending, ids compared as text, so `10` comes before `9`). It needs a finished
+`strategy-bench`, and the same `--extra-photos` it used (ern-01 and ern-02 are extras). `data.json` is blind (no score,
+strategy or class a pipeline found; snaps listed by id) and the class sets each strategy assigned go to
+`predictions.json`, which the page never serves. `presence-build` refuses to run when `labels.json` exists, unless `--force`.
+
+On the page, tick the classes of each numbered person (the letter shown on each button is its key), or press
+`nothing visible to tick` (`n`) so an empty set is a deliberate answer; `u` flags `can't tell`. `not detected` holds
+garments worn by people the detector missed. A person is finished once confirmed, ticked or flagged; a snap, when
+"not detected" is answered too. Arrows move between people, `[` and `]` between snaps; `sort by selection` is applied on
+load and on the button press only. Labels are saved to `labels.json` after every change.
+
+`presence-score` refuses unfinished snaps (naming them) and reports, per strategy, true and false positives and false
+negatives per class and micro over (person, class) pairs, precision, recall and F1 (classes under 10 labelled pairs are
+marked small-sample), and a paired comparison of the per-snap F1 (B minus A, winners, ties, mean). Garments a strategy
+left unassigned count for neither side; people flagged `can't tell` are left out and counted; classes under `not
+detected` are false negatives for both strategies. The 11 images were chosen where the strategies disagree most, so the
+result compares them on contested cases and is not an absolute accuracy.
+
 ### Adding your own photo
 
 To label a photo of your own next to the OCEANS snaps, append it to the existing folder (nothing already built or

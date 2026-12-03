@@ -120,6 +120,12 @@ def _write_json_atomic(path, value):
         temp.unlink(missing_ok=True)
 
 
+def store_upright(photo, stored):
+    """Save `photo` as an upright (EXIF orientation applied) JPEG without metadata (no GPS) at `stored`."""
+    with Image.open(photo) as handle:
+        ImageOps.exif_transpose(handle).convert("RGB").save(stored, "JPEG", quality=95)
+
+
 def check_extra(out, photos):
     """Validate an --extra-photos run before anything is loaded or written; returns the loaded (data, predictions)."""
     out = Path(out)
@@ -150,8 +156,7 @@ def build_extra(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=
     for photo in photos:
         snap = Path(photo).parent.name
         stored = out / "photos" / f"{snap}.jpg"
-        with Image.open(photo) as handle:
-            ImageOps.exif_transpose(handle).convert("RGB").save(stored, "JPEG", quality=95)
+        store_upright(photo, stored)
         entry, found = process_photo(snap, stored, segmenter, person_model, out, person_conf, seg_conf, proximity, strategy)
         data["snaps"].append(entry)
         predictions.update(found)

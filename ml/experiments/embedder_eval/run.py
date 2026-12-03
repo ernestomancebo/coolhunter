@@ -27,6 +27,8 @@ from queries import best_per_slot, crop
 import benchmark
 import outfit_build  # pipeline puts outfit_assembly on sys.path
 import outfit_score
+import presence_build
+import presence_score
 from person_first import STRATEGIES
 
 HERE = Path(__file__).resolve().parent
@@ -41,6 +43,7 @@ DEFAULT_IMAGES_ROOT = "data/prepared/modanet-shoes"
 DEFAULT_STREET_DIR = "ml/datasets/embedder-eval-street"
 DEFAULT_OUTFIT_DIR = "ml/datasets/embedder-eval-outfit"
 DEFAULT_STRATEGY_DIR = "ml/datasets/embedder-eval-strategy"
+DEFAULT_PRESENCE_DIR = "ml/datasets/embedder-eval-presence"
 OUTFIT_RESULTS = HERE.parent / "outfit_assembly" / "results"
 
 
@@ -287,6 +290,24 @@ def build_parser():
     sb.add_argument("--cache-dir", type=Path, default=Path(DEFAULT_STRATEGY_DIR),
                     help="gitignored: per-photo results and disagreement.json (default: %(default)s)")
     sb.add_argument("--out", type=Path, default=OUTFIT_RESULTS / "strategy-bench.md",
+                    help="report; the .json is written beside it (default: %(default)s)")
+
+    pb = commands.add_parser("presence-build", help="photos, person masks and data.json to hand-label which garment classes "
+                             "each person wears, for the 11 snaps where the strategies disagree most (predictions.json apart)")
+    pb.add_argument("--person-weights", default="yolo11n-seg.pt",
+                    help="Ultralytics segmentation weights for the people (default: %(default)s)")
+    pb.add_argument("--person-conf", type=float, default=0.3)
+    pb.add_argument("--photos-dir", type=Path, default=Path("ml/datasets/oceans-snaps/images"))
+    pb.add_argument("--extra-photos", type=Path, nargs="+", default=None, metavar="PATH",
+                    help="photos outside the OCEANS folder (snap id = parent folder name, like strategy-bench)")
+    pb.add_argument("--cache-dir", type=Path, default=Path(DEFAULT_STRATEGY_DIR),
+                    help="the strategy-bench cache holding disagreement.json (default: %(default)s)")
+    pb.add_argument("--out", type=Path, default=Path(DEFAULT_PRESENCE_DIR), help="gitignored (default: %(default)s)")
+    pb.add_argument("--force", action="store_true", help="build even when --out already holds labels.json")
+
+    ps = commands.add_parser("presence-score", help="score both strategies against the presence labels")
+    ps.add_argument("--dir", type=Path, default=Path(DEFAULT_PRESENCE_DIR), help="presence-build folder (default: %(default)s)")
+    ps.add_argument("--out", type=Path, default=OUTFIT_RESULTS / "presence.md",
                     help="report; the .json is written beside it (default: %(default)s)")
     return parser
 
@@ -653,6 +674,37 @@ def run_strategy_bench(args):
     print(f"wrote {args.out}, {args.out.with_suffix('.json')} and {args.cache_dir / 'disagreement.json'}")
 
 
+def run_presence_build(args):
+    presence_build.refuse_if_labelled(args.out, args.force)  # before loading any model
+    path = args.cache_dir / "disagreement.json"
+    if not path.is_file():
+        raise SystemExit(f"{path} not found: run `just strategy-bench` first")
+    disagreement = json.loads(path.read_text())
+    chosen = presence_build.select_snaps(disagreement)
+    photos = presence_build.find_photos(chosen, args.photos_dir, args.extra_photos or [])
+    from ultralytics import YOLO
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    built = presence_build.build(disagreement, photos, YOLO(str(args.person_weights)), args.out, args.person_conf,
+                                 force=args.force)
+    print(f"{len(built)} snaps -> {args.out} (label them with `just presence-label --dir {args.out}`)")
+
+
+def run_presence_score(args):
+    labels_path = args.dir / "labels.json"
+    if not labels_path.is_file():
+        raise SystemExit(f"{labels_path} not found: label the snaps with `just presence-label` first")
+    try:
+        result = presence_score.score(json.loads((args.dir / "data.json").read_text()),
+                                      json.loads((args.dir / "predictions.json").read_text()),
+                                      json.loads(labels_path.read_text()))
+    except ValueError as error:  # includes UnfinishedError
+        raise SystemExit(str(error)) from error
+    presence_score.write_report(result, args.out)
+    print(args.out.read_text())
+    print(f"wrote {args.out} and {args.out.with_suffix('.json')}")
+
+
 def parse_args(parser, argv=None):
     """Parse the command line and fill the defaults that depend on other options (the outfit folders and report)."""
     args = parser.parse_args(argv)
@@ -676,7 +728,8 @@ def main(argv=None):
     commands = {"a": run_a, "sheets": run_sheets, "match": run_match, "score": run_score,
                 "street-build": run_street_build, "street-score": run_street_score,
                 "outfit-build": run_outfit_build, "outfit-score": run_outfit_score,
-                "strategy-bench": run_strategy_bench}
+                "strategy-bench": run_strategy_bench, "presence-build": run_presence_build,
+                "presence-score": run_presence_score}
     commands[args.command](args)
 
 

@@ -98,6 +98,18 @@ outfit-assign *args:
 strategy-bench *args:
     uv run --locked python ml/experiments/embedder_eval/run.py strategy-bench "$@"
 
+# Presence labels: photos, person masks and data.json for the 11 snaps where the strategies disagree most (needs strategy-bench first)
+presence-build *args:
+    uv run --locked python ml/experiments/embedder_eval/run.py presence-build "$@"
+
+# Presence labels: serve the tick-the-classes page (127.0.0.1 only)
+presence-label *args:
+    uv run --locked python ml/experiments/outfit_assembly/presence.py "$@"
+
+# Presence labels: score the whole-photo and person-first strategies against the hand labels
+presence-score *args:
+    uv run --locked python ml/experiments/embedder_eval/run.py presence-score "$@"
+
 # Outfit assembly: score the person association against the hand labels (--single: the single-person check)
 outfit-score *args:
     uv run --locked python ml/experiments/embedder_eval/run.py outfit-score "$@"

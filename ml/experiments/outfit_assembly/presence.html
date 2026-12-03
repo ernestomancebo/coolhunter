@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What each person wears</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px system-ui, sans-serif; color: #222; background: #f4f4f4; display: flex; height: 100vh; }
+  #side { width: 280px; background: #fff; border-right: 1px solid #ddd; display: flex; flex-direction: column; }
+  #overall { padding: 8px 10px; border-bottom: 1px solid #eee; font-weight: 600; }
+  #opts { padding: 6px 8px; border-bottom: 1px solid #eee; display: flex; flex-direction: column; gap: 6px; }
+  #sort { align-self: flex-start; border: 1px solid #bbb; border-radius: 4px; padding: 3px 8px; background: #fff; cursor: pointer; font-size: 12px; }
+  #sort.on { background: #222; color: #fff; border-color: #222; }
+  #list { overflow-y: auto; flex: 1; }
+  .row { padding: 5px 10px; cursor: pointer; display: flex; justify-content: space-between; }
+  .row:hover { background: #f0f0f0; }
+  .row.cur { background: #dde8ff; }
+  .mark { color: #aaa; }
+  .mark.done { color: #2a8a3a; }
+  #main { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; gap: 16px; align-items: flex-start; }
+  #stage { position: relative; line-height: 0; background: #888; border: 1px solid #ccc; flex: none; }
+  #photo { max-height: 88vh; max-width: 55vw; display: block; }
+  #stage .box { position: absolute; border: 3px solid; opacity: 0.55; cursor: pointer; }
+  #stage .box.sel { opacity: 1; border-width: 4px; }
+  #stage .box span { position: absolute; top: 0; left: 0; color: #fff; font: bold 16px system-ui, sans-serif; padding: 1px 6px; line-height: 1.2; }
+  #stage .pmask { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0.25; pointer-events: none;
+    -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
+  #panel { min-width: 300px; }
+  #head { font-weight: 600; margin-bottom: 8px; }
+  .p { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 2px solid transparent; background: #fff; margin-bottom: 4px; cursor: pointer; }
+  .p.sel { border-color: #3366ff; }
+  .p .val { margin-left: auto; font-size: 12px; color: #555; text-align: right; }
+  .p .val.none { color: #aaa; }
+  #classes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; }
+  #classes button, #actions button { border: 2px solid #bbb; border-radius: 4px; padding: 6px 10px; background: #fff; cursor: pointer; font-size: 14px; text-align: left; }
+  #classes button.on { color: #fff; }
+  #classes kbd { display: inline-block; min-width: 1.4em; margin-right: 6px; text-align: center; font: 12px monospace; background: #eee; color: #222; border-radius: 3px; padding: 0 3px; }
+  #actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  #actions button.on { background: #222; color: #fff; border-color: #222; }
+  #actions button:disabled { opacity: 0.4; cursor: default; }
+  .help { color: #666; font-size: 12px; margin-top: 10px; max-width: 320px; }
+</style>
+</head>
+<body>
+<div id="side">
+  <div id="overall"></div>
+  <div id="opts">
+    <label><input type="checkbox" id="unfinished"> unfinished only</label>
+    <label><input type="checkbox" id="pmasks"> show person masks</label>
+    <button id="sort" title="Show people with ticked classes first, then confirmed empty, then can't tell, then unfinished. Applied on page load and when you press the button, never while you label.">sort by selection: off</button>
+  </div>
+  <div id="list"></div>
+</div>
+<div id="main">
+  <div id="stage"><img id="photo" alt="street photo"></div>
+  <div id="panel">
+    <div id="head"></div>
+    <div id="people"></div>
+    <div id="classes"></div>
+    <div id="actions"></div>
+    <div class="help">Tick every garment class the selected person is wearing and that is visible. If there is nothing to
+    tick, press "nothing visible to tick" so an empty answer is deliberate. "not detected" is for garments worn by people
+    who have no numbered box. A person is finished once confirmed or with at least one class. Keys: the letter on each
+    button, n = nothing visible to tick, u = can't tell, arrows = previous or next person, a number = that person,
+    [ and ] = previous or next snap.</div>
+  </div>
+</div>
+<script>
+"use strict";
+const COLOURS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#008080", "#9a6324", "#800000", "#808000", "#000075"];
+const KEYS = {"bag": "b", "belt": "l", "footwear": "f", "outer": "o", "dress": "d", "sunglasses": "g", "pants": "p",
+  "top": "t", "shorts": "s", "skirt": "k", "headwear": "h", "scarf/tie": "r"};
+let data = {classes: [], snaps: []};
+let labels = {};
+let snapIndex = 0;
+let itemIndex = 0;
+let order = {};
+let sortOn = localStorage.getItem("presenceSort") === "1";
+
+const el = (tag, cls, text) => {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+const colour = (n) => COLOURS[n % COLOURS.length];
+const personEntry = (snap, index) => ((labels[snap.snap] || {}).people || {})[String(index)];
+const undetectedEntry = (snap) => (labels[snap.snap] || {}).undetected;
+const done = (entry) => !!entry && (entry.classes.length > 0 || entry.confirmed || !!entry.unsure);
+const peopleDone = (snap) => snap.people.filter((p) => done(personEntry(snap, p.index))).length;
+const finished = (snap) => peopleDone(snap) === snap.people.length && done(undetectedEntry(snap));
+const entryText = (entry) => !entry ? "-" : entry.unsure ? "can't tell" : entry.classes.length ? entry.classes.join(", ") : entry.confirmed ? "nothing visible" : "-";
+
+// The people of a snap, then "not detected" last. The order is computed here only: on page load and when the button is
+// pressed. Labelling never re-sorts, so rows do not jump under your cursor.
+function applyOrder() {
+  const group = (snap, p) => {
+    const e = personEntry(snap, p.index);
+    return !e ? 3 : e.unsure ? 2 : e.classes.length ? 0 : e.confirmed ? 1 : 3;
+  };
+  const now = current();
+  const keep = now ? itemsOf(now)[itemIndex] : null;
+  for (const snap of data.snaps) {
+    order[snap.snap] = [...snap.people].sort((a, b) => sortOn ? group(snap, a) - group(snap, b) || a.index - b.index : a.index - b.index);
+  }
+  if (now && keep) itemIndex = Math.max(0, itemsOf(now).findIndex((x) => x === keep));
+  document.getElementById("sort").textContent = `sort by selection: ${sortOn ? "on" : "off"}`;
+  document.getElementById("sort").className = sortOn ? "on" : "";
+}
+
+const itemsOf = (snap) => [...(order[snap.snap] || snap.people), "undetected"];
+const visible = () => data.snaps.filter((s) => !document.getElementById("unfinished").checked || !finished(s));
+
+function current() {
+  const list = visible();
+  snapIndex = Math.max(0, Math.min(snapIndex, list.length - 1));
+  return list[snapIndex];
+}
+
+function currentItem() {
+  const snap = current();
+  if (!snap) return undefined;
+  const items = itemsOf(snap);
+  itemIndex = Math.max(0, Math.min(itemIndex, items.length - 1));
+  return items[itemIndex];
+}
+
+const entryOf = (snap, item) => item === "undetected" ? undetectedEntry(snap) : personEntry(snap, item.index);
+
+function renderSide() {
+  const total = data.snaps.reduce((n, s) => n + s.people.length, 0);
+  const have = data.snaps.reduce((n, s) => n + peopleDone(s), 0);
+  const snapsDone = data.snaps.filter(finished).length;
+  document.getElementById("overall").textContent = `people ${have}/${total}, snaps finished ${snapsDone}/${data.snaps.length}`;
+  const box = document.getElementById("list");
+  box.replaceChildren();
+  const now = current();
+  visible().forEach((snap, i) => {
+    const row = el("div", "row" + (snap === now ? " cur" : ""));
+    row.appendChild(el("span", "", `snap ${snap.snap}`));
+    const pending = done(undetectedEntry(snap)) ? "" : " + not detected";
+    row.appendChild(el("span", "mark" + (finished(snap) ? " done" : ""), finished(snap) ? "done" : `${peopleDone(snap)}/${snap.people.length} people${pending}`));
+    row.onclick = () => { snapIndex = i; itemIndex = 0; render(); };
+    box.appendChild(row);
+  });
+}
+
+function renderPhoto() {
+  const snap = current();
+  const stage = document.getElementById("stage");
+  stage.querySelectorAll(".box, .pmask").forEach((n) => n.remove());
+  const photo = document.getElementById("photo");
+  if (!snap) { photo.removeAttribute("src"); return; }
+  photo.src = "/" + snap.photo;
+  const selected = currentItem();
+  if (document.getElementById("pmasks").checked) {
+    for (const person of snap.people) {
+      if (!person.mask) continue;
+      const pm = el("div", "pmask");
+      pm.style.background = colour(person.index);
+      pm.style.webkitMaskImage = pm.style.maskImage = "url(/" + person.mask + ")";
+      stage.appendChild(pm);
+    }
+  }
+  for (const person of snap.people) {
+    const [x1, y1, x2, y2] = person.box;
+    const box = el("div", "box" + (person === selected ? " sel" : ""));
+    box.style.borderColor = colour(person.index);
+    box.style.left = (100 * x1 / snap.width) + "%";
+    box.style.top = (100 * y1 / snap.height) + "%";
+    box.style.width = (100 * (x2 - x1) / snap.width) + "%";
+    box.style.height = (100 * (y2 - y1) / snap.height) + "%";
+    const tag = el("span", "", String(person.index));
+    tag.style.background = colour(person.index);
+    box.appendChild(tag);
+    box.onclick = () => { itemIndex = itemsOf(snap).indexOf(person); render(); };
+    stage.appendChild(box);
+  }
+}
+
+function renderPanel() {
+  const snap = current();
+  const head = document.getElementById("head");
+  const people = document.getElementById("people");
+  const classes = document.getElementById("classes");
+  const actions = document.getElementById("actions");
+  people.replaceChildren();
+  classes.replaceChildren();
+  actions.replaceChildren();
+  if (!snap) { head.textContent = "nothing to show"; return; }
+  head.textContent = `snap ${snap.snap}: ${peopleDone(snap)} of ${snap.people.length} people done`;
+  const selected = currentItem();
+  for (const item of itemsOf(snap)) {
+    const row = el("div", "p" + (item === selected ? " sel" : ""));
+    const label = item === "undetected" ? "not detected" : "person " + item.index;
+    const name = el("span", "", label);
+    if (item !== "undetected") name.style.color = colour(item.index);
+    row.appendChild(name);
+    const entry = entryOf(snap, item);
+    row.appendChild(el("span", "val" + (done(entry) ? "" : " none"), entryText(entry)));
+    row.onclick = () => { itemIndex = itemsOf(snap).indexOf(item); render(); };
+    people.appendChild(row);
+  }
+  const entry = entryOf(snap, selected) || {classes: [], confirmed: false, unsure: false};
+  const tint = selected === "undetected" ? "#555" : colour(selected.index);
+  for (const name of data.classes) {
+    const on = entry.classes.includes(name);
+    const b = el("button", on ? "on" : "");
+    b.appendChild(el("kbd", "", KEYS[name] || ""));
+    b.appendChild(document.createTextNode(name));
+    b.style.borderColor = tint;
+    if (on) b.style.background = tint;
+    b.onclick = () => toggle(name);
+    classes.appendChild(b);
+  }
+  const nothing = el("button", entry.confirmed && !entry.classes.length ? "on" : "", "nothing visible to tick (n)");
+  nothing.disabled = entry.classes.length > 0;
+  nothing.onclick = () => confirmNothing();
+  actions.appendChild(nothing);
+  if (selected !== "undetected") {
+    const unsure = el("button", entry.unsure ? "on" : "", "can't tell (u)");
+    unsure.onclick = () => flipUnsure();
+    actions.appendChild(unsure);
+  }
+}
+
+function render() { renderSide(); renderPhoto(); renderPanel(); }
+
+async function save(snap, item, entry) {
+  const body = {snap: snap.snap, person: item === "undetected" ? "undetected" : item.index, classes: entry.classes, confirmed: entry.confirmed};
+  if (item !== "undetected") body.unsure = !!entry.unsure;
+  const reply = await fetch("/api/label", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  if (!reply.ok) { alert("could not save the answer"); return; }
+  labels = await (await fetch("/api/labels")).json();
+  render();
+}
+
+function toggle(name) {
+  const snap = current();
+  const item = currentItem();
+  if (!snap || !item) return;
+  const entry = entryOf(snap, item) || {classes: [], confirmed: false, unsure: false};
+  const ticked = entry.classes.includes(name) ? entry.classes.filter((c) => c !== name) : data.classes.filter((c) => c === name || entry.classes.includes(c));
+  save(snap, item, {classes: ticked, confirmed: false, unsure: entry.unsure});
+}
+
+function confirmNothing() {
+  const snap = current();
+  const item = currentItem();
+  if (!snap || !item) return;
+  const entry = entryOf(snap, item) || {classes: [], confirmed: false, unsure: false};
+  if (entry.classes.length) return;
+  save(snap, item, {classes: [], confirmed: !entry.confirmed, unsure: entry.unsure});
+}
+
+function flipUnsure() {
+  const snap = current();
+  const item = currentItem();
+  if (!snap || !item || item === "undetected") return;
+  const entry = entryOf(snap, item) || {classes: [], confirmed: false, unsure: false};
+  save(snap, item, {classes: entry.classes, confirmed: entry.confirmed, unsure: !entry.unsure});
+}
+
+document.getElementById("sort").onclick = () => {
+  sortOn = !sortOn;
+  localStorage.setItem("presenceSort", sortOn ? "1" : "0");
+  applyOrder();
+  render();
+};
+document.getElementById("pmasks").onchange = renderPhoto;
+document.getElementById("unfinished").onchange = () => { snapIndex = 0; itemIndex = 0; render(); };
+document.addEventListener("keydown", (event) => {
+  const snap = current();
+  if (!snap || event.ctrlKey || event.metaKey || event.altKey) return;
+  const byKey = Object.keys(KEYS).find((name) => KEYS[name] === event.key);
+  if (byKey) toggle(byKey);
+  else if (event.key === "n") confirmNothing();
+  else if (event.key === "u") flipUnsure();
+  else if (/^[0-9]$/.test(event.key)) {
+    const target = itemsOf(snap).findIndex((x) => x !== "undetected" && x.index === Number(event.key));
+    if (target < 0) return;
+    itemIndex = target;
+  }
+  else if (event.key === "ArrowRight" || event.key === "ArrowDown") itemIndex = Math.min(itemIndex + 1, itemsOf(snap).length - 1);
+  else if (event.key === "ArrowLeft" || event.key === "ArrowUp") itemIndex = Math.max(itemIndex - 1, 0);
+  else if (event.key === "]") { snapIndex += 1; itemIndex = 0; }
+  else if (event.key === "[") { snapIndex -= 1; itemIndex = 0; }
+  else return;
+  event.preventDefault();
+  render();
+});
+
+(async () => {
+  data = await (await fetch("/api/data")).json();
+  labels = await (await fetch("/api/labels")).json();
+  applyOrder();
+  render();
+})();
+</script>
+</body>
+</html>

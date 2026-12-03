@@ -1,0 +1,73 @@
+"""Build the data for hand-labelling which garment classes each detected person wears (the presence set).
+
+The images are chosen by a rule fixed before any labelling: the top N_SNAPS snaps by disagreement `score` in the
+strategy benchmark's disagreement.json (highest first), ties broken by snap id ascending, comparing the ids as text (the
+folder name, so "10" comes before "9"). Under the output folder: photos/<id>.jpg (upright, no metadata),
+masks/<id>-person<n>.png (white person masks), data.json (what the labelling page reads) and predictions.json
+(the class set each strategy assigned to each person, never served). data.json is blind: no score, no strategy name, no
+class a pipeline found, and the snaps are listed by id, not by score, so nothing says why a photo was chosen.
+"""
+
+import json
+import shutil
+import sys
+from pathlib import Path
+
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import outfit_build
+from person_masks import person_masks
+
+N_SNAPS = 11
+CLASSES = ("bag", "belt", "footwear", "outer", "dress", "sunglasses", "pants", "top", "shorts", "skirt", "headwear",
+           "scarf/tie")
+
+
+def select_snaps(disagreement, n=N_SNAPS):
+    """Ids of the n snaps with the highest `score`, highest first; equal scores by id as text, ascending."""
+    ranked = sorted(disagreement["snaps"].items(), key=lambda kv: (-kv[1]["score"], kv[0]))
+    return [snap for snap, _ in ranked[:n]]
+
+
+def find_photos(snaps, photos_dir, extra_photos=()):
+    """{snap: photo path}: an --extra-photos path whose parent folder is the id, else photos_dir/<id>/main.jpg."""
+    extras = {Path(p).parent.name: Path(p) for p in extra_photos}
+    found = {snap: extras.get(snap) or Path(photos_dir) / snap / "main.jpg" for snap in snaps}
+    missing = sorted(snap for snap, path in found.items() if not path.is_file())
+    if missing:
+        raise SystemExit(f"photos not found for snaps: {', '.join(missing)} (pass extra photos with --extra-photos)")
+    return found
+
+
+def refuse_if_labelled(out, force=False):
+    """Stop when `out` already holds labels.json: a rebuild may pick other people, so the labels would not match."""
+    if (Path(out) / "labels.json").exists() and not force:
+        raise SystemExit(f"{Path(out) / 'labels.json'} already exists: move it away first, or pass --force to build anyway")
+
+
+def build(disagreement, photos, person_model, out, person_conf=0.3, force=False):
+    """Write photos/, masks/, data.json and predictions.json under `out` for the snaps of `photos` ({id: path}) and return
+    the ids (listed by id as text). Refuses (SystemExit) when `out` holds labels.json, unless `force`."""
+    out = Path(out)
+    refuse_if_labelled(out, force)
+    for folder in ("photos", "masks"):
+        shutil.rmtree(out / folder, ignore_errors=True)
+        (out / folder).mkdir(parents=True)
+    snaps, predictions = [], {}
+    for snap in sorted(photos):
+        stored = out / "photos" / f"{snap}.jpg"
+        outfit_build.store_upright(photos[snap], stored)
+        with Image.open(stored) as handle:
+            width, height = handle.size
+        listed = []
+        for n, person in enumerate(person_masks(person_model, stored, person_conf)):
+            outfit_build._write_mask(person["mask"], out / "masks" / f"{snap}-person{n}.png", outfit_build.PERSON)
+            listed.append({"index": n, "box": [float(v) for v in person["box"]], "mask": f"masks/{snap}-person{n}.png"})
+        snaps.append({"snap": snap, "photo": f"photos/{snap}.jpg", "width": width, "height": height, "people": listed})
+        found = {p["person"]: p for p in disagreement["snaps"][snap]["people"]}
+        predictions[snap] = {strategy: {str(n): found.get(n, {}).get(strategy, []) for n in range(len(listed))}
+                             for strategy in ("whole", "person_first")}
+    (out / "data.json").write_text(json.dumps({"classes": list(CLASSES), "snaps": snaps}, indent=2))
+    (out / "predictions.json").write_text(json.dumps(predictions, indent=2))
+    return [s["snap"] for s in snaps]

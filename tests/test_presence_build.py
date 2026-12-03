@@ -1,0 +1,181 @@
+"""presence-build: the fixed selection rule, the blind labelling data, predictions kept apart, refusal to overwrite."""
+
+import json
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from embedder_fakes import FakePersonModel, rect_masks
+from PIL import Image
+
+ROOT = Path(__file__).parents[1] / "ml/experiments"
+sys.path[:0] = [str(ROOT / "embedder_eval"), str(ROOT / "outfit_assembly"), str(ROOT / "oceans_snaps")]
+import presence_build
+import run
+
+SHAPE = (200, 200)
+PEOPLE = [(0, 0, 100, 200, 0.9), (100, 0, 200, 200, 0.8)]
+
+
+def cache(scores, sets=None):
+    """A disagreement.json body: {snap: score}; every snap has two people, whole [top] and person_first [top, bag]."""
+    sets = sets or {}
+    return {"snaps": {snap: {"score": score, "unassigned": {"whole": 0, "person_first": 0},
+                             "people": sets.get(snap) or [
+                                 {"person": 0, "whole": ["top"], "person_first": ["bag", "top"], "difference": 1},
+                                 {"person": 1, "whole": ["pants"], "person_first": ["pants"], "difference": 0}]}
+                      for snap, score in scores.items()},
+            "whole_only": 0, "person_first_only": 0, "total": sum(scores.values())}
+
+
+class SelectionTest(unittest.TestCase):
+    def test_top_n_by_score_descending(self):
+        scores = {str(i): i for i in range(1, 30)}
+        chosen = presence_build.select_snaps(cache(scores))
+        self.assertEqual(chosen, [str(i) for i in range(29, 18, -1)])
+        self.assertEqual(presence_build.N_SNAPS, 11)
+
+    def test_ties_break_by_id_as_text_ascending(self):
+        scores = {"9": 5, "10": 5, "100": 5, "ern-01": 5, "2": 7, "low": 1}
+        self.assertEqual(presence_build.select_snaps(cache(scores), 5), ["2", "10", "100", "9", "ern-01"])
+
+    def test_fewer_snaps_than_n_takes_all(self):
+        self.assertEqual(presence_build.select_snaps(cache({"1": 3, "2": 4})), ["2", "1"])
+
+
+class BuildTest(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.out = self.root / "out"
+        self.photos = {}
+        for snap in ("5", "12"):
+            path = self.root / "images" / snap / "main.jpg"
+            path.parent.mkdir(parents=True)
+            Image.new("RGB", SHAPE[::-1], (30, 60, 90)).save(path)
+            self.photos[snap] = path
+        masks = rect_masks(SHAPE, [(0, 200, 0, 100), (0, 200, 100, 200)])
+        self.model = FakePersonModel(PEOPLE, SHAPE, masks)
+
+    def build(self, scores=None, photos=None, **options):
+        return presence_build.build(cache(scores or {"5": 4, "12": 9}), photos or self.photos, self.model, self.out, **options)
+
+    def test_writes_photos_masks_data_and_predictions(self):
+        self.build()
+        data = json.loads((self.out / "data.json").read_text())
+        self.assertEqual(len(data["classes"]), 12)
+        self.assertEqual(set(data["classes"]), {"bag", "belt", "footwear", "outer", "dress", "sunglasses", "pants", "top",
+                                                "shorts", "skirt", "headwear", "scarf/tie"})
+        self.assertEqual(sorted(s["snap"] for s in data["snaps"]), ["12", "5"])
+        snap = next(s for s in data["snaps"] if s["snap"] == "5")
+        self.assertEqual((snap["photo"], snap["width"], snap["height"]), ("photos/5.jpg", 200, 200))
+        self.assertEqual([p["index"] for p in snap["people"]], [0, 1])
+        self.assertEqual(set(snap), {"snap", "photo", "width", "height", "people"})
+        self.assertEqual(snap["people"][1]["mask"], "masks/5-person1.png")
+        self.assertEqual(snap["people"][1]["box"], [100.0, 0.0, 200.0, 200.0])
+        with Image.open(self.out / "masks/5-person0.png") as mask:
+            self.assertEqual(mask.mode, "RGBA")
+            self.assertEqual(mask.getpixel((10, 10)), (255, 255, 255, 255))
+            self.assertEqual(mask.getpixel((150, 10))[3], 0)
+        self.assertTrue((self.out / "photos/12.jpg").is_file())
+
+    def test_the_return_value_is_the_snap_ids_built(self):
+        self.assertEqual(sorted(self.build()), ["12", "5"])
+
+    def test_predictions_are_per_strategy_and_person_and_kept_apart(self):
+        self.build()
+        predictions = json.loads((self.out / "predictions.json").read_text())
+        self.assertEqual(predictions["5"], {"whole": {"0": ["top"], "1": ["pants"]},
+                                            "person_first": {"0": ["bag", "top"], "1": ["pants"]}})
+
+    def test_a_person_missing_from_a_strategy_gets_an_empty_list(self):
+        sets = {"5": [{"person": 0, "whole": ["top"], "person_first": ["top"], "difference": 0}]}
+        presence_build.build(cache({"5": 4}, sets), {"5": self.photos["5"]}, self.model, self.out)
+        predictions = json.loads((self.out / "predictions.json").read_text())
+        self.assertEqual(predictions["5"]["whole"], {"0": ["top"], "1": []})
+        self.assertEqual(predictions["5"]["person_first"], {"0": ["top"], "1": []})
+
+    def test_data_json_is_blind(self):
+        scores = {"5": 4321, "12": 9876}
+        self.build(scores)
+        text = (self.out / "data.json").read_text().lower()
+        for word in ("score", "whole", "person_first", "disagree", "strateg", "predict", "differ", "assigned", "4321", "9876"):
+            self.assertNotIn(word, text)
+        for klass in ("bag", "belt", "footwear", "outer", "dress", "sunglasses", "pants", "top", "shorts", "skirt", "headwear"):
+            self.assertEqual(text.count(f'"{klass}"'), 1, klass)  # only in the class list
+
+    def test_snaps_are_listed_by_id_not_by_score(self):
+        self.build({"5": 1, "12": 99})
+        data = json.loads((self.out / "data.json").read_text())
+        self.assertEqual([s["snap"] for s in data["snaps"]], ["12", "5"])  # text order of the ids
+        self.build({"5": 99, "12": 1})
+        data = json.loads((self.out / "data.json").read_text())
+        self.assertEqual([s["snap"] for s in data["snaps"]], ["12", "5"])
+
+    def test_stored_photo_is_upright_without_metadata(self):
+        path = self.root / "mine" / "ern-01" / "p.jpeg"
+        path.parent.mkdir(parents=True)
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        exif[0x8825] = {1: "N", 2: (40.0, 26.0, 46.0)}
+        Image.new("RGB", (100, 200), (200, 10, 10)).save(path, quality=90, exif=exif)
+        self.model = FakePersonModel(PEOPLE, (100, 200), rect_masks((100, 200), [(0, 100, 0, 100), (0, 100, 100, 200)]))
+        presence_build.build(cache({"ern-01": 3}), {"ern-01": path}, self.model, self.out)
+        with Image.open(self.out / "photos/ern-01.jpg") as stored:
+            self.assertEqual(stored.size, (200, 100))
+            self.assertEqual(len(stored.getexif()), 0)
+        self.assertNotIn(b"GPS", (self.out / "photos/ern-01.jpg").read_bytes())
+        snap = json.loads((self.out / "data.json").read_text())["snaps"][0]
+        self.assertEqual((snap["width"], snap["height"]), (200, 100))
+
+    def test_refuses_to_overwrite_labels_unless_forced(self):
+        self.out.mkdir()
+        (self.out / "labels.json").write_text('{"5": {}}')
+        with self.assertRaises(SystemExit) as caught:
+            self.build()
+        self.assertIn("labels.json", str(caught.exception))
+        self.assertFalse((self.out / "data.json").exists())
+        self.assertEqual((self.out / "labels.json").read_text(), '{"5": {}}')
+        self.build(force=True)
+        self.assertTrue((self.out / "data.json").is_file())
+
+
+class FindPhotosTest(unittest.TestCase):
+    def test_oceans_and_extra_paths(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "images/7").mkdir(parents=True)
+            (root / "images/7/main.jpg").write_bytes(b"x")
+            extra = root / "mine/ern-01/IMG.jpeg"
+            extra.parent.mkdir(parents=True)
+            extra.write_bytes(b"x")
+            found = presence_build.find_photos(["7", "ern-01"], root / "images", [extra])
+            self.assertEqual(found, {"7": root / "images/7/main.jpg", "ern-01": extra})
+            with self.assertRaises(SystemExit) as caught:
+                presence_build.find_photos(["7", "ern-02"], root / "images", [extra])
+            self.assertIn("ern-02", str(caught.exception))
+
+
+class CommandLineTest(unittest.TestCase):
+    def test_defaults_and_flags(self):
+        args = run.parse_args(run.build_parser(), ["presence-build"])
+        self.assertEqual(args.out, Path("ml/datasets/embedder-eval-presence"))
+        self.assertEqual(args.person_conf, 0.3)
+        self.assertFalse(args.force)
+        args = run.parse_args(run.build_parser(), ["presence-build", "--extra-photos", "a.jpg", "--force"])
+        self.assertEqual(args.extra_photos, [Path("a.jpg")])
+        self.assertTrue(args.force)
+
+    def test_refuses_before_loading_any_model(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "labels.json").write_text("{}")
+            with self.assertRaises(SystemExit) as caught:
+                run.main(["presence-build", "--out", str(out), "--cache-dir", str(out)])
+            self.assertIn("labels.json", str(caught.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
