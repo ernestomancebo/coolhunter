@@ -17,6 +17,7 @@ from queries import best_per_slot, crop, segmenter_queries
 _EXPERIMENTS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(_EXPERIMENTS / "outfit_assembly"), str(_EXPERIMENTS / "oceans_snaps")]
 import associate
+import person_first
 from person_masks import DEFAULT_WEIGHTS, person_masks
 
 
@@ -149,9 +150,16 @@ class OutfitMatcher:
     (footwear) are one item. Garments that cannot be tied to one person with confidence, and duplicates of a garment
     the same person already has (same class, overlapping masks, see `associate.dedupe`), go to `unassigned`. Distinct
     same-class items of one person (masks that hardly overlap) are separate garments of that person.
+
+    `strategy` picks how the garments are segmented (see `person_first`): "whole" (default) segments the whole photo;
+    "person_first" segments a padded crop of each detected person and falls back to the whole photo when no crop can
+    be run (then `notes` says so).
     """
 
-    def __init__(self, matcher, person_model, conf=0.3, proximity=True):
+    def __init__(self, matcher, person_model, conf=0.3, proximity=True, strategy="whole"):
+        if strategy not in person_first.STRATEGIES:
+            raise ValueError(f"unknown segmentation strategy {strategy!r}: one of {', '.join(person_first.STRATEGIES)}")
+        self.strategy = strategy
         self.proximity = proximity  # tie an unowned carried bag to the person it hangs next to, see associate
         self.matcher = matcher
         self.person_model = person_model  # a COCO segmentation model (person = class 0), see person_masks
@@ -159,11 +167,11 @@ class OutfitMatcher:
 
     @classmethod
     def from_paths(cls, segmenter_path, embedder_name, cache_dir, catalog_root, person_weights=DEFAULT_WEIGHTS,
-                   device="mps", style="masked", conf=0.3, proximity=True):
+                   device="mps", style="masked", conf=0.3, proximity=True, strategy="whole"):
         from ultralytics import YOLO
 
         matcher = Matcher.from_paths(segmenter_path, embedder_name, cache_dir, catalog_root, device, style)
-        return cls(matcher, YOLO(str(person_weights)), conf, proximity)
+        return cls(matcher, YOLO(str(person_weights)), conf, proximity, strategy)
 
     def match(self, photo_path, k=5):
         """{"photo", "people": [{"person": {"index", "box", "score"}, "garments": [...]}], "unassigned": [...], "notes"}.
@@ -175,11 +183,9 @@ class OutfitMatcher:
         """
         with Image.open(photo_path) as handle:
             image = handle.convert("RGB")
-        queries = segmenter_queries(self.matcher.segmenter, [photo_path])
         people = person_masks(self.person_model, photo_path, self.conf)
-        inputs = [{"id": str(n), "class": q["our_class"], "mask": q["mask"], "score": q["score"]}
-                  for n, q in enumerate(queries)]
-        entries = associate.dedupe(associate.associate(inputs, people, proximity=self.proximity))
+        entries, notes = person_first.segment_photo(self.strategy, self.matcher.segmenter, photo_path, people,
+                                                    proximity=self.proximity)
         groups = self.group_paired(entries)
         shown = [group[0] for group in groups]
         garments = self.matcher.retrieve(
@@ -191,7 +197,7 @@ class OutfitMatcher:
                 for n, p in enumerate(people)
             ],
             "unassigned": [],
-            "notes": [] if people else ["no person detected: every garment is unassigned"],
+            "notes": ([] if people else ["no person detected: every garment is unassigned"]) + notes,
         }
         for garment, group in zip(garments, groups, strict=True):
             entry = group[0]

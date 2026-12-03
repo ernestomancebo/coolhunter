@@ -143,3 +143,27 @@ def rect_masks(shape, rects):
         mask[top:bottom, left:right] = True
         out.append(mask)
     return out
+
+
+class CropSegmenter:
+    """Segmenter for crop sources: answers call n with `responses[n]`, a list of (class id, score, (top, bottom, left,
+    right)) rectangles in the coordinates of the source it was given (a PIL image, or `shape` for a path); `calls`
+    records (source, kwargs)."""
+
+    names = MappingProxyType({0: "top", 1: "pants", 2: "dress", 3: "skirt", 4: "footwear", 5: "bag"})
+
+    def __init__(self, responses, shape=None):
+        self.responses = responses
+        self.shape = shape
+        self.calls = []
+
+    def predict(self, source, **kwargs):
+        detections = self.responses[len(self.calls)]
+        self.calls.append((source, kwargs))
+        shape = (source.height, source.width) if hasattr(source, "width") else self.shape
+        masks = torch.zeros((len(detections), *shape))
+        for n, (_, _, (top, bottom, left, right)) in enumerate(detections):
+            masks[n, top:bottom, left:right] = 1.0
+        cls = torch.tensor([float(d[0]) for d in detections])
+        conf = torch.tensor([d[1] for d in detections])
+        return [FakeResult(masks, cls, conf)]

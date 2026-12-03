@@ -70,22 +70,30 @@ def modanet_queries(truth, images_root, per_class, seed=0):
     return out
 
 
+def source_queries(model, source, conf=0.25, label=None):
+    """Queries from one source (a path or a PIL image) through a loaded ultralytics segmentation model, highest score
+    first. Masks are at the source's own resolution (retina masks); `label` is the "photo" of each query (default: the
+    source as text)."""
+    result = model.predict(source, conf=conf, retina_masks=True, verbose=False)[0]
+    if result.masks is None:
+        return []
+    masks = result.masks.data.cpu().numpy() > 0.5
+    classes = result.boxes.cls.cpu().numpy()
+    scores = result.boxes.conf.cpu().numpy()
+    found = []
+    for mask, cls, score in zip(masks, classes, scores):
+        name = model.names[int(cls)]
+        if name in OUR_CLASSES:
+            found.append({"photo": str(source if label is None else label), "our_class": name, "mask": mask,
+                          "score": float(score)})
+    return sorted(found, key=lambda q: -q["score"])
+
+
 def segmenter_queries(model, photos, conf=0.25):
     """Queries from a loaded ultralytics segmentation model; per photo, highest score first."""
     out = []
     for photo in photos:
-        result = model.predict(str(photo), conf=conf, retina_masks=True, verbose=False)[0]
-        if result.masks is None:
-            continue
-        masks = result.masks.data.cpu().numpy() > 0.5
-        classes = result.boxes.cls.cpu().numpy()
-        scores = result.boxes.conf.cpu().numpy()
-        found = []
-        for mask, cls, score in zip(masks, classes, scores):
-            name = model.names[int(cls)]
-            if name in OUR_CLASSES:
-                found.append({"photo": str(photo), "our_class": name, "mask": mask, "score": float(score)})
-        out.extend(sorted(found, key=lambda q: -q["score"]))
+        out.extend(source_queries(model, str(photo), conf, photo))
     return out
 
 

@@ -18,9 +18,8 @@ from PIL import Image, ImageOps
 
 _EXPERIMENTS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(_EXPERIMENTS / "embedder_eval"), str(_EXPERIMENTS / "oceans_snaps")]
-import associate
+import person_first
 from person_masks import person_masks
-from queries import segmenter_queries
 
 OVERLAY = (255, 215, 0, 150)  # RGBA of a garment overlay; everything outside the mask is transparent
 PERSON = (255, 255, 255, 255)  # person masks are white: the page tints them with the person's colour
@@ -58,7 +57,8 @@ def refuse_if_labelled(out, force=False):
                          "garment ids, so the labels would not match), or pass --force to build anyway")
 
 
-def build(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, force=False, proximity=True):
+def build(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, force=False, proximity=True,
+          strategy="whole"):
     """Write photos/, masks/, data.json and predictions.json under `out` (previous ones are replaced); returns the snap count.
 
     Refuses (SystemExit) when `out` holds assignments.json, unless `force`.
@@ -73,7 +73,7 @@ def build(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, 
         snap = Path(photo).parent.name
         shutil.copyfile(photo, out / "photos" / f"{snap}.jpg")
         entry, found = process_photo(snap, out / "photos" / f"{snap}.jpg", segmenter, person_model, out, person_conf, seg_conf,
-                                    proximity)
+                                    proximity, strategy)
         snaps.append(entry)
         predictions.update(found)
     (out / "data.json").write_text(json.dumps({"snaps": snaps}, indent=2))
@@ -81,19 +81,19 @@ def build(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, 
     return len(snaps)
 
 
-def process_photo(snap, stored, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, proximity=True):
-    """Segment, find people, associate and dedupe the stored photo; write its masks under out/masks.
+def process_photo(snap, stored, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, proximity=True,
+                  strategy="whole"):
+    """Segment (by `strategy`, see person_first), find people, associate and dedupe the stored photo; write its masks
+    under out/masks. The strategy's notes are not stored: data.json and predictions.json keep their schema.
 
     Returns (the snap's data.json entry, {garment_id: prediction}). Width and height come from `stored`.
     """
     with Image.open(stored) as handle:
         width, height = handle.size
-    queries = segmenter_queries(segmenter, [stored], seg_conf)
     people = person_masks(person_model, stored, person_conf)
-    inputs = [{"id": f"{snap}-{n}", "class": q["our_class"], "mask": q["mask"], "score": q["score"]}
-              for n, q in enumerate(queries)]
+    found, _ = person_first.segment_photo(strategy, segmenter, stored, people, seg_conf, proximity, f"{snap}-")
     garments, predictions = [], {}
-    for entry in associate.dedupe(associate.associate(inputs, people, proximity=proximity)):
+    for entry in found:
         _write_mask(entry["mask"], out / "masks" / f"{entry['id']}.png")
         garments.append({"garment_id": entry["id"], "class": entry["class"], "mask": f"masks/{entry['id']}.png",
                          "box": _box(entry["mask"])})
@@ -138,7 +138,7 @@ def check_extra(out, photos):
     return data, predictions
 
 
-def build_extra(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, proximity=True):
+def build_extra(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, proximity=True, strategy="whole"):
     """Append `photos` (snap id = parent folder name) to the existing build in `out`; returns the new snap ids.
 
     Existing snaps, photos, masks and assignments.json are untouched. The stored copy is upright (EXIF orientation applied)
@@ -152,7 +152,7 @@ def build_extra(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=
         stored = out / "photos" / f"{snap}.jpg"
         with Image.open(photo) as handle:
             ImageOps.exif_transpose(handle).convert("RGB").save(stored, "JPEG", quality=95)
-        entry, found = process_photo(snap, stored, segmenter, person_model, out, person_conf, seg_conf, proximity)
+        entry, found = process_photo(snap, stored, segmenter, person_model, out, person_conf, seg_conf, proximity, strategy)
         data["snaps"].append(entry)
         predictions.update(found)
         added.append(snap)

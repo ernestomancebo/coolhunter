@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from types import MappingProxyType
 
 import numpy as np
-from embedder_fakes import BoxSegmenter, FakePersonModel, rect_masks
+from embedder_fakes import BoxSegmenter, CropSegmenter, FakePersonModel, rect_masks
 from PIL import Image, ImageOps
 
 ROOT = Path(__file__).parents[1] / "ml/experiments"
@@ -121,6 +121,21 @@ class OutfitBuildTest(unittest.TestCase):
         self.assertEqual((prediction["status"], prediction["person"]), ("unknown", None))
         self.assertNotIn("distance", prediction)
 
+    def test_person_first_strategy_segments_each_person_crop(self):
+        persons = FakePersonModel(
+            PEOPLE, SHAPE, rect_masks(SHAPE, [(0, 200, 0, 100), (0, 200, 100, 200)]))
+        # person 0's crop is x 0-110, person 1's is x 90-200 (both full height)
+        segmenter = CropSegmenter([[(0, 0.9, (40, 100, 10, 90))], [(1, 0.7, (120, 190, 20, 80))]] * 2, SHAPE)
+        outfit_build.build(self.photos[:1], segmenter, persons, self.out, strategy="person_first")
+        self.assertEqual(len(segmenter.calls), 2)
+        predictions = json.loads((self.out / "predictions.json").read_text())
+        self.assertEqual({k: (v["person"], v["status"]) for k, v in predictions.items()},
+                         {"12-0": (0, "assigned"), "12-1": (1, "assigned")})
+
+    def test_default_strategy_is_whole(self):
+        _, segmenter, _ = self.build()
+        self.assertEqual(segmenter.calls, 2)  # one whole-photo segmentation per snap
+
     def test_data_json_holds_no_prediction(self):
         self.build()
         text = (self.out / "data.json").read_text()
@@ -209,6 +224,11 @@ class OutfitBuildTest(unittest.TestCase):
         self.assertFalse(args.force)
         self.assertEqual(args.person_weights, "yolo11n-seg.pt")
         self.assertTrue(run.parse_args(run.build_parser(), ["outfit-build", "--force"]).force)
+        self.assertEqual(args.strategy, "whole")
+        args = run.parse_args(run.build_parser(), ["outfit-build", "--strategy", "person_first"])
+        self.assertEqual(args.out, Path("ml/datasets/embedder-eval-outfit-person-first"))
+        args = run.parse_args(run.build_parser(), ["outfit-build", "--strategy", "person_first", "--subset", "single"])
+        self.assertEqual(args.out, Path("ml/datasets/embedder-eval-outfit-single-person-first"))
 
 
 class ExtraPhotosTest(unittest.TestCase):
@@ -325,11 +345,13 @@ class ExtraPhotosTest(unittest.TestCase):
 
     def test_detectors_run_on_the_stored_copy(self):
         seen = []
-        original = outfit_build.segmenter_queries
-        outfit_build.segmenter_queries = lambda segmenter, paths, conf: seen.extend(paths) or original(segmenter, paths, conf)
-        self.addCleanup(setattr, outfit_build, "segmenter_queries", original)
+        segmenter, persons = self.fakes
+        predict = segmenter.predict
+        segmenter.predict = lambda source, **kwargs: seen.append(source) or predict(source, **kwargs)
+        person_predict = persons.predict
+        persons.predict = lambda source, **kwargs: seen.append(source) or person_predict(source, **kwargs)
         self.append()
-        self.assertEqual([Path(p) for p in seen], [self.out / "photos/ern-01.jpg"])
+        self.assertEqual([Path(p) for p in seen], [self.out / "photos/ern-01.jpg"] * 2)  # the people, then the garments
 
     def test_writes_are_atomic_and_leave_no_temp_files(self):
         replaced = []

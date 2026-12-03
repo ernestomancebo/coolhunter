@@ -12,6 +12,7 @@ from unittest import mock
 import numpy as np
 from embedder_fakes import (
     BoxSegmenter,
+    CropSegmenter,
     FakePersonModel,
     MeanColourEmbedder,
     catalog_index,
@@ -35,6 +36,7 @@ CATALOG = [
     (7, BLUE, "Sandals", "footwear", "blue"),
 ]
 SHAPE = (200, 200)
+GOLDEN = Path(__file__).with_name("outfit_golden_whole.json")
 
 
 class OutfitMatcherTest(unittest.TestCase):
@@ -200,6 +202,53 @@ class OutfitMatcherTest(unittest.TestCase):
         out = outfit.match(self.photo)
         self.assertEqual(json.loads(json.dumps(out)), out)
 
+    def normalised(self, out):
+        out = json.loads(json.dumps(out))
+        out["photo"] = "PHOTO"
+        for garment in [g for p in out["people"] for g in p["garments"]] + out["unassigned"]:
+            for item in garment["items"]:
+                item["path"] = "PATH"
+        return out
+
+    def test_default_strategy_output_is_unchanged(self):
+        # golden output recorded from the code before the strategy switch existed
+        detections = self.two_person_detections() + [(0, 0.5, (45, 95, 15, 85)), (4, 0.6, (165, 199, 50, 85))]
+        outfit, matcher, _ = self.outfit(detections)
+        out = outfit.match(self.photo, k=2)
+        self.assertEqual(outfit.strategy, "whole")
+        self.assertEqual(self.normalised(out), json.loads(GOLDEN.read_text()))
+        self.assertEqual(matcher.segmenter.calls, 1)  # one segmentation of the whole photo
+
+    def test_unknown_strategy_is_refused(self):
+        with self.assertRaises(ValueError):
+            pipeline.OutfitMatcher(None, None, strategy="sideways")
+
+    def test_person_first_segments_each_person_crop_and_groups_by_person(self):
+        responses = [[(0, 0.9, (40, 100, 10, 90))], [(0, 0.8, (40, 100, 10, 90)), (1, 0.7, (120, 190, 20, 80))]]
+        # crops: person 0 x 0-110 (box 0-100 padded, clamped), person 1 x 90-200
+        segmenter = CropSegmenter(responses, SHAPE)
+        matcher = pipeline.Matcher.single(segmenter, self.embedder, self.index, self.rows)
+        masks = rect_masks(SHAPE, [(0, 200, 0, 100), (0, 200, 100, 200)])
+        outfit = pipeline.OutfitMatcher(matcher, FakePersonModel(self.people, SHAPE, masks), strategy="person_first")
+        out = outfit.match(self.photo, k=1)
+        self.assertEqual(out["notes"], [])
+        self.assertEqual(len(segmenter.calls), 2)
+        left, right = out["people"][0]["garments"], out["people"][1]["garments"]
+        self.assertEqual([g["class"] for g in left], ["top"])
+        self.assertEqual([g["class"] for g in right], ["top", "pants"])
+        self.assertEqual(left[0]["association"]["person"], 0)
+        self.assertEqual(right[0]["association"]["person"], 1)
+
+    def test_person_first_with_nobody_falls_back_and_notes_it(self):
+        segmenter = CropSegmenter([[(0, 0.9, (40, 100, 10, 90))]], SHAPE)
+        matcher = pipeline.Matcher.single(segmenter, self.embedder, self.index, self.rows)
+        outfit = pipeline.OutfitMatcher(matcher, FakePersonModel([], SHAPE), strategy="person_first")
+        out = outfit.match(self.photo)
+        self.assertEqual(len(out["unassigned"]), 1)
+        self.assertEqual(len(out["notes"]), 2)
+        self.assertTrue(any("whole-photo segmentation used" in n for n in out["notes"]))
+        self.assertEqual(json.loads(json.dumps(out)), out)
+
 
 class OutfitCommandTest(unittest.TestCase):
     def test_outfit_flag_prints_the_outfit_and_plain_match_is_untouched(self):
@@ -218,6 +267,26 @@ class OutfitCommandTest(unittest.TestCase):
         outfit.match.assert_called_once_with(photo, 3)
         plain.assert_not_called()
         self.assertEqual(from_paths.call_args.args[4], "yolo11n-seg.pt")
+
+    def test_strategy_is_passed_to_the_outfit_matcher_and_defaults_to_whole(self):
+        for extra, expected in (([], "whole"), (["--strategy", "person_first"], "person_first")):
+            with TemporaryDirectory() as tmp:
+                photo, weights = Path(tmp) / "p.jpg", Path(tmp) / "w.pt"
+                photo.write_bytes(b"x")
+                weights.write_bytes(b"x")
+                outfit = mock.Mock()
+                outfit.match.return_value = {}
+                with mock.patch("pipeline.OutfitMatcher.from_paths", return_value=outfit) as from_paths, \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    run.main(["match", "--photo", str(photo), "--segmenter", str(weights), "--outfit", *extra])
+            self.assertEqual(from_paths.call_args.kwargs["strategy"], expected)
+
+    def test_strategy_needs_outfit(self):
+        with TemporaryDirectory() as tmp:
+            photo = Path(tmp) / "p.jpg"
+            photo.write_bytes(b"x")
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                run.parse_args(run.build_parser(), ["match", "--photo", str(photo), "--strategy", "person_first"])
 
     def test_flag_defaults_off(self):
         with TemporaryDirectory() as tmp:

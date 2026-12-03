@@ -26,6 +26,7 @@ from queries import best_per_slot, crop
 
 import outfit_build  # pipeline puts outfit_assembly on sys.path
 import outfit_score
+from person_first import STRATEGIES
 
 HERE = Path(__file__).resolve().parent
 MODELS = ["fashionclip", "dinov2", "openclip"]
@@ -202,6 +203,9 @@ def build_parser():
     m.add_argument("--person-conf", type=float, default=0.3, help="person detection confidence with --outfit")
     m.add_argument("--no-proximity", action="store_true",
                    help="with --outfit: do not tie an unowned carried bag to the person it hangs next to (earlier behaviour)")
+    m.add_argument("--strategy", choices=STRATEGIES, default="whole",
+                   help="with --outfit: segment the whole photo (whole) or a padded crop of each detected person "
+                        "(person_first, falls back to the whole photo when nobody is detected) (default: %(default)s)")
 
     c = commands.add_parser("score", help="score the filled judgments")
     c.add_argument("--judgments", type=Path, required=True)
@@ -243,6 +247,9 @@ def build_parser():
     ob.add_argument("--person-conf", type=float, default=0.3)
     ob.add_argument("--no-proximity", action="store_true",
                     help="do not tie an unowned carried bag to the person it hangs next to (the earlier behaviour)")
+    ob.add_argument("--strategy", choices=STRATEGIES, default="whole",
+                    help="segment the whole photo (whole) or a padded crop of each detected person (person_first); "
+                    "person_first defaults --out to the usual folder with -person-first appended (default: %(default)s)")
     ob.add_argument("--photos-dir", type=Path, default=Path("ml/datasets/oceans-snaps/images"))
     ob.add_argument("--people", type=Path, default=None, help="people.jsonl (default: next to --photos-dir)")
     ob.add_argument("--subset", choices=("multi", "single", "all"), default="multi")
@@ -404,7 +411,7 @@ def run_match(args):
     if args.outfit:
         outfit = OutfitMatcher.from_paths(args.segmenter, args.model, args.cache_dir, args.catalog_root,
                                           args.person_weights, args.device, args.style, args.person_conf,
-                                          not args.no_proximity)
+                                          not args.no_proximity, strategy=args.strategy)
         print(json.dumps(outfit.match(args.photo, args.k), indent=2))
         return
     matcher = Matcher.from_paths(args.segmenter, args.model, args.cache_dir, args.catalog_root, args.device, args.style)
@@ -575,7 +582,7 @@ def run_outfit_extra(args):
     from ultralytics import YOLO
 
     added = outfit_build.build_extra(args.extra_photos, YOLO(str(args.segmenter)), YOLO(str(args.person_weights)), args.out,
-                                     args.person_conf, proximity=not args.no_proximity)
+                                     args.person_conf, proximity=not args.no_proximity, strategy=args.strategy)
     data = json.loads((args.out / "data.json").read_text())
     garments = sum(len(s["garments"]) for s in data["snaps"] if s["snap"] in added)
     print(f"{len(added)} extra photo(s) appended to {args.out}: {', '.join(added)}; {garments} garments to label")
@@ -591,7 +598,7 @@ def run_outfit_build(args):
     photos = outfit_build.select_snaps(args.photos_dir, subsets, args.subset)
     args.out.mkdir(parents=True, exist_ok=True)
     count = outfit_build.build(photos, YOLO(str(args.segmenter)), YOLO(str(args.person_weights)), args.out, args.person_conf,
-                               force=args.force, proximity=not args.no_proximity)
+                               force=args.force, proximity=not args.no_proximity, strategy=args.strategy)
     print(f"{count} {args.subset} snaps -> {args.out} (label them with `just outfit-assign --dir {args.out}`)")
 
 
@@ -618,7 +625,10 @@ def parse_args(parser, argv=None):
     """Parse the command line and fill the defaults that depend on other options (the outfit folders and report)."""
     args = parser.parse_args(argv)
     if args.command == "outfit-build" and args.out is None:
-        args.out = Path(DEFAULT_OUTFIT_DIR + ("" if args.subset == "multi" else f"-{args.subset}"))
+        args.out = Path(DEFAULT_OUTFIT_DIR + ("" if args.subset == "multi" else f"-{args.subset}")
+                        + ("" if args.strategy == "whole" else "-person-first"))
+    if args.command == "match" and args.strategy != "whole" and not args.outfit:
+        parser.error("--strategy needs --outfit")
     if args.command == "outfit-score":
         args.dir = args.dir or Path(DEFAULT_OUTFIT_DIR + ("-single" if args.single else ""))
         args.out = args.out or OUTFIT_RESULTS / ("outfit-single.md" if args.single else "outfit.md")

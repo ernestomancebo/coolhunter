@@ -100,6 +100,24 @@ retrieval), so a person may hold several garments of one class. This relaxes the
 person" rule. With no person detected every
 garment is unassigned and `notes` says so.
 
+### Segmentation strategy: `--strategy whole|person_first`
+
+`whole` (default, nothing changes) segments the garments on the whole photo, then associates them with the people.
+`person_first` (`outfit_assembly/person_first.py`, a composition of `person_masks`, `associate.associate` and
+`associate.dedupe`) detects the people first, crops the photo to each person's box grown by `PERSON_PAD` 0.10 (a
+fraction of the box width and height on each side, clamped to the photo), runs the garment segmenter on that crop, pastes
+the masks back into full-photo masks, and runs the existing association once over all crop garments with the full people
+list. Keep rules: a garment (or split piece) from person i's crop is kept only when assigned to person i (assigned to
+someone else: dropped, that person's own crop produces it); unknown garments are kept and de-duplicated across crops
+(same class, mask IoU >= `DUP_IOU`, the higher score stays); then `dedupe` runs per person as in `whole`. The constants
+(`PERSON_PAD`, `MIN_PERSON_SIDE` 64, `MAX_PEOPLE` 8) are fixed a priori and not tuned on any photo.
+
+Edge cases: with no person detected, `person_first` falls back to the whole-photo segmentation and says so in `notes`
+(design decision: there is nothing to crop; the same fallback applies when every crop was skipped); a person box under
+64 px on either side gets no crop (noted); with more than 8 people only the 8 largest boxes are cropped (noted, the
+association still sees everybody); a person at the photo edge gets a clamped crop. `outfit-build --strategy person_first`
+writes to the usual folder with `-person-first` appended and does not store the notes (its files keep their schema).
+
 ## Labelling who wears what
 
 Checks the person association on the multi-person OCEANS snaps (no retrieval, no catalog needed):
