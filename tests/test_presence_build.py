@@ -1,6 +1,7 @@
 """presence-build: the fixed selection rule, the blind labelling data, predictions kept apart, refusal to overwrite."""
 
 import json
+import random
 import sys
 import unittest
 from pathlib import Path
@@ -78,6 +79,71 @@ class RemainingSelectionTest(unittest.TestCase):
             self.assertIn("data.json", str(caught.exception))
 
 
+def record(strategy, people, garments):
+    """A benchmark per-photo cache record: people is a count, garments [(class, person, status)]."""
+    return {"snap": "x", "strategy": strategy, "people": [{"index": i, "box": [0, 0, 1, 1]} for i in range(people)],
+            "garments": [{"id": str(i), "class": c, "person": p, "status": st, "score": 0.5}
+                         for i, (c, p, st) in enumerate(garments)]}
+
+
+class RandomSinglesTest(unittest.TestCase):
+    SUBSETS = {str(i): "single" for i in range(1, 41)} | {"101": "multi", "102": "multi"}
+
+    def test_draw_is_random_sample_over_ids_sorted_as_text_without_replacement(self):
+        chosen = presence_build.select_random_singles(self.SUBSETS, 7, 3)
+        expected = random.Random(3).sample(sorted(i for i, s in self.SUBSETS.items() if s == "single"), 7)
+        self.assertEqual(sorted(chosen), sorted(expected))
+        self.assertEqual(len(set(chosen)), 7)
+        self.assertFalse({"101", "102"} & set(chosen))
+
+    def test_independent_of_file_order_and_reproducible_but_seed_changes_it(self):
+        reordered = dict(reversed(list(self.SUBSETS.items())))
+        a = presence_build.select_random_singles(self.SUBSETS, 7, 3)
+        self.assertEqual(a, presence_build.select_random_singles(reordered, 7, 3))
+        self.assertNotEqual(a, presence_build.select_random_singles(self.SUBSETS, 7, 4))
+
+    def test_exclude_removes_snaps_before_the_draw(self):
+        taken = {str(i) for i in range(1, 36)}
+        self.assertEqual(sorted(presence_build.select_random_singles(self.SUBSETS, 5, 1, exclude=taken)),
+                         sorted(str(i) for i in range(36, 41)))
+
+    def test_too_few_snaps_or_a_missing_n_or_seed_is_refused(self):
+        for n, seed in ((41, 1), (None, 1), (5, None)):
+            with self.assertRaises(SystemExit):
+                presence_build.select_random_singles(self.SUBSETS, n, seed)
+
+
+class StrategySetsTest(unittest.TestCase):
+    def test_reads_the_per_photo_cache_like_the_disagreement_file(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "7.whole.json").write_text(json.dumps(record("whole", 1, [("top", 0, "assigned"), ("bag", None, "unknown")])))
+            (root / "7.person_first.json").write_text(json.dumps(
+                record("person_first", 1, [("top", 0, "assigned"), ("pants", 0, "assigned")])))
+            found = presence_build.strategy_sets(root, ["7"])
+        self.assertEqual(found["snaps"]["7"]["people"],
+                         [{"person": 0, "whole": ["top"], "person_first": ["pants", "top"], "difference": 1}])
+
+    def test_a_missing_cache_file_names_the_snap(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "7.whole.json").write_text(json.dumps(record("whole", 1, [])))
+            with self.assertRaises(SystemExit) as caught:
+                presence_build.strategy_sets(root, ["7"])
+            self.assertIn("7.person_first.json", str(caught.exception))
+            with self.assertRaises(SystemExit) as caught:
+                presence_build.strategy_sets(root, ["8"])
+            self.assertIn("8.whole.json", str(caught.exception))
+
+
+class SubsetTest(unittest.TestCase):
+    def test_extras_count_as_multi_and_unlisted_default_to_multi(self):
+        got = presence_build.subsets_for(["5", "6", "ern-01"], {"5": "single", "6": "multi", "ern-01": "single"},
+                                         extra_ids={"ern-01"})
+        self.assertEqual(got, {"5": "single", "6": "multi", "ern-01": "multi"})
+        self.assertEqual(presence_build.subsets_for(["9"], {}), {"9": "multi"})
+
+
 class BuildTest(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
@@ -130,6 +196,20 @@ class BuildTest(unittest.TestCase):
         predictions = json.loads((self.out / "predictions.json").read_text())
         self.assertEqual(predictions["5"]["whole"], {"0": ["top"], "1": []})
         self.assertEqual(predictions["5"]["person_first"], {"0": ["top"], "1": []})
+
+    def test_subset_is_recorded_in_predictions_only_never_in_data_json(self):
+        self.build(subsets={"5": "single", "12": "multi"})
+        predictions = json.loads((self.out / "predictions.json").read_text())
+        self.assertEqual((predictions["5"]["subset"], predictions["12"]["subset"]), ("single", "multi"))
+        self.assertEqual(set(predictions["5"]["whole"]), {"0", "1"})
+        for word in ("subset", "single", "multi"):
+            self.assertNotIn(word, (self.out / "data.json").read_text())
+
+    def test_the_data_order_is_by_id_whatever_the_strategy_results(self):
+        sets = {"5": [{"person": 0, "whole": ["top"], "person_first": [], "difference": 1}]}
+        presence_build.build(cache({"5": 4, "12": 9}, sets), self.photos, self.model, self.out, subsets={"5": "single", "12": "multi"})
+        data = json.loads((self.out / "data.json").read_text())
+        self.assertEqual([s["snap"] for s in data["snaps"]], ["12", "5"])
 
     def test_data_json_is_blind(self):
         scores = {"5": 4321, "12": 9876}
@@ -217,6 +297,26 @@ class CommandLineTest(unittest.TestCase):
         args = run.parse_args(run.build_parser(), ["presence-build", "--exclude-from", "a", "--exclude-from", "b",
                                                    "--select", "remaining", "--n", "4"])
         self.assertEqual((args.select, args.n, args.exclude_from), ("remaining", 4, [Path("a"), Path("b")]))
+
+    def test_random_singles_flags(self):
+        args = run.parse_args(run.build_parser(), ["presence-build", "--select", "random-singles", "--n", "20",
+                                                   "--seed", "7", "--people", "p.jsonl"])
+        self.assertEqual((args.select, args.n, args.seed, args.people), ("random-singles", 20, 7, Path("p.jsonl")))
+        self.assertIsNone(run.parse_args(run.build_parser(), ["presence-build"]).seed)
+
+    def test_random_singles_needs_a_seed_and_names_a_missing_cache_file(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "people.jsonl").write_text(
+                "\n".join(json.dumps({"id": i, "subset": "single"}) for i in (1, 2, 3)))
+            base = ["presence-build", "--select", "random-singles", "--n", "2", "--people", str(root / "people.jsonl"),
+                    "--cache-dir", str(root), "--out", str(root / "out")]
+            with self.assertRaises(SystemExit) as caught:
+                run.main(base)
+            self.assertIn("seed", str(caught.exception))
+            with self.assertRaises(SystemExit) as caught:
+                run.main([*base, "--seed", "1"])
+            self.assertIn(".whole.json", str(caught.exception))
 
     def test_refuses_before_loading_any_model(self):
         with TemporaryDirectory() as tmp:

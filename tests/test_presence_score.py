@@ -179,6 +179,92 @@ class MergeTest(unittest.TestCase):
         self.assertIn("snap 1b person 0", str(caught.exception))
 
 
+def with_subset(batch, subset):
+    """A shifted batch whose predictions record `subset` for every snap."""
+    data, predictions, labels = batch
+    return data, {k: {**v, "subset": subset} for k, v in predictions.items()}, labels
+
+
+class StratifiedTest(unittest.TestCase):
+    def setUp(self):
+        self.multi = with_subset(shifted("m"), "multi")
+        self.single = with_subset(shifted("s"), "single")
+        self.result = presence_score.score_batches([("one", *self.multi), ("two", *self.single)])
+
+    def test_each_stratum_scores_like_its_own_snaps(self):
+        for name, batch in (("multi", self.multi), ("single", self.single)):
+            alone = presence_score.score(*batch)
+            stratum = self.result["strata"][name]
+            self.assertEqual(stratum["snaps"], 2)
+            for st in presence_score.STRATEGIES:
+                self.assertEqual(stratum[st], alone["strategies"][st]["micro"])
+            self.assertEqual(stratum["paired"], alone["paired"])
+        self.assertEqual(self.result["strata"]["source"], {"recorded": 4})
+
+    def test_bootstrap_per_stratum_only_from_fifteen_snaps(self):
+        self.assertNotIn("bootstrap", self.result["strata"]["multi"]["paired"])
+        many = presence_score.score_batches(
+            [(k, *with_subset(shifted(k), "single")) for k in "abcdefgh"] + [("m", *self.multi)])
+        self.assertIn("bootstrap", many["strata"]["single"]["paired"])
+        self.assertNotIn("bootstrap", many["strata"]["multi"]["paired"])
+
+    def test_report_section_header_tables_and_union(self):
+        text = presence_score.format_report(self.result)
+        self.assertIn("## Stratified", text)
+        self.assertIn("reported separately", text)
+        self.assertIn("no weighting", text)
+        self.assertIn("recorded by presence-build", text)
+        self.assertNotIn("together cover every multi-person photo", text)
+        for needle in ("Multi-person snaps (2)", "Single-person snaps (2)", "Union (4 snaps)", "mean F1 difference",
+                       "Bootstrap not reported"):
+            self.assertIn(needle, text)
+        self.assertEqual(text.count("| A whole | 3 | 1 | 3 |"), 2)  # one row per stratum
+        self.assertEqual(text.count("| A whole | 6 | 2 | 6 |"), 2)  # overall micro and the union table
+
+    def test_subset_inferred_from_people_jsonl_then_the_id_pattern(self):
+        plain = [("one", *shifted("m")), ("two", *shifted("s"))]
+        result = presence_score.score_batches(plain, people={"1s": "single", "2s": "single", "1m": "multi", "2m": "multi"})
+        self.assertEqual(result["strata"]["source"], {"people.jsonl": 4})
+        self.assertEqual(result["strata"]["single"]["snaps"], 2)
+        self.assertIn("inferred from people.jsonl", presence_score.format_report(result))
+        # no people.jsonl: every snap of the older folders is multi (numeric OCEANS ids and ern-* extras)
+        old = presence_score.score_batches(plain)
+        self.assertNotIn("strata", old)
+        old = presence_score.score_batches(plain, people={"1s": "single", "2s": "single"})  # 1m, 2m by the pattern
+        self.assertEqual(old["strata"]["source"], {"people.jsonl": 2, "snap id pattern": 2})
+        self.assertIn("snap id pattern", presence_score.format_report(old))
+
+    def test_old_folders_alone_keep_their_output(self):
+        plain = [("one", *shifted("a")), ("two", *shifted("b"))]
+        text = presence_score.format_report(presence_score.score_batches(plain))
+        self.assertNotIn("Stratified", text)
+        self.assertEqual(presence_score.format_report(presence_score.score_batches(plain[:1], people={"1a": "multi"})),
+                         presence_score.format_report(presence_score.score(*shifted("a"))))
+
+    def test_a_bad_subset_value_is_refused(self):
+        with self.assertRaises(ValueError):
+            presence_score.score_batches([("x", *with_subset(shifted("a"), "both"))])
+
+    def test_command_line_reads_people_jsonl(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, batch in (("a", shifted("m")), ("b", shifted("s"))):
+                (root / name).mkdir()
+                data, predictions, labels = batch
+                (root / name / "data.json").write_text(json.dumps(data))
+                (root / name / "predictions.json").write_text(json.dumps(predictions))
+                (root / name / "labels.json").write_text(json.dumps(labels))
+            people = root / "people.jsonl"
+            people.write_text("\n".join(json.dumps({"id": i, "subset": "single"}) for i in (1, 2)) + "\n")
+            out = root / "r.md"
+            args = ["presence-score", "--dir", str(root / "a"), "--dir", str(root / "b"), "--out", str(out)]
+            run.main([*args, "--people", str(root / "none.jsonl")])  # absent file: pattern inference, all multi
+            self.assertNotIn("Stratified", out.read_text())
+            people.write_text("\n".join(json.dumps({"id": i, "subset": "single"}) for i in ("1s", "2s")) + "\n")
+            run.main([*args, "--people", str(people)])
+            self.assertIn("Single-person snaps (2)", out.read_text())
+
+
 class BootstrapTest(unittest.TestCase):
     def test_constant_difference_gives_a_degenerate_interval(self):
         low, high = presence_score.bootstrap_interval([0.1] * 20)

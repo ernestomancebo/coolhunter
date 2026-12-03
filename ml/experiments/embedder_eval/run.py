@@ -305,16 +305,23 @@ def build_parser():
     pb.add_argument("--out", type=Path, default=Path(DEFAULT_PRESENCE_DIR), help="gitignored (default: %(default)s)")
     pb.add_argument("--exclude-from", type=Path, action="append", default=None, metavar="DIR",
                     help="skip the snaps already in DIR/data.json (repeatable)")
-    pb.add_argument("--select", choices=("top", "remaining"), default="top",
+    pb.add_argument("--select", choices=("top", "remaining", "random-singles"), default="top",
                     help="top: the highest-disagreement snaps (default); remaining: every snap not excluded, ordered by "
-                    "snap id ascending as text")
-    pb.add_argument("--n", type=int, default=None, help="cap the count (top: default 11; remaining: no cap)")
+                    "snap id ascending as text; random-singles: --n snaps drawn at random (--seed) from those tagged "
+                    "single in people.jsonl")
+    pb.add_argument("--n", type=int, default=None,
+                    help="cap the count (top: default 11; remaining: no cap; random-singles: how many to draw, required)")
+    pb.add_argument("--seed", type=int, default=None, help="random-singles: seed of random.Random (required there)")
+    pb.add_argument("--people", type=Path, default=None, help="people.jsonl (default: next to --photos-dir)")
     pb.add_argument("--force", action="store_true", help="build even when --out already holds labels.json")
 
     ps = commands.add_parser("presence-score", help="score both strategies against the presence labels")
     ps.add_argument("--dir", type=Path, action="append", default=None,
                     help="presence-build folder, repeatable to score the union of batches "
                     f"(default: {DEFAULT_PRESENCE_DIR})")
+    ps.add_argument("--people", type=Path, default=None,
+                    help="people.jsonl, to infer the subset of snaps whose folder recorded none "
+                    "(default: next to the OCEANS images, used when it exists)")
     ps.add_argument("--out", type=Path, default=OUTFIT_RESULTS / "presence.md",
                     help="report; the .json is written beside it (default: %(default)s)")
     return parser
@@ -684,18 +691,26 @@ def run_strategy_bench(args):
 
 def run_presence_build(args):
     presence_build.refuse_if_labelled(args.out, args.force)  # before loading any model
-    path = args.cache_dir / "disagreement.json"
-    if not path.is_file():
-        raise SystemExit(f"{path} not found: run `just strategy-bench` first")
-    disagreement = json.loads(path.read_text())
-    chosen = presence_build.select_snaps(disagreement, args.n, args.select,
-                                         presence_build.excluded_snaps(args.exclude_from or []))
+    people_path = args.people or Path(args.photos_dir).parent / "people.jsonl"
+    exclude = presence_build.excluded_snaps(args.exclude_from or [])
+    if args.select == "random-singles":
+        people = people_subsets(people_path)
+        chosen = presence_build.select_random_singles(people, args.n, args.seed, exclude)
+        disagreement = presence_build.strategy_sets(args.cache_dir, chosen)
+    else:
+        people = people_subsets(people_path) if people_path.is_file() else {}
+        path = args.cache_dir / "disagreement.json"
+        if not path.is_file():
+            raise SystemExit(f"{path} not found: run `just strategy-bench` first")
+        disagreement = json.loads(path.read_text())
+        chosen = presence_build.select_snaps(disagreement, args.n, args.select, exclude)
     photos = presence_build.find_photos(chosen, args.photos_dir, args.extra_photos or [])
+    extras = {Path(p).parent.name for p in args.extra_photos or []}
     from ultralytics import YOLO
 
     args.out.mkdir(parents=True, exist_ok=True)
     built = presence_build.build(disagreement, photos, YOLO(str(args.person_weights)), args.out, args.person_conf,
-                                 force=args.force)
+                                 force=args.force, subsets=presence_build.subsets_for(chosen, people, extras))
     print(f"{len(built)} snaps -> {args.out} (label them with `just presence-label --dir {args.out}`)")
 
 
@@ -707,8 +722,10 @@ def run_presence_score(args):
             raise SystemExit(f"{labels_path} not found: label the snaps with `just presence-label` first")
         batches.append((str(folder), json.loads((folder / "data.json").read_text()),
                         json.loads((folder / "predictions.json").read_text()), json.loads(labels_path.read_text())))
+    people_path = args.people or Path("ml/datasets/oceans-snaps/people.jsonl")
+    people = people_subsets(people_path) if people_path.is_file() else None
     try:
-        result = presence_score.score_batches(batches)
+        result = presence_score.score_batches(batches, people)
     except ValueError as error:  # includes UnfinishedError
         raise SystemExit(str(error)) from error
     presence_score.write_report(result, args.out)

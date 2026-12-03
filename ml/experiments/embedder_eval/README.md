@@ -213,6 +213,18 @@ just presence-label --dir ml/datasets/embedder-eval-presence-2
 just presence-score --dir ml/datasets/embedder-eval-presence --dir ml/datasets/embedder-eval-presence-2
 ```
 
+Batch 3 balances the evaluation with single-person photos: `--select random-singles --n N --seed S` draws N OCEANS snaps
+tagged `single` in `people.jsonl` uniformly at random without replacement (`random.Random(S)` over the ids sorted as
+text, so the draw does not depend on the file order; `--exclude-from` removes snaps already built; `--people` points at
+another `people.jsonl`). Their class sets are read from the `strategy-bench` per-photo cache
+(`<snap>.whole.json`, `<snap>.person_first.json`; a missing file stops the build, no model is run for the strategies).
+`predictions.json` records each snap's `subset` (single or multi; extra photos count as multi); `data.json` does not.
+When the scored folders hold both kinds, `presence-score` adds a stratified section: micro precision, recall and F1 of A
+and B, and the paired comparison (with the bootstrap from 15 snaps), separately for multi-person and single-person snaps,
+plus the union. The strata are reported separately and no weighting between them is applied. For folders built before the
+`subset` field existed, it is read from `people.jsonl` (`--people`, default `ml/datasets/oceans-snaps/people.jsonl` when
+present) or else taken as multi by the snap id pattern; the report says which.
+
 With more than one `--dir` the snap ids must be disjoint (a repeated snap is refused), the scores are those of the union,
 and the report adds a per-batch micro table (precision, recall, F1 for A and B). From 15 snaps the paired comparison also
 reports a bootstrap over snaps (10,000 resamples, fixed seed): the mean F1 difference (B minus A) with a 95% interval.
