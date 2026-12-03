@@ -37,7 +37,8 @@ in the same directory, one file pair per model and row selection (named by row c
 smoke run with `--limit-catalog` no longer overwrites a full index and needs no separate `--cache-dir`.
 
 `sheets` takes `--segmenter` (default `runs/vast-full-shoes-2/best.pt`; a missing file is an error),
-`--photos-dir`, `--modanet-photos N` (extra ModaNet validation photos), `--style masked|rect`, `--models`,
+`--photos-dir`, `--subset single|multi|all` (default `single`, read from `people.jsonl` next to the
+photos; a snap missing from it is an error), `--people`, `--modanet-photos N` (extra ModaNet validation photos), `--style masked|rect`, `--models`,
 `--seed` and `--out`.
 
 ## Judging

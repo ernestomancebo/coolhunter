@@ -164,6 +164,9 @@ def build_parser():
     s.add_argument("--segmenter", type=existing_file, default=Path(DEFAULT_SEGMENTER),
                    help="Ultralytics segmentation weights; must exist")
     s.add_argument("--photos-dir", type=Path, default=Path("ml/datasets/oceans-snaps/images"))
+    s.add_argument("--subset", choices=("single", "multi", "all"), default="single",
+                   help="OCEANS snaps by people count, from people.jsonl (default: %(default)s)")
+    s.add_argument("--people", type=Path, default=None, help="people.jsonl (default: next to --photos-dir)")
     s.add_argument("--modanet-photos", type=int, default=0, help="extra ModaNet validation photos, cut with the segmenter")
     s.add_argument("--limit", type=int, default=None, help="use only the first N street photos")
     s.add_argument("--style", choices=STYLES, default="masked")
@@ -259,8 +262,21 @@ def run_a(args):
     print(f"wrote {args.out}, {args.out.with_suffix('.json')}, {by_class_path}, {by_class_path.with_suffix('.json')}, {args.out.with_name(args.out.stem + '-retrieval.json')} and {notes}")
 
 
+def people_subsets(path):
+    """{snap id as text: subset} from people.jsonl; the file must exist."""
+    if not path.is_file():
+        raise SystemExit(f"{path} not found: run `just oceans-people` first, or pass --subset all")
+    return {str(tag["id"]): tag["subset"] for tag in map(json.loads, path.read_text().splitlines()) if tag}
+
+
 def street_photos(args):
     photos = sorted(Path(args.photos_dir).glob("*/main.jpg"))
+    if args.subset != "all":
+        subsets = people_subsets(args.people or Path(args.photos_dir).parent / "people.jsonl")
+        untagged = [photo.parent.name for photo in photos if photo.parent.name not in subsets]
+        if untagged:
+            raise SystemExit(f"snaps missing from people.jsonl (re-run `just oceans-people`): {', '.join(untagged)}")
+        photos = [photo for photo in photos if subsets[photo.parent.name] == args.subset]
     if args.limit:
         photos = photos[: args.limit]
     if args.modanet_photos:

@@ -169,10 +169,58 @@ class DefaultSegmenterTest(unittest.TestCase):
         run_sheets.assert_not_called()
 
 
+class StreetPhotosSubsetTest(unittest.TestCase):
+    def make(self, tmp, tags):
+        photos = Path(tmp) / "photos"
+        for snap in tags:
+            (photos / str(snap)).mkdir(parents=True)
+            (photos / str(snap) / "main.jpg").write_bytes(b"x")
+        (Path(tmp) / "people.jsonl").write_text(
+            "".join(json.dumps({"id": snap, "subset": subset}) + "\n" for snap, subset in tags.items()))
+        return photos
+
+    def args(self, photos, subset, people=None):
+        return argparse.Namespace(photos_dir=photos, limit=None, modanet_photos=0, seed=0, subset=subset, people=people)
+
+    def names(self, photos):
+        return [path.parent.name for path in photos]
+
+    def test_single_keeps_only_single_person_snaps_by_default_people_file(self):
+        with TemporaryDirectory() as tmp:
+            photos = self.make(tmp, {1: "single", 2: "multi", 3: "single", 4: "none"})
+            found = run.street_photos(self.args(photos, "single"))
+        self.assertEqual(self.names(found), ["1", "3"])
+
+    def test_multi_and_all(self):
+        with TemporaryDirectory() as tmp:
+            photos = self.make(tmp, {1: "single", 2: "multi"})
+            self.assertEqual(self.names(run.street_photos(self.args(photos, "multi"))), ["2"])
+            self.assertEqual(self.names(run.street_photos(self.args(photos, "all"))), ["1", "2"])
+
+    def test_a_snap_missing_from_the_people_file_is_an_error_not_a_silent_skip(self):
+        with TemporaryDirectory() as tmp:
+            photos = self.make(tmp, {1: "single"})
+            (photos / "9").mkdir()
+            (photos / "9" / "main.jpg").write_bytes(b"x")
+            with self.assertRaises(SystemExit) as raised:
+                run.street_photos(self.args(photos, "single"))
+        self.assertIn("people.jsonl", str(raised.exception))
+
+    def test_missing_people_file_is_an_error_unless_all(self):
+        with TemporaryDirectory() as tmp:
+            photos = Path(tmp) / "photos"
+            (photos / "1").mkdir(parents=True)
+            (photos / "1" / "main.jpg").write_bytes(b"x")
+            with self.assertRaises(SystemExit):
+                run.street_photos(self.args(photos, "single"))
+            self.assertEqual(len(run.street_photos(self.args(photos, "all"))), 1)
+
+
 class RunSheetsTest(unittest.TestCase):
     def args(self, tmp, **extra):
         values = {"photos_dir": Path(tmp) / "photos", "limit": None, "modanet_photos": 0, "seed": 0,
-                  "segmenter": Path(tmp) / "w.pt", "cache_dir": Path(tmp), "style": "masked", "out": Path(tmp) / "out"}
+                  "segmenter": Path(tmp) / "w.pt", "cache_dir": Path(tmp), "style": "masked", "out": Path(tmp) / "out",
+                  "subset": "all", "people": None}
         return argparse.Namespace(**{**values, **extra})
 
     def test_no_photos_fails_before_loading_anything(self):
