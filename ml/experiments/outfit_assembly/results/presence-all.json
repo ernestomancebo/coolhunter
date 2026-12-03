@@ -1,0 +1,1066 @@
+{
+  "snaps": 44,
+  "people_scored": 99,
+  "unsure_people": 0,
+  "missed_undetected": {
+    "total": 1,
+    "by_class": {
+      "footwear": 1
+    }
+  },
+  "strategies": {
+    "whole": {
+      "classes": {
+        "bag": {
+          "tp": 19,
+          "fp": 0,
+          "fn": 8,
+          "precision": 1.0,
+          "recall": 0.7037037037037037,
+          "f1": 0.8260869565217391,
+          "fn_undetected": 0,
+          "support": 27,
+          "small_sample": false
+        },
+        "belt": {
+          "tp": 1,
+          "fp": 1,
+          "fn": 3,
+          "precision": 0.5,
+          "recall": 0.25,
+          "f1": 0.3333333333333333,
+          "fn_undetected": 0,
+          "support": 4,
+          "small_sample": true
+        },
+        "footwear": {
+          "tp": 60,
+          "fp": 0,
+          "fn": 10,
+          "precision": 1.0,
+          "recall": 0.8571428571428571,
+          "f1": 0.9230769230769231,
+          "fn_undetected": 1,
+          "support": 70,
+          "small_sample": false
+        },
+        "outer": {
+          "tp": 63,
+          "fp": 1,
+          "fn": 14,
+          "precision": 0.984375,
+          "recall": 0.8181818181818182,
+          "f1": 0.8936170212765957,
+          "fn_undetected": 0,
+          "support": 77,
+          "small_sample": false
+        },
+        "dress": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "fn_undetected": 0,
+          "support": 0,
+          "small_sample": true
+        },
+        "sunglasses": {
+          "tp": 9,
+          "fp": 1,
+          "fn": 21,
+          "precision": 0.9,
+          "recall": 0.3,
+          "f1": 0.45,
+          "fn_undetected": 0,
+          "support": 30,
+          "small_sample": false
+        },
+        "pants": {
+          "tp": 57,
+          "fp": 2,
+          "fn": 9,
+          "precision": 0.9661016949152542,
+          "recall": 0.8636363636363636,
+          "f1": 0.912,
+          "fn_undetected": 0,
+          "support": 66,
+          "small_sample": false
+        },
+        "top": {
+          "tp": 32,
+          "fp": 8,
+          "fn": 17,
+          "precision": 0.8,
+          "recall": 0.6530612244897959,
+          "f1": 0.7191011235955056,
+          "fn_undetected": 0,
+          "support": 49,
+          "small_sample": false
+        },
+        "shorts": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "fn_undetected": 0,
+          "support": 0,
+          "small_sample": true
+        },
+        "skirt": {
+          "tp": 3,
+          "fp": 2,
+          "fn": 3,
+          "precision": 0.6,
+          "recall": 0.5,
+          "f1": 0.5454545454545454,
+          "fn_undetected": 0,
+          "support": 6,
+          "small_sample": true
+        },
+        "headwear": {
+          "tp": 33,
+          "fp": 3,
+          "fn": 2,
+          "precision": 0.9166666666666666,
+          "recall": 0.9428571428571428,
+          "f1": 0.9295774647887324,
+          "fn_undetected": 0,
+          "support": 35,
+          "small_sample": false
+        },
+        "scarf/tie": {
+          "tp": 5,
+          "fp": 1,
+          "fn": 3,
+          "precision": 0.8333333333333334,
+          "recall": 0.625,
+          "f1": 0.7142857142857143,
+          "fn_undetected": 0,
+          "support": 8,
+          "small_sample": true
+        }
+      },
+      "micro": {
+        "tp": 282,
+        "fp": 19,
+        "fn": 90,
+        "precision": 0.9368770764119602,
+        "recall": 0.7580645161290323,
+        "f1": 0.8380386329866271
+      }
+    },
+    "person_first": {
+      "classes": {
+        "bag": {
+          "tp": 18,
+          "fp": 3,
+          "fn": 9,
+          "precision": 0.8571428571428571,
+          "recall": 0.6666666666666666,
+          "f1": 0.75,
+          "fn_undetected": 0,
+          "support": 27,
+          "small_sample": false
+        },
+        "belt": {
+          "tp": 1,
+          "fp": 2,
+          "fn": 3,
+          "precision": 0.3333333333333333,
+          "recall": 0.25,
+          "f1": 0.2857142857142857,
+          "fn_undetected": 0,
+          "support": 4,
+          "small_sample": true
+        },
+        "footwear": {
+          "tp": 62,
+          "fp": 0,
+          "fn": 8,
+          "precision": 1.0,
+          "recall": 0.8857142857142857,
+          "f1": 0.9393939393939394,
+          "fn_undetected": 1,
+          "support": 70,
+          "small_sample": false
+        },
+        "outer": {
+          "tp": 65,
+          "fp": 0,
+          "fn": 12,
+          "precision": 1.0,
+          "recall": 0.8441558441558441,
+          "f1": 0.9154929577464789,
+          "fn_undetected": 0,
+          "support": 77,
+          "small_sample": false
+        },
+        "dress": {
+          "tp": 0,
+          "fp": 1,
+          "fn": 0,
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "fn_undetected": 0,
+          "support": 0,
+          "small_sample": true
+        },
+        "sunglasses": {
+          "tp": 8,
+          "fp": 1,
+          "fn": 22,
+          "precision": 0.8888888888888888,
+          "recall": 0.26666666666666666,
+          "f1": 0.41025641025641024,
+          "fn_undetected": 0,
+          "support": 30,
+          "small_sample": false
+        },
+        "pants": {
+          "tp": 59,
+          "fp": 2,
+          "fn": 7,
+          "precision": 0.9672131147540983,
+          "recall": 0.8939393939393939,
+          "f1": 0.9291338582677166,
+          "fn_undetected": 0,
+          "support": 66,
+          "small_sample": false
+        },
+        "top": {
+          "tp": 39,
+          "fp": 10,
+          "fn": 10,
+          "precision": 0.7959183673469388,
+          "recall": 0.7959183673469388,
+          "f1": 0.7959183673469388,
+          "fn_undetected": 0,
+          "support": 49,
+          "small_sample": false
+        },
+        "shorts": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "fn_undetected": 0,
+          "support": 0,
+          "small_sample": true
+        },
+        "skirt": {
+          "tp": 4,
+          "fp": 4,
+          "fn": 2,
+          "precision": 0.5,
+          "recall": 0.6666666666666666,
+          "f1": 0.5714285714285714,
+          "fn_undetected": 0,
+          "support": 6,
+          "small_sample": true
+        },
+        "headwear": {
+          "tp": 32,
+          "fp": 2,
+          "fn": 3,
+          "precision": 0.9411764705882353,
+          "recall": 0.9142857142857143,
+          "f1": 0.927536231884058,
+          "fn_undetected": 0,
+          "support": 35,
+          "small_sample": false
+        },
+        "scarf/tie": {
+          "tp": 6,
+          "fp": 1,
+          "fn": 2,
+          "precision": 0.8571428571428571,
+          "recall": 0.75,
+          "f1": 0.8,
+          "fn_undetected": 0,
+          "support": 8,
+          "small_sample": true
+        }
+      },
+      "micro": {
+        "tp": 294,
+        "fp": 26,
+        "fn": 78,
+        "precision": 0.91875,
+        "recall": 0.7903225806451613,
+        "f1": 0.8497109826589595
+      }
+    }
+  },
+  "paired": {
+    "snaps": [
+      {
+        "snap": "12929",
+        "whole_f1": 0.7,
+        "person_first_f1": 0.8571428571428571,
+        "difference": 0.15714285714285714,
+        "winner": "person_first"
+      },
+      {
+        "snap": "12951",
+        "whole_f1": 0.8484848484848485,
+        "person_first_f1": 0.9090909090909091,
+        "difference": 0.06060606060606055,
+        "winner": "person_first"
+      },
+      {
+        "snap": "12964",
+        "whole_f1": 0.88,
+        "person_first_f1": 0.8888888888888888,
+        "difference": 0.008888888888888835,
+        "winner": "person_first"
+      },
+      {
+        "snap": "12974",
+        "whole_f1": 0.8,
+        "person_first_f1": 0.8461538461538461,
+        "difference": 0.0461538461538461,
+        "winner": "person_first"
+      },
+      {
+        "snap": "12983",
+        "whole_f1": 0.8333333333333334,
+        "person_first_f1": 0.88,
+        "difference": 0.046666666666666634,
+        "winner": "person_first"
+      },
+      {
+        "snap": "12990",
+        "whole_f1": 0.6666666666666666,
+        "person_first_f1": 0.8125,
+        "difference": 0.14583333333333337,
+        "winner": "person_first"
+      },
+      {
+        "snap": "13028",
+        "whole_f1": 0.7,
+        "person_first_f1": 0.7272727272727273,
+        "difference": 0.027272727272727337,
+        "winner": "person_first"
+      },
+      {
+        "snap": "13094",
+        "whole_f1": 0.8571428571428571,
+        "person_first_f1": 0.7619047619047619,
+        "difference": -0.09523809523809523,
+        "winner": "whole"
+      },
+      {
+        "snap": "13099",
+        "whole_f1": 0.9523809523809523,
+        "person_first_f1": 0.9565217391304348,
+        "difference": 0.0041407867494824835,
+        "winner": "person_first"
+      },
+      {
+        "snap": "13115",
+        "whole_f1": 0.631578947368421,
+        "person_first_f1": 0.7272727272727273,
+        "difference": 0.09569377990430628,
+        "winner": "person_first"
+      },
+      {
+        "snap": "ern-02",
+        "whole_f1": 0.5714285714285714,
+        "person_first_f1": 0.2857142857142857,
+        "difference": -0.2857142857142857,
+        "winner": "whole"
+      },
+      {
+        "snap": "12987",
+        "whole_f1": 0.9523809523809523,
+        "person_first_f1": 0.9090909090909091,
+        "difference": -0.04329004329004327,
+        "winner": "whole"
+      },
+      {
+        "snap": "13032",
+        "whole_f1": 0.9090909090909091,
+        "person_first_f1": 0.8571428571428571,
+        "difference": -0.051948051948051965,
+        "winner": "whole"
+      },
+      {
+        "snap": "13075",
+        "whole_f1": 0.5,
+        "person_first_f1": 0.5,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13090",
+        "whole_f1": 0.9,
+        "person_first_f1": 0.9,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13091",
+        "whole_f1": 0.782608695652174,
+        "person_first_f1": 0.782608695652174,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13092",
+        "whole_f1": 0.9411764705882353,
+        "person_first_f1": 0.9411764705882353,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13100",
+        "whole_f1": 1.0,
+        "person_first_f1": 1.0,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13101",
+        "whole_f1": 0.9411764705882353,
+        "person_first_f1": 0.9411764705882353,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13102",
+        "whole_f1": 0.9523809523809523,
+        "person_first_f1": 0.9523809523809523,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13111",
+        "whole_f1": 0.8,
+        "person_first_f1": 0.8,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "ern-01",
+        "whole_f1": 0.75,
+        "person_first_f1": 0.75,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "12931",
+        "whole_f1": 0.8888888888888888,
+        "person_first_f1": 0.8888888888888888,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "12945",
+        "whole_f1": 1.0,
+        "person_first_f1": 1.0,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "12957",
+        "whole_f1": 0.8888888888888888,
+        "person_first_f1": 0.8888888888888888,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "12959",
+        "whole_f1": 0.8571428571428571,
+        "person_first_f1": 0.8571428571428571,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "12979",
+        "whole_f1": 0.9090909090909091,
+        "person_first_f1": 0.9090909090909091,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "12991",
+        "whole_f1": 1.0,
+        "person_first_f1": 1.0,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "12993",
+        "whole_f1": 0.7272727272727273,
+        "person_first_f1": 0.7272727272727273,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "12999",
+        "whole_f1": 1.0,
+        "person_first_f1": 1.0,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13004",
+        "whole_f1": 0.9090909090909091,
+        "person_first_f1": 0.9090909090909091,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13018",
+        "whole_f1": 0.8888888888888888,
+        "person_first_f1": 0.8888888888888888,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13025",
+        "whole_f1": 0.8571428571428571,
+        "person_first_f1": 0.8571428571428571,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13031",
+        "whole_f1": 0.5714285714285714,
+        "person_first_f1": 0.5714285714285714,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13036",
+        "whole_f1": 0.9090909090909091,
+        "person_first_f1": 0.9090909090909091,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13051",
+        "whole_f1": 0.9230769230769231,
+        "person_first_f1": 0.9230769230769231,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13053",
+        "whole_f1": 1.0,
+        "person_first_f1": 1.0,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13058",
+        "whole_f1": 0.5882352941176471,
+        "person_first_f1": 0.6666666666666666,
+        "difference": 0.07843137254901955,
+        "winner": "person_first"
+      },
+      {
+        "snap": "13059",
+        "whole_f1": 0.8571428571428571,
+        "person_first_f1": 0.8571428571428571,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13065",
+        "whole_f1": 1.0,
+        "person_first_f1": 1.0,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13080",
+        "whole_f1": 1.0,
+        "person_first_f1": 0.9090909090909091,
+        "difference": -0.09090909090909094,
+        "winner": "whole"
+      },
+      {
+        "snap": "13085",
+        "whole_f1": 0.7272727272727273,
+        "person_first_f1": 0.7272727272727273,
+        "difference": 0.0,
+        "winner": "tie"
+      },
+      {
+        "snap": "13089",
+        "whole_f1": 0.8888888888888888,
+        "person_first_f1": 1.0,
+        "difference": 0.11111111111111116,
+        "winner": "person_first"
+      },
+      {
+        "snap": "13105",
+        "whole_f1": 0.8888888888888888,
+        "person_first_f1": 0.8,
+        "difference": -0.0888888888888888,
+        "winner": "whole"
+      }
+    ],
+    "person_first_wins": 11,
+    "whole_wins": 6,
+    "ties": 27,
+    "mean_difference": 0.0028625675997691713,
+    "bootstrap": {
+      "resamples": 10000,
+      "seed": 20261203,
+      "low": -0.0180093940521748,
+      "high": 0.021457441610833104
+    }
+  },
+  "strata": {
+    "multi": {
+      "snaps": 22,
+      "whole": {
+        "tp": 182,
+        "fp": 13,
+        "fn": 66,
+        "precision": 0.9333333333333333,
+        "recall": 0.7338709677419355,
+        "f1": 0.8216704288939052
+      },
+      "person_first": {
+        "tp": 193,
+        "fp": 19,
+        "fn": 55,
+        "precision": 0.910377358490566,
+        "recall": 0.7782258064516129,
+        "f1": 0.8391304347826087
+      },
+      "paired": {
+        "snaps": [
+          {
+            "snap": "12929",
+            "whole_f1": 0.7,
+            "person_first_f1": 0.8571428571428571,
+            "difference": 0.15714285714285714,
+            "winner": "person_first"
+          },
+          {
+            "snap": "12951",
+            "whole_f1": 0.8484848484848485,
+            "person_first_f1": 0.9090909090909091,
+            "difference": 0.06060606060606055,
+            "winner": "person_first"
+          },
+          {
+            "snap": "12964",
+            "whole_f1": 0.88,
+            "person_first_f1": 0.8888888888888888,
+            "difference": 0.008888888888888835,
+            "winner": "person_first"
+          },
+          {
+            "snap": "12974",
+            "whole_f1": 0.8,
+            "person_first_f1": 0.8461538461538461,
+            "difference": 0.0461538461538461,
+            "winner": "person_first"
+          },
+          {
+            "snap": "12983",
+            "whole_f1": 0.8333333333333334,
+            "person_first_f1": 0.88,
+            "difference": 0.046666666666666634,
+            "winner": "person_first"
+          },
+          {
+            "snap": "12990",
+            "whole_f1": 0.6666666666666666,
+            "person_first_f1": 0.8125,
+            "difference": 0.14583333333333337,
+            "winner": "person_first"
+          },
+          {
+            "snap": "13028",
+            "whole_f1": 0.7,
+            "person_first_f1": 0.7272727272727273,
+            "difference": 0.027272727272727337,
+            "winner": "person_first"
+          },
+          {
+            "snap": "13094",
+            "whole_f1": 0.8571428571428571,
+            "person_first_f1": 0.7619047619047619,
+            "difference": -0.09523809523809523,
+            "winner": "whole"
+          },
+          {
+            "snap": "13099",
+            "whole_f1": 0.9523809523809523,
+            "person_first_f1": 0.9565217391304348,
+            "difference": 0.0041407867494824835,
+            "winner": "person_first"
+          },
+          {
+            "snap": "13115",
+            "whole_f1": 0.631578947368421,
+            "person_first_f1": 0.7272727272727273,
+            "difference": 0.09569377990430628,
+            "winner": "person_first"
+          },
+          {
+            "snap": "ern-02",
+            "whole_f1": 0.5714285714285714,
+            "person_first_f1": 0.2857142857142857,
+            "difference": -0.2857142857142857,
+            "winner": "whole"
+          },
+          {
+            "snap": "12987",
+            "whole_f1": 0.9523809523809523,
+            "person_first_f1": 0.9090909090909091,
+            "difference": -0.04329004329004327,
+            "winner": "whole"
+          },
+          {
+            "snap": "13032",
+            "whole_f1": 0.9090909090909091,
+            "person_first_f1": 0.8571428571428571,
+            "difference": -0.051948051948051965,
+            "winner": "whole"
+          },
+          {
+            "snap": "13075",
+            "whole_f1": 0.5,
+            "person_first_f1": 0.5,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13090",
+            "whole_f1": 0.9,
+            "person_first_f1": 0.9,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13091",
+            "whole_f1": 0.782608695652174,
+            "person_first_f1": 0.782608695652174,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13092",
+            "whole_f1": 0.9411764705882353,
+            "person_first_f1": 0.9411764705882353,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13100",
+            "whole_f1": 1.0,
+            "person_first_f1": 1.0,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13101",
+            "whole_f1": 0.9411764705882353,
+            "person_first_f1": 0.9411764705882353,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13102",
+            "whole_f1": 0.9523809523809523,
+            "person_first_f1": 0.9523809523809523,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13111",
+            "whole_f1": 0.8,
+            "person_first_f1": 0.8,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "ern-01",
+            "whole_f1": 0.75,
+            "person_first_f1": 0.75,
+            "difference": 0.0,
+            "winner": "tie"
+          }
+        ],
+        "person_first_wins": 9,
+        "whole_wins": 4,
+        "ties": 9,
+        "mean_difference": 0.005282203205804207,
+        "bootstrap": {
+          "resamples": 10000,
+          "seed": 20261203,
+          "low": -0.033297340560186406,
+          "high": 0.03828563391050391
+        }
+      }
+    },
+    "single": {
+      "snaps": 22,
+      "whole": {
+        "tp": 100,
+        "fp": 6,
+        "fn": 24,
+        "precision": 0.9433962264150944,
+        "recall": 0.8064516129032258,
+        "f1": 0.8695652173913043
+      },
+      "person_first": {
+        "tp": 101,
+        "fp": 7,
+        "fn": 23,
+        "precision": 0.9351851851851852,
+        "recall": 0.8145161290322581,
+        "f1": 0.8706896551724138
+      },
+      "paired": {
+        "snaps": [
+          {
+            "snap": "12931",
+            "whole_f1": 0.8888888888888888,
+            "person_first_f1": 0.8888888888888888,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "12945",
+            "whole_f1": 1.0,
+            "person_first_f1": 1.0,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "12957",
+            "whole_f1": 0.8888888888888888,
+            "person_first_f1": 0.8888888888888888,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "12959",
+            "whole_f1": 0.8571428571428571,
+            "person_first_f1": 0.8571428571428571,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "12979",
+            "whole_f1": 0.9090909090909091,
+            "person_first_f1": 0.9090909090909091,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "12991",
+            "whole_f1": 1.0,
+            "person_first_f1": 1.0,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "12993",
+            "whole_f1": 0.7272727272727273,
+            "person_first_f1": 0.7272727272727273,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "12999",
+            "whole_f1": 1.0,
+            "person_first_f1": 1.0,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13004",
+            "whole_f1": 0.9090909090909091,
+            "person_first_f1": 0.9090909090909091,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13018",
+            "whole_f1": 0.8888888888888888,
+            "person_first_f1": 0.8888888888888888,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13025",
+            "whole_f1": 0.8571428571428571,
+            "person_first_f1": 0.8571428571428571,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13031",
+            "whole_f1": 0.5714285714285714,
+            "person_first_f1": 0.5714285714285714,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13036",
+            "whole_f1": 0.9090909090909091,
+            "person_first_f1": 0.9090909090909091,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13051",
+            "whole_f1": 0.9230769230769231,
+            "person_first_f1": 0.9230769230769231,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13053",
+            "whole_f1": 1.0,
+            "person_first_f1": 1.0,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13058",
+            "whole_f1": 0.5882352941176471,
+            "person_first_f1": 0.6666666666666666,
+            "difference": 0.07843137254901955,
+            "winner": "person_first"
+          },
+          {
+            "snap": "13059",
+            "whole_f1": 0.8571428571428571,
+            "person_first_f1": 0.8571428571428571,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13065",
+            "whole_f1": 1.0,
+            "person_first_f1": 1.0,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13080",
+            "whole_f1": 1.0,
+            "person_first_f1": 0.9090909090909091,
+            "difference": -0.09090909090909094,
+            "winner": "whole"
+          },
+          {
+            "snap": "13085",
+            "whole_f1": 0.7272727272727273,
+            "person_first_f1": 0.7272727272727273,
+            "difference": 0.0,
+            "winner": "tie"
+          },
+          {
+            "snap": "13089",
+            "whole_f1": 0.8888888888888888,
+            "person_first_f1": 1.0,
+            "difference": 0.11111111111111116,
+            "winner": "person_first"
+          },
+          {
+            "snap": "13105",
+            "whole_f1": 0.8888888888888888,
+            "person_first_f1": 0.8,
+            "difference": -0.0888888888888888,
+            "winner": "whole"
+          }
+        ],
+        "person_first_wins": 2,
+        "whole_wins": 2,
+        "ties": 18,
+        "mean_difference": 0.0004429319937341353,
+        "bootstrap": {
+          "resamples": 10000,
+          "seed": 20261203,
+          "low": -0.01634527089072543,
+          "high": 0.0172311348781937
+        }
+      }
+    },
+    "source": {
+      "people.jsonl": 20,
+      "snap id pattern": 2,
+      "recorded": 22
+    }
+  },
+  "batches": [
+    {
+      "label": "ml/datasets/embedder-eval-presence",
+      "snaps": 11,
+      "whole": {
+        "tp": 95,
+        "fp": 10,
+        "fn": 42,
+        "precision": 0.9047619047619048,
+        "recall": 0.6934306569343066,
+        "f1": 0.7851239669421488
+      },
+      "person_first": {
+        "tp": 107,
+        "fp": 15,
+        "fn": 30,
+        "precision": 0.8770491803278688,
+        "recall": 0.781021897810219,
+        "f1": 0.8262548262548263
+      }
+    },
+    {
+      "label": "ml/datasets/embedder-eval-presence-2",
+      "snaps": 11,
+      "whole": {
+        "tp": 87,
+        "fp": 3,
+        "fn": 24,
+        "precision": 0.9666666666666667,
+        "recall": 0.7837837837837838,
+        "f1": 0.8656716417910447
+      },
+      "person_first": {
+        "tp": 86,
+        "fp": 4,
+        "fn": 25,
+        "precision": 0.9555555555555556,
+        "recall": 0.7747747747747747,
+        "f1": 0.8557213930348259
+      }
+    },
+    {
+      "label": "ml/datasets/embedder-eval-presence-3",
+      "snaps": 22,
+      "whole": {
+        "tp": 100,
+        "fp": 6,
+        "fn": 24,
+        "precision": 0.9433962264150944,
+        "recall": 0.8064516129032258,
+        "f1": 0.8695652173913043
+      },
+      "person_first": {
+        "tp": 101,
+        "fp": 7,
+        "fn": 23,
+        "precision": 0.9351851851851852,
+        "recall": 0.8145161290322581,
+        "f1": 0.8706896551724138
+      }
+    }
+  ]
+}
