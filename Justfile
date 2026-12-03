@@ -97,3 +97,7 @@ outfit-assign *args:
 # Outfit assembly: score the person association against the hand labels (--single: the single-person check)
 outfit-score *args:
     uv run --locked python ml/experiments/embedder_eval/run.py outfit-score "$@"
+
+# Attribute labels: normalised colour, pattern, sleeve, neck, fit, length and the split from the Myntra style JSONs
+attribute-labels *args:
+    uv run --locked python ml/experiments/attributes/attribute_labels.py --root ml/datasets/fashion-product-images-full --out ml/datasets/attribute-labels/labels.jsonl --report ml/experiments/attributes/results/label-stats.md "$@"
