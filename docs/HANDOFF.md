@@ -51,9 +51,10 @@ What did not help (details in the beads):
 
 - Class weighting (`--cls-pw 0.25` vs 0, two seeds): no gain, seed noise as large as the effect (bead tb1).
 - Contrast preprocessing at inference, CLAHE and gamma: no gain (bead yds).
-- A continuation with mosaic augmentation turned off (`--close-mosaic`, epoch 79) gave no gain. Not verified from
-  the repo: `runs/vast-full-shoes-3/results.csv` stops at epoch 75 and its launcher log ends with a remote
-  failure (status 2), so the epoch-79 figure came from the owner, not from files I could read.
+- A continuation with mosaic augmentation turned off (`--close-mosaic`, resumed from epoch 75, stopped at epoch 79)
+  gave no gain. On the Ultralytics in-training scorer, mask mAP50-95 was 0.68476 at epoch 75
+  (`runs/vast-full-shoes-2/results.csv`) and 0.68443 at epoch 79 (`runs/vast-full-shoes-4/backup/results.csv`).
+  Epoch 75 was kept. The project scorer was run on epoch 75 only.
 
 ## 3. Vast.ai workflow
 
