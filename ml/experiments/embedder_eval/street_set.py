@@ -6,9 +6,13 @@ query may take. The photos are licence restricted: everything written here stays
 """
 
 import hashlib
+import json
+import random
 from pathlib import Path
 
 from catalog import ARTICLE_TYPE_TO_CLASS
+from index import rows_by_class, search
+from PIL import Image
 from queries import best_per_slot, crop, segmenter_queries
 
 STREET_CLASSES = ("footwear", "pants", "top", "outer", "headwear", "sunglasses", "bag", "belt")
@@ -127,3 +131,71 @@ def segmenter_check(snaps, people, detections_by_snap):
         for cell in cells.values():
             cell["recall"] = cell["found"] / cell["labelled"] if cell["labelled"] else None
     return out
+
+
+def sample_garments(queries, n=40, seed=0):
+    """About n test-split garments, stratified by class: at least 2 per class when it has them, never more than it has.
+
+    The remaining places go to the classes with the lowest sampled share, so the sample follows the class sizes.
+    Deterministic for a given seed; the result is ordered by garment id.
+    """
+    by_class = {}
+    for query in sorted((q for q in queries if q["split"] == "test"), key=lambda q: q["garment_id"]):
+        by_class.setdefault(query["our_class"], []).append(query)
+    rng = random.Random(seed)
+    for name in sorted(by_class):
+        rng.shuffle(by_class[name])
+    quota = {name: min(2, len(found)) for name, found in by_class.items()}
+    while sum(quota.values()) < n:
+        open_classes = [name for name in by_class if quota[name] < len(by_class[name])]
+        if not open_classes:
+            break
+        quota[min(open_classes, key=lambda name: (quota[name] / len(by_class[name]), name))] += 1
+    chosen = [q for name, found in by_class.items() for q in found[: quota[name]]]
+    return sorted(chosen, key=lambda q: q["garment_id"])
+
+
+def build_pool(sample, embedders, indexes, rows, crop_loader, out_dir, top=5, seed=0):
+    """Pool each embedder's top results per sampled garment for blind hand judgment.
+
+    `embedders` and `indexes` are {name: embedder} and {name: index over rows}; crop_loader(query) returns the
+    garment's crop image. Search is class-filtered. The union of the models' top results per garment becomes the
+    candidate list; one opaque cid per distinct catalog row (assigned in shuffled order, so the numbering says
+    nothing about a model), the images are written to candidates/<cid>.jpg and the candidates of each garment
+    are shuffled. Writes pool.json (the only file the judging page reads: no model name, rank or score) and key.json
+    ({cid: {"row_id", "hits": {garment_id: {embedder: rank}}}}, never shown to the judge). Returns (pool, key).
+    """
+    out_dir = Path(out_dir)
+    by_class = rows_by_class([row["our_class"] for row in rows])
+    found = {}  # garment id -> {row position: {embedder: rank}}
+    for query in sample:
+        vectors = {name: embedder.embed([crop_loader(query)]) for name, embedder in embedders.items()}
+        hits = {}
+        for name in embedders:
+            positions, _ = search(indexes[name], vectors[name], top, subset=by_class.get(query["our_class"], []))
+            for rank, position in enumerate((int(p) for p in positions[0] if p >= 0), 1):
+                hits.setdefault(position, {})[name] = rank
+        found[query["garment_id"]] = hits
+    rng = random.Random(seed)
+    used = sorted({position for hits in found.values() for position in hits})
+    rng.shuffle(used)
+    cids = {position: f"c{number:04d}" for number, position in enumerate(used, 1)}
+    (out_dir / "candidates").mkdir(parents=True, exist_ok=True)
+    for position, cid in cids.items():
+        with Image.open(rows[position]["path"]) as image:
+            image.convert("RGB").save(out_dir / "candidates" / f"{cid}.jpg", quality=92)
+    garments, key = [], {cid: {"row_id": rows[position]["id"], "hits": {}} for position, cid in cids.items()}
+    for query in sample:
+        hits = found[query["garment_id"]]
+        order = sorted(hits)
+        rng.shuffle(order)
+        for position in order:
+            key[cids[position]]["hits"][query["garment_id"]] = hits[position]
+        garments.append({
+            "garment_id": query["garment_id"], "our_class": query["our_class"], "crop": query["crop"],
+            "candidates": [{"cid": cids[p], "image": f"candidates/{cids[p]}.jpg"} for p in order],
+        })
+    pool = {"garments": garments}
+    (out_dir / "pool.json").write_text(json.dumps(pool, indent=2))
+    (out_dir / "key.json").write_text(json.dumps(key, indent=2))
+    return pool, key

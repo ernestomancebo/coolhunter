@@ -1,11 +1,13 @@
 """The street test set: split, fine types, query building and the segmenter street check."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from embedder_fakes import BoxSegmenter
+import numpy as np
+from embedder_fakes import BoxSegmenter, MeanColourEmbedder, catalog_index, swatch_rows
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
@@ -172,6 +174,133 @@ class SegmenterCheckTest(unittest.TestCase):
         self.assertEqual(total, 1)
         with self.assertRaises(ValueError):
             street_set.segmenter_check(snaps, {"1": "single"}, {1: [], 2: []})
+
+
+def query(garment_id, our_class, split="test", crop_path=None):
+    return {"garment_id": garment_id, "snap": int(garment_id.split("-")[0]), "split": split, "our_class": our_class,
+            "label_english": "x", "fine_types": None, "crop": crop_path or f"crops/{garment_id}.jpg", "score": 0.9}
+
+
+class SampleGarmentsTest(unittest.TestCase):
+    def setUp(self):
+        self.queries = (
+            [query(f"{n}-top", "top") for n in range(30)]
+            + [query(f"{n}-pants", "pants") for n in range(100, 120)]
+            + [query("200-belt", "belt")]
+            + [query(f"{n}-bag", "bag") for n in (300, 301)]
+            + [query(f"{n}-top", "top", split="dev") for n in range(400, 410)]
+        )
+
+    def test_test_split_only_and_n_total(self):
+        sample = street_set.sample_garments(self.queries, n=20)
+        self.assertEqual(len(sample), 20)
+        self.assertTrue(all(q["split"] == "test" for q in sample))
+        self.assertEqual(len({q["garment_id"] for q in sample}), 20)
+
+    def test_at_least_two_per_class_and_never_more_than_available(self):
+        sample = street_set.sample_garments(self.queries, n=6)
+        counts = {c: sum(q["our_class"] == c for q in sample) for c in ("top", "pants", "belt", "bag")}
+        self.assertEqual(counts["belt"], 1)  # only one exists
+        self.assertGreaterEqual(counts["top"], 2)
+        self.assertGreaterEqual(counts["pants"], 2)
+        self.assertEqual(counts["bag"], 2)
+
+    def test_all_when_n_exceeds_the_available(self):
+        self.assertEqual(len(street_set.sample_garments(self.queries, n=1000)), 30 + 20 + 1 + 2)
+
+    def test_deterministic_and_seeded(self):
+        first = street_set.sample_garments(self.queries, n=15, seed=3)
+        self.assertEqual(first, street_set.sample_garments(list(reversed(self.queries)), n=15, seed=3))
+        self.assertNotEqual([q["garment_id"] for q in first],
+                            [q["garment_id"] for q in street_set.sample_garments(self.queries, n=15, seed=4)])
+
+    def test_follows_class_sizes(self):
+        sample = street_set.sample_garments(self.queries, n=20)
+        self.assertGreater(sum(q["our_class"] == "top" for q in sample), sum(q["our_class"] == "pants" for q in sample) - 1)
+
+
+class InvertedColourEmbedder:
+    """A second fake model that looks at the distance from mid grey, so its top results differ from mean colour."""
+
+    name = "inverted"
+
+    def embed(self, images):
+        vectors = np.stack([np.abs(np.asarray(im.convert("RGB"), dtype=np.float32).mean(axis=(0, 1)) - 128) + 1e-3 for im in images])
+        return (vectors / np.linalg.norm(vectors, axis=1, keepdims=True)).astype(np.float32)
+
+
+class BuildPoolTest(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        shades = [(250 - 25 * n, 20 + 25 * n, 60 + 10 * n) for n in range(8)]
+        specs = [(n, shade, "Tshirts", "top", f"c{n}") for n, shade in enumerate(shades)]
+        specs += [(100 + n, shade, "Jeans", "pants", f"p{n}") for n, shade in enumerate(shades[:4])]
+        (self.root / "catalog").mkdir()
+        self.rows = swatch_rows(self.root / "catalog", specs)
+        self.embedders = {"meancolour": MeanColourEmbedder(), "inverted": InvertedColourEmbedder()}
+        self.indexes = {name: catalog_index(e, self.rows) for name, e in self.embedders.items()}
+        self.out = self.root / "street"
+        self.sample = [query("1-top", "top"), query("2-top", "top"), query("3-pants", "pants")]
+        self.crops = {"1-top": (60, 200, 100), "2-top": (60, 200, 100), "3-pants": (60, 20, 160)}
+
+    def build(self, top=3, seed=0):
+        def load(q):
+            return Image.new("RGB", (30, 30), self.crops[q["garment_id"]])
+
+        return street_set.build_pool(self.sample, self.embedders, self.indexes, self.rows, load, self.out, top=top, seed=seed)
+
+    def test_union_of_each_models_top_results_class_filtered(self):
+        pool, _ = self.build(top=3)
+        by_id = {g["garment_id"]: g for g in pool["garments"]}
+        top_rows = {n: {int(p) for p in street_set.search(self.indexes[n], e.embed([Image.new("RGB", (30, 30), self.crops["1-top"])]),
+                                                          3, subset=street_set.rows_by_class([r["our_class"] for r in self.rows])["top"])[0][0]}
+                    for n, e in self.embedders.items()}
+        self.assertEqual(len(by_id["1-top"]["candidates"]), len(top_rows["meancolour"] | top_rows["inverted"]))
+        self.assertGreater(len(by_id["1-top"]["candidates"]), 3)  # the two models disagree
+        self.assertEqual(len(by_id["3-pants"]["candidates"]), 4)  # class has 4 rows; every one is a candidate
+
+    def test_shared_catalog_row_gets_one_cid(self):
+        pool, key = self.build()
+        cids = [c["cid"] for g in pool["garments"] for c in g["candidates"]]
+        self.assertEqual(len(key), len(set(cids)))
+        first, second = (g for g in pool["garments"] if g["our_class"] == "top")
+        self.assertEqual({c["cid"] for c in first["candidates"]}, {c["cid"] for c in second["candidates"]})  # same crop
+        self.assertEqual(len({v["row_id"] for v in key.values()}), len(key))
+        for cid in key:
+            self.assertTrue((self.out / "candidates" / f"{cid}.jpg").is_file())
+
+    def test_hits_record_each_models_rank(self):
+        _, key = self.build(top=3)
+        ranks = [h for entry in key.values() for per_garment in entry["hits"].values() for h in per_garment.values()]
+        self.assertTrue(ranks)
+        self.assertTrue(all(1 <= r <= 3 for r in ranks))
+        best = next(cid for cid, e in key.items() if e["hits"].get("1-top", {}).get("meancolour") == 1)
+        self.assertEqual(key[best]["row_id"], 7)  # the greenest swatch is the closest to the crop
+
+    def test_shuffle_is_deterministic_and_seeded(self):
+        first, _ = self.build(seed=5)
+        again, _ = self.build(seed=5)
+        self.assertEqual(first, again)
+        other, _ = self.build(seed=6)
+        self.assertNotEqual(first, other)
+
+    def test_pool_file_carries_no_model_name_rank_or_score(self):
+        self.build()
+        text = (self.out / "pool.json").read_text()
+        for word in ("meancolour", "inverted", "rank", "score", "hits", "row_id"):
+            self.assertNotIn(word, text)
+        self.assertEqual(set(json.loads(text)), {"garments"})
+        self.assertEqual(set(json.loads(text)["garments"][0]), {"garment_id", "our_class", "crop", "candidates"})
+        self.assertTrue((self.out / "key.json").is_file())
+
+    def test_cid_numbering_does_not_follow_the_first_models_order(self):
+        _, key = self.build(top=3)
+        by_cid = sorted(key)
+        firsts = [cid for cid in by_cid if key[cid]["hits"].get("1-top", {}).get("meancolour") == 1]
+        self.assertGreater(len(key), 3)
+        self.assertNotEqual(by_cid[: len(firsts)], firsts)
 
 
 if __name__ == "__main__":
