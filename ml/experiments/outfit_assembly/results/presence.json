@@ -1,0 +1,384 @@
+{
+  "snaps": 11,
+  "people_scored": 35,
+  "unsure_people": 0,
+  "missed_undetected": {
+    "total": 0,
+    "by_class": {}
+  },
+  "strategies": {
+    "whole": {
+      "classes": {
+        "bag": {
+          "tp": 8,
+          "fp": 0,
+          "fn": 3,
+          "precision": 1.0,
+          "recall": 0.7272727272727273,
+          "f1": 0.8421052631578947,
+          "fn_undetected": 0,
+          "support": 11,
+          "small_sample": false
+        },
+        "belt": {
+          "tp": 1,
+          "fp": 1,
+          "fn": 1,
+          "precision": 0.5,
+          "recall": 0.5,
+          "f1": 0.5,
+          "fn_undetected": 0,
+          "support": 2,
+          "small_sample": true
+        },
+        "footwear": {
+          "tp": 22,
+          "fp": 0,
+          "fn": 3,
+          "precision": 1.0,
+          "recall": 0.88,
+          "f1": 0.9361702127659575,
+          "fn_undetected": 0,
+          "support": 25,
+          "small_sample": false
+        },
+        "outer": {
+          "tp": 23,
+          "fp": 1,
+          "fn": 7,
+          "precision": 0.9583333333333334,
+          "recall": 0.7666666666666667,
+          "f1": 0.8518518518518519,
+          "fn_undetected": 0,
+          "support": 30,
+          "small_sample": false
+        },
+        "dress": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "fn_undetected": 0,
+          "support": 0,
+          "small_sample": true
+        },
+        "sunglasses": {
+          "tp": 5,
+          "fp": 0,
+          "fn": 5,
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1": 0.6666666666666666,
+          "fn_undetected": 0,
+          "support": 10,
+          "small_sample": false
+        },
+        "pants": {
+          "tp": 16,
+          "fp": 2,
+          "fn": 6,
+          "precision": 0.8888888888888888,
+          "recall": 0.7272727272727273,
+          "f1": 0.8,
+          "fn_undetected": 0,
+          "support": 22,
+          "small_sample": false
+        },
+        "top": {
+          "tp": 8,
+          "fp": 2,
+          "fn": 13,
+          "precision": 0.8,
+          "recall": 0.38095238095238093,
+          "f1": 0.5161290322580645,
+          "fn_undetected": 0,
+          "support": 21,
+          "small_sample": false
+        },
+        "shorts": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "fn_undetected": 0,
+          "support": 0,
+          "small_sample": true
+        },
+        "skirt": {
+          "tp": 3,
+          "fp": 2,
+          "fn": 2,
+          "precision": 0.6,
+          "recall": 0.6,
+          "f1": 0.6,
+          "fn_undetected": 0,
+          "support": 5,
+          "small_sample": true
+        },
+        "headwear": {
+          "tp": 9,
+          "fp": 2,
+          "fn": 0,
+          "precision": 0.8181818181818182,
+          "recall": 1.0,
+          "f1": 0.9,
+          "fn_undetected": 0,
+          "support": 9,
+          "small_sample": true
+        },
+        "scarf/tie": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 2,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "fn_undetected": 0,
+          "support": 2,
+          "small_sample": true
+        }
+      },
+      "micro": {
+        "tp": 95,
+        "fp": 10,
+        "fn": 42,
+        "precision": 0.9047619047619048,
+        "recall": 0.6934306569343066,
+        "f1": 0.7851239669421488
+      }
+    },
+    "person_first": {
+      "classes": {
+        "bag": {
+          "tp": 7,
+          "fp": 2,
+          "fn": 4,
+          "precision": 0.7777777777777778,
+          "recall": 0.6363636363636364,
+          "f1": 0.7,
+          "fn_undetected": 0,
+          "support": 11,
+          "small_sample": false
+        },
+        "belt": {
+          "tp": 1,
+          "fp": 1,
+          "fn": 1,
+          "precision": 0.5,
+          "recall": 0.5,
+          "f1": 0.5,
+          "fn_undetected": 0,
+          "support": 2,
+          "small_sample": true
+        },
+        "footwear": {
+          "tp": 23,
+          "fp": 0,
+          "fn": 2,
+          "precision": 1.0,
+          "recall": 0.92,
+          "f1": 0.9583333333333334,
+          "fn_undetected": 0,
+          "support": 25,
+          "small_sample": false
+        },
+        "outer": {
+          "tp": 25,
+          "fp": 0,
+          "fn": 5,
+          "precision": 1.0,
+          "recall": 0.8333333333333334,
+          "f1": 0.9090909090909091,
+          "fn_undetected": 0,
+          "support": 30,
+          "small_sample": false
+        },
+        "dress": {
+          "tp": 0,
+          "fp": 1,
+          "fn": 0,
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "fn_undetected": 0,
+          "support": 0,
+          "small_sample": true
+        },
+        "sunglasses": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 6,
+          "precision": 1.0,
+          "recall": 0.4,
+          "f1": 0.5714285714285714,
+          "fn_undetected": 0,
+          "support": 10,
+          "small_sample": false
+        },
+        "pants": {
+          "tp": 18,
+          "fp": 2,
+          "fn": 4,
+          "precision": 0.9,
+          "recall": 0.8181818181818182,
+          "f1": 0.8571428571428571,
+          "fn_undetected": 0,
+          "support": 22,
+          "small_sample": false
+        },
+        "top": {
+          "tp": 15,
+          "fp": 4,
+          "fn": 6,
+          "precision": 0.7894736842105263,
+          "recall": 0.7142857142857143,
+          "f1": 0.75,
+          "fn_undetected": 0,
+          "support": 21,
+          "small_sample": false
+        },
+        "shorts": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "fn_undetected": 0,
+          "support": 0,
+          "small_sample": true
+        },
+        "skirt": {
+          "tp": 4,
+          "fp": 4,
+          "fn": 1,
+          "precision": 0.5,
+          "recall": 0.8,
+          "f1": 0.6153846153846154,
+          "fn_undetected": 0,
+          "support": 5,
+          "small_sample": true
+        },
+        "headwear": {
+          "tp": 9,
+          "fp": 1,
+          "fn": 0,
+          "precision": 0.9,
+          "recall": 1.0,
+          "f1": 0.9473684210526315,
+          "fn_undetected": 0,
+          "support": 9,
+          "small_sample": true
+        },
+        "scarf/tie": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1": 0.6666666666666666,
+          "fn_undetected": 0,
+          "support": 2,
+          "small_sample": true
+        }
+      },
+      "micro": {
+        "tp": 107,
+        "fp": 15,
+        "fn": 30,
+        "precision": 0.8770491803278688,
+        "recall": 0.781021897810219,
+        "f1": 0.8262548262548263
+      }
+    }
+  },
+  "paired": {
+    "snaps": [
+      {
+        "snap": "12929",
+        "whole_f1": 0.7,
+        "person_first_f1": 0.8571428571428571,
+        "difference": 0.15714285714285714,
+        "winner": "person_first"
+      },
+      {
+        "snap": "12951",
+        "whole_f1": 0.8484848484848485,
+        "person_first_f1": 0.9090909090909091,
+        "difference": 0.06060606060606055,
+        "winner": "person_first"
+      },
+      {
+        "snap": "12964",
+        "whole_f1": 0.88,
+        "person_first_f1": 0.8888888888888888,
+        "difference": 0.008888888888888835,
+        "winner": "person_first"
+      },
+      {
+        "snap": "12974",
+        "whole_f1": 0.8,
+        "person_first_f1": 0.8461538461538461,
+        "difference": 0.0461538461538461,
+        "winner": "person_first"
+      },
+      {
+        "snap": "12983",
+        "whole_f1": 0.8333333333333334,
+        "person_first_f1": 0.88,
+        "difference": 0.046666666666666634,
+        "winner": "person_first"
+      },
+      {
+        "snap": "12990",
+        "whole_f1": 0.6666666666666666,
+        "person_first_f1": 0.8125,
+        "difference": 0.14583333333333337,
+        "winner": "person_first"
+      },
+      {
+        "snap": "13028",
+        "whole_f1": 0.7,
+        "person_first_f1": 0.7272727272727273,
+        "difference": 0.027272727272727337,
+        "winner": "person_first"
+      },
+      {
+        "snap": "13094",
+        "whole_f1": 0.8571428571428571,
+        "person_first_f1": 0.7619047619047619,
+        "difference": -0.09523809523809523,
+        "winner": "whole"
+      },
+      {
+        "snap": "13099",
+        "whole_f1": 0.9523809523809523,
+        "person_first_f1": 0.9565217391304348,
+        "difference": 0.0041407867494824835,
+        "winner": "person_first"
+      },
+      {
+        "snap": "13115",
+        "whole_f1": 0.631578947368421,
+        "person_first_f1": 0.7272727272727273,
+        "difference": 0.09569377990430628,
+        "winner": "person_first"
+      },
+      {
+        "snap": "ern-02",
+        "whole_f1": 0.5714285714285714,
+        "person_first_f1": 0.2857142857142857,
+        "difference": -0.2857142857142857,
+        "winner": "whole"
+      }
+    ],
+    "person_first_wins": 9,
+    "whole_wins": 2,
+    "ties": 0,
+    "mean_difference": 0.019222415069617072
+  }
+}
