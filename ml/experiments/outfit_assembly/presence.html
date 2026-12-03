@@ -23,6 +23,8 @@
   #stage .box { position: absolute; border: 3px solid; opacity: 0.55; cursor: pointer; }
   #stage .box.sel { opacity: 1; border-width: 4px; }
   #stage .box span { position: absolute; top: 0; left: 0; color: #fff; font: bold 16px system-ui, sans-serif; padding: 1px 6px; line-height: 1.2; }
+  #stage .crop { position: absolute; border: 2px dashed; pointer-events: none; }
+  #stage .crop span { position: absolute; bottom: 0; right: 0; color: #fff; font: 11px system-ui, sans-serif; padding: 0 4px; line-height: 1.3; }
   #stage .pmask { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0.25; pointer-events: none;
     -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
   #panel { min-width: 300px; }
@@ -47,6 +49,7 @@
   <div id="opts">
     <label><input type="checkbox" id="unfinished"> unfinished only</label>
     <label><input type="checkbox" id="pmasks"> show person masks</label>
+    <label><input type="checkbox" id="pcrops"> show padded crop (diagnostic)</label>
     <button id="sort" title="Show people with ticked classes first, then confirmed empty, then can't tell, then unfinished. Applied on page load and when you press the button, never while you label.">sort by selection: off</button>
   </div>
   <div id="list"></div>
@@ -75,6 +78,7 @@ let labels = {};
 let snapIndex = 0;
 let itemIndex = 0;
 let order = {};
+let crops = null;
 let sortOn = localStorage.getItem("presenceSort") === "1";
 
 const el = (tag, cls, text) => {
@@ -148,7 +152,7 @@ function renderSide() {
 function renderPhoto() {
   const snap = current();
   const stage = document.getElementById("stage");
-  stage.querySelectorAll(".box, .pmask").forEach((n) => n.remove());
+  stage.querySelectorAll(".box, .pmask, .crop").forEach((n) => n.remove());
   const photo = document.getElementById("photo");
   if (!snap) { photo.removeAttribute("src"); return; }
   photo.src = "/" + snap.photo;
@@ -160,6 +164,22 @@ function renderPhoto() {
       pm.style.background = colour(person.index);
       pm.style.webkitMaskImage = pm.style.maskImage = "url(/" + person.mask + ")";
       stage.appendChild(pm);
+    }
+  }
+  if (document.getElementById("pcrops").checked && crops) {
+    for (const person of snap.people) {
+      const c = (crops[snap.snap] || {})[String(person.index)];
+      if (!c) continue;
+      const frame = el("div", "crop");
+      frame.style.borderColor = colour(person.index);
+      frame.style.left = (100 * c[0] / snap.width) + "%";
+      frame.style.top = (100 * c[1] / snap.height) + "%";
+      frame.style.width = (100 * (c[2] - c[0]) / snap.width) + "%";
+      frame.style.height = (100 * (c[3] - c[1]) / snap.height) + "%";
+      const tag = el("span", "", "crop");
+      tag.style.background = colour(person.index);
+      frame.appendChild(tag);
+      stage.appendChild(frame);
     }
   }
   for (const person of snap.people) {
@@ -268,6 +288,13 @@ document.getElementById("sort").onclick = () => {
   render();
 };
 document.getElementById("pmasks").onchange = renderPhoto;
+const pcrops = document.getElementById("pcrops");
+pcrops.checked = localStorage.getItem("presenceCrops") === "1";
+pcrops.onchange = async () => {
+  localStorage.setItem("presenceCrops", pcrops.checked ? "1" : "0");
+  await loadCrops();
+  renderPhoto();
+};
 document.getElementById("unfinished").onchange = () => { snapIndex = 0; itemIndex = 0; render(); };
 document.addEventListener("keydown", (event) => {
   const snap = current();
@@ -290,9 +317,16 @@ document.addEventListener("keydown", (event) => {
   render();
 });
 
+async function loadCrops() {
+  if (crops || !pcrops.checked) return;
+  const reply = await fetch("/api/crops");
+  if (reply.ok) crops = await reply.json();
+}
+
 (async () => {
   data = await (await fetch("/api/data")).json();
   labels = await (await fetch("/api/labels")).json();
+  await loadCrops();
   applyOrder();
   render();
 })();

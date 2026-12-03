@@ -16,6 +16,7 @@ from PIL import Image
 ROOT = Path(__file__).parents[1] / "ml/experiments"
 sys.path[:0] = [str(ROOT / "embedder_eval"), str(ROOT / "outfit_assembly")]
 import judge
+import person_first
 import presence
 
 CLASSES = ["bag", "belt", "footwear", "outer", "dress", "sunglasses", "pants", "top", "shorts", "skirt", "headwear", "scarf/tie"]
@@ -147,6 +148,53 @@ class PresenceServerTest(unittest.TestCase):
         for needle in ('"["', '"]"', "ArrowLeft", "ArrowRight", "unfinished only", "sort by selection", "show person masks",
                        "nothing visible", "can't tell", "not detected", "/api/label", "/api/labels", "/api/data"):
             self.assertIn(needle, text)
+
+    def test_crops_endpoint_returns_the_padded_boxes_person_first_uses(self):
+        def person(i, box):
+            return {"index": i, "box": box, "mask": f"masks/5-person{i}.png"}
+
+        # photo 1000 wide, 800 high; person 0 touches the left edge, person 1 is tiny, person 2 is ordinary
+        small = [person(0, [0, 100, 200, 500]), person(1, [10, 10, 50, 50]), person(2, [400.5, 100, 700, 700.2])]
+        # 10 people, widths 100..190 (areas grow with the index): the 8 largest (indices 2..9) get a crop
+        crowd = [person(i, [10, 10, 110 + 10 * i, 110 + 10 * i]) for i in range(10)]
+        data = {**DATA, "snaps": [{"snap": "5", "photo": "photos/5.jpg", "width": 1000, "height": 800, "people": small},
+                                  {"snap": "6", "photo": "photos/6.jpg", "width": 1000, "height": 800, "people": crowd},
+                                  *DATA["snaps"]]}
+        (self.root / "data.json").write_text(json.dumps(data))
+        status, body = self.get("/api/crops")
+        self.assertEqual(status, 200)
+        crops = json.loads(body)
+        self.assertEqual(crops["5"], {"0": [0, 60, 220, 540], "2": [370, 39, 730, 761]})
+        for snap in data["snaps"]:
+            shape = (snap["height"], snap["width"])
+            want = {str(p["index"]): list(person_first.crop_box(p["box"], person_first.PERSON_PAD, shape))
+                    for p in snap["people"] if p["index"] in {int(k) for k in crops[snap["snap"]]}}
+            self.assertEqual(crops[snap["snap"]], want)
+        self.assertEqual(sorted(crops["6"], key=int), [str(i) for i in range(2, 10)])
+        self.assertEqual(len(crops["6"]), person_first.MAX_PEOPLE)
+        self.assertEqual(crops["9"], {})
+
+    def test_crops_endpoint_is_read_only_and_reveals_nothing_else(self):
+        status, body = self.get("/api/crops")
+        self.assertEqual(status, 200)
+        self.assertEqual(set(json.loads(body)), {"7", "9"})
+        self.assertNotIn(b"whole", body)
+        self.assertNotIn(b"top", body)
+        self.assertEqual(self.post({}, path="/api/crops"), 404)
+        self.assertEqual(self.get("/api/crops/x")[0], 404)
+        self.assertEqual(self.get("/predictions.json")[0], 404)
+
+    def test_crops_without_data_json_is_404(self):
+        (self.root / "data.json").unlink()
+        self.assertEqual(self.get("/api/crops")[0], 404)
+
+    def test_page_has_an_unchecked_diagnostic_crop_checkbox(self):
+        text = presence.PAGE.read_text()
+        self.assertIn("show padded crop (diagnostic)", text)
+        tag = re.search(r'<input[^>]*id="pcrops"[^>]*>', text)
+        self.assertIsNotNone(tag)
+        self.assertNotIn("checked", tag.group(0))
+        self.assertIn("/api/crops", text)
 
     def test_every_class_has_a_distinct_single_letter_key(self):
         keys = presence.CLASS_KEYS

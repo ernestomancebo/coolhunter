@@ -3,7 +3,7 @@
 Serves the presence-build directory on 127.0.0.1: the page, data.json (people boxes and masks, the class list), labels.json
 and the photos and masks. A label is {snap: {"people": {"<index>": {"classes", "confirmed", "unsure"}}, "undetected":
 {"classes", "confirmed"}}}; the server rewrites labels.json atomically on every change. predictions.json is never
-served, so the labelling is blind. The photos are licence restricted, so nothing is ever bound beyond the loopback
+served, so the labelling is blind. GET /api/crops is geometry only: the padded person-first crop boxes. The photos are licence restricted, so nothing is ever bound beyond the loopback
 address. The server pieces are judge.py's.
 
     python presence.py --dir ml/datasets/embedder-eval-presence [--port 8767]
@@ -17,6 +17,7 @@ from urllib.parse import unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "embedder_eval"))
 import judge
+import person_first
 
 PAGE = Path(__file__).with_name("presence.html")
 # the key that toggles each class on the page (n = nothing visible, u = can't tell are taken)
@@ -53,6 +54,16 @@ def parse_label(body, data):
     return snap, str(person), entry
 
 
+def crop_boxes(data):
+    """{snap: {"<person index>": [x1, y1, x2, y2]}}: the padded crop box person-first would cut for each person, from the
+    detector's boxes alone. Skipped (too small, beyond the cap) people have no entry. person_first's own rules, not a copy."""
+    result = {}
+    for snap in data["snaps"]:
+        crops = person_first._crops(snap["people"], (snap["height"], snap["width"]), [])
+        result[snap["snap"]] = {str(i): list(box) for i, box in crops}
+    return result
+
+
 class Handler(judge.Handler):
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
@@ -63,6 +74,12 @@ class Handler(judge.Handler):
             data = directory / "data.json"
             if data.is_file():
                 self.send_bytes(200, data.read_bytes(), "application/json")
+            else:
+                self.not_found()
+        elif path == "/api/crops":
+            data = directory / "data.json"
+            if data.is_file():
+                self.send_json(200, crop_boxes(json.loads(data.read_bytes())))
             else:
                 self.not_found()
         elif path == "/api/labels":

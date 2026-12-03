@@ -192,7 +192,8 @@ On the page, tick the classes of each numbered person (the letter shown on each 
 `nothing visible to tick` (`n`) so an empty set is a deliberate answer; `u` flags `can't tell`. `not detected` holds
 garments worn by people the detector missed. A person is finished once confirmed, ticked or flagged; a snap, when
 "not detected" is answered too. Arrows move between people, `[` and `]` between snaps; `sort by selection` is applied on
-load and on the button press only. Labels are saved to `labels.json` after every change.
+load and on the button press only. Labels are saved to `labels.json` after every change. `show padded crop (diagnostic)`
+(off by default, remembered) draws each person's padded person-first crop box, dashed, from the read-only `GET /api/crops`.
 
 `presence-score` refuses unfinished snaps (naming them) and reports, per strategy, true and false positives and false
 negatives per class and micro over (person, class) pairs, precision, recall and F1 (classes under 10 labelled pairs are
