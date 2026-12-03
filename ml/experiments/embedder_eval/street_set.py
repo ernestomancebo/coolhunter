@@ -53,6 +53,15 @@ def split(snap_ids):
     return {snap_id: "dev" if rank < DEV_SNAPS else "test" for rank, snap_id in enumerate(ordered)}
 
 
+# Labels flagged ambiguous in the label table that the street test accepts anyway (decided by the owner):
+# OCEANS "glasses" may be clear lenses, but they are counted as sunglasses here.
+ACCEPTED_AMBIGUOUS = frozenset({"glasses"})
+
+
+def _certain(item):
+    return not item.get("ambiguous") or item.get("english") in ACCEPTED_AMBIGUOUS
+
+
 def _single_snaps(snaps, people):
     """The snaps whose main photo shows one prominent person; a snap absent from people is an error."""
     missing = [str(s["id"]) for s in snaps if str(s["id"]) not in people]
@@ -64,7 +73,7 @@ def _single_snaps(snaps, people):
 def _classes(snap):
     """(listed classes, non-ambiguous classes) among the street classes of a snap's mapped items."""
     listed = {i["our_class"] for i in snap["items"] if i.get("our_class") in STREET_CLASSES}
-    sure = {i["our_class"] for i in snap["items"] if i.get("our_class") in STREET_CLASSES and not i.get("ambiguous")}
+    sure = {i["our_class"] for i in snap["items"] if i.get("our_class") in STREET_CLASSES and _certain(i)}
     return listed, sure
 
 
@@ -97,7 +106,7 @@ def build_queries(snaps, people, segmenter, load_image, crop_style, out_dir,
                 continue
             garment_id = f"{snap['id']}-{query['our_class']}"
             piece.save(out_dir / "crops" / f"{garment_id}.jpg", quality=92)
-            label = next(i["english"] for i in snap["items"] if i.get("our_class") == query["our_class"] and not i.get("ambiguous"))
+            label = next(i["english"] for i in snap["items"] if i.get("our_class") == query["our_class"] and _certain(i))
             queries.append({
                 "garment_id": garment_id, "snap": snap["id"], "split": splits[snap["id"]],
                 "our_class": query["our_class"], "label_english": label, "fine_types": fine_types(label),

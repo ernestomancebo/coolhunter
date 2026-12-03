@@ -5,6 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import MappingProxyType
 
 import numpy as np
 from embedder_fakes import BoxSegmenter, MeanColourEmbedder, catalog_index, swatch_rows
@@ -110,6 +111,16 @@ class BuildQueriesTest(unittest.TestCase):
         snaps = [snap(1, item("top", "t-shirt", ambiguous=True), item("pants", "jeans"))]
         queries, _ = self.build(snaps, {"1": "single"})
         self.assertEqual([q["our_class"] for q in queries], ["pants"])
+
+    def test_glasses_count_as_sunglasses_despite_the_ambiguous_flag(self):
+        class WithGlasses(BoxSegmenter):
+            names = MappingProxyType({**BoxSegmenter.names, 4: "sunglasses"})
+
+        self.segmenter = WithGlasses([(1, 0.8, (60, 100, 10, 60)), (4, 0.7, (5, 90, 5, 70))], SHAPE)
+        snaps = [snap(1, item("sunglasses", "glasses", ambiguous=True), item("pants", "jeans"))]
+        queries, _ = self.build(snaps, {"1": "single"})
+        self.assertEqual(sorted(q["our_class"] for q in queries), ["pants", "sunglasses"])
+        self.assertEqual({q["our_class"]: q["label_english"] for q in queries}["sunglasses"], "glasses")
 
     def test_label_is_the_first_non_ambiguous_item(self):
         snaps = [snap(1, item("top", "fleece", ambiguous=True), item("top", "shirt"), item("top", "hoodie"))]
