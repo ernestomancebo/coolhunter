@@ -53,6 +53,14 @@ class MapLabelTest(unittest.TestCase):
         result = labels.map_label("オーバーオール")
         self.assertEqual((result["english"], result["our_class"], result["ambiguous"]), ("overalls", "pants", True))
 
+    def test_scarf_and_polo_shirt_are_mapped(self):
+        self.assertEqual(labels.map_label("スカーフ")["our_class"], "scarf/tie")
+        self.assertEqual(labels.map_label("ポロシャツ")["our_class"], "top")
+
+    def test_combined_eyewear_and_watch_is_unsupported_not_guessed(self):
+        result = labels.map_label("アイウェア/腕時計")
+        self.assertEqual((result["kind"], result["our_class"]), ("unsupported", None))
+
     def test_an_unseen_label_is_reported_not_guessed(self):
         result = labels.map_label("謎のアイテム")
         self.assertEqual((result["kind"], result["our_class"], result["english"]), ("unknown", None, None))

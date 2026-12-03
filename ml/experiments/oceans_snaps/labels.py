@@ -50,6 +50,7 @@ TABLE = {
     "カットソー": garment("cut-and-sew top", "top"),
     "Tシャツ": garment("t-shirt", "top"),
     "シャツ": garment("shirt", "top"),
+    "ポロシャツ": garment("polo shirt", "top"),
     "スウェット": garment("sweatshirt", "top"),
     "パーカ": garment("hoodie", "top"),
     "ニット": garment("knit sweater", "top"),
@@ -59,11 +60,13 @@ TABLE = {
     "ベルト": garment("belt", "belt"),
     "眼鏡": garment("glasses", "sunglasses", ambiguous=True),  # may be clear glasses
     "サングラス": garment("sunglasses", "sunglasses"),  # not seen
+    "スカーフ": garment("scarf", "scarf/tie"),
     "マフラー": garment("scarf", "scarf/tie"),  # not seen
     "ストール": garment("stole", "scarf/tie"),  # not seen
     "ネクタイ": garment("necktie", "scarf/tie"),  # not seen
     # known items with no class
     "腕時計": other("watch", "watch"),
+    "アイウェア/腕時計": other("eyewear or watch", "eyewear_watch"),  # one category for two items: not guessed
     "リング": other("ring", "jewelry"),
     "ブレスレット": other("bracelet", "jewelry"),
     "バングル": other("bangle", "jewelry"),
