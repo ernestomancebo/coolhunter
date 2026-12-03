@@ -24,6 +24,7 @@ from catalog import cached_catalog
 from pipeline import Matcher, OutfitMatcher
 from queries import best_per_slot, crop
 
+import benchmark
 import outfit_build  # pipeline puts outfit_assembly on sys.path
 import outfit_score
 from person_first import STRATEGIES
@@ -39,6 +40,7 @@ DEFAULT_TRUTH = "data/prepared/modanet-shoes/validation-shoe-duplicates-collapse
 DEFAULT_IMAGES_ROOT = "data/prepared/modanet-shoes"
 DEFAULT_STREET_DIR = "ml/datasets/embedder-eval-street"
 DEFAULT_OUTFIT_DIR = "ml/datasets/embedder-eval-outfit"
+DEFAULT_STRATEGY_DIR = "ml/datasets/embedder-eval-strategy"
 OUTFIT_RESULTS = HERE.parent / "outfit_assembly" / "results"
 
 
@@ -268,6 +270,24 @@ def build_parser():
                      "-single with --single)")
     os_.add_argument("--out", type=Path, default=None, help="report (default: ml/experiments/outfit_assembly/results/"
                      "outfit.md, outfit-single.md with --single)")
+
+    sb = commands.add_parser("strategy-bench", help="compare the whole-photo and person-first segmentation strategies: "
+                             "single-person recall and multi-person disagreement", epilog=f"default segmenter: {DEFAULT_SEGMENTER}")
+    sb.add_argument("--segmenter", type=Path, default=Path(DEFAULT_SEGMENTER),
+                    help="Ultralytics segmentation weights; only needed when some photo is not cached")
+    sb.add_argument("--person-weights", default="yolo11n-seg.pt", help="people segmentation weights (default: %(default)s)")
+    sb.add_argument("--person-conf", type=float, default=0.3)
+    sb.add_argument("--seg-conf", type=float, default=0.25, help="garment segmenter confidence (default: %(default)s)")
+    sb.add_argument("--no-proximity", action="store_true", help="do not tie an unowned carried bag to its nearest person")
+    sb.add_argument("--photos-dir", type=Path, default=Path("ml/datasets/oceans-snaps/images"))
+    sb.add_argument("--snaps", type=Path, default=None, help="snaps-mapped.jsonl (default: next to --photos-dir)")
+    sb.add_argument("--people", type=Path, default=None, help="people.jsonl (default: next to --photos-dir)")
+    sb.add_argument("--extra-photos", type=Path, nargs="+", default=None, metavar="PATH",
+                    help="more photos for the multi-person part (snap id = parent folder name, like outfit-build)")
+    sb.add_argument("--cache-dir", type=Path, default=Path(DEFAULT_STRATEGY_DIR),
+                    help="gitignored: per-photo results and disagreement.json (default: %(default)s)")
+    sb.add_argument("--out", type=Path, default=OUTFIT_RESULTS / "strategy-bench.md",
+                    help="report; the .json is written beside it (default: %(default)s)")
     return parser
 
 
@@ -621,6 +641,18 @@ def run_outfit_score(args):
     print(f"wrote {args.out} and {args.out.with_suffix('.json')}")
 
 
+def run_strategy_bench(args):
+    photos_dir = Path(args.photos_dir)
+    report = benchmark.run_benchmark(
+        photos_dir=photos_dir, snaps_path=args.snaps or photos_dir.parent / "snaps-mapped.jsonl",
+        people_path=args.people or photos_dir.parent / "people.jsonl", extra_photos=args.extra_photos or [],
+        cache_dir=args.cache_dir, out=args.out, person_conf=args.person_conf, seg_conf=args.seg_conf,
+        proximity=not args.no_proximity, model_key=f"{args.segmenter}|{args.person_weights}",
+        get_models=benchmark.model_loader(args.segmenter, args.person_weights))
+    print(benchmark.format_report(report))
+    print(f"wrote {args.out}, {args.out.with_suffix('.json')} and {args.cache_dir / 'disagreement.json'}")
+
+
 def parse_args(parser, argv=None):
     """Parse the command line and fill the defaults that depend on other options (the outfit folders and report)."""
     args = parser.parse_args(argv)
@@ -643,7 +675,8 @@ def main(argv=None):
         parser.error(f"--segmenter: file not found: {args.segmenter}")
     commands = {"a": run_a, "sheets": run_sheets, "match": run_match, "score": run_score,
                 "street-build": run_street_build, "street-score": run_street_score,
-                "outfit-build": run_outfit_build, "outfit-score": run_outfit_score}
+                "outfit-build": run_outfit_build, "outfit-score": run_outfit_score,
+                "strategy-bench": run_strategy_bench}
     commands[args.command](args)
 
 

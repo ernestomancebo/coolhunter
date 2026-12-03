@@ -118,6 +118,32 @@ Edge cases: with no person detected, `person_first` falls back to the whole-phot
 association still sees everybody); a person at the photo edge gets a clamped crop. `outfit-build --strategy person_first`
 writes to the usual folder with `-person-first` appended and does not store the notes (its files keep their schema).
 
+### Strategy benchmark: `just strategy-bench`
+
+Compares `whole` (A) and `person_first` (B) with the same detectors and the same association. Both parts cache one JSON per
+photo and strategy in `ml/datasets/embedder-eval-strategy/` (gitignored), so a rerun with unchanged parameters loads no
+model; it writes `ml/experiments/outfit_assembly/results/strategy-bench.md` and `.json` (numbers only) and
+`ml/datasets/embedder-eval-strategy/disagreement.json`.
+
+```
+just strategy-bench [--extra-photos PATH ...] [--no-proximity] [--seg-conf 0.25] [--person-conf 0.3]
+```
+
+(a) Single-person recall, over the `single` snaps of `people.jsonl` that have labels in `snaps-mapped.jsonl` (the street
+test's rule: non-ambiguous items plus `glasses` as sunglasses; the 8 street classes): per class the labelled items,
+detected (the class is among the garments assigned to the main person, the tallest-box one), recall, and unlisted (the
+garments of a street class the snap does not list that were assigned to the main person; a rough false-positive proxy),
+and the median seconds per photo of each strategy (segmentation and association; the shared person detection is kept
+apart). (b) Multi-person agreement, over the `multi` snaps plus `--extra-photos` (snap id = parent folder name, like
+`outfit-build`): per snap and person the sorted class sets each strategy assigned, and a disagreement score (size of the
+symmetric difference, summed over people). There are no labels for (b): it says how much the strategies differ, never
+which is right.
+
+Pre-registered reading of (a), written before any run and applied mechanically to the numbers: B is "better" for a class
+if its recall exceeds A's by at least 5 points AND its unlisted count does not rise by more than 10 percent; otherwise "no
+clear difference" (including when B is worse). Classes with fewer than 20 labelled items are marked small-sample. The
+rule is in `benchmark.verdict` and in `docs/superpowers/plans/2026-12-03-person-first.md`.
+
 ## Labelling who wears what
 
 Checks the person association on the multi-person OCEANS snaps (no retrieval, no catalog needed):

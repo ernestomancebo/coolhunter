@@ -94,6 +94,10 @@ outfit-build *args:
 outfit-assign *args:
     uv run --locked python ml/experiments/outfit_assembly/assign.py "$@"
 
+# Outfit assembly: compare the whole-photo and person-first segmentation strategies (single-person recall, multi-person disagreement)
+strategy-bench *args:
+    uv run --locked python ml/experiments/embedder_eval/run.py strategy-bench "$@"
+
 # Outfit assembly: score the person association against the hand labels (--single: the single-person check)
 outfit-score *args:
     uv run --locked python ml/experiments/embedder_eval/run.py outfit-score "$@"
