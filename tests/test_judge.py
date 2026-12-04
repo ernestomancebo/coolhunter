@@ -15,12 +15,25 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
 import judge
 
-POOL = {"garments": [
-    {"garment_id": "1-top", "our_class": "top", "crop": "crops/1-top.jpg",
-     "candidates": [{"cid": "c0001", "image": "candidates/c0001.jpg"}, {"cid": "c0002", "image": "candidates/c0002.jpg"}]},
-    {"garment_id": "2-pants", "our_class": "pants", "crop": "crops/2-pants.jpg",
-     "candidates": [{"cid": "c0001", "image": "candidates/c0001.jpg"}]},
-]}
+POOL = {
+    "garments": [
+        {
+            "garment_id": "1-top",
+            "our_class": "top",
+            "crop": "crops/1-top.jpg",
+            "candidates": [
+                {"cid": "c0001", "image": "candidates/c0001.jpg"},
+                {"cid": "c0002", "image": "candidates/c0002.jpg"},
+            ],
+        },
+        {
+            "garment_id": "2-pants",
+            "our_class": "pants",
+            "crop": "crops/2-pants.jpg",
+            "candidates": [{"cid": "c0001", "image": "candidates/c0001.jpg"}],
+        },
+    ]
+}
 
 
 class JudgeServerTest(unittest.TestCase):
@@ -37,7 +50,11 @@ class JudgeServerTest(unittest.TestCase):
         (Path(tmp.name) / "outside.jpg").write_bytes(b"outside")
         self.server = judge.make_server(self.root, 0)
         self.addCleanup(self.server.server_close)
-        thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread = threading.Thread(
+            target=self.server.serve_forever,
+            kwargs={"poll_interval": 0.01},
+            daemon=True,
+        )
         thread.start()
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
@@ -53,7 +70,9 @@ class JudgeServerTest(unittest.TestCase):
 
     def post(self, body, path="/api/judge"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
-        request = urllib.request.Request(self.base + path, data=data, headers={"Content-Type": "application/json"})
+        request = urllib.request.Request(
+            self.base + path, data=data, headers={"Content-Type": "application/json"}
+        )
         try:
             with urllib.request.urlopen(request) as reply:
                 return reply.status
@@ -75,17 +94,27 @@ class JudgeServerTest(unittest.TestCase):
 
     def test_judgments_empty_when_absent_and_round_trip(self):
         self.assertEqual(self.judgments(), {})
-        self.assertEqual(self.post({"garment_id": "1-top", "cid": "c0001", "value": 1}), 200)
+        self.assertEqual(
+            self.post({"garment_id": "1-top", "cid": "c0001", "value": 1}), 200
+        )
         self.assertEqual(self.judgments(), {"1-top": {"c0001": 1}})
-        self.assertEqual(json.loads((self.root / "judgments.json").read_text()), {"1-top": {"c0001": 1}})
+        self.assertEqual(
+            json.loads((self.root / "judgments.json").read_text()),
+            {"1-top": {"c0001": 1}},
+        )
 
     def test_update_touches_one_cell_only(self):
         self.post({"garment_id": "1-top", "cid": "c0001", "value": 1})
         self.post({"garment_id": "1-top", "cid": "c0002", "value": 0})
         self.post({"garment_id": "2-pants", "cid": "c0001", "value": 1})
         self.post({"garment_id": "1-top", "cid": "c0001", "value": 0})
-        self.assertEqual(self.judgments(), {"1-top": {"c0001": 0, "c0002": 0}, "2-pants": {"c0001": 1}})
-        self.assertEqual(list(self.root.glob("*.tmp")), [])  # the temp file was renamed away
+        self.assertEqual(
+            self.judgments(),
+            {"1-top": {"c0001": 0, "c0002": 0}, "2-pants": {"c0001": 1}},
+        )
+        self.assertEqual(
+            list(self.root.glob("*.tmp")), []
+        )  # the temp file was renamed away
 
     def test_null_clears_a_judgment(self):
         self.post({"garment_id": "1-top", "cid": "c0001", "value": 1})
@@ -96,10 +125,18 @@ class JudgeServerTest(unittest.TestCase):
     def test_bad_bodies_are_400_and_leave_the_file_unchanged(self):
         self.post({"garment_id": "1-top", "cid": "c0001", "value": 1})
         before = (self.root / "judgments.json").read_bytes()
-        bad = [b"not json", b"[]", b"", {"garment_id": "1-top", "cid": "c0001"}, {"garment_id": "1-top", "cid": "c0001", "value": 2},
-               {"garment_id": "1-top", "cid": "c0001", "value": True}, {"garment_id": "1-top", "cid": "c0001", "value": "1"},
-               {"garment_id": 1, "cid": "c0001", "value": 1}, {"garment_id": "9-top", "cid": "c0001", "value": 1},
-               {"garment_id": "2-pants", "cid": "c0002", "value": 1}]
+        bad = [
+            b"not json",
+            b"[]",
+            b"",
+            {"garment_id": "1-top", "cid": "c0001"},
+            {"garment_id": "1-top", "cid": "c0001", "value": 2},
+            {"garment_id": "1-top", "cid": "c0001", "value": True},
+            {"garment_id": "1-top", "cid": "c0001", "value": "1"},
+            {"garment_id": 1, "cid": "c0001", "value": 1},
+            {"garment_id": "9-top", "cid": "c0001", "value": 1},
+            {"garment_id": "2-pants", "cid": "c0002", "value": 1},
+        ]
         for body in bad:
             self.assertEqual(self.post(body), 400, body)
         self.assertEqual((self.root / "judgments.json").read_bytes(), before)
@@ -117,8 +154,14 @@ class JudgeServerTest(unittest.TestCase):
         self.assertEqual(self.get("/candidates/missing.jpg")[0], 404)
 
     def test_path_traversal_is_404(self):
-        for path in ("/crops/../key.json", "/crops/%2e%2e/key.json", "/crops/..%2f..%2foutside.jpg",
-                     "/candidates/../../outside.jpg", "/crops/%2e%2e%2fpool.json", "/crops//etc/passwd"):
+        for path in (
+            "/crops/../key.json",
+            "/crops/%2e%2e/key.json",
+            "/crops/..%2f..%2foutside.jpg",
+            "/candidates/../../outside.jpg",
+            "/crops/%2e%2e%2fpool.json",
+            "/crops//etc/passwd",
+        ):
             self.assertEqual(self.get(path)[0], 404, path)
 
     def test_judge_html_has_no_external_url(self):

@@ -12,8 +12,20 @@ parent does not appear. Paired classes (footwear) are never grouped here, each i
 import json
 from pathlib import Path
 
-CLASS_ORDER = ("headwear", "sunglasses", "scarf/tie", "top", "outer", "dress", "bag", "belt", "pants", "skirt",
-               "shorts", "footwear")
+CLASS_ORDER = (
+    "headwear",
+    "sunglasses",
+    "scarf/tie",
+    "top",
+    "outer",
+    "dress",
+    "bag",
+    "belt",
+    "pants",
+    "skirt",
+    "shorts",
+    "footwear",
+)
 OUTCOMES = ("correct", "wrong", "missed", "abstain_correct", "assigned_nobody")
 
 
@@ -23,11 +35,20 @@ class UnfinishedError(ValueError):
 
 def load(folder):
     folder = Path(folder)
-    return tuple(json.loads((folder / name).read_text()) for name in ("data.json", "predictions.json", "assignments.json"))
+    return tuple(
+        json.loads((folder / name).read_text())
+        for name in ("data.json", "predictions.json", "assignments.json")
+    )
 
 
 def _ordered(names):
-    return sorted(names, key=lambda c: (CLASS_ORDER.index(c) if c in CLASS_ORDER else len(CLASS_ORDER), c))
+    return sorted(
+        names,
+        key=lambda c: (
+            CLASS_ORDER.index(c) if c in CLASS_ORDER else len(CLASS_ORDER),
+            c,
+        ),
+    )
 
 
 def _rate(count, total):
@@ -42,24 +63,41 @@ def _garments(data):
 
 def _predicted_person(prediction):
     """The person a garment is assigned to before dedupe (a duplicate keeps its person), else None."""
-    return prediction["person"] if prediction["status"] in ("assigned", "duplicate") else None
+    return (
+        prediction["person"]
+        if prediction["status"] in ("assigned", "duplicate")
+        else None
+    )
 
 
 def _split_pieces(data, predictions):
     """How many of the garments are pieces of a split garment mask."""
-    return sum(predictions[g["garment_id"]].get("split_from") is not None for _, g in _garments(data))
+    return sum(
+        predictions[g["garment_id"]].get("split_from") is not None
+        for _, g in _garments(data)
+    )
 
 
 def _validate(data, assignments):
-    missing = [g["garment_id"] for _, g in _garments(data) if g["garment_id"] not in assignments]
+    missing = [
+        g["garment_id"]
+        for _, g in _garments(data)
+        if g["garment_id"] not in assignments
+    ]
     if missing:
-        raise UnfinishedError(f"{len(missing)} garments are not labelled yet: {', '.join(missing)}")
+        raise UnfinishedError(
+            f"{len(missing)} garments are not labelled yet: {', '.join(missing)}"
+        )
     bad = []
     for snap, garment in _garments(data):
         value = assignments[garment["garment_id"]]
         if value in ("nobody", "unsure"):
             continue
-        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < len(snap["people"]):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not 0 <= value < len(snap["people"])
+        ):
             bad.append(garment["garment_id"])
     if bad:
         raise ValueError(f"labels that name no person of their snap: {', '.join(bad)}")
@@ -73,7 +111,9 @@ def _finish(counts):
     counts["missed_rate"] = _rate(counts["missed"], n)
     counts["abstain_correct_rate"] = _rate(counts["abstain_correct"], n)
     counts["assigned_nobody_rate"] = _rate(counts["assigned_nobody"], n)
-    counts["assigned_wrong_rate"] = _rate(counts["wrong"] + counts["assigned_nobody"], assigned)
+    counts["assigned_wrong_rate"] = _rate(
+        counts["wrong"] + counts["assigned_nobody"], assigned
+    )
     return counts
 
 
@@ -82,18 +122,32 @@ def _duplicates(data, predictions, assignments):
     for snap, garment in _garments(data):
         prediction = predictions[garment["garment_id"]]
         if prediction["status"] == "assigned":
-            kept[(snap["snap"], garment["class"], prediction["person"])] = garment["garment_id"]
+            kept[(snap["snap"], garment["class"], prediction["person"])] = garment[
+                "garment_id"
+            ]
     groups, flagged = {}, 0
     for snap, garment in _garments(data):
         prediction = predictions[garment["garment_id"]]
         if prediction["status"] == "duplicate":
             flagged += 1
-            groups.setdefault((snap["snap"], garment["class"], prediction["person"]), []).append(garment["garment_id"])
-    report = {"flagged": flagged, "groups": len(groups), "kept_is_owners": 0, "owner_kept_several": 0, "kept_wrong": 0,
-              "none_assigned_to_person": 0}
+            groups.setdefault(
+                (snap["snap"], garment["class"], prediction["person"]), []
+            ).append(garment["garment_id"])
+    report = {
+        "flagged": flagged,
+        "groups": len(groups),
+        "kept_is_owners": 0,
+        "owner_kept_several": 0,
+        "kept_wrong": 0,
+        "none_assigned_to_person": 0,
+    }
     for key, dropped in groups.items():
         keeper = kept[key]
-        owners = {g for g in [keeper, *dropped] if assignments[g] == key[2] and not isinstance(assignments[g], bool)}
+        owners = {
+            g
+            for g in [keeper, *dropped]
+            if assignments[g] == key[2] and not isinstance(assignments[g], bool)
+        }
         if len(owners) > 1:
             report["owner_kept_several"] += 1
         elif owners == {keeper}:
@@ -128,8 +182,12 @@ def score(data, predictions, assignments):
     for counts in per_class.values():
         for key in blank:
             total[key] += counts[key]
-    return {"classes": {c: _finish(per_class[c]) for c in _ordered(per_class)}, "all": _finish(total),
-            "duplicates": _duplicates(data, predictions, assignments), "split_pieces": _split_pieces(data, predictions)}
+    return {
+        "classes": {c: _finish(per_class[c]) for c in _ordered(per_class)},
+        "all": _finish(total),
+        "duplicates": _duplicates(data, predictions, assignments),
+        "split_pieces": _split_pieces(data, predictions),
+    }
 
 
 def prominent_person(people):
@@ -150,7 +208,9 @@ def score_single(data, predictions):
         if person is None:
             counts["unknown"] += 1
         else:
-            counts["prominent" if person == prominent_person(snap["people"]) else "other"] += 1
+            counts[
+                "prominent" if person == prominent_person(snap["people"]) else "other"
+            ] += 1
     total = dict(blank)
     for counts in per_class.values():
         for key in blank:
@@ -158,8 +218,11 @@ def score_single(data, predictions):
     for counts in (*per_class.values(), total):
         for key in ("prominent", "other", "unknown"):
             counts[f"{key}_rate"] = _rate(counts[key], counts["n"])
-    return {"classes": {c: per_class[c] for c in _ordered(per_class)}, "all": total,
-            "split_pieces": _split_pieces(data, predictions)}
+    return {
+        "classes": {c: per_class[c] for c in _ordered(per_class)},
+        "all": total,
+        "split_pieces": _split_pieces(data, predictions),
+    }
 
 
 def _pct(value):
@@ -172,15 +235,21 @@ def _table(result, columns):
     for name, counts in [*result["classes"].items(), ("all", result["all"])]:
         cells = [str(counts["n"])]
         for _, key in columns:
-            cells.append(f"{counts[key]} ({_pct(counts[key + '_rate'])})" if key != "unsure" else str(counts[key]))
+            cells.append(
+                f"{counts[key]} ({_pct(counts[key + '_rate'])})"
+                if key != "unsure"
+                else str(counts[key])
+            )
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return lines
 
 
 def _split_note(result):
-    return (f"Garments are detected instances and the pieces of masks split between people ({result['split_pieces']} "
-            "pieces in this report); each piece counts as one individual garment, its parent does not, and paired "
-            "classes are not grouped.")
+    return (
+        f"Garments are detected instances and the pieces of masks split between people ({result['split_pieces']} "
+        "pieces in this report); each piece counts as one individual garment, its parent does not, and paired "
+        "classes are not grouped."
+    )
 
 
 def write_report(result, path):
@@ -195,21 +264,32 @@ def write_report(result, path):
         ("assigned, truth nobody (wrong)", "assigned_nobody"),
         ("unsure (not counted)", "unsure"),
     ]
-    lines = ["# Outfit assembly: person association against hand labels", "",
-             "Before dedupe. Percentages are of the labelled garments (n); \"unsure\" labels are excluded from n.",
-             _split_note(result), ""]
+    lines = [
+        "# Outfit assembly: person association against hand labels",
+        "",
+        'Before dedupe. Percentages are of the labelled garments (n); "unsure" labels are excluded from n.',
+        _split_note(result),
+        "",
+    ]
     lines += _table(result, columns)
     overall = result["all"]
     wrong_text = f"Of the garments assigned to some person, {_pct(overall['assigned_wrong_rate'])} are wrong"
     lines += ["", wrong_text + " (wrong person, or the truth is nobody).", ""]
     dup = result["duplicates"]
-    intro = (f"{dup['flagged']} garments flagged duplicate in {dup['groups']} groups (same class and person, masks that "
-             "overlap: near-identical, or nested in a larger one). Kept garment against the owner's labels:")
-    lines += ["## Duplicates", "", intro, "",
-              f"- kept is the one the owner assigned to that person: {dup['kept_is_owners']}",
-              f"- owner assigned several to that person (the dedupe dropped a real second garment): {dup['owner_kept_several']}",
-              f"- owner assigned a dropped one instead of the kept one: {dup['kept_wrong']}",
-              f"- owner assigned none of the group to that person: {dup['none_assigned_to_person']}"]
+    intro = (
+        f"{dup['flagged']} garments flagged duplicate in {dup['groups']} groups (same class and person, masks that "
+        "overlap: near-identical, or nested in a larger one). Kept garment against the owner's labels:"
+    )
+    lines += [
+        "## Duplicates",
+        "",
+        intro,
+        "",
+        f"- kept is the one the owner assigned to that person: {dup['kept_is_owners']}",
+        f"- owner assigned several to that person (the dedupe dropped a real second garment): {dup['owner_kept_several']}",
+        f"- owner assigned a dropped one instead of the kept one: {dup['kept_wrong']}",
+        f"- owner assigned none of the group to that person: {dup['none_assigned_to_person']}",
+    ]
     path.write_text("\n".join(lines) + "\n")
     path.with_suffix(".json").write_text(json.dumps(result, indent=2))
 
@@ -223,9 +303,13 @@ def write_single_report(result, path):
         ("assigned to another person (likely error)", "other"),
         ("unknown", "unknown"),
     ]
-    lines = ["# Outfit assembly: single-person check", "",
-             "Snaps with one prominent person, no labels. Prominent = the person with the tallest box. Before dedupe.",
-             _split_note(result), ""]
+    lines = [
+        "# Outfit assembly: single-person check",
+        "",
+        "Snaps with one prominent person, no labels. Prominent = the person with the tallest box. Before dedupe.",
+        _split_note(result),
+        "",
+    ]
     lines += _table(result, columns)
     path.write_text("\n".join(lines) + "\n")
     path.with_suffix(".json").write_text(json.dumps(result, indent=2))

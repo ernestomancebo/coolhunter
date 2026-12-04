@@ -69,7 +69,10 @@ class DeepListsTest(unittest.TestCase):
     def test_one_class_filtered_list_per_model_down_to_depth(self):
         a = make_index(np.array([[1, 0], [0.9, 0.1], [0, 1], [1, 0]], dtype=np.float32))
         b = make_index(np.array([[0, 1], [0.1, 0.9], [0, 1], [1, 0]], dtype=np.float32))
-        vectors = {"a": np.array([[1, 0]], dtype=np.float32), "b": np.array([[1, 0]], dtype=np.float32)}
+        vectors = {
+            "a": np.array([[1, 0]], dtype=np.float32),
+            "b": np.array([[1, 0]], dtype=np.float32),
+        }
         got = fusion.deep_lists({"a": a, "b": b}, vectors, [0, 1, 2], depth=2)
         self.assertEqual(got, {"a": [0, 1], "b": [1, 0]})
         self.assertEqual(fusion.deep_lists({"a": a}, vectors, [], depth=2), {"a": []})
@@ -78,10 +81,23 @@ class DeepListsTest(unittest.TestCase):
 class FusedTopTest(unittest.TestCase):
     def setUp(self):
         # six catalog rows in 2 dimensions; rows 0-3 are "top", rows 4-5 are "pants"
-        self.a = make_index(np.array([[1, 0], [0.9, 0.1], [0.5, 0.5], [0, 1], [1, 0], [0, 1]], dtype=np.float32))
-        self.b = make_index(np.array([[0, 1], [0.1, 0.9], [0.5, 0.5], [1, 0], [0, 1], [1, 0]], dtype=np.float32))
+        self.a = make_index(
+            np.array(
+                [[1, 0], [0.9, 0.1], [0.5, 0.5], [0, 1], [1, 0], [0, 1]],
+                dtype=np.float32,
+            )
+        )
+        self.b = make_index(
+            np.array(
+                [[0, 1], [0.1, 0.9], [0.5, 0.5], [1, 0], [0, 1], [1, 0]],
+                dtype=np.float32,
+            )
+        )
         self.indexes = {"a": self.a, "b": self.b}
-        self.vectors = {"a": np.array([[1, 0]], dtype=np.float32), "b": np.array([[0, 1]], dtype=np.float32)}
+        self.vectors = {
+            "a": np.array([[1, 0]], dtype=np.float32),
+            "b": np.array([[0, 1]], dtype=np.float32),
+        }
 
     def test_fuses_the_deep_lists_of_a_class_filtered_search(self):
         # a ranks the tops 0, 1, 2, 3 and b ranks them 0, 1, 2, 3 too (its query is [0, 1] against flipped vectors)
@@ -90,25 +106,49 @@ class FusedTopTest(unittest.TestCase):
 
     def test_depth_matters_not_only_the_head(self):
         # a: 0, 1, 2, 3; b: 3 first? make b see the query [1, 0]
-        vectors = {"a": np.array([[1, 0]], dtype=np.float32), "b": np.array([[1, 0]], dtype=np.float32)}
+        vectors = {
+            "a": np.array([[1, 0]], dtype=np.float32),
+            "b": np.array([[1, 0]], dtype=np.float32),
+        }
         # b ranks the tops 3 (1.0), 2 (0.5), 1 (0.1), 0 (0.0); a ranks 0, 1, 2, 3
         # scores at k=60: 0: 1/61 + 1/64; 3: 1/64 + 1/61 (tie, 0 first); 1: 1/62 + 1/63; 2: 1/63 + 1/62 (tie, 1 first)
-        self.assertEqual(fusion.fused_top(self.indexes, vectors, [0, 1, 2, 3], depth=4, top=4), [0, 3, 1, 2])
+        self.assertEqual(
+            fusion.fused_top(self.indexes, vectors, [0, 1, 2, 3], depth=4, top=4),
+            [0, 3, 1, 2],
+        )
         # at depth 2 only 0, 1 (from a) and 3, 2 (from b) enter, each at ranks 1 and 2: 0 and 3 tie, 1 and 2 tie
-        self.assertEqual(fusion.fused_top(self.indexes, vectors, [0, 1, 2, 3], depth=2, top=4), [0, 3, 1, 2])
+        self.assertEqual(
+            fusion.fused_top(self.indexes, vectors, [0, 1, 2, 3], depth=2, top=4),
+            [0, 3, 1, 2],
+        )
         # at depth 1 only rank 1 of each list counts
-        self.assertEqual(fusion.fused_top(self.indexes, vectors, [0, 1, 2, 3], depth=1, top=4), [0, 3])
+        self.assertEqual(
+            fusion.fused_top(self.indexes, vectors, [0, 1, 2, 3], depth=1, top=4),
+            [0, 3],
+        )
 
     def test_only_rows_of_the_subset_and_at_most_top(self):
         got = fusion.fused_top(self.indexes, self.vectors, [4, 5], depth=50, top=10)
         self.assertEqual(sorted(got), [4, 5])
-        self.assertEqual(len(fusion.fused_top(self.indexes, self.vectors, [0, 1, 2, 3], depth=50, top=2)), 2)
+        self.assertEqual(
+            len(
+                fusion.fused_top(
+                    self.indexes, self.vectors, [0, 1, 2, 3], depth=50, top=2
+                )
+            ),
+            2,
+        )
 
     def test_an_empty_subset_gives_nothing(self):
-        self.assertEqual(fusion.fused_top(self.indexes, self.vectors, [], depth=50, top=5), [])
+        self.assertEqual(
+            fusion.fused_top(self.indexes, self.vectors, [], depth=50, top=5), []
+        )
 
     def test_k_and_depth_are_passed_through(self):
-        vectors = {"a": np.array([[1, 0]], dtype=np.float32), "b": np.array([[1, 0]], dtype=np.float32)}
+        vectors = {
+            "a": np.array([[1, 0]], dtype=np.float32),
+            "b": np.array([[1, 0]], dtype=np.float32),
+        }
         with mock.patch.object(fusion, "rrf", wraps=fusion.rrf) as spy:
             fusion.fused_top(self.indexes, vectors, [0, 1, 2, 3], depth=3, top=4, k=7)
         (lists,), kwargs = spy.call_args

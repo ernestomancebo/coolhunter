@@ -21,7 +21,11 @@ def unit(n, d, seed=0):
 
 def numpy_search(vectors, queries, k, subset=None):
     n = len(vectors)
-    allowed = np.arange(n) if subset is None else np.unique(np.asarray(subset, dtype=np.int64))
+    allowed = (
+        np.arange(n)
+        if subset is None
+        else np.unique(np.asarray(subset, dtype=np.int64))
+    )
     out_i = np.full((len(queries), k), -1, dtype=np.int64)
     out_s = np.full((len(queries), k), -np.inf, dtype=np.float32)
     for q, query in enumerate(queries):
@@ -72,7 +76,9 @@ class SearchTest(unittest.TestCase):
         self.assertTrue(np.all(got_i[:, :2] >= 0))
 
     def test_empty_subset_returns_nothing(self):
-        got_i, got_s = idx.search(self.index, self.queries, 3, np.array([], dtype=np.int64))
+        got_i, got_s = idx.search(
+            self.index, self.queries, 3, np.array([], dtype=np.int64)
+        )
         np.testing.assert_array_equal(got_i, -1)
         self.assertTrue(np.all(np.isneginf(got_s)))
 
@@ -95,7 +101,12 @@ class FakeEmbedder:
 
     def embed(self, images):
         self.calls.append(len(images))
-        return np.stack([np.array([im.getpixel((0, 0))[0], 1.0, 0.0], dtype=np.float32) for im in images])
+        return np.stack(
+            [
+                np.array([im.getpixel((0, 0))[0], 1.0, 0.0], dtype=np.float32)
+                for im in images
+            ]
+        )
 
 
 class BuildIndexTest(unittest.TestCase):
@@ -117,7 +128,13 @@ class BuildIndexTest(unittest.TestCase):
             self.assertEqual(index.ntotal, 3)
             self.assertEqual(emb.calls, [2, 1])
             files = sorted(path.name for path in cache.iterdir())
-            self.assertEqual(files, [f"fake-3-{idx.ids_digest([1, 2, 3])}.faiss", f"fake-3-{idx.ids_digest([1, 2, 3])}.ids.json"])
+            self.assertEqual(
+                files,
+                [
+                    f"fake-3-{idx.ids_digest([1, 2, 3])}.faiss",
+                    f"fake-3-{idx.ids_digest([1, 2, 3])}.ids.json",
+                ],
+            )
             again = idx.build_index(emb, rows, cache, batch_size=2)
             self.assertEqual(again.ntotal, 3)
             self.assertEqual(emb.calls, [2, 1])
@@ -181,11 +198,15 @@ class BuildIndexTest(unittest.TestCase):
             self.assertEqual(quiet.getvalue(), "")
             loud = io.StringIO()
             with contextlib.redirect_stdout(loud):
-                idx.build_index(FakeEmbedder(), rows, root / "b", batch_size=1, verbose=True)
+                idx.build_index(
+                    FakeEmbedder(), rows, root / "b", batch_size=1, verbose=True
+                )
             self.assertEqual(loud.getvalue(), "")  # 5 batches: fewer than 20
             many = self.rows(root, list(range(10, 50)))
             with contextlib.redirect_stdout(loud):
-                idx.build_index(FakeEmbedder(), many, root / "c", batch_size=1, verbose=True)
+                idx.build_index(
+                    FakeEmbedder(), many, root / "c", batch_size=1, verbose=True
+                )
             self.assertIn("fake: 20/40 images", loud.getvalue())
             self.assertIn("fake: 40/40 images", loud.getvalue())
 
@@ -194,7 +215,10 @@ class BuildIndexTest(unittest.TestCase):
             root = Path(tmp)
             Image.new("RGB", (900, 600), (200, 0, 0)).save(root / "a.jpg")
             Image.new("RGB", (30, 30), (100, 0, 0)).save(root / "b.png")
-            rows = [{"id": 1, "path": root / "a.jpg"}, {"id": 2, "path": root / "b.png"}]
+            rows = [
+                {"id": 1, "path": root / "a.jpg"},
+                {"id": 2, "path": root / "b.png"},
+            ]
             index = idx.build_index(FakeEmbedder(), rows, root / "c")
             self.assertEqual(index.ntotal, 2)
 
@@ -234,10 +258,18 @@ print("ok")
 
 class SharedProcessTest(unittest.TestCase):
     def test_torch_and_faiss_can_share_one_process(self):
-        env = {key: value for key, value in os.environ.items() if key != "KMP_DUPLICATE_LIB_OK"}
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key != "KMP_DUPLICATE_LIB_OK"
+        }
         folder = str(Path(__file__).parents[1] / "ml/experiments/embedder_eval")
         result = subprocess.run(
-            [sys.executable, "-c", CHILD.format(folder=folder)], check=False, env=env, capture_output=True, text=True
+            [sys.executable, "-c", CHILD.format(folder=folder)],
+            check=False,
+            env=env,
+            capture_output=True,
+            text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("ok", result.stdout)
@@ -256,7 +288,11 @@ print("ok")
 
 class ImportOrderTest(unittest.TestCase):
     def test_a_timm_model_can_be_created_after_importing_index(self):
-        env = {key: value for key, value in os.environ.items() if key != "KMP_DUPLICATE_LIB_OK"}
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key != "KMP_DUPLICATE_LIB_OK"
+        }
         folder = str(Path(__file__).parents[1] / "ml/experiments/embedder_eval")
         result = subprocess.run(
             [sys.executable, "-c", TIMM_CHILD.format(folder=folder)],

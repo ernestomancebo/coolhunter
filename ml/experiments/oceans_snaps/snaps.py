@@ -16,7 +16,10 @@ from urllib.parse import urljoin
 BASE = "https://oceans.tokyo.jp"
 PAGE_PAUSE = 3
 IMAGE_PAUSE = 1.5
-LINK = re.compile(r'<a[^>]+href="(?:https://oceans\.tokyo\.jp)?(/snap/search\?([a-z_]+)=(\d+))"[^>]*>(.*?)</a>', re.DOTALL)
+LINK = re.compile(
+    r'<a[^>]+href="(?:https://oceans\.tokyo\.jp)?(/snap/search\?([a-z_]+)=(\d+))"[^>]*>(.*?)</a>',
+    re.DOTALL,
+)
 
 
 def text(fragment):
@@ -26,19 +29,37 @@ def text(fragment):
 def parse_snap(page, snap_id):
     """Read one snap page: worn items (category with its brand), place, season, tags and photos."""
     prefix = f"https://images.oceans.tokyo.jp/media/snap/{snap_id}/images/"
-    images = list(dict.fromkeys(re.findall(re.escape(prefix) + r"[^\"'\s]+\?h=1200", page)))
+    images = list(
+        dict.fromkeys(re.findall(re.escape(prefix) + r"[^\"'\s]+\?h=1200", page))
+    )
     main = [url for url in images if "/main_image_" in url]
     if not main:
         raise ValueError(f"snap {snap_id} has no main image")
-    snap = {"id": snap_id, "place": None, "season": None, "items": [], "tags": [],
-            "main_image": main[0], "editor_images": [url for url in images if "/editor/" in url]}
+    snap = {
+        "id": snap_id,
+        "place": None,
+        "season": None,
+        "items": [],
+        "tags": [],
+        "main_image": main[0],
+        "editor_images": [url for url in images if "/editor/" in url],
+    }
     title = re.search(r"<title>(.*?)</title>", page, re.DOTALL)
     snap["title"] = text(title.group(1)).split("|")[0].strip() if title else ""
     for _href, kind, number, label in LINK.findall(page):
         name = text(label)
         if kind == "item_id":
-            snap["items"].append({"category_id": int(number), "category": name, "brand_id": None, "brand": None})
-        elif kind == "brand_id" and snap["items"] and snap["items"][-1]["brand"] is None:
+            snap["items"].append(
+                {
+                    "category_id": int(number),
+                    "category": name,
+                    "brand_id": None,
+                    "brand": None,
+                }
+            )
+        elif (
+            kind == "brand_id" and snap["items"] and snap["items"][-1]["brand"] is None
+        ):
             snap["items"][-1].update(brand_id=int(number), brand=name)
         elif kind == "place_id":
             snap["place"] = name
@@ -96,12 +117,20 @@ def http_get(url):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--limit", type=int, default=30, help="new snaps to download in this run")
+    parser.add_argument(
+        "--limit", type=int, default=30, help="new snaps to download in this run"
+    )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     index = args.out / "snaps.jsonl"
-    done = {json.loads(line)["id"] for line in index.read_text().splitlines()} if index.exists() else set()
-    for snap in collect(http_get, time.sleep, start=f"{BASE}/snap/list", limit=args.limit, done=done):
+    done = (
+        {json.loads(line)["id"] for line in index.read_text().splitlines()}
+        if index.exists()
+        else set()
+    )
+    for snap in collect(
+        http_get, time.sleep, start=f"{BASE}/snap/list", limit=args.limit, done=done
+    ):
         folder = args.out / "images" / str(snap["id"])
         folder.mkdir(parents=True, exist_ok=True)
         photos = [snap["main_image"], *snap["editor_images"]]
@@ -110,10 +139,15 @@ def main():
             status, body = http_get(url)
             if status != 200:
                 raise SystemExit(f"stopping: image {url} returned HTTP {status}")
-            (folder / ("main.jpg" if number == 0 else f"editor{number}.jpg")).write_bytes(body)
+            (
+                folder / ("main.jpg" if number == 0 else f"editor{number}.jpg")
+            ).write_bytes(body)
         with index.open("a") as handle:
             handle.write(json.dumps(snap, ensure_ascii=False) + "\n")
-        print(f"snap {snap['id']}: {len(photos)} photos, {len(snap['items'])} items", flush=True)
+        print(
+            f"snap {snap['id']}: {len(photos)} photos, {len(snap['items'])} items",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

@@ -33,7 +33,11 @@ import numpy as np
 from PIL import Image, ImageOps
 
 _EXPERIMENTS = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(_EXPERIMENTS / "embedder_eval"), str(_EXPERIMENTS / "oceans_snaps"), str(Path(__file__).resolve().parent)]
+sys.path[:0] = [
+    str(_EXPERIMENTS / "embedder_eval"),
+    str(_EXPERIMENTS / "oceans_snaps"),
+    str(Path(__file__).resolve().parent),
+]
 import associate
 from queries import segmenter_queries, source_queries
 
@@ -48,31 +52,52 @@ def crop_box(box, pad, shape):
     photo of `shape` (height, width)."""
     x1, y1, x2, y2 = box
     dx, dy = (x2 - x1) * pad, (y2 - y1) * pad
-    return (max(0, int(np.floor(x1 - dx))), max(0, int(np.floor(y1 - dy))),
-            min(shape[1], int(np.ceil(x2 + dx))), min(shape[0], int(np.ceil(y2 + dy))))
+    return (
+        max(0, int(np.floor(x1 - dx))),
+        max(0, int(np.floor(y1 - dy))),
+        min(shape[1], int(np.ceil(x2 + dx))),
+        min(shape[0], int(np.ceil(y2 + dy))),
+    )
 
 
 def whole_entries(segmenter, photo, people, conf=0.25, proximity=True, id_prefix=""):
     """The current pipeline: segment the whole photo, associate, dedupe. Garment ids are id_prefix + the query index."""
     queries = segmenter_queries(segmenter, [photo], conf)
-    inputs = [{"id": f"{id_prefix}{n}", "class": q["our_class"], "mask": q["mask"], "score": q["score"]}
-              for n, q in enumerate(queries)]
+    inputs = [
+        {
+            "id": f"{id_prefix}{n}",
+            "class": q["our_class"],
+            "mask": q["mask"],
+            "score": q["score"],
+        }
+        for n, q in enumerate(queries)
+    ]
     return associate.dedupe(associate.associate(inputs, people, proximity=proximity))
 
 
 def _crops(people, shape, notes):
     """[(person index, crop box)] for the people that get a crop; skipped people and the cap go to `notes`."""
-    order = sorted(range(len(people)),
-                   key=lambda i: (-(people[i]["box"][2] - people[i]["box"][0]) * (people[i]["box"][3] - people[i]["box"][1]), i))
+    order = sorted(
+        range(len(people)),
+        key=lambda i: (
+            -(people[i]["box"][2] - people[i]["box"][0])
+            * (people[i]["box"][3] - people[i]["box"][1]),
+            i,
+        ),
+    )
     chosen = sorted(order[:MAX_PEOPLE])
     if len(people) > MAX_PEOPLE:
-        notes.append(f"{len(people)} people detected: only the {MAX_PEOPLE} largest boxes were cropped "
-                     f"(people {', '.join(map(str, sorted(order[MAX_PEOPLE:])))} skipped)")
+        notes.append(
+            f"{len(people)} people detected: only the {MAX_PEOPLE} largest boxes were cropped "
+            f"(people {', '.join(map(str, sorted(order[MAX_PEOPLE:])))} skipped)"
+        )
     crops = []
     for i in chosen:
         x1, y1, x2, y2 = people[i]["box"]
         if min(x2 - x1, y2 - y1) < MIN_PERSON_SIDE:
-            notes.append(f"person {i}: box {x2 - x1:.0f}x{y2 - y1:.0f} px is under {MIN_PERSON_SIDE} px, crop skipped")
+            notes.append(
+                f"person {i}: box {x2 - x1:.0f}x{y2 - y1:.0f} px is under {MIN_PERSON_SIDE} px, crop skipped"
+            )
         else:
             crops.append((i, crop_box(people[i]["box"], PERSON_PAD, shape)))
     return crops
@@ -83,28 +108,48 @@ def _iou(a, b):
     return np.count_nonzero(a & b) / union if union else 0.0
 
 
-def person_first_entries(segmenter, photo, people, conf=0.25, proximity=True, id_prefix=""):
+def person_first_entries(
+    segmenter, photo, people, conf=0.25, proximity=True, id_prefix=""
+):
     """(entries, notes) of the person-first strategy, see the module docstring."""
     with Image.open(photo) as handle:
-        image = ImageOps.exif_transpose(handle).convert("RGB")  # upright, as the detectors read it
+        image = ImageOps.exif_transpose(handle).convert(
+            "RGB"
+        )  # upright, as the detectors read it
     shape = (image.height, image.width)
     for person in people:
         if person["mask"].shape != shape:
-            raise ValueError(f"person mask shape {person['mask'].shape} does not match the photo {shape}")
+            raise ValueError(
+                f"person mask shape {person['mask'].shape} does not match the photo {shape}"
+            )
     notes = []
     crops = _crops(people, shape, notes)
     if not crops:
-        notes.append("no person detected: whole-photo segmentation used" if not people
-                     else "no person crop could be run: whole-photo segmentation used")
-        return whole_entries(segmenter, photo, people, conf, proximity, id_prefix), notes
+        notes.append(
+            "no person detected: whole-photo segmentation used"
+            if not people
+            else "no person crop could be run: whole-photo segmentation used"
+        )
+        return whole_entries(
+            segmenter, photo, people, conf, proximity, id_prefix
+        ), notes
     inputs, source = [], {}
     for i, (x1, y1, x2, y2) in crops:
-        for query in source_queries(segmenter, image.crop((x1, y1, x2, y2)), conf, photo):
+        for query in source_queries(
+            segmenter, image.crop((x1, y1, x2, y2)), conf, photo
+        ):
             mask = np.zeros(shape, dtype=bool)
             mask[y1:y2, x1:x2] = query["mask"]
             gid = f"{id_prefix}{len(inputs)}"
             source[gid] = i
-            inputs.append({"id": gid, "class": query["our_class"], "mask": mask, "score": query["score"]})
+            inputs.append(
+                {
+                    "id": gid,
+                    "class": query["our_class"],
+                    "mask": mask,
+                    "score": query["score"],
+                }
+            )
     kept = []
     for entry in associate.associate(inputs, people, proximity=proximity):
         origin = source[entry["split_from"] or entry["id"]]
@@ -116,19 +161,27 @@ def person_first_entries(segmenter, photo, people, conf=0.25, proximity=True, id
 def _dedupe_across_crops(entries, source):
     """Drop an unknown entry that repeats a kept unknown one of another crop (same class, mask IoU >= DUP_IOU, the
     higher score stays; a tie keeps the earlier one)."""
-    unknown = sorted((e for e in entries if e["status"] == "unknown"), key=lambda e: -e["score"])
+    unknown = sorted(
+        (e for e in entries if e["status"] == "unknown"), key=lambda e: -e["score"]
+    )
     winners, dropped = [], set()
     for entry in unknown:
         origin = source[entry["split_from"] or entry["id"]]
-        if any(w["class"] == entry["class"] and source[w["split_from"] or w["id"]] != origin
-               and _iou(w["mask"], entry["mask"]) >= associate.DUP_IOU for w in winners):
+        if any(
+            w["class"] == entry["class"]
+            and source[w["split_from"] or w["id"]] != origin
+            and _iou(w["mask"], entry["mask"]) >= associate.DUP_IOU
+            for w in winners
+        ):
             dropped.add(entry["id"])
         else:
             winners.append(entry)
     return [e for e in entries if e["id"] not in dropped]
 
 
-def segment_photo(strategy, segmenter, photo, people, conf=0.25, proximity=True, id_prefix=""):
+def segment_photo(
+    strategy, segmenter, photo, people, conf=0.25, proximity=True, id_prefix=""
+):
     """(entries, notes) after segmentation, association and dedupe for `strategy` ("whole" or "person_first").
 
     `people` is the output of `person_masks` for the photo. Entries are those of `associate.dedupe`; garment ids are
@@ -137,5 +190,9 @@ def segment_photo(strategy, segmenter, photo, people, conf=0.25, proximity=True,
     if strategy == "whole":
         return whole_entries(segmenter, photo, people, conf, proximity, id_prefix), []
     if strategy == "person_first":
-        return person_first_entries(segmenter, photo, people, conf, proximity, id_prefix)
-    raise ValueError(f"unknown segmentation strategy {strategy!r}: one of {', '.join(STRATEGIES)}")
+        return person_first_entries(
+            segmenter, photo, people, conf, proximity, id_prefix
+        )
+    raise ValueError(
+        f"unknown segmentation strategy {strategy!r}: one of {', '.join(STRATEGIES)}"
+    )

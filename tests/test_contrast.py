@@ -42,7 +42,9 @@ class EnhanceTest(unittest.TestCase):
         out = cv2.cvtColor(contrast.enhance(photo), cv2.COLOR_BGR2LAB)
         original = cv2.cvtColor(photo, cv2.COLOR_BGR2LAB)
         # a and b only move by colour-space rounding on the round trip
-        self.assertLessEqual(np.abs(out[..., 1:].astype(int) - original[..., 1:]).max(), 3)
+        self.assertLessEqual(
+            np.abs(out[..., 1:].astype(int) - original[..., 1:]).max(), 3
+        )
 
     def test_a_flat_clip_limit_of_zero_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -100,12 +102,24 @@ class EvaluateUsesEnhancementTest(unittest.TestCase):
             photo = dull_photo()
             cv2.imwrite(str(root / "a.png"), photo)
             truth = root / "truth.json"
-            truth.write_text('{"categories":[{"id":1,"name":"top"}],'
-                             '"images":[{"id":1,"file_name":"a.png","width":96,"height":64}],'
-                             '"annotations":[]}')
+            truth.write_text(
+                '{"categories":[{"id":1,"name":"top"}],'
+                '"images":[{"id":1,"file_name":"a.png","width":96,"height":64}],'
+                '"annotations":[]}'
+            )
             model = FakeModel()
-            experiments.evaluate(model, truth, root, root / "out", "cpu", 640,
-                                 name={"run": "x"}, gallery=False, clahe=clahe, gamma=gamma)
+            experiments.evaluate(
+                model,
+                truth,
+                root,
+                root / "out",
+                "cpu",
+                640,
+                name={"run": "x"},
+                gallery=False,
+                clahe=clahe,
+                gamma=gamma,
+            )
             return model.seen, photo
 
     def test_off_by_default_passes_the_file_path(self):
@@ -124,12 +138,23 @@ class EvaluateUsesEnhancementTest(unittest.TestCase):
             dark = photo_with_lightness(70)
             cv2.imwrite(str(root / "a.png"), dark)
             truth = root / "truth.json"
-            truth.write_text('{"categories":[{"id":1,"name":"top"}],'
-                             '"images":[{"id":1,"file_name":"a.png","width":48,"height":32}],'
-                             '"annotations":[]}')
+            truth.write_text(
+                '{"categories":[{"id":1,"name":"top"}],'
+                '"images":[{"id":1,"file_name":"a.png","width":48,"height":32}],'
+                '"annotations":[]}'
+            )
             model = FakeModel()
-            experiments.evaluate(model, truth, root, root / "out", "cpu", 640,
-                                 name={"run": "x"}, gallery=False, gamma=True)
+            experiments.evaluate(
+                model,
+                truth,
+                root,
+                root / "out",
+                "cpu",
+                640,
+                name={"run": "x"},
+                gallery=False,
+                gamma=True,
+            )
         arrays = [source for source in model.seen if not isinstance(source, str)]
         np.testing.assert_array_equal(arrays[0], contrast.brighten_dark(dark))
 
@@ -151,11 +176,29 @@ class EvaluateCommandTest(unittest.TestCase):
             def __init__(self, model):
                 pass
 
-        argv = ["coolhunter-vision", "evaluate", "--device", "cpu", "--model", here,
-                "--truth", here, "--images", here, "--project", "out", *extra]
-        with (patch.object(sys, "argv", argv), patch("ultralytics.YOLO", Model),
-              patch("ultralytics.utils.files.increment_path", lambda *a, **k: Path("out")),
-              patch.object(experiments, "evaluate", lambda *a, **k: seen.update(k))):
+        argv = [
+            "coolhunter-vision",
+            "evaluate",
+            "--device",
+            "cpu",
+            "--model",
+            here,
+            "--truth",
+            here,
+            "--images",
+            here,
+            "--project",
+            "out",
+            *extra,
+        ]
+        with (
+            patch.object(sys, "argv", argv),
+            patch("ultralytics.YOLO", Model),
+            patch(
+                "ultralytics.utils.files.increment_path", lambda *a, **k: Path("out")
+            ),
+            patch.object(experiments, "evaluate", lambda *a, **k: seen.update(k)),
+        ):
             cli.main()
         return seen
 

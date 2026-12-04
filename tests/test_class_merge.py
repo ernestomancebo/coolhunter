@@ -10,7 +10,9 @@ import yaml
 from coolhunter_vision import dataset
 
 NAMES = ["bag", "boots", "footwear", "top"]
-CATEGORIES = [{"id": i + 1, "name": n, "supercategory": "fashion"} for i, n in enumerate(NAMES)]
+CATEGORIES = [
+    {"id": i + 1, "name": n, "supercategory": "fashion"} for i, n in enumerate(NAMES)
+]
 
 
 def build_source(root):
@@ -21,18 +23,31 @@ def build_source(root):
         (root / "images" / split / f"{image_id}.jpg").write_bytes(b"jpg")
         (root / "labels" / split / f"{image_id}.txt").write_text(
             "0 0.1 0.1 0.2 0.1 0.2 0.2\n1 0.3 0.3 0.4 0.3 0.4 0.4\n"
-            "2 0.5 0.5 0.6 0.5 0.6 0.6\n3 0.7 0.7 0.8 0.7 0.8 0.8\n")
+            "2 0.5 0.5 0.6 0.5 0.6 0.6\n3 0.7 0.7 0.8 0.7 0.8 0.8\n"
+        )
     (root / "labels" / "train.cache").write_text("cache")
-    config = {"path": str(root), "names": NAMES, "train": "images/train", "val": "images/val"}
+    config = {
+        "path": str(root),
+        "names": NAMES,
+        "train": "images/train",
+        "val": "images/val",
+    }
     (root / "dataset.yaml").write_text(yaml.safe_dump(config))
-    (root / "smoke.yaml").write_text(yaml.safe_dump({**config, "train": "smoke-train.txt"}))
+    (root / "smoke.yaml").write_text(
+        yaml.safe_dump({**config, "train": "smoke-train.txt"})
+    )
     (root / "smoke-train.txt").write_text("./images/train/1.jpg\n")
     write_masks(root / "val.masks.json")
 
 
 def write_masks(path):
-    export = {"categories": CATEGORIES, "images": [{"id": 2, "file_name": "images/val/2.jpg"}],
-              "annotations": [{"id": n, "image_id": 2, "category_id": n} for n in (1, 2, 3, 4)]}
+    export = {
+        "categories": CATEGORIES,
+        "images": [{"id": 2, "file_name": "images/val/2.jpg"}],
+        "annotations": [
+            {"id": n, "image_id": 2, "category_id": n} for n in (1, 2, 3, 4)
+        ],
+    }
     path.write_text(json.dumps(export))
 
 
@@ -52,7 +67,9 @@ class MergeClassesTest(unittest.TestCase):
         self.assertEqual(names, ["bag", "footwear", "top"])
         label = (merged / "labels/train/1.txt").read_text().splitlines()
         self.assertEqual([line.split()[0] for line in label], ["0", "1", "1", "2"])
-        self.assertEqual(label[1].split()[1:], ["0.3", "0.3", "0.4", "0.3", "0.4", "0.4"])
+        self.assertEqual(
+            label[1].split()[1:], ["0.3", "0.3", "0.4", "0.3", "0.4", "0.4"]
+        )
 
     def test_dataset_files_point_at_the_new_directory(self):
         merged = self.merge()
@@ -70,21 +87,34 @@ class MergeClassesTest(unittest.TestCase):
     def test_mask_exports_merge_the_category_and_keep_every_instance(self):
         merged = self.merge()
         export = json.loads((merged / "val.masks.json").read_text())
-        self.assertEqual([c["name"] for c in export["categories"]], ["bag", "footwear", "top"])
-        footwear = next(c["id"] for c in export["categories"] if c["name"] == "footwear")
+        self.assertEqual(
+            [c["name"] for c in export["categories"]], ["bag", "footwear", "top"]
+        )
+        footwear = next(
+            c["id"] for c in export["categories"] if c["name"] == "footwear"
+        )
         self.assertEqual(len(export["annotations"]), 4)
-        self.assertEqual([a["category_id"] for a in export["annotations"]],
-                         [1, footwear, footwear, 4])
+        self.assertEqual(
+            [a["category_id"] for a in export["annotations"]],
+            [1, footwear, footwear, 4],
+        )
 
     def test_extra_mask_files_are_merged_too(self):
         with TemporaryDirectory() as directory:
             base = Path(directory)
             build_source(base / "source")
             write_masks(base / "cleaned.masks.json")
-            dataset.merge_classes(base / "source", base / "merged", merge=["boots", "footwear"],
-                                  into="footwear", extra_masks=[base / "cleaned.masks.json"])
+            dataset.merge_classes(
+                base / "source",
+                base / "merged",
+                merge=["boots", "footwear"],
+                into="footwear",
+                extra_masks=[base / "cleaned.masks.json"],
+            )
             export = json.loads((base / "merged/cleaned.masks.json").read_text())
-        self.assertEqual([c["name"] for c in export["categories"]], ["bag", "footwear", "top"])
+        self.assertEqual(
+            [c["name"] for c in export["categories"]], ["bag", "footwear", "top"]
+        )
         self.assertEqual(export["annotations"][1]["category_id"], 3)
 
     def test_refuses_an_existing_output_directory(self):
@@ -93,19 +123,28 @@ class MergeClassesTest(unittest.TestCase):
             build_source(base / "source")
             (base / "merged").mkdir()
             with self.assertRaisesRegex(ValueError, "already exists"):
-                dataset.merge_classes(base / "source", base / "merged",
-                                      merge=["boots", "footwear"], into="footwear")
+                dataset.merge_classes(
+                    base / "source",
+                    base / "merged",
+                    merge=["boots", "footwear"],
+                    into="footwear",
+                )
 
     def test_rejects_unknown_class_or_a_target_outside_the_merge(self):
         with TemporaryDirectory() as directory:
             base = Path(directory)
             build_source(base / "source")
             with self.assertRaisesRegex(ValueError, "unknown class"):
-                dataset.merge_classes(base / "source", base / "m1", merge=["boots", "hat"],
-                                      into="boots")
+                dataset.merge_classes(
+                    base / "source", base / "m1", merge=["boots", "hat"], into="boots"
+                )
             with self.assertRaisesRegex(ValueError, "into"):
-                dataset.merge_classes(base / "source", base / "m2", merge=["boots", "footwear"],
-                                      into="top")
+                dataset.merge_classes(
+                    base / "source",
+                    base / "m2",
+                    merge=["boots", "footwear"],
+                    into="top",
+                )
 
 
 class MergeCommandTest(unittest.TestCase):
@@ -119,9 +158,22 @@ class MergeCommandTest(unittest.TestCase):
             base = Path(directory)
             build_source(base / "source")
             write_masks(base / "cleaned.masks.json")
-            argv = ["coolhunter-vision", "dataset", "merge", "--source", str(base / "source"),
-                    "--out", str(base / "merged"), "--merge", "boots", "footwear",
-                    "--into", "footwear", "--masks", str(base / "cleaned.masks.json")]
+            argv = [
+                "coolhunter-vision",
+                "dataset",
+                "merge",
+                "--source",
+                str(base / "source"),
+                "--out",
+                str(base / "merged"),
+                "--merge",
+                "boots",
+                "footwear",
+                "--into",
+                "footwear",
+                "--masks",
+                str(base / "cleaned.masks.json"),
+            ]
             with patch.object(sys, "argv", argv):
                 cli.main()
             names = yaml.safe_load((base / "merged/dataset.yaml").read_text())["names"]

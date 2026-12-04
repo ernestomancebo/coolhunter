@@ -13,7 +13,9 @@ PROMINENT = 0.5
 
 def classify(boxes, height):
     """Count people and prominent people; subset is single (one prominent), multi (two or more) or none."""
-    prominent = sum((box["xyxy"][3] - box["xyxy"][1]) >= PROMINENT * height for box in boxes)
+    prominent = sum(
+        (box["xyxy"][3] - box["xyxy"][1]) >= PROMINENT * height for box in boxes
+    )
     subset = "none" if prominent == 0 else "single" if prominent == 1 else "multi"
     return {"people": len(boxes), "prominent": prominent, "subset": subset}
 
@@ -35,11 +37,18 @@ def detect(model, path, conf=0.3):
 
 def tag(images_dir, out_path, model, conf=0.3):
     """Write people.jsonl for every snap folder under images_dir, sorted by id; rewrites the whole file."""
-    folders = sorted((p for p in Path(images_dir).iterdir() if (p / "main.jpg").is_file()), key=lambda p: int(p.name))
+    folders = sorted(
+        (p for p in Path(images_dir).iterdir() if (p / "main.jpg").is_file()),
+        key=lambda p: int(p.name),
+    )
     lines = []
     for folder in folders:
         boxes, height = detect(model, folder / "main.jpg", conf)
-        lines.append(json.dumps({"id": int(folder.name), **classify(boxes, height), "boxes": boxes}))
+        lines.append(
+            json.dumps(
+                {"id": int(folder.name), **classify(boxes, height), "boxes": boxes}
+            )
+        )
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("".join(line + "\n" for line in lines))

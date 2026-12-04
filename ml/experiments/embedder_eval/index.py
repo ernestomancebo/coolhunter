@@ -15,6 +15,7 @@ os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 # isort: off
 import torch  # noqa: F401
 import faiss
+
 # isort: on
 import numpy as np
 from PIL import Image
@@ -38,14 +39,21 @@ def _embed_rows(embedder, rows, batch_size, verbose=False):
         for row in rows[start : start + batch_size]:
             try:
                 with Image.open(row["path"]) as image:
-                    image.draft("RGB", (448, 448))  # JPEG only: decode at reduced size, every model resizes to 224
+                    image.draft(
+                        "RGB", (448, 448)
+                    )  # JPEG only: decode at reduced size, every model resizes to 224
                     image.load()
                     images.append(image.copy())
             except Exception as error:
-                raise ValueError(f"cannot read image for row id {row['id']}: {row['path']}") from error
+                raise ValueError(
+                    f"cannot read image for row id {row['id']}: {row['path']}"
+                ) from error
         chunks.append(embedder.embed(images))
         if verbose and number % PROGRESS_EVERY == 0:
-            print(f"{embedder.name}: {min(start + batch_size, len(rows))}/{len(rows)} images", flush=True)
+            print(
+                f"{embedder.name}: {min(start + batch_size, len(rows))}/{len(rows)} images",
+                flush=True,
+            )
     return np.vstack(chunks)
 
 
@@ -57,7 +65,7 @@ def _load_cached(index_path, ids_path, ids):
         if json.loads(ids_path.read_text()) != ids:
             return None
         index = faiss.read_index(str(index_path))
-    except (json.JSONDecodeError, RuntimeError):
+    except json.JSONDecodeError, RuntimeError:
         return None
     return index if index.ntotal == len(ids) else None
 
@@ -108,7 +116,9 @@ def search(index, queries, k, subset=None):
     if subset is None:
         scores, indices = index.search(queries, k)
     elif len(subset) == 0:
-        return np.full((n, k), -1, dtype=np.int64), np.full((n, k), -np.inf, dtype=np.float32)
+        return np.full((n, k), -1, dtype=np.int64), np.full(
+            (n, k), -np.inf, dtype=np.float32
+        )
     else:
         ids = np.unique(np.asarray(subset, dtype=np.int64))
         params = faiss.SearchParameters(sel=faiss.IDSelectorBatch(ids))
@@ -116,7 +126,12 @@ def search(index, queries, k, subset=None):
     indices = indices.astype(np.int64)
     scores = np.where(indices < 0, -np.inf, scores).astype(np.float32)
     for row in range(n):
-        order = np.lexsort((np.where(indices[row] < 0, np.iinfo(np.int64).max, indices[row]), -scores[row]))
+        order = np.lexsort(
+            (
+                np.where(indices[row] < 0, np.iinfo(np.int64).max, indices[row]),
+                -scores[row],
+            )
+        )
         indices[row] = indices[row][order]
         scores[row] = scores[row][order]
     return indices, scores

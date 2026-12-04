@@ -48,14 +48,19 @@ class RevisionTests(unittest.TestCase):
         self.assertRegex(embedders.FASHIONCLIP_REVISION, r"^[0-9a-f]{40}$")
 
 
-@unittest.skipUnless(os.environ.get("EMBEDDER_WEIGHTS") == "1", "set EMBEDDER_WEIGHTS=1 to download weights")
+@unittest.skipUnless(
+    os.environ.get("EMBEDDER_WEIGHTS") == "1",
+    "set EMBEDDER_WEIGHTS=1 to download weights",
+)
 class WeightsTests(unittest.TestCase):
     def test_each_embedder_returns_unit_vectors(self):
         for name in ("fashionclip", "dinov2", "openclip"):
             with self.subTest(name=name):
                 embedder = embedders.load_embedder(name, device="cpu")
                 self.assertEqual(embedder.name, name)
-                out = embedder.embed([Image.new("RGB", (300, 200)), Image.new("RGBA", (100, 100))])
+                out = embedder.embed(
+                    [Image.new("RGB", (300, 200)), Image.new("RGBA", (100, 100))]
+                )
                 self.assertEqual(out.shape[0], 2)
                 self.assertEqual(out.dtype, np.float32)
                 np.testing.assert_allclose(np.linalg.norm(out, axis=1), 1.0, atol=1e-4)

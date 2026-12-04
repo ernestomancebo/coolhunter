@@ -30,7 +30,12 @@ def run_worker_command(command):
     argv = shlex.split(command)[1:]
     here = str(Path(__file__))
     # The remote input files do not exist here, so point each one at a file that does.
-    for flag in ("--data", "--resume", "--validation-truth", "--original-validation-truth"):
+    for flag in (
+        "--data",
+        "--resume",
+        "--validation-truth",
+        "--original-validation-truth",
+    ):
         if flag in argv:
             argv[argv.index(flag) + 1] = here
 
@@ -48,8 +53,10 @@ def run_worker_command(command):
             seen.update(options)
             raise Stop
 
-    with (patch.object(sys, "argv", ["coolhunter-vision", *argv]),
-          patch("ultralytics.YOLO", FakeYOLO)):
+    with (
+        patch.object(sys, "argv", ["coolhunter-vision", *argv]),
+        patch("ultralytics.YOLO", FakeYOLO),
+    ):
         try:
             cli.main()
         except Stop:
@@ -64,9 +71,17 @@ class WorkerCommandTest(unittest.TestCase):
     def test_new_run_is_arm_c_on_all_the_data_with_checkpoint_sync(self):
         run = run_worker_command(vast_full.train_command(resume=False))
         self.assertEqual(
-            (run["model"], run["imgsz"], run["batch"], run["epochs"], run["patience"],
-             run["fraction"], run["seed"]),
-            ("yolo11s-seg.pt", 960, 8, 100, 20, 1.0, 0))
+            (
+                run["model"],
+                run["imgsz"],
+                run["batch"],
+                run["epochs"],
+                run["patience"],
+                run["fraction"],
+                run["seed"],
+            ),
+            ("yolo11s-seg.pt", 960, 8, 100, 20, 1.0, 0),
+        )
         self.assertTrue(run["project"].endswith("/full"))
         self.assertIn(SYNC, run["callbacks"])
 
@@ -89,7 +104,9 @@ class CloseMosaicTest(unittest.TestCase):
         self.assertNotIn("close_mosaic", run_worker_command(command))
 
     def test_a_new_run_never_gets_the_option(self):
-        self.assertNotIn("close-mosaic", vast_full.train_command(resume=False, close_mosaic=25))
+        self.assertNotIn(
+            "close-mosaic", vast_full.train_command(resume=False, close_mosaic=25)
+        )
 
     def test_the_option_without_a_resume_checkpoint_is_refused(self):
         from contextlib import redirect_stderr
@@ -97,7 +114,15 @@ class CloseMosaicTest(unittest.TestCase):
 
         errors = StringIO()
         with redirect_stderr(errors), self.assertRaises(SystemExit):
-            training_call("train", "--device", "cpu", "--data", str(Path(__file__)), "--close-mosaic", "5")
+            training_call(
+                "train",
+                "--device",
+                "cpu",
+                "--data",
+                str(Path(__file__)),
+                "--close-mosaic",
+                "5",
+            )
         self.assertIn("--close-mosaic requires --resume", errors.getvalue())
 
     def test_a_non_positive_count_is_refused(self):
@@ -107,7 +132,9 @@ class CloseMosaicTest(unittest.TestCase):
         errors = StringIO()
         with redirect_stderr(errors), self.assertRaises(SystemExit):
             run_worker_command(vast_full.train_command(resume=True, close_mosaic=0))
-        self.assertIn("--close-mosaic must be a positive number of epochs", errors.getvalue())
+        self.assertIn(
+            "--close-mosaic must be a positive number of epochs", errors.getvalue()
+        )
 
 
 class DatasetChoiceTest(unittest.TestCase):
@@ -119,7 +146,9 @@ class DatasetChoiceTest(unittest.TestCase):
         self.assertNotIn("prepared/modanet/", run)
 
     def test_validation_view_is_built_from_the_chosen_dataset(self):
-        self.assertIn(f"--source {self.SHOES} ", vast_screen.snapshot_command(self.SHOES))
+        self.assertIn(
+            f"--source {self.SHOES} ", vast_screen.snapshot_command(self.SHOES)
+        )
         self.assertIn("--source data/prepared/modanet ", vast_screen.SNAPSHOT)
 
     def test_remote_setup_points_the_dataset_file_at_the_remote_copy(self):
@@ -136,8 +165,17 @@ class DatasetChoiceTest(unittest.TestCase):
             target = root / self.SHOES / "dataset.yaml"
             target.parent.mkdir(parents=True)
             target.write_text("path: /Users/someone/elsewhere\nnames: [a]\n")
-            subprocess.run(["sh", "-c", sed.replace("/workspace/coolhunter", str(root)).replace("sed -i ", "sed -i.bak ")],
-                           cwd=root, check=True)
+            subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    sed.replace("/workspace/coolhunter", str(root)).replace(
+                        "sed -i ", "sed -i.bak "
+                    ),
+                ],
+                cwd=root,
+                check=True,
+            )
             self.assertIn(f"path: {root}/{self.SHOES}\n", target.read_text())
         self.assertIn("prepared/modanet/dataset.yaml", vast_benchmark.REMOTE_SETUP)
 
@@ -155,13 +193,26 @@ class DatasetChoiceTest(unittest.TestCase):
             bin_dir = root / "bin"
             bin_dir.mkdir()
             stub = bin_dir / "uv"
-            stub.write_text('#!/bin/sh\necho "$@" >> calls\n'
-                            'n=$(wc -l < calls)\n[ "$n" -ge 3 ] && exit 0\nexit 1\n')
+            stub.write_text(
+                '#!/bin/sh\necho "$@" >> calls\n'
+                'n=$(wc -l < calls)\n[ "$n" -ge 3 ] && exit 0\nexit 1\n'
+            )
             stub.chmod(0o755)
             result = subprocess.run(
-                ["bash", "-c", "set -eu\n" + vast_benchmark.UV_SYNC.replace("sleep 20", "sleep 0")],
-                cwd=root, env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(root)},
-                capture_output=True, check=False)
+                [
+                    "bash",
+                    "-c",
+                    "set -eu\n" + vast_benchmark.UV_SYNC.replace("sleep 20", "sleep 0"),
+                ],
+                cwd=root,
+                env={
+                    **os.environ,
+                    "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                    "HOME": str(root),
+                },
+                capture_output=True,
+                check=False,
+            )
             calls = (root / "calls").read_text().splitlines()
         self.assertEqual(result.returncode, 0)
         self.assertEqual(len(calls), 3)
@@ -178,12 +229,23 @@ class DatasetChoiceTest(unittest.TestCase):
             root = Path(directory)
             (root / "bin").mkdir()
             stub = root / "bin/uv"
-            stub.write_text('#!/bin/sh\necho x >> calls\nexit 1\n')
+            stub.write_text("#!/bin/sh\necho x >> calls\nexit 1\n")
             stub.chmod(0o755)
             result = subprocess.run(
-                ["bash", "-c", "set -eu\n" + vast_benchmark.UV_SYNC.replace("sleep 20", "sleep 0")],
-                cwd=root, env={**os.environ, "PATH": f"{root}/bin:{os.environ['PATH']}", "HOME": str(root)},
-                capture_output=True, check=False)
+                [
+                    "bash",
+                    "-c",
+                    "set -eu\n" + vast_benchmark.UV_SYNC.replace("sleep 20", "sleep 0"),
+                ],
+                cwd=root,
+                env={
+                    **os.environ,
+                    "PATH": f"{root}/bin:{os.environ['PATH']}",
+                    "HOME": str(root),
+                },
+                capture_output=True,
+                check=False,
+            )
             attempts = len((root / "calls").read_text().splitlines())
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(attempts, 3)
@@ -211,8 +273,14 @@ class DatasetChoiceTest(unittest.TestCase):
 
 
 class OfferLimitTest(unittest.TestCase):
-    offer: ClassVar = {"id": 1, "dph_total": 0.19, "dlperf": 90, "duration": 40 * 3600,
-             "inet_down_cost": 0.002, "inet_up_cost": 0.002}
+    offer: ClassVar = {
+        "id": 1,
+        "dph_total": 0.19,
+        "dlperf": 90,
+        "duration": 40 * 3600,
+        "inet_down_cost": 0.002,
+        "inet_up_cost": 0.002,
+    }
 
     def choose(self, offer=None, **limits):
         return vast_screen.choose_offer([offer or self.offer], **limits)
@@ -228,8 +296,11 @@ class OfferLimitTest(unittest.TestCase):
 
     def test_waiting_applies_the_same_limits(self):
         chosen, instance = vast_screen.acquire(
-            lambda: [self.offer], lambda ident: 99, 0,
-            choose=lambda offers: self.choose(offers[0], hours=36, budget=8))
+            lambda: [self.offer],
+            lambda ident: 99,
+            0,
+            choose=lambda offers: self.choose(offers[0], hours=36, budget=8),
+        )
         self.assertEqual((chosen["id"], instance), (1, 99))
 
 
@@ -237,8 +308,14 @@ class ResumeCheckTest(unittest.TestCase):
     def check(self, *, epoch=11, imgsz=960, optimizer=True, best=True):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "resume.pt"
-            torch.save({"epoch": epoch, "optimizer": {} if optimizer else None,
-                        "train_args": {"imgsz": imgsz, "epochs": 100, "fraction": 1.0}}, path)
+            torch.save(
+                {
+                    "epoch": epoch,
+                    "optimizer": {} if optimizer else None,
+                    "train_args": {"imgsz": imgsz, "epochs": 100, "fraction": 1.0},
+                },
+                path,
+            )
             if best:
                 path.with_name("best.pt").write_bytes(b"best")
             return vast_full.check_resume(path)
@@ -261,16 +338,23 @@ class ResumeCheckTest(unittest.TestCase):
 
 class SyncTest(unittest.TestCase):
     def sync(self, root, resume, best, *, claimed=None):
-        remote = {"full/train/resume.pt": resume, "full/train/weights/best.pt": best,
-                  "full/train/results.csv": b"epoch,time\n"}
+        remote = {
+            "full/train/resume.pt": resume,
+            "full/train/weights/best.pt": best,
+            "full/train/results.csv": b"epoch,time\n",
+        }
         copied = []
 
         def download(name, destination):
             copied.append(name)
             destination.write_bytes(remote[name])
 
-        vast_full.sync_checkpoint(download, root, claimed or sha256(resume).hexdigest(),
-                                  sha256(best).hexdigest())
+        vast_full.sync_checkpoint(
+            download,
+            root,
+            claimed or sha256(resume).hexdigest(),
+            sha256(best).hexdigest(),
+        )
         return copied
 
     def test_best_epoch_is_transferred_only_once(self):
@@ -301,7 +385,9 @@ class SyncTest(unittest.TestCase):
             root = Path(directory)
             self.sync(root, b"epoch1", b"epoch1")
             with self.assertRaises(ValueError):
-                self.sync(root, b"trunc", b"epoch1", claimed=sha256(b"epoch2").hexdigest())
+                self.sync(
+                    root, b"trunc", b"epoch1", claimed=sha256(b"epoch2").hexdigest()
+                )
             self.assertEqual((root / "resume.pt").read_bytes(), b"epoch1")
 
 

@@ -36,7 +36,9 @@ class Fixture:
             self.photos.append(write_image(root / f"p{i}" / "main.jpg", (90, 150)))
         self.catalog = write_image(root / "cat.jpg", (50, 100), (30, 200, 30))
         self.retrieved = {
-            str(photo): {model: {"top": self.catalog, "pants": self.catalog} for model in models}
+            str(photo): {
+                model: {"top": self.catalog, "pants": self.catalog} for model in models
+            }
             for photo in self.photos
         }
 
@@ -48,7 +50,9 @@ class BuildSheetsTest(unittest.TestCase):
             key = judging.build_sheets(fx.photos, fx.retrieved, fx.out)
             self.assertEqual(len(key), 4 * 3)
             for n in range(1, 5):
-                self.assertEqual(sorted(key[f"{n}_{letter}"] for letter in "ABC"), sorted(MODELS))
+                self.assertEqual(
+                    sorted(key[f"{n}_{letter}"] for letter in "ABC"), sorted(MODELS)
+                )
                 for letter in "ABC":
                     self.assertTrue((fx.out / f"sheet_{n}_{letter}.jpg").exists())
             self.assertEqual(json.loads((fx.out / "key.json").read_text()), key)
@@ -86,7 +90,10 @@ class BuildSheetsTest(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             fx = Fixture(tmp, n_photos=1, models=["a", "b"])
             fx.retrieved[str(fx.photos[0])]["a"] = {"top": fx.catalog, "bag": None}
-            fx.retrieved[str(fx.photos[0])]["b"] = {"top": fx.catalog, "bag": fx.catalog}
+            fx.retrieved[str(fx.photos[0])]["b"] = {
+                "top": fx.catalog,
+                "bag": fx.catalog,
+            }
             key = judging.build_sheets(fx.photos, fx.retrieved, fx.out)
             sheet_a = next(sheet for sheet, model in key.items() if model == "a")
             with Image.open(fx.out / f"sheet_{sheet_a}.jpg") as sheet:
@@ -105,7 +112,9 @@ class BuildSheetsTest(unittest.TestCase):
                 self.assertEqual(sheet.height, 600)
                 self.assertEqual(sheet.width, 360)
             rows = read_rows(fx.out)
-            self.assertEqual([row["slot"] for row in rows if row["sheet"] == sheet_a], ["outfit"])
+            self.assertEqual(
+                [row["slot"] for row in rows if row["sheet"] == sheet_a], ["outfit"]
+            )
 
     def test_template_header_and_blank_ratings(self):
         with TemporaryDirectory() as tmp:
@@ -129,7 +138,9 @@ class BuildSheetsTest(unittest.TestCase):
 
 
 class ScoreTest(unittest.TestCase):
-    KEY = MappingProxyType({"1_A": "x", "1_B": "y", "2_A": "y", "2_B": "x", "3_A": "x", "3_B": "y"})
+    KEY = MappingProxyType(
+        {"1_A": "x", "1_B": "y", "2_A": "y", "2_B": "x", "3_A": "x", "3_B": "y"}
+    )
 
     def write(self, tmp, rows):
         path = Path(tmp) / "j.csv"
@@ -139,10 +150,15 @@ class ScoreTest(unittest.TestCase):
 
     def test_means_and_win_rate_with_ties_half(self):
         rows = [
-            ("1_A", "outfit", "2"), ("1_A", "top", "1"), ("1_A", "pants", "2"),
-            ("1_B", "outfit", "1"), ("1_B", "top", "0"),
-            ("2_A", "outfit", "1"), ("2_B", "outfit", "1"),
-            ("3_A", "outfit", "0"), ("3_B", "outfit", "2"),
+            ("1_A", "outfit", "2"),
+            ("1_A", "top", "1"),
+            ("1_A", "pants", "2"),
+            ("1_B", "outfit", "1"),
+            ("1_B", "top", "0"),
+            ("2_A", "outfit", "1"),
+            ("2_B", "outfit", "1"),
+            ("3_A", "outfit", "0"),
+            ("3_B", "outfit", "2"),
         ]
         with TemporaryDirectory() as tmp:
             result = judging.score(self.write(tmp, rows), self.KEY)
@@ -153,8 +169,13 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(result["win_rate"], {"x|y": (1 + 0.5 + 0) / 3})
 
     def test_blank_ratings_ignored_and_photos_skipped(self):
-        rows = [("1_A", "outfit", "2"), ("1_B", "outfit", ""), ("2_A", "outfit", "1"), ("2_B", "outfit", "0"),
-                ("2_A", "top", "")]
+        rows = [
+            ("1_A", "outfit", "2"),
+            ("1_B", "outfit", ""),
+            ("2_A", "outfit", "1"),
+            ("2_B", "outfit", "0"),
+            ("2_A", "top", ""),
+        ]
         with TemporaryDirectory() as tmp:
             result = judging.score(self.write(tmp, rows), self.KEY)
         self.assertEqual(result["win_rate"], {"x|y": 0.0})
@@ -172,7 +193,9 @@ class ScoreTest(unittest.TestCase):
         rows = [("1_A", "outfit", "2"), ("1_B", "outfit", "1"), ("1_C", "outfit", "0")]
         with TemporaryDirectory() as tmp:
             result = judging.score(self.write(tmp, rows), key)
-        self.assertEqual(result["win_rate"], {"alpha|mid": 1.0, "alpha|zeta": 0.0, "mid|zeta": 0.0})
+        self.assertEqual(
+            result["win_rate"], {"alpha|mid": 1.0, "alpha|zeta": 0.0, "mid|zeta": 0.0}
+        )
 
     def test_unknown_sheet_or_bad_rating_raises(self):
         with TemporaryDirectory() as tmp:
@@ -195,7 +218,10 @@ class ScoreTest(unittest.TestCase):
     def test_semicolon_and_tab_delimiters_are_detected(self):
         with TemporaryDirectory() as tmp:
             for sep in (";", "\t"):
-                path = self.raw(tmp, f"sheet{sep}slot{sep}rating\n1_A{sep}outfit{sep}1\n1_A{sep}top{sep}2\n")
+                path = self.raw(
+                    tmp,
+                    f"sheet{sep}slot{sep}rating\n1_A{sep}outfit{sep}1\n1_A{sep}top{sep}2\n",
+                )
                 result = judging.score(path, self.KEY)
                 self.assertEqual(result["mean_outfit"]["x"], 1.0)
                 self.assertEqual(result["mean_slot"]["x"], 2.0)
@@ -203,13 +229,18 @@ class ScoreTest(unittest.TestCase):
     def test_missing_column_names_the_columns_found(self):
         with TemporaryDirectory() as tmp:
             path = self.raw(tmp, "sheet,slot,score\n1_A,outfit,2\n")
-            with self.assertRaisesRegex(ValueError, r"rating.*sheet.*slot.*score|score.*rating"):
+            with self.assertRaisesRegex(
+                ValueError, r"rating.*sheet.*slot.*score|score.*rating"
+            ):
                 judging.score(path, self.KEY)
 
     def test_repeated_slot_or_outfit_row_names_both_lines(self):
         with TemporaryDirectory() as tmp:
             for slot in ("top", "outfit"):
-                path = self.raw(tmp, f"sheet,slot,rating\n1_A,{slot},1\n1_B,{slot},1\n1_A,{slot},2\n")
+                path = self.raw(
+                    tmp,
+                    f"sheet,slot,rating\n1_A,{slot},1\n1_B,{slot},1\n1_A,{slot},2\n",
+                )
                 with self.assertRaisesRegex(ValueError, "line 4.*line 2"):
                     judging.score(path, self.KEY)
 

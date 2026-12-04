@@ -13,7 +13,9 @@ from pycocotools import mask as coco_mask
 
 def decode(segmentation, height, width):
     if isinstance(segmentation, list):
-        segmentation = coco_mask.merge(coco_mask.frPyObjects(segmentation, height, width))
+        segmentation = coco_mask.merge(
+            coco_mask.frPyObjects(segmentation, height, width)
+        )
     elif isinstance(segmentation["counts"], list):
         segmentation = coco_mask.frPyObjects(segmentation, height, width)
     return coco_mask.decode(segmentation).astype(bool)
@@ -21,7 +23,9 @@ def decode(segmentation, height, width):
 
 def boundary_pairs(mask, offset):
     """Return inside/outside pixel pairs along local contour normals."""
-    contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+    contours, _ = cv2.findContours(
+        mask.astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE
+    )
     height, width = mask.shape
     pairs = []
     for contour in contours:
@@ -35,15 +39,22 @@ def boundary_pairs(mask, offset):
         plus = np.rint(points[keep] + offset * normal).astype(int)
         minus = np.rint(points[keep] - offset * normal).astype(int)
         limits = np.array([width, height])
-        valid = ((plus >= 0) & (plus < limits) & (minus >= 0) & (minus < limits)).all(axis=1)
+        valid = ((plus >= 0) & (plus < limits) & (minus >= 0) & (minus < limits)).all(
+            axis=1
+        )
         plus, minus = plus[valid], minus[valid]
         p_in, m_in = mask[plus[:, 1], plus[:, 0]], mask[minus[:, 1], minus[:, 0]]
         cross = p_in != m_in
         direction = p_in[cross, None]
-        pairs.append(np.stack([
-            np.where(direction, plus[cross], minus[cross]),
-            np.where(direction, minus[cross], plus[cross]),
-        ], axis=1))
+        pairs.append(
+            np.stack(
+                [
+                    np.where(direction, plus[cross], minus[cross]),
+                    np.where(direction, minus[cross], plus[cross]),
+                ],
+                axis=1,
+            )
+        )
     if not pairs:
         return np.empty((0, 2, 2), dtype=int)
     return np.unique(np.concatenate(pairs), axis=0)
@@ -52,9 +63,12 @@ def boundary_pairs(mask, offset):
 def summary(prefix, differences, threshold):
     return {
         f"{prefix}_samples": len(differences),
-        f"{prefix}_median_delta_e": round(float(np.median(differences)), 2) if len(differences) else "",
+        f"{prefix}_median_delta_e": round(float(np.median(differences)), 2)
+        if len(differences)
+        else "",
         f"{prefix}_weak_fraction": round(float(np.mean(differences < threshold)), 4)
-        if len(differences) else "",
+        if len(differences)
+        else "",
     }
 
 
@@ -88,27 +102,51 @@ def audit(truth, images, labels, errors, offset, threshold):
             error = errors.get((str(image["id"]), str(annotation["id"])), {})
             x, y, w, h = cv2.boundingRect(mask.astype(np.uint8))
             yield {
-                "image_id": image["id"], "annotation_id": annotation["id"],
-                "image_path": str(path), "true_class": label,
-                "error_type": error.get("error_type", ""), "predicted_class": error.get("predicted_class", ""),
-                "mask_pixels": int(mask.sum()), "bbox_x": x, "bbox_y": y, "bbox_w": w, "bbox_h": h,
+                "image_id": image["id"],
+                "annotation_id": annotation["id"],
+                "image_path": str(path),
+                "true_class": label,
+                "error_type": error.get("error_type", ""),
+                "predicted_class": error.get("predicted_class", ""),
+                "mask_pixels": int(mask.sum()),
+                "bbox_x": x,
+                "bbox_y": y,
+                "bbox_w": w,
+                "bbox_h": h,
                 **summary("boundary", delta, threshold),
                 **summary("garment_boundary", delta[touches_garment], threshold),
-                "sample_offset_px": offset, "weak_delta_e_cutoff": threshold,
+                "sample_offset_px": offset,
+                "weak_delta_e_cutoff": threshold,
             }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--truth", required=True, type=Path, help="COCO mask export for one split")
-    parser.add_argument("--images", type=Path, default=Path("data/prepared/modanet"),
-                        help="root for image paths in the mask export")
-    parser.add_argument("--label", action="append", required=True, help="class to measure, repeatable")
-    parser.add_argument("--errors", type=Path, help="optional error CSV from the same split")
+    parser.add_argument(
+        "--truth", required=True, type=Path, help="COCO mask export for one split"
+    )
+    parser.add_argument(
+        "--images",
+        type=Path,
+        default=Path("data/prepared/modanet"),
+        help="root for image paths in the mask export",
+    )
+    parser.add_argument(
+        "--label", action="append", required=True, help="class to measure, repeatable"
+    )
+    parser.add_argument(
+        "--errors", type=Path, help="optional error CSV from the same split"
+    )
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--offset", type=int, default=2, help="sampling distance in source image pixels")
-    parser.add_argument("--weak-delta-e", type=float, default=8,
-                        help="exploratory Delta E cutoff for weak boundary samples")
+    parser.add_argument(
+        "--offset", type=int, default=2, help="sampling distance in source image pixels"
+    )
+    parser.add_argument(
+        "--weak-delta-e",
+        type=float,
+        default=8,
+        help="exploratory Delta E cutoff for weak boundary samples",
+    )
     args = parser.parse_args()
     if args.offset < 1 or not np.isfinite(args.weak_delta_e) or args.weak_delta_e <= 0:
         parser.error("offset and weak Delta E cutoff must be positive")
@@ -120,7 +158,9 @@ def main():
     errors = {}
     if args.errors:
         with args.errors.open(newline="") as source:
-            errors = {(r["image_id"], r["annotation_id"]): r for r in csv.DictReader(source)}
+            errors = {
+                (r["image_id"], r["annotation_id"]): r for r in csv.DictReader(source)
+            }
     rows = audit(truth, args.images, labels, errors, args.offset, args.weak_delta_e)
     first = next(rows, None)
     if first is None:

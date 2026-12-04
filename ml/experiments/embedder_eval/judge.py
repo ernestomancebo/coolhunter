@@ -42,7 +42,9 @@ def read_json(path, default):
 
 def write_atomic(path, data):
     """Write the JSON to a temp file in the same directory and rename it over the target."""
-    handle, temp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    handle, temp = tempfile.mkstemp(
+        dir=path.parent, prefix=path.name + ".", suffix=".tmp"
+    )
     try:
         with os.fdopen(handle, "w") as out:
             json.dump(data, out, indent=2)
@@ -93,8 +95,12 @@ class Handler(BaseHTTPRequestHandler):
         directory = self.server.directory
         target = (directory / path.lstrip("/")).resolve()
         folder = path.split("/")[1]
-        if (".." in path.split("/") or not target.is_relative_to(directory / folder)
-                or target.suffix.lower() not in IMAGE_TYPES or not target.is_file()):
+        if (
+            ".." in path.split("/")
+            or not target.is_relative_to(directory / folder)
+            or target.suffix.lower() not in IMAGE_TYPES
+            or not target.is_file()
+        ):
             self.not_found()
             return
         self.send_bytes(200, target.read_bytes(), IMAGE_TYPES[target.suffix.lower()])
@@ -109,17 +115,26 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("bad length")
             body = json.loads(self.rfile.read(length))
             garment, cid, value = body["garment_id"], body["cid"], body["value"]
-            if not (isinstance(body, dict) and isinstance(garment, str) and isinstance(cid, str)):
+            if not (
+                isinstance(body, dict)
+                and isinstance(garment, str)
+                and isinstance(cid, str)
+            ):
                 raise TypeError("bad fields")
             if value not in (0, 1, None) or isinstance(value, bool):
                 raise ValueError("bad value")
-        except (ValueError, KeyError, TypeError):
-            self.send_json(400, {"error": "expected {garment_id, cid, value: 0 | 1 | null}"})
+        except ValueError, KeyError, TypeError:
+            self.send_json(
+                400, {"error": "expected {garment_id, cid, value: 0 | 1 | null}"}
+            )
             return
         directory = self.server.directory
         with self.server.lock:
             pool = read_json(directory / "pool.json", {"garments": []})
-            known = {g["garment_id"]: {c["cid"] for c in g["candidates"]} for g in pool["garments"]}
+            known = {
+                g["garment_id"]: {c["cid"] for c in g["candidates"]}
+                for g in pool["garments"]
+            }
             if cid not in known.get(garment, ()):
                 self.send_json(400, {"error": "unknown garment or candidate"})
                 return
@@ -136,14 +151,23 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--dir", type=Path, default=Path("ml/datasets/embedder-eval-street"))
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--dir", type=Path, default=Path("ml/datasets/embedder-eval-street")
+    )
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     if not (args.dir / "pool.json").is_file():
-        raise SystemExit(f"{args.dir}/pool.json not found: run `just street-build` first")
+        raise SystemExit(
+            f"{args.dir}/pool.json not found: run `just street-build` first"
+        )
     server = make_server(args.dir, args.port)
-    print(f"judging page: http://{HOST}:{server.server_address[1]}/  (Ctrl-C to stop)", flush=True)
+    print(
+        f"judging page: http://{HOST}:{server.server_address[1]}/  (Ctrl-C to stop)",
+        flush=True,
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:

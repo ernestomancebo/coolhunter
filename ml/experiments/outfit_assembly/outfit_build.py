@@ -21,18 +21,32 @@ sys.path[:0] = [str(_EXPERIMENTS / "embedder_eval"), str(_EXPERIMENTS / "oceans_
 import person_first
 from person_masks import person_masks
 
-OVERLAY = (255, 215, 0, 150)  # RGBA of a garment overlay; everything outside the mask is transparent
-PERSON = (255, 255, 255, 255)  # person masks are white: the page tints them with the person's colour
+OVERLAY = (
+    255,
+    215,
+    0,
+    150,
+)  # RGBA of a garment overlay; everything outside the mask is transparent
+PERSON = (
+    255,
+    255,
+    255,
+    255,
+)  # person masks are white: the page tints them with the person's colour
 
 
 def select_snaps(photos_dir, subsets, subset):
     """main.jpg paths of the snaps in `subset` (single, multi or all; subsets is {snap id: subset}), numeric order."""
-    photos = sorted(Path(photos_dir).glob("*/main.jpg"), key=lambda p: int(p.parent.name))
+    photos = sorted(
+        Path(photos_dir).glob("*/main.jpg"), key=lambda p: int(p.parent.name)
+    )
     if subset == "all":
         return photos
     untagged = [p.parent.name for p in photos if p.parent.name not in subsets]
     if untagged:
-        raise SystemExit(f"snaps missing from people.jsonl (re-run `just oceans-people`): {', '.join(untagged)}")
+        raise SystemExit(
+            f"snaps missing from people.jsonl (re-run `just oceans-people`): {', '.join(untagged)}"
+        )
     return [p for p in photos if subsets[p.parent.name] == subset]
 
 
@@ -53,12 +67,23 @@ def _write_mask(mask, path, colour=OVERLAY):
 def refuse_if_labelled(out, force=False):
     """Stop when `out` already holds labels: rebuilding changes the garment ids, so they would no longer match."""
     if (Path(out) / "assignments.json").exists() and not force:
-        raise SystemExit(f"{Path(out) / 'assignments.json'} already exists: move it away first (a rebuild changes the "
-                         "garment ids, so the labels would not match), or pass --force to build anyway")
+        raise SystemExit(
+            f"{Path(out) / 'assignments.json'} already exists: move it away first (a rebuild changes the "
+            "garment ids, so the labels would not match), or pass --force to build anyway"
+        )
 
 
-def build(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, force=False, proximity=True,
-          strategy="whole"):
+def build(
+    photos,
+    segmenter,
+    person_model,
+    out,
+    person_conf=0.3,
+    seg_conf=0.25,
+    force=False,
+    proximity=True,
+    strategy="whole",
+):
     """Write photos/, masks/, data.json and predictions.json under `out` (previous ones are replaced); returns the snap count.
 
     Refuses (SystemExit) when `out` holds assignments.json, unless `force`.
@@ -72,8 +97,17 @@ def build(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, 
     for photo in photos:
         snap = Path(photo).parent.name
         shutil.copyfile(photo, out / "photos" / f"{snap}.jpg")
-        entry, found = process_photo(snap, out / "photos" / f"{snap}.jpg", segmenter, person_model, out, person_conf, seg_conf,
-                                    proximity, strategy)
+        entry, found = process_photo(
+            snap,
+            out / "photos" / f"{snap}.jpg",
+            segmenter,
+            person_model,
+            out,
+            person_conf,
+            seg_conf,
+            proximity,
+            strategy,
+        )
         snaps.append(entry)
         predictions.update(found)
     (out / "data.json").write_text(json.dumps({"snaps": snaps}, indent=2))
@@ -81,8 +115,17 @@ def build(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, 
     return len(snaps)
 
 
-def process_photo(snap, stored, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, proximity=True,
-                  strategy="whole"):
+def process_photo(
+    snap,
+    stored,
+    segmenter,
+    person_model,
+    out,
+    person_conf=0.3,
+    seg_conf=0.25,
+    proximity=True,
+    strategy="whole",
+):
     """Segment (by `strategy`, see person_first), find people, associate and dedupe the stored photo; write its masks
     under out/masks. The strategy's notes are not stored: data.json and predictions.json keep their schema.
 
@@ -91,22 +134,48 @@ def process_photo(snap, stored, segmenter, person_model, out, person_conf=0.3, s
     with Image.open(stored) as handle:
         width, height = handle.size
     people = person_masks(person_model, stored, person_conf)
-    found, _ = person_first.segment_photo(strategy, segmenter, stored, people, seg_conf, proximity, f"{snap}-")
+    found, _ = person_first.segment_photo(
+        strategy, segmenter, stored, people, seg_conf, proximity, f"{snap}-"
+    )
     garments, predictions = [], {}
     for entry in found:
         _write_mask(entry["mask"], out / "masks" / f"{entry['id']}.png")
-        garments.append({"garment_id": entry["id"], "class": entry["class"], "mask": f"masks/{entry['id']}.png",
-                         "box": _box(entry["mask"])})
-        predictions[entry["id"]] = {"person": entry["person"], "status": entry["status"], "share": entry["share"],
-                                    "split_from": entry["split_from"]}
-        if "distance" in entry:  # only a proximity decision has one; predictions.json only, never the labelling page
+        garments.append(
+            {
+                "garment_id": entry["id"],
+                "class": entry["class"],
+                "mask": f"masks/{entry['id']}.png",
+                "box": _box(entry["mask"]),
+            }
+        )
+        predictions[entry["id"]] = {
+            "person": entry["person"],
+            "status": entry["status"],
+            "share": entry["share"],
+            "split_from": entry["split_from"],
+        }
+        if (
+            "distance" in entry
+        ):  # only a proximity decision has one; predictions.json only, never the labelling page
             predictions[entry["id"]]["distance"] = entry["distance"]
     listed = []
     for n, person in enumerate(people):
         _write_mask(person["mask"], out / "masks" / f"{snap}-person{n}.png", PERSON)
-        listed.append({"index": n, "box": [float(v) for v in person["box"]], "mask": f"masks/{snap}-person{n}.png"})
-    entry = {"snap": snap, "photo": f"photos/{snap}.jpg", "width": width, "height": height, "people": listed,
-             "garments": garments}
+        listed.append(
+            {
+                "index": n,
+                "box": [float(v) for v in person["box"]],
+                "mask": f"masks/{snap}-person{n}.png",
+            }
+        )
+    entry = {
+        "snap": snap,
+        "photo": f"photos/{snap}.jpg",
+        "width": width,
+        "height": height,
+        "people": listed,
+        "garments": garments,
+    }
     return entry, predictions
 
 
@@ -133,18 +202,33 @@ def check_extra(out, photos):
         data = json.loads((out / "data.json").read_text())
         predictions = json.loads((out / "predictions.json").read_text())
     except FileNotFoundError as error:
-        raise SystemExit(f"{error.filename} not found: run a normal `just outfit-build` first, then add photos") from error
+        raise SystemExit(
+            f"{error.filename} not found: run a normal `just outfit-build` first, then add photos"
+        ) from error
     ids = [Path(p).parent.name for p in photos]
     for snap in sorted({i for i in ids if ids.count(i) > 1}):
-        raise SystemExit(f"two extra photos share the folder name {snap!r}: the folder name is the snap id, so rename one")
+        raise SystemExit(
+            f"two extra photos share the folder name {snap!r}: the folder name is the snap id, so rename one"
+        )
     existing = {s["snap"] for s in data["snaps"]}
     for snap in ids:
         if snap in existing:
-            raise SystemExit(f"snap {snap!r} already exists in {out / 'data.json'}: pick a different folder name for the photo")
+            raise SystemExit(
+                f"snap {snap!r} already exists in {out / 'data.json'}: pick a different folder name for the photo"
+            )
     return data, predictions
 
 
-def build_extra(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=0.25, proximity=True, strategy="whole"):
+def build_extra(
+    photos,
+    segmenter,
+    person_model,
+    out,
+    person_conf=0.3,
+    seg_conf=0.25,
+    proximity=True,
+    strategy="whole",
+):
     """Append `photos` (snap id = parent folder name) to the existing build in `out`; returns the new snap ids.
 
     Existing snaps, photos, masks and assignments.json are untouched. The stored copy is upright (EXIF orientation applied)
@@ -157,7 +241,17 @@ def build_extra(photos, segmenter, person_model, out, person_conf=0.3, seg_conf=
         snap = Path(photo).parent.name
         stored = out / "photos" / f"{snap}.jpg"
         store_upright(photo, stored)
-        entry, found = process_photo(snap, stored, segmenter, person_model, out, person_conf, seg_conf, proximity, strategy)
+        entry, found = process_photo(
+            snap,
+            stored,
+            segmenter,
+            person_model,
+            out,
+            person_conf,
+            seg_conf,
+            proximity,
+            strategy,
+        )
         data["snaps"].append(entry)
         predictions.update(found)
         added.append(snap)

@@ -11,6 +11,7 @@ import numpy as np
 # isort: off
 import torch
 import faiss
+
 # isort: on
 from PIL import Image
 
@@ -26,8 +27,19 @@ class MeanColourEmbedder:
 
     def embed(self, images):
         self.calls += 1
-        vectors = np.stack([np.asarray(im.convert("RGB"), dtype=np.float32).mean(axis=(0, 1)) + 1e-3 for im in images]) ** self.power
-        return (vectors / np.linalg.norm(vectors, axis=1, keepdims=True)).astype(np.float32)
+        vectors = (
+            np.stack(
+                [
+                    np.asarray(im.convert("RGB"), dtype=np.float32).mean(axis=(0, 1))
+                    + 1e-3
+                    for im in images
+                ]
+            )
+            ** self.power
+        )
+        return (vectors / np.linalg.norm(vectors, axis=1, keepdims=True)).astype(
+            np.float32
+        )
 
 
 def swatch_rows(root, specs, size=(40, 50)):
@@ -36,8 +48,16 @@ def swatch_rows(root, specs, size=(40, 50)):
     for pid, colour, article_type, our_class, name in specs:
         path = root / f"{pid}.png"
         Image.new("RGB", size, colour).save(path)
-        rows.append({"id": pid, "path": path, "article_type": article_type, "our_class": our_class,
-                     "colour": name, "gender": None})
+        rows.append(
+            {
+                "id": pid,
+                "path": path,
+                "article_type": article_type,
+                "our_class": our_class,
+                "colour": name,
+                "gender": None,
+            }
+        )
     return rows
 
 
@@ -94,7 +114,9 @@ class FakeModel:
 class BoxSegmenter:
     """Segmenter that returns the same box masks for any photo; `calls` counts predict calls."""
 
-    names = MappingProxyType({0: "top", 1: "pants", 2: "dress", 3: "skirt", 4: "footwear"})
+    names = MappingProxyType(
+        {0: "top", 1: "pants", 2: "dress", 3: "skirt", 4: "footwear"}
+    )
 
     def __init__(self, detections, shape):
         self.detections = detections  # (class id, score, (top, bottom, left, right))
@@ -130,9 +152,17 @@ class FakePersonModel:
         conf = np.array([b[4] for b in self.boxes], dtype=float)
         masks = None
         if self.masks is not None:
-            data = torch.tensor(np.array(self.masks, dtype=np.float32).reshape(-1, *self.shape))
+            data = torch.tensor(
+                np.array(self.masks, dtype=np.float32).reshape(-1, *self.shape)
+            )
             masks = SimpleNamespace(data=data)
-        return [SimpleNamespace(boxes=SimpleNamespace(xyxy=xyxy, conf=conf), masks=masks, orig_shape=self.shape)]
+        return [
+            SimpleNamespace(
+                boxes=SimpleNamespace(xyxy=xyxy, conf=conf),
+                masks=masks,
+                orig_shape=self.shape,
+            )
+        ]
 
 
 def rect_masks(shape, rects):
@@ -150,7 +180,9 @@ class CropSegmenter:
     right)) rectangles in the coordinates of the source it was given (a PIL image, or `shape` for a path); `calls`
     records (source, kwargs)."""
 
-    names = MappingProxyType({0: "top", 1: "pants", 2: "dress", 3: "skirt", 4: "footwear", 5: "bag"})
+    names = MappingProxyType(
+        {0: "top", 1: "pants", 2: "dress", 3: "skirt", 4: "footwear", 5: "bag"}
+    )
 
     def __init__(self, responses, shape=None):
         self.responses = responses
@@ -160,7 +192,9 @@ class CropSegmenter:
     def predict(self, source, **kwargs):
         detections = self.responses[len(self.calls)]
         self.calls.append((source, kwargs))
-        shape = (source.height, source.width) if hasattr(source, "width") else self.shape
+        shape = (
+            (source.height, source.width) if hasattr(source, "width") else self.shape
+        )
         masks = torch.zeros((len(detections), *shape))
         for n, (_, _, (top, bottom, left, right)) in enumerate(detections):
             masks[n, top:bottom, left:right] = 1.0

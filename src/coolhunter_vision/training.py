@@ -12,13 +12,17 @@ def run(args):
     if explicit_truth and args.images is None:
         raise ValueError("--truth requires --images")
     if not explicit_truth and not args.data.is_file():
-        raise ValueError(f"missing dataset {args.data}; run dataset prepare or pass --data")
+        raise ValueError(
+            f"missing dataset {args.data}; run dataset prepare or pass --data"
+        )
     import torch
     from ultralytics import YOLO
     from ultralytics.utils.files import increment_path
 
     if args.device == "mps" and not torch.backends.mps.is_available():
-        raise ValueError("MPS is unavailable in this session. Select a working --device.")
+        raise ValueError(
+            "MPS is unavailable in this session. Select a working --device."
+        )
     resume = args.resume if args.command == "train" else None
     benchmark = args.benchmark_epochs if args.command == "train" else None
     custom_truth = args.validation_truth if args.command == "train" else None
@@ -33,7 +37,9 @@ def run(args):
         if (args.save_dir is not None or benchmark is not None) and not resume:
             raise ValueError("--save-dir and --benchmark-epochs require --resume")
         if benchmark is not None and (benchmark < 1 or args.save_dir is None):
-            raise ValueError("a benchmark needs a positive epoch count and a separate --save-dir")
+            raise ValueError(
+                "a benchmark needs a positive epoch count and a separate --save-dir"
+            )
         if args.original_validation_truth and not custom_truth:
             raise ValueError("--original-validation-truth requires --validation-truth")
         for path in (custom_truth, args.original_validation_truth):
@@ -57,12 +63,22 @@ def run(args):
     if args.command == "evaluate":
         truth = explicit_truth or prepared / f"{args.split}.masks.json"
         if truth.is_file() or explicit_truth:
-            identify = experiments.checkpoint_identity(model.ckpt_path, args.device, args.imgsz)
+            identify = experiments.checkpoint_identity(
+                model.ckpt_path, args.device, args.imgsz
+            )
             output = increment_path(args.project.resolve() / "evaluate", mkdir=True)
-            experiments.evaluate(model, truth, args.images or prepared, output,
-                                 args.device, args.imgsz, name=identify, gallery=True,
-                                 clahe=contrast.DEFAULT if args.clahe else None,
-                                 gamma=args.gamma)
+            experiments.evaluate(
+                model,
+                truth,
+                args.images or prepared,
+                output,
+                args.device,
+                args.imgsz,
+                name=identify,
+                gallery=True,
+                clahe=contrast.DEFAULT if args.clahe else None,
+                gamma=args.gamma,
+            )
             print(f"Saved evaluation to {output}")
         else:
             if (prepared / "all.masks.json").is_file():
@@ -76,14 +92,22 @@ def run(args):
     start = perf_counter()
     if resume:
         if model.ckpt.get("optimizer") is None or model.ckpt.get("epoch", -1) < 0:
-            raise ValueError("resume requires an incomplete checkpoint with optimizer state")
+            raise ValueError(
+                "resume requires an incomplete checkpoint with optimizer state"
+            )
         if args.save_dir:
             options["save_dir"] = str(args.save_dir.resolve())
-        options = {key: options[key] for key in ("data", "device", "save_dir") if key in options}
+        options = {
+            key: options[key]
+            for key in ("data", "device", "save_dir")
+            if key in options
+        }
         if args.close_mosaic is not None:
             options["close_mosaic"] = args.close_mosaic
         model.train(
-            **options, resume=True, val=True,
+            **options,
+            resume=True,
+            val=True,
             **benchmark_options(model, benchmark),
         )
     else:
@@ -102,14 +126,17 @@ def run(args):
         if (prepared / name).is_file():
             copy2(prepared / name, output / name)
     copy2(args.data, output / "input-dataset.yaml")
-    experiments.write_json(output / "training.json", {
-        "seconds": seconds,
-        "start_epoch": model.trainer.start_epoch + 1,
-        "completed_epoch": model.trainer.epoch + 1,
-        "batch": model.trainer.batch_size,
-        "output": str(output),
-        **options,
-    })
+    experiments.write_json(
+        output / "training.json",
+        {
+            "seconds": seconds,
+            "start_epoch": model.trainer.start_epoch + 1,
+            "completed_epoch": model.trainer.epoch + 1,
+            "batch": model.trainer.batch_size,
+            "output": str(output),
+            **options,
+        },
+    )
     truth = custom_truth or prepared / "val.masks.json"
     if not smoke and (benchmark is None or custom_truth) and truth.is_file():
         checkpoint = model.trainer.best
@@ -118,11 +145,19 @@ def run(args):
         chosen = YOLO(str(checkpoint))
         imgsz = model.trainer.args.imgsz
         identify = experiments.checkpoint_identity(checkpoint, args.device, imgsz)
-        experiments.evaluate(chosen, truth, prepared, output / "validation",
-                             args.device, imgsz, name=identify, gallery=benchmark is None,
-                             original_truth=(
-                                 args.original_validation_truth if args.command == "train" else None
-                             ))
+        experiments.evaluate(
+            chosen,
+            truth,
+            prepared,
+            output / "validation",
+            args.device,
+            imgsz,
+            name=identify,
+            gallery=benchmark is None,
+            original_truth=(
+                args.original_validation_truth if args.command == "train" else None
+            ),
+        )
 
 
 def snapshot_checkpoint(trainer):

@@ -23,8 +23,13 @@ OUTFIT = "outfit"
 def tile_for(path: Path | None) -> Image.Image:
     tile = Image.new("RGB", (TILE, TILE), BACKGROUND)
     if path is None:
-        ImageDraw.Draw(tile).text((TILE // 2, TILE // 2), "no result", fill=(90, 90, 90), font=ImageFont.load_default(),
-                                  anchor="mm")
+        ImageDraw.Draw(tile).text(
+            (TILE // 2, TILE // 2),
+            "no result",
+            fill=(90, 90, 90),
+            font=ImageFont.load_default(),
+            anchor="mm",
+        )
         return tile
     with Image.open(path) as source:
         item = source.convert("RGB")
@@ -49,8 +54,12 @@ def render_sheet(photo: Path, slots: dict[str, Path | None]) -> Image.Image:
     return sheet
 
 
-def build_sheets(photos: list[Path], retrieved: dict[str, dict[str, dict[str, Path | None]]], out_dir: Path,
-                 seed: int = 0) -> dict[str, str]:
+def build_sheets(
+    photos: list[Path],
+    retrieved: dict[str, dict[str, dict[str, Path | None]]],
+    out_dir: Path,
+    seed: int = 0,
+) -> dict[str, str]:
     """Write one blind sheet per (photo, model), the rating template judgments.csv and the key key.json."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -65,9 +74,13 @@ def build_sheets(photos: list[Path], retrieved: dict[str, dict[str, dict[str, Pa
             sheet_id = f"{number}_{letter}"
             key[sheet_id] = model
             slots = per_model[model]
-            render_sheet(Path(photo), slots).save(out_dir / f"sheet_{sheet_id}.jpg", quality=90)
+            render_sheet(Path(photo), slots).save(
+                out_dir / f"sheet_{sheet_id}.jpg", quality=90
+            )
             rows.append((sheet_id, OUTFIT))
-            rows.extend((sheet_id, slot) for slot, path in slots.items() if path is not None)
+            rows.extend(
+                (sheet_id, slot) for slot, path in slots.items() if path is not None
+            )
     with (out_dir / "judgments.csv").open("w", newline="") as handle:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(["sheet", "slot", "rating"])
@@ -102,13 +115,17 @@ def score(judgments: Path, key: dict[str, str]) -> dict:
         reader = csv.DictReader(handle, delimiter=delimiter)
         names = [name.strip() for name in reader.fieldnames or []]
         if not {"sheet", "slot", "rating"} <= set(names):
-            raise ValueError(f"judgments need the columns sheet, slot and rating; found {names}")
+            raise ValueError(
+                f"judgments need the columns sheet, slot and rating; found {names}"
+            )
         reader.fieldnames = names
         for row in reader:
             sheet = row["sheet"]
             position = (sheet, row["slot"])
             if position in seen:
-                raise ValueError(f"line {reader.line_num} repeats (sheet, slot) {position} from line {seen[position]}")
+                raise ValueError(
+                    f"line {reader.line_num} repeats (sheet, slot) {position} from line {seen[position]}"
+                )
             seen[position] = reader.line_num
             if sheet not in key:
                 raise ValueError(f"sheet {sheet!r} is not in the key")
@@ -124,11 +141,16 @@ def score(judgments: Path, key: dict[str, str]) -> dict:
     win_rate: dict[str, float | None] = {}
     for first, second in combinations(sorted(outfit), 2):
         shared = outfit[first].keys() & outfit[second].keys()
-        wins = sum((outfit[first][n] > outfit[second][n]) + 0.5 * (outfit[first][n] == outfit[second][n])
-                   for n in shared)
+        wins = sum(
+            (outfit[first][n] > outfit[second][n])
+            + 0.5 * (outfit[first][n] == outfit[second][n])
+            for n in shared
+        )
         win_rate[f"{first}|{second}"] = wins / len(shared) if shared else None
     return {
-        "mean_outfit": {model: mean(list(by_photo.values())) for model, by_photo in outfit.items()},
+        "mean_outfit": {
+            model: mean(list(by_photo.values())) for model, by_photo in outfit.items()
+        },
         "mean_slot": {model: mean(values) for model, values in slot_ratings.items()},
         "win_rate": win_rate,
     }

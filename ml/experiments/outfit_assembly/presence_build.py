@@ -27,21 +27,37 @@ import outfit_build
 from person_masks import person_masks
 
 N_SNAPS = 11
-CLASSES = ("bag", "belt", "footwear", "outer", "dress", "sunglasses", "pants", "top", "shorts", "skirt", "headwear",
-           "scarf/tie")
+CLASSES = (
+    "bag",
+    "belt",
+    "footwear",
+    "outer",
+    "dress",
+    "sunglasses",
+    "pants",
+    "top",
+    "shorts",
+    "skirt",
+    "headwear",
+    "scarf/tie",
+)
 
 
 def select_snaps(disagreement, n=None, select="top", exclude=()):
     """Ids of the snaps to build, skipping those in `exclude`. select "top" (default): the n (default N_SNAPS) with the
     highest `score`, highest first, equal scores by id as text, ascending. select "remaining": every snap not excluded,
     ordered by id ascending as text ("10" before "9"), never by score; n, when given, caps the count."""
-    snaps = {snap: info for snap, info in disagreement["snaps"].items() if snap not in set(exclude)}
+    snaps = {
+        snap: info
+        for snap, info in disagreement["snaps"].items()
+        if snap not in set(exclude)
+    }
     if select == "remaining":
         return sorted(snaps)[:n]
     if select != "top":
         raise ValueError(f"unknown selection {select!r}: use 'top' or 'remaining'")
     ranked = sorted(snaps.items(), key=lambda kv: (-kv[1]["score"], kv[0]))
-    return [snap for snap, _ in ranked[:N_SNAPS if n is None else n]]
+    return [snap for snap, _ in ranked[: N_SNAPS if n is None else n]]
 
 
 def select_random_singles(subsets, n, seed, exclude=()):
@@ -50,9 +66,15 @@ def select_random_singles(subsets, n, seed, exclude=()):
     if n is None or seed is None:
         raise SystemExit("--select random-singles needs both --n and --seed")
     taken = set(exclude)
-    candidates = sorted(snap for snap, subset in subsets.items() if subset == "single" and snap not in taken)
+    candidates = sorted(
+        snap
+        for snap, subset in subsets.items()
+        if subset == "single" and snap not in taken
+    )
     if n > len(candidates):
-        raise SystemExit(f"--n {n} is more than the {len(candidates)} single-person snaps left to draw from")
+        raise SystemExit(
+            f"--n {n} is more than the {len(candidates)} single-person snaps left to draw from"
+        )
     return sorted(random.Random(seed).sample(candidates, n))
 
 
@@ -66,19 +88,33 @@ def strategy_sets(cache_dir, snaps):
         for strategy in ("whole", "person_first"):
             path = Path(cache_dir) / f"{snap}.{strategy}.json"
             if not path.is_file():
-                raise SystemExit(f"{path} not found: snap {snap} has no cached {strategy} result, run `just strategy-bench` first")
+                raise SystemExit(
+                    f"{path} not found: snap {snap} has no cached {strategy} result, run `just strategy-bench` first"
+                )
             records[strategy] = benchmark.class_sets(json.loads(path.read_text()))
         if len(records["whole"]) != len(records["person_first"]):
             raise SystemExit(f"snap {snap}: the cached strategies saw different people")
-        people = [{"person": n, "whole": a, "person_first": b, "difference": len(set(a) ^ set(b))}
-                  for n, (a, b) in enumerate(zip(records["whole"], records["person_first"], strict=True))]
+        people = [
+            {
+                "person": n,
+                "whole": a,
+                "person_first": b,
+                "difference": len(set(a) ^ set(b)),
+            }
+            for n, (a, b) in enumerate(
+                zip(records["whole"], records["person_first"], strict=True)
+            )
+        ]
         out[snap] = {"people": people, "score": sum(p["difference"] for p in people)}
     return {"snaps": out}
 
 
 def subsets_for(snaps, people, extra_ids=()):
     """{snap: "single"|"multi"}: from `people` ({id: subset}); extra photos and snaps people.jsonl does not list count as multi."""
-    return {snap: "multi" if snap in set(extra_ids) else people.get(snap, "multi") for snap in snaps}
+    return {
+        snap: "multi" if snap in set(extra_ids) else people.get(snap, "multi")
+        for snap in snaps
+    }
 
 
 def excluded_snaps(folders):
@@ -87,7 +123,9 @@ def excluded_snaps(folders):
     for folder in folders:
         path = Path(folder) / "data.json"
         if not path.is_file():
-            raise SystemExit(f"{path} not found: --exclude-from needs a folder presence-build already filled")
+            raise SystemExit(
+                f"{path} not found: --exclude-from needs a folder presence-build already filled"
+            )
         found.update(snap["snap"] for snap in json.loads(path.read_text())["snaps"])
     return found
 
@@ -95,20 +133,28 @@ def excluded_snaps(folders):
 def find_photos(snaps, photos_dir, extra_photos=()):
     """{snap: photo path}: an --extra-photos path whose parent folder is the id, else photos_dir/<id>/main.jpg."""
     extras = {Path(p).parent.name: Path(p) for p in extra_photos}
-    found = {snap: extras.get(snap) or Path(photos_dir) / snap / "main.jpg" for snap in snaps}
+    found = {
+        snap: extras.get(snap) or Path(photos_dir) / snap / "main.jpg" for snap in snaps
+    }
     missing = sorted(snap for snap, path in found.items() if not path.is_file())
     if missing:
-        raise SystemExit(f"photos not found for snaps: {', '.join(missing)} (pass extra photos with --extra-photos)")
+        raise SystemExit(
+            f"photos not found for snaps: {', '.join(missing)} (pass extra photos with --extra-photos)"
+        )
     return found
 
 
 def refuse_if_labelled(out, force=False):
     """Stop when `out` already holds labels.json: a rebuild may pick other people, so the labels would not match."""
     if (Path(out) / "labels.json").exists() and not force:
-        raise SystemExit(f"{Path(out) / 'labels.json'} already exists: move it away first, or pass --force to build anyway")
+        raise SystemExit(
+            f"{Path(out) / 'labels.json'} already exists: move it away first, or pass --force to build anyway"
+        )
 
 
-def build(disagreement, photos, person_model, out, person_conf=0.3, force=False, subsets=None):
+def build(
+    disagreement, photos, person_model, out, person_conf=0.3, force=False, subsets=None
+):
     """Write photos/, masks/, data.json and predictions.json under `out` for the snaps of `photos` ({id: path}) and return
     the ids (listed by id as text). `subsets` ({snap: "single"|"multi"}), when given, is recorded per snap in predictions.json
     only. Refuses (SystemExit) when `out` holds labels.json, unless `force`."""
@@ -125,14 +171,38 @@ def build(disagreement, photos, person_model, out, person_conf=0.3, force=False,
             width, height = handle.size
         listed = []
         for n, person in enumerate(person_masks(person_model, stored, person_conf)):
-            outfit_build._write_mask(person["mask"], out / "masks" / f"{snap}-person{n}.png", outfit_build.PERSON)
-            listed.append({"index": n, "box": [float(v) for v in person["box"]], "mask": f"masks/{snap}-person{n}.png"})
-        snaps.append({"snap": snap, "photo": f"photos/{snap}.jpg", "width": width, "height": height, "people": listed})
+            outfit_build._write_mask(
+                person["mask"],
+                out / "masks" / f"{snap}-person{n}.png",
+                outfit_build.PERSON,
+            )
+            listed.append(
+                {
+                    "index": n,
+                    "box": [float(v) for v in person["box"]],
+                    "mask": f"masks/{snap}-person{n}.png",
+                }
+            )
+        snaps.append(
+            {
+                "snap": snap,
+                "photo": f"photos/{snap}.jpg",
+                "width": width,
+                "height": height,
+                "people": listed,
+            }
+        )
         found = {p["person"]: p for p in disagreement["snaps"][snap]["people"]}
-        predictions[snap] = {strategy: {str(n): found.get(n, {}).get(strategy, []) for n in range(len(listed))}
-                             for strategy in ("whole", "person_first")}
+        predictions[snap] = {
+            strategy: {
+                str(n): found.get(n, {}).get(strategy, []) for n in range(len(listed))
+            }
+            for strategy in ("whole", "person_first")
+        }
         if subsets is not None:
             predictions[snap]["subset"] = subsets[snap]
-    (out / "data.json").write_text(json.dumps({"classes": list(CLASSES), "snaps": snaps}, indent=2))
+    (out / "data.json").write_text(
+        json.dumps({"classes": list(CLASSES), "snaps": snaps}, indent=2)
+    )
     (out / "predictions.json").write_text(json.dumps(predictions, indent=2))
     return [s["snap"] for s in snaps]

@@ -9,7 +9,9 @@ from index import rows_by_class, search
 from PIL import Image, ImageEnhance, ImageFilter
 
 
-def type_agreement(index, catalog_classes, query_vecs, query_classes, ks=(1, 5, 10), filtered=True):
+def type_agreement(
+    index, catalog_classes, query_vecs, query_classes, ks=(1, 5, 10), filtered=True
+):
     """Mean share of the top-k with the query's class; filtered shares use the filled slots, unusable queries are skipped."""
     query_vecs = np.asarray(query_vecs, dtype=np.float32)
     by_class = rows_by_class(catalog_classes)
@@ -30,14 +32,18 @@ def type_agreement(index, catalog_classes, query_vecs, query_classes, ks=(1, 5, 
     return {k: float(np.mean(shares[k])) for k in ks}
 
 
-def type_agreement_by_class(index, catalog_classes, query_vecs, query_classes, ks=(1, 5, 10), filtered=True):
+def type_agreement_by_class(
+    index, catalog_classes, query_vecs, query_classes, ks=(1, 5, 10), filtered=True
+):
     """type_agreement computed separately for the queries of each class: {class: {k: share or None}}."""
     query_vecs = np.asarray(query_vecs, dtype=np.float32)
     positions = {}
     for q, name in enumerate(query_classes):
         positions.setdefault(name, []).append(q)
     return {
-        name: type_agreement(index, catalog_classes, query_vecs[found], [name] * len(found), ks, filtered)
+        name: type_agreement(
+            index, catalog_classes, query_vecs[found], [name] * len(found), ks, filtered
+        )
         for name, found in positions.items()
     }
 
@@ -53,14 +59,20 @@ def perturb(image, seed):
     top = rng.randint(0, height - crop_h)
     image = image.crop((left, top, left + crop_w, top + crop_h))
     image = image.filter(ImageFilter.GaussianBlur(rng.uniform(0.5, 1.5)))
-    for enhancer in (ImageEnhance.Brightness, ImageEnhance.Contrast, ImageEnhance.Color):
+    for enhancer in (
+        ImageEnhance.Brightness,
+        ImageEnhance.Contrast,
+        ImageEnhance.Color,
+    ):
         image = enhancer(image).enhance(rng.uniform(0.8, 1.2))
     return image
 
 
 def sample_perturbation_rows(rows, n, seed):
     """Positions of up to n rows with an article type and a colour, sampled with Random(seed); all of them if n covers them."""
-    eligible = [i for i, row in enumerate(rows) if row["article_type"] and row["colour"]]
+    eligible = [
+        i for i, row in enumerate(rows) if row["article_type"] and row["colour"]
+    ]
     rng = random.Random(seed)
     return eligible if len(eligible) <= n else rng.sample(eligible, n)
 
@@ -94,6 +106,9 @@ def perturbation_test(embedder, rows, index, n=500, seed=0, ks=(1, 5, 10)):
             for i, found in zip(chosen, neighbours):
                 taken = found[:k]
                 if taken:
-                    shares.append(sum(rows[j][field] == rows[i][field] for j in taken) / len(taken))
+                    shares.append(
+                        sum(rows[j][field] == rows[i][field] for j in taken)
+                        / len(taken)
+                    )
             out[key][k] = float(np.mean(shares)) if shares else None
     return out

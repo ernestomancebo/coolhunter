@@ -35,18 +35,34 @@ class TypeAgreementByClassTest(unittest.TestCase):
     def test_groups_queries_and_matches_type_agreement_per_class(self):
         vectors = angle_vectors([0, 90, 10])
         names = ["top", "pants", "top"]
-        out = eval_a.type_agreement_by_class(self.index, self.classes, vectors, names, ks=(1, 2), filtered=False)
+        out = eval_a.type_agreement_by_class(
+            self.index, self.classes, vectors, names, ks=(1, 2), filtered=False
+        )
         self.assertEqual(set(out), {"top", "pants"})
-        self.assertEqual(out["top"], eval_a.type_agreement(self.index, self.classes, vectors[[0, 2]], ["top"] * 2, (1, 2), False))
-        self.assertEqual(out["pants"], eval_a.type_agreement(self.index, self.classes, vectors[[1]], ["pants"], (1, 2), False))
+        self.assertEqual(
+            out["top"],
+            eval_a.type_agreement(
+                self.index, self.classes, vectors[[0, 2]], ["top"] * 2, (1, 2), False
+            ),
+        )
+        self.assertEqual(
+            out["pants"],
+            eval_a.type_agreement(
+                self.index, self.classes, vectors[[1]], ["pants"], (1, 2), False
+            ),
+        )
 
     def test_class_missing_from_the_catalog_is_none(self):
-        out = eval_a.type_agreement_by_class(self.index, self.classes, angle_vectors([0, 5]), ["top", "dress"], ks=(1,))
+        out = eval_a.type_agreement_by_class(
+            self.index, self.classes, angle_vectors([0, 5]), ["top", "dress"], ks=(1,)
+        )
         self.assertEqual(out["dress"], {1: None})
         self.assertEqual(out["top"], {1: 1.0})
 
     def test_no_queries(self):
-        out = eval_a.type_agreement_by_class(self.index, self.classes, angle_vectors([]).reshape(0, 2), [])
+        out = eval_a.type_agreement_by_class(
+            self.index, self.classes, angle_vectors([]).reshape(0, 2), []
+        )
         self.assertEqual(out, {})
 
 
@@ -58,7 +74,12 @@ class TypeAgreementTest(unittest.TestCase):
 
     def test_unfiltered_shares(self):
         out = eval_a.type_agreement(
-            self.index, self.classes, angle_vectors([0]), ["top"], ks=(1, 2, 3, 4), filtered=False
+            self.index,
+            self.classes,
+            angle_vectors([0]),
+            ["top"],
+            ks=(1, 2, 3, 4),
+            filtered=False,
         )
         self.assertEqual(out[1], 1.0)
         self.assertEqual(out[2], 0.5)
@@ -67,48 +88,83 @@ class TypeAgreementTest(unittest.TestCase):
 
     def test_unfiltered_mean_over_queries(self):
         out = eval_a.type_agreement(
-            self.index, self.classes, angle_vectors([0, 90]), ["top", "pants"], ks=(1, 2), filtered=False
+            self.index,
+            self.classes,
+            angle_vectors([0, 90]),
+            ["top", "pants"],
+            ks=(1, 2),
+            filtered=False,
         )
         # the pants query at 90 degrees ranks rows 3, 2, 1, 0
         self.assertEqual(out[1], 1.0)
         self.assertEqual(out[2], 0.5)
 
     def test_filtered_is_one_where_class_has_enough_items(self):
-        out = eval_a.type_agreement(self.index, self.classes, angle_vectors([0]), ["top"], ks=(1, 2), filtered=True)
+        out = eval_a.type_agreement(
+            self.index,
+            self.classes,
+            angle_vectors([0]),
+            ["top"],
+            ks=(1, 2),
+            filtered=True,
+        )
         self.assertEqual(out, {1: 1.0, 2: 1.0})
 
     def test_filtered_does_not_penalise_a_small_class(self):
-        out = eval_a.type_agreement(self.index, self.classes, angle_vectors([0]), ["top"], ks=(5,), filtered=True)
+        out = eval_a.type_agreement(
+            self.index,
+            self.classes,
+            angle_vectors([0]),
+            ["top"],
+            ks=(5,),
+            filtered=True,
+        )
         self.assertEqual(out[5], 1.0)
 
     def test_missing_class_is_none_not_zero(self):
         for filtered in (True, False):
             out = eval_a.type_agreement(
-                self.index, self.classes, angle_vectors([0]), ["skirt"], ks=(1, 5), filtered=filtered
+                self.index,
+                self.classes,
+                angle_vectors([0]),
+                ["skirt"],
+                ks=(1, 5),
+                filtered=filtered,
             )
             self.assertEqual(out, {1: None, 5: None})
 
     def test_missing_class_is_excluded_from_the_mean(self):
         for filtered in (True, False):
             out = eval_a.type_agreement(
-                self.index, self.classes, angle_vectors([0, 0]), ["top", "skirt"], ks=(1,), filtered=filtered
+                self.index,
+                self.classes,
+                angle_vectors([0, 0]),
+                ["top", "skirt"],
+                ks=(1,),
+                filtered=filtered,
             )
             self.assertEqual(out[1], 1.0)
 
     def test_none_catalog_classes_never_match(self):
         index = make_index(angle_vectors([0, 20]))
-        out = eval_a.type_agreement(index, [None, "top"], angle_vectors([0]), ["top"], ks=(1,), filtered=False)
+        out = eval_a.type_agreement(
+            index, [None, "top"], angle_vectors([0]), ["top"], ks=(1,), filtered=False
+        )
         self.assertEqual(out[1], 0.0)
 
     def test_default_is_filtered(self):
-        out = eval_a.type_agreement(self.index, self.classes, angle_vectors([0]), ["top"], ks=(2,))
+        out = eval_a.type_agreement(
+            self.index, self.classes, angle_vectors([0]), ["top"], ks=(2,)
+        )
         self.assertEqual(out[2], 1.0)
 
 
 class PerturbTest(unittest.TestCase):
     def setUp(self):
         rng = np.random.default_rng(1)
-        self.image = Image.fromarray(rng.integers(0, 255, size=(100, 80, 3), dtype=np.uint8))
+        self.image = Image.fromarray(
+            rng.integers(0, 255, size=(100, 80, 3), dtype=np.uint8)
+        )
 
     def test_deterministic_per_seed(self):
         a = eval_a.perturb(self.image, 3)
@@ -145,7 +201,9 @@ class PerturbationTest(unittest.TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        specs = [(100 + i, COLOURS[i], TYPES[i], None, NAMES[i]) for i in range(len(COLOURS))]
+        specs = [
+            (100 + i, COLOURS[i], TYPES[i], None, NAMES[i]) for i in range(len(COLOURS))
+        ]
         self.rows = swatch_rows(Path(self.tmp.name), specs)
         self.embedder = MeanColourEmbedder()
         self.index = catalog_index(self.embedder, self.rows)
@@ -161,11 +219,14 @@ class PerturbationTest(unittest.TestCase):
     def test_own_row_never_in_neighbours(self):
         # every item's own vector is its nearest neighbour and no other row shares its type or colour,
         # so the shares are 0.0 only when the item's own row is dropped (they would be 1.0 if it were kept)
-        rows = swatch_rows(Path(self.tmp.name), [
-            (900, (200, 0, 0), "shirt", None, "red"),
-            (901, (0, 200, 0), "pants", None, "green"),
-            (902, (0, 0, 200), "coat", None, "blue"),
-        ])
+        rows = swatch_rows(
+            Path(self.tmp.name),
+            [
+                (900, (200, 0, 0), "shirt", None, "red"),
+                (901, (0, 200, 0), "pants", None, "green"),
+                (902, (0, 0, 200), "coat", None, "blue"),
+            ],
+        )
         index = catalog_index(self.embedder, rows)
         out = eval_a.perturbation_test(self.embedder, rows, index, ks=(1, 2))
         self.assertEqual(out["n"], 3)
@@ -180,8 +241,12 @@ class PerturbationTest(unittest.TestCase):
         self.assertEqual(out["n"], 3)
 
     def test_n_limits_the_sample_and_is_deterministic(self):
-        a = eval_a.perturbation_test(self.embedder, self.rows, self.index, n=3, seed=7, ks=(1, 2))
-        b = eval_a.perturbation_test(self.embedder, self.rows, self.index, n=3, seed=7, ks=(1, 2))
+        a = eval_a.perturbation_test(
+            self.embedder, self.rows, self.index, n=3, seed=7, ks=(1, 2)
+        )
+        b = eval_a.perturbation_test(
+            self.embedder, self.rows, self.index, n=3, seed=7, ks=(1, 2)
+        )
         self.assertEqual(a["n"], 3)
         self.assertEqual(a, b)
 
@@ -189,6 +254,7 @@ class PerturbationTest(unittest.TestCase):
         eval_a.perturb = REAL_PERTURB
         out = eval_a.perturbation_test(self.embedder, self.rows, self.index, ks=(1,))
         self.assertEqual(out["n"], 5)
+
 
 if __name__ == "__main__":
     unittest.main()

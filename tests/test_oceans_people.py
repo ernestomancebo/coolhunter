@@ -49,7 +49,9 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(result, {"people": 3, "prominent": 1, "subset": "single"})
 
     def test_no_people(self):
-        self.assertEqual(people.classify([], 1000), {"people": 0, "prominent": 0, "subset": "none"})
+        self.assertEqual(
+            people.classify([], 1000), {"people": 0, "prominent": 0, "subset": "none"}
+        )
 
     def test_only_small_people_is_none(self):
         self.assertEqual(people.classify([box(0, 100)], 1000)["subset"], "none")
@@ -85,7 +87,9 @@ class TagTest(unittest.TestCase):
             (folder / "editor1.jpg").write_bytes(b"")
 
     def test_writes_one_sorted_line_per_snap(self):
-        model = FakeModel({"2": [box(100, 900)], "10": [box(0, 700), box(100, 900)], "9": []})
+        model = FakeModel(
+            {"2": [box(100, 900)], "10": [box(0, 700), box(100, 900)], "9": []}
+        )
         with TemporaryDirectory() as tmp:
             images = Path(tmp) / "images"
             self.make_images(images, [10, 2, 9])
@@ -93,8 +97,12 @@ class TagTest(unittest.TestCase):
             people.tag(images, out, model)
             lines = [json.loads(line) for line in out.read_text().splitlines()]
         self.assertEqual([line["id"] for line in lines], [2, 9, 10])
-        self.assertEqual([line["subset"] for line in lines], ["single", "none", "multi"])
-        self.assertEqual(set(lines[0]), {"id", "people", "prominent", "subset", "boxes"})
+        self.assertEqual(
+            [line["subset"] for line in lines], ["single", "none", "multi"]
+        )
+        self.assertEqual(
+            set(lines[0]), {"id", "people", "prominent", "subset", "boxes"}
+        )
         self.assertEqual(lines[2]["people"], 2)
         self.assertEqual(len(lines[2]["boxes"]), 2)
         self.assertEqual(set(lines[2]["boxes"][0]), {"conf", "xyxy"})

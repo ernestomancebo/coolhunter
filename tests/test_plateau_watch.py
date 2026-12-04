@@ -10,10 +10,14 @@ import plateau_watch
 
 class PlateauTest(unittest.TestCase):
     def test_five_flat_epochs_in_a_row_is_a_plateau(self):
-        self.assertTrue(plateau_watch.plateau([66.9, 67.0, 67.005, 67.01, 67.0, 67.01, 67.015]))
+        self.assertTrue(
+            plateau_watch.plateau([66.9, 67.0, 67.005, 67.01, 67.0, 67.01, 67.015])
+        )
 
     def test_one_real_gain_in_the_window_resets_it(self):
-        self.assertFalse(plateau_watch.plateau([66.9, 67.0, 67.005, 67.2, 67.0, 67.01, 67.015]))
+        self.assertFalse(
+            plateau_watch.plateau([66.9, 67.0, 67.005, 67.2, 67.0, 67.01, 67.015])
+        )
 
     def test_drops_count_as_flat(self):
         self.assertTrue(plateau_watch.plateau([67.1, 67.0, 66.9, 66.9, 66.8, 66.7]))
@@ -23,7 +27,11 @@ class PlateauTest(unittest.TestCase):
         self.assertTrue(plateau_watch.plateau([67.0] * 6))
 
     def test_exactly_the_threshold_counts_as_flat(self):
-        self.assertTrue(plateau_watch.plateau([67.00, 67.01, 67.02, 67.03, 67.04, 67.05], threshold=0.0100001))
+        self.assertTrue(
+            plateau_watch.plateau(
+                [67.00, 67.01, 67.02, 67.03, 67.04, 67.05], threshold=0.0100001
+            )
+        )
 
     def test_a_gain_just_over_the_threshold_is_not_flat(self):
         self.assertFalse(plateau_watch.plateau([67.0, 67.0, 67.0, 67.0, 67.0, 67.02]))
@@ -39,7 +47,9 @@ class WatchTest(unittest.TestCase):
             try:
                 state["current"] = next(history)
             except StopIteration:
-                raise AssertionError("watcher kept polling after it should have stopped") from None
+                raise AssertionError(
+                    "watcher kept polling after it should have stopped"
+                ) from None
             return state["current"]
 
         alive = {"launcher": True, "instance": True}
@@ -53,9 +63,14 @@ class WatchTest(unittest.TestCase):
             events.append("destroy")
             alive["instance"] = False
 
-        plateau_watch.watch(read, terminate=terminate, launcher_running=lambda: alive["launcher"],
-                            instance_exists=lambda: alive["instance"], destroy=destroy,
-                            pause=lambda seconds: None)
+        plateau_watch.watch(
+            read,
+            terminate=terminate,
+            launcher_running=lambda: alive["launcher"],
+            instance_exists=lambda: alive["instance"],
+            destroy=destroy,
+            pause=lambda seconds: None,
+        )
         return events, alive
 
     def test_stops_the_launcher_once_the_plateau_appears(self):

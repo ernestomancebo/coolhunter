@@ -56,25 +56,36 @@ fi
 
 REMOTE_SETUP = setup_command()
 
-REMOTE_RUN = REMOTE_SETUP + """
+REMOTE_RUN = (
+    REMOTE_SETUP
+    + """
 .venv/bin/coolhunter-vision train --resume input/last.pt --device 0 \
     --save-dir /workspace/coolhunter/benchmark --benchmark-epochs 1
 """
+)
 
 
 def vast_command():
     contents = (ROOT / ".env").read_text()
-    match = re.search(r"^\s*(?:export\s+)?VAST_AI_API_KEY\s*=\s*(.+)$", contents, re.MULTILINE)
+    match = re.search(
+        r"^\s*(?:export\s+)?VAST_AI_API_KEY\s*=\s*(.+)$", contents, re.MULTILINE
+    )
     if not match:
         raise ValueError("VAST_AI_API_KEY missing from .env")
-    key, = shlex.split(match[1], comments=True)
+    (key,) = shlex.split(match[1], comments=True)
 
     def run(*args, raw=True):
         command = ["vastai", *map(str, args), "--retry", "1"]
         if raw:
             command.append("--raw")
-        result = subprocess.run(command, check=False, env={**os.environ, "VAST_API_KEY": key},
-                                capture_output=True, text=True, timeout=30)
+        result = subprocess.run(
+            command,
+            check=False,
+            env={**os.environ, "VAST_API_KEY": key},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
         if result.returncode:
             error = (result.stderr or result.stdout).replace(key, "[redacted]")
             raise RuntimeError(error[-1500:].strip())
@@ -90,22 +101,42 @@ def find_offer(vast):
         "direct_port_count>=1 inet_down>=100 duration>=1 "
         "gpu_name in [RTX_5070_Ti,RTX_3090,RTX_4070S_Ti]"
     )
-    offers = vast("search", "offers", query, "--on-demand", "--storage", DISK_GB,
-                  "--order", "dph_total", "--limit", 100)
+    offers = vast(
+        "search",
+        "offers",
+        query,
+        "--on-demand",
+        "--storage",
+        DISK_GB,
+        "--order",
+        "dph_total",
+        "--limit",
+        100,
+    )
     if isinstance(offers, dict):
         offers = offers["offers"]
     eligible = [
-        offer for offer in offers
-        if offer["dph_total"] <= MAX_RATE and offer["duration"] >= DEADLINE_SECONDS
+        offer
+        for offer in offers
+        if offer["dph_total"] <= MAX_RATE
+        and offer["duration"] >= DEADLINE_SECONDS
         and max(offer["inet_down_cost"], offer["inet_up_cost"]) <= 0.06
         and offer["dlperf"] > 40
-        and (DEADLINE_SECONDS / 3600 * offer["dph_total"]
-             + 20 * offer["inet_down_cost"] + offer["inet_up_cost"]) < BUDGET
+        and (
+            DEADLINE_SECONDS / 3600 * offer["dph_total"]
+            + 20 * offer["inet_down_cost"]
+            + offer["inet_up_cost"]
+        )
+        < BUDGET
     ]
     if not eligible:
         raise RuntimeError("no GPU offer meets the benchmark price and host limits")
-    return max(eligible, key=lambda offer: offer["dlperf"] /
-               (offer["dph_total"] + 2.7 * offer["inet_down_cost"]))
+    return max(
+        eligible,
+        key=lambda offer: (
+            offer["dlperf"] / (offer["dph_total"] + 2.7 * offer["inet_down_cost"])
+        ),
+    )
 
 
 def stage(bundle, temporary, source):
@@ -117,7 +148,10 @@ def stage(bundle, temporary, source):
     for _ in range(4):
         before = source.stat().st_mtime_ns
         shutil.copyfile(source, checkpoint)
-        if before == source.stat().st_mtime_ns and checkpoint.stat().st_size == source.stat().st_size:
+        if (
+            before == source.stat().st_mtime_ns
+            and checkpoint.stat().st_size == source.stat().st_size
+        ):
             break
         sleep(1)
     else:
@@ -126,12 +160,30 @@ def stage(bundle, temporary, source):
     epoch = state["epoch"] + 1
     if epoch < 1 or state["optimizer"] is None:
         raise RuntimeError("local checkpoint has no resume state")
-    subprocess.run([
-        "tar", "--no-xattrs", "--exclude=__pycache__", "--exclude=*.cache", "-cf", str(bundle),
-        "-C", str(ROOT), "src", "README.md", "pyproject.toml", "uv.lock", ".python-version",
-        str(PREPARED.relative_to(ROOT)),
-        "-C", str(temporary), "input/last.pt",
-    ], check=True, timeout=180, env={**os.environ, "COPYFILE_DISABLE": "1"})
+    subprocess.run(
+        [
+            "tar",
+            "--no-xattrs",
+            "--exclude=__pycache__",
+            "--exclude=*.cache",
+            "-cf",
+            str(bundle),
+            "-C",
+            str(ROOT),
+            "src",
+            "README.md",
+            "pyproject.toml",
+            "uv.lock",
+            ".python-version",
+            str(PREPARED.relative_to(ROOT)),
+            "-C",
+            str(temporary),
+            "input/last.pt",
+        ],
+        check=True,
+        timeout=180,
+        env={**os.environ, "COPYFILE_DISABLE": "1"},
+    )
     print(f"Staged {bundle.stat().st_size / 1e9:.2f} GB from epoch {epoch}", flush=True)
     return epoch
 
@@ -142,17 +194,32 @@ def connect(vast, instance, output, until):
             url = urlparse(vast("ssh-url", instance, raw=False))
             if url.scheme != "ssh" or not url.hostname or not url.port:
                 raise ValueError("SSH endpoint not ready")
-            options = ["-i", str(KEY), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
-                       "-o", "StrictHostKeyChecking=accept-new",
-                       "-o", f"UserKnownHostsFile={output / 'known_hosts'}",
-                       "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=20",
-                       "-o", "ServerAliveCountMax=3"]
+            options = [
+                "-i",
+                str(KEY),
+                "-o",
+                "IdentitiesOnly=yes",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "StrictHostKeyChecking=accept-new",
+                "-o",
+                f"UserKnownHostsFile={output / 'known_hosts'}",
+                "-o",
+                "ConnectTimeout=8",
+                "-o",
+                "ServerAliveInterval=20",
+                "-o",
+                "ServerAliveCountMax=3",
+            ]
             target = f"{url.username or 'root'}@{url.hostname}"
             ssh = ["ssh", *options, "-p", str(url.port), target]
-            probe = subprocess.run([*ssh, "true"], check=False, capture_output=True, timeout=12)
+            probe = subprocess.run(
+                [*ssh, "true"], check=False, capture_output=True, timeout=12
+            )
             if probe.returncode == 0:
                 return ssh, ["scp", "-O", *options, "-P", str(url.port)], target
-        except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+        except RuntimeError, ValueError, subprocess.TimeoutExpired:
             pass
         sleep(8)
     raise RuntimeError("SSH did not become available within 12 minutes")
@@ -165,7 +232,7 @@ def destroy(vast, instance):
             if not any(row["id"] == instance for row in instances):
                 return
             vast("destroy", "instance", instance, "--yes", raw=False)
-        except (RuntimeError, subprocess.TimeoutExpired):
+        except RuntimeError, subprocess.TimeoutExpired:
             pass
         sleep(3)
     if any(row["id"] == instance for row in vast("show", "instances")):
@@ -185,7 +252,7 @@ def run_benchmark(source, reuse=None):
         bundle = temp / "input.tar"
         try:
             epoch = stage(bundle, temp, source)
-        except (OSError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt):
+        except OSError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt:
             if previous:
                 destroy(vast, previous["instance"])
             raise
@@ -194,12 +261,17 @@ def run_benchmark(source, reuse=None):
         if previous:
             offer = {"id": previous["offer"], "gpu_name": previous["gpu"]}
             rate = previous["hourly"]
-            started = monotonic() - (time() - (output / "instance.json").stat().st_mtime)
+            started = monotonic() - (
+                time() - (output / "instance.json").stat().st_mtime
+            )
         else:
             offer = find_offer(vast)
             rate = offer["dph_total"]
-            print(f"Renting {offer['gpu_name']} offer {offer['id']} in {offer['geolocation']} "
-                  f"at ${rate:.4f}/hr including disk", flush=True)
+            print(
+                f"Renting {offer['gpu_name']} offer {offer['id']} in {offer['geolocation']} "
+                f"at ${rate:.4f}/hr including disk",
+                flush=True,
+            )
             started = monotonic()
         until = started + DEADLINE_SECONDS
 
@@ -208,10 +280,21 @@ def run_benchmark(source, reuse=None):
 
         if not instance:
             try:
-                allocation = vast("create", "instance", offer["id"], "--image", BASE_IMAGE,
-                                  "--disk", DISK_GB, "--label", label, "--ssh", "--direct",
-                                  "--cancel-unavail")
-            except (RuntimeError, subprocess.TimeoutExpired):
+                allocation = vast(
+                    "create",
+                    "instance",
+                    offer["id"],
+                    "--image",
+                    BASE_IMAGE,
+                    "--disk",
+                    DISK_GB,
+                    "--label",
+                    label,
+                    "--ssh",
+                    "--direct",
+                    "--cancel-unavail",
+                )
+            except RuntimeError, subprocess.TimeoutExpired:
                 instances = vast("show", "instances")
                 for item in instances:
                     if item.get("label") == label:
@@ -221,10 +304,19 @@ def run_benchmark(source, reuse=None):
                 raise RuntimeError(f"Vast declined offer {offer['id']}")
             instance = allocation["new_contract"]
         try:
-            (output / "instance.json").write_text(json.dumps({
-                "instance": instance, "offer": offer["id"], "gpu": offer["gpu_name"],
-                "hourly": rate, "resuming_after_epoch": epoch, "budget": BUDGET,
-            }, indent=2))
+            (output / "instance.json").write_text(
+                json.dumps(
+                    {
+                        "instance": instance,
+                        "offer": offer["id"],
+                        "gpu": offer["gpu_name"],
+                        "hourly": rate,
+                        "resuming_after_epoch": epoch,
+                        "budget": BUDGET,
+                    },
+                    indent=2,
+                )
+            )
             print(f"Instance {instance}. Logs in {output}", flush=True)
             with (output / "benchmark.log").open("wb") as log:
                 try:
@@ -232,30 +324,68 @@ def run_benchmark(source, reuse=None):
                 except RuntimeError as exc:
                     log.write(f"SSH attach response: {exc}\n".encode())
                     log.flush()
-                ssh, scp, target = connect(vast, instance, output, min(until, started + 720))
+                ssh, scp, target = connect(
+                    vast, instance, output, min(until, started + 720)
+                )
 
                 def command(argv, limit):
-                    subprocess.run(argv, check=True, stdout=log, stderr=subprocess.STDOUT,
-                                   timeout=remaining(limit))
+                    subprocess.run(
+                        argv,
+                        check=True,
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                        timeout=remaining(limit),
+                    )
 
                 command([*ssh, "mkdir -p /workspace/coolhunter"], 30)
-                command([*scp, str(bundle), f"{target}:/workspace/coolhunter-input.tar"], 900)
-                command([*ssh, ("tar -xf /workspace/coolhunter-input.tar -C /workspace/coolhunter && "
-                         "rm /workspace/coolhunter-input.tar")], 240)
+                command(
+                    [*scp, str(bundle), f"{target}:/workspace/coolhunter-input.tar"],
+                    900,
+                )
+                command(
+                    [
+                        *ssh,
+                        (
+                            "tar -xf /workspace/coolhunter-input.tar -C /workspace/coolhunter && "
+                            "rm /workspace/coolhunter-input.tar"
+                        ),
+                    ],
+                    240,
+                )
                 command([*ssh, REMOTE_RUN], DEADLINE_SECONDS - 180)
-                command([*ssh, ("tar -cf /workspace/coolhunter-results.tar "
-                         "-C /workspace/coolhunter benchmark")], 60)
-                command([*scp, f"{target}:/workspace/coolhunter-results.tar",
-                         str(output / "results.tar")], 120)
+                command(
+                    [
+                        *ssh,
+                        (
+                            "tar -cf /workspace/coolhunter-results.tar "
+                            "-C /workspace/coolhunter benchmark"
+                        ),
+                    ],
+                    60,
+                )
+                command(
+                    [
+                        *scp,
+                        f"{target}:/workspace/coolhunter-results.tar",
+                        str(output / "results.tar"),
+                    ],
+                    120,
+                )
                 with tarfile.open(output / "results.tar") as archive:
                     archive.extractall(output, filter="data")
         finally:
             destroy(vast, instance)
             elapsed = monotonic() - started
-            (output / "billing-estimate.json").write_text(json.dumps({
-                "instance": instance, "elapsed_seconds_to_destroy": elapsed,
-                "compute_and_disk_usd": elapsed * rate / 3600,
-            }, indent=2))
+            (output / "billing-estimate.json").write_text(
+                json.dumps(
+                    {
+                        "instance": instance,
+                        "elapsed_seconds_to_destroy": elapsed,
+                        "compute_and_disk_usd": elapsed * rate / 3600,
+                    },
+                    indent=2,
+                )
+            )
             print(f"Destroyed instance {instance}", flush=True)
 
         training = json.loads((output / "benchmark/training.json").read_bytes())
@@ -264,18 +394,26 @@ def run_benchmark(source, reuse=None):
         if len(rows) != 1 or training["completed_epoch"] != epoch + 1:
             raise RuntimeError("benchmark did not complete exactly one resumed epoch")
         result = rows[0]
-        print(f"Epoch {result['epoch']} | {training['seconds']:.1f}s | "
-              f"mask mAP50–95 {float(result['metrics/mAP50-95(M)']):.2%} | "
-              f"batch {training['batch']} | outputs {output}", flush=True)
+        print(
+            f"Epoch {result['epoch']} | {training['seconds']:.1f}s | "
+            f"mask mAP50–95 {float(result['metrics/mAP50-95(M)']):.2%} | "
+            f"batch {training['batch']} | outputs {output}",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":
+
     def interrupted(signum, _frame):
         raise KeyboardInterrupt(f"signal {signum}")
 
     signal.signal(signal.SIGTERM, interrupted)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
-    parser.add_argument("--reuse", type=Path, help="continue provisioning the instance recorded in this output directory")
+    parser.add_argument(
+        "--reuse",
+        type=Path,
+        help="continue provisioning the instance recorded in this output directory",
+    )
     args = parser.parse_args()
     run_benchmark(args.checkpoint, args.reuse)

@@ -13,28 +13,71 @@ from pathlib import Path
 from PIL import Image
 
 ARTICLE_TYPE_TO_CLASS = {
-    "Casual Shoes": "footwear", "Flats": "footwear", "Flip Flops": "footwear", "Formal Shoes": "footwear",
-    "Heels": "footwear", "Sandals": "footwear", "Sports Sandals": "footwear", "Sports Shoes": "footwear",
+    "Casual Shoes": "footwear",
+    "Flats": "footwear",
+    "Flip Flops": "footwear",
+    "Formal Shoes": "footwear",
+    "Heels": "footwear",
+    "Sandals": "footwear",
+    "Sports Sandals": "footwear",
+    "Sports Shoes": "footwear",
     "Booties": "footwear",
-    "Backpacks": "bag", "Handbags": "bag", "Clutches": "bag", "Duffel Bag": "bag", "Laptop Bag": "bag",
-    "Messenger Bag": "bag", "Rucksacks": "bag", "Trolley Bag": "bag",
+    "Backpacks": "bag",
+    "Handbags": "bag",
+    "Clutches": "bag",
+    "Duffel Bag": "bag",
+    "Laptop Bag": "bag",
+    "Messenger Bag": "bag",
+    "Rucksacks": "bag",
+    "Trolley Bag": "bag",
     "Belts": "belt",
-    "Jackets": "outer", "Blazers": "outer", "Rain Jacket": "outer", "Nehru Jackets": "outer",
-    "Shrug": "outer", "Waistcoat": "outer",
+    "Jackets": "outer",
+    "Blazers": "outer",
+    "Rain Jacket": "outer",
+    "Nehru Jackets": "outer",
+    "Shrug": "outer",
+    "Waistcoat": "outer",
     "Dresses": "dress",
     "Sunglasses": "sunglasses",
-    "Jeans": "pants", "Trousers": "pants", "Track Pants": "pants", "Capris": "pants", "Jeggings": "pants",
-    "Leggings": "pants", "Lounge Pants": "pants", "Rain Trousers": "pants",
-    "Tshirts": "top", "Shirts": "top", "Tops": "top", "Lounge Tshirts": "top", "Sweaters": "top",
-    "Sweatshirts": "top", "Tunics": "top",
-    "Shorts": "shorts", "Lounge Shorts": "shorts",
+    "Jeans": "pants",
+    "Trousers": "pants",
+    "Track Pants": "pants",
+    "Capris": "pants",
+    "Jeggings": "pants",
+    "Leggings": "pants",
+    "Lounge Pants": "pants",
+    "Rain Trousers": "pants",
+    "Tshirts": "top",
+    "Shirts": "top",
+    "Tops": "top",
+    "Lounge Tshirts": "top",
+    "Sweaters": "top",
+    "Sweatshirts": "top",
+    "Tunics": "top",
+    "Shorts": "shorts",
+    "Lounge Shorts": "shorts",
     "Skirts": "skirt",
-    "Caps": "headwear", "Hat": "headwear",
-    "Scarves": "scarf/tie", "Mufflers": "scarf/tie", "Stoles": "scarf/tie", "Ties": "scarf/tie",
+    "Caps": "headwear",
+    "Hat": "headwear",
+    "Scarves": "scarf/tie",
+    "Mufflers": "scarf/tie",
+    "Stoles": "scarf/tie",
+    "Ties": "scarf/tie",
     # known, no class in our taxonomy
-    "Watches": None, "Socks": None, "Gloves": None, "Wallets": None, "Earrings": None, "Ring": None,
-    "Bracelet": None, "Bangle": None, "Necklace and Chains": None, "Pendant": None, "Cufflinks": None,
-    "Briefs": None, "Bra": None, "Umbrellas": None,
+    "Watches": None,
+    "Socks": None,
+    "Gloves": None,
+    "Wallets": None,
+    "Earrings": None,
+    "Ring": None,
+    "Bracelet": None,
+    "Bangle": None,
+    "Necklace and Chains": None,
+    "Pendant": None,
+    "Cufflinks": None,
+    "Briefs": None,
+    "Bra": None,
+    "Umbrellas": None,
 }
 
 
@@ -56,28 +99,34 @@ def load_catalog(root):
             try:
                 with Image.open(path) as image:
                     image.verify()
-            except (OSError, SyntaxError, ValueError):
+            except OSError, SyntaxError, ValueError:
                 stats["unreadable_image"] += 1
                 continue
             data = {}
             style = base / "styles" / f"{pid}.json"
             if style.is_file():
                 try:
-                    data = json.loads(style.read_text(encoding="utf-8")).get("data") or {}
+                    data = (
+                        json.loads(style.read_text(encoding="utf-8")).get("data") or {}
+                    )
                 except ValueError:
                     data = {}
             article_type = record["articleType"]
             our_class = ARTICLE_TYPE_TO_CLASS.get(article_type)
             if our_class is None:
                 stats["unmapped_types"] += 1
-            rows.append({
-                "id": pid,
-                "path": path,
-                "article_type": article_type,
-                "our_class": our_class,
-                "colour": data.get("baseColour") or record.get("baseColour") or None,
-                "gender": data.get("gender") or record.get("gender") or None,
-            })
+            rows.append(
+                {
+                    "id": pid,
+                    "path": path,
+                    "article_type": article_type,
+                    "our_class": our_class,
+                    "colour": data.get("baseColour")
+                    or record.get("baseColour")
+                    or None,
+                    "gender": data.get("gender") or record.get("gender") or None,
+                }
+            )
             stats["rows"] += 1
     return rows, stats
 
@@ -91,5 +140,12 @@ def cached_catalog(root, cache_dir, refresh=False):
         return rows, data["stats"]
     rows, stats = load_catalog(root)
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({"rows": [{**row, "path": str(row["path"])} for row in rows], "stats": stats}))
+    cache.write_text(
+        json.dumps(
+            {
+                "rows": [{**row, "path": str(row["path"])} for row in rows],
+                "stats": stats,
+            }
+        )
+    )
     return rows, stats

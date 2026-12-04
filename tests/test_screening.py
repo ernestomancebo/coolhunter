@@ -26,8 +26,10 @@ def training_call(*argv):
             seen.update(options)
             raise Stop
 
-    with (patch.object(sys, "argv", ["coolhunter-vision", *argv]),
-          patch("ultralytics.YOLO", FakeYOLO)):
+    with (
+        patch.object(sys, "argv", ["coolhunter-vision", *argv]),
+        patch("ultralytics.YOLO", FakeYOLO),
+    ):
         try:
             cli.main()
         except Stop:
@@ -38,8 +40,18 @@ def training_call(*argv):
 class ScreenCommandTest(unittest.TestCase):
     def call(self, arm):
         here = str(Path(__file__))
-        return training_call("screen", arm, "--device", "cpu", "--data", here,
-                             "--validation-truth", here, "--project", "out")
+        return training_call(
+            "screen",
+            arm,
+            "--device",
+            "cpu",
+            "--data",
+            here,
+            "--validation-truth",
+            here,
+            "--project",
+            "out",
+        )
 
     def test_arms_change_only_model_or_resolution(self):
         a, b, c = (self.call(arm) for arm in "ABC")
@@ -48,7 +60,9 @@ class ScreenCommandTest(unittest.TestCase):
         self.assertEqual((c["model"], c["imgsz"]), ("yolo11s-seg.pt", 960))
         for run in (a, b, c):
             self.assertEqual(
-                (run["fraction"], run["epochs"], run["batch"], run["seed"]), (0.25, 20, 8, 0))
+                (run["fraction"], run["epochs"], run["batch"], run["seed"]),
+                (0.25, 20, 8, 0),
+            )
 
     def test_each_arm_saves_to_its_own_directory(self):
         self.assertEqual(self.call("B")["project"], str(Path("out/B").resolve()))
@@ -60,11 +74,13 @@ class ScreenCommandTest(unittest.TestCase):
 
 class SummaryTest(unittest.TestCase):
     def test_pass_mark_is_two_points_over_a(self):
-        rows = screening.summarize({
-            "A": {"mask_map50_95": 0.500, "mask_map75": 0.550},
-            "B": {"mask_map50_95": 0.521, "mask_map75": 0.580},
-            "C": {"mask_map50_95": 0.519, "mask_map75": 0.560},
-        })
+        rows = screening.summarize(
+            {
+                "A": {"mask_map50_95": 0.500, "mask_map75": 0.550},
+                "B": {"mask_map50_95": 0.521, "mask_map75": 0.580},
+                "C": {"mask_map50_95": 0.519, "mask_map75": 0.560},
+            }
+        )
         self.assertEqual([row["passes"] for row in rows], [None, True, False])
         self.assertAlmostEqual(rows[1]["delta_points"], 2.1)
         self.assertAlmostEqual(rows[1]["delta75_points"], 3.0)

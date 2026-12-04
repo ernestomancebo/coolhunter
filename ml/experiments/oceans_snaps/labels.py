@@ -19,7 +19,12 @@ from pathlib import Path
 
 
 def garment(english, ours, ambiguous=False):
-    return {"english": english, "our_class": ours, "group": None, "ambiguous": ambiguous}
+    return {
+        "english": english,
+        "our_class": ours,
+        "group": None,
+        "ambiguous": ambiguous,
+    }
 
 
 def other(english, group):
@@ -36,7 +41,9 @@ TABLE = {
     "ショートパンツ": garment("shorts", "shorts"),  # not seen
     "スカート": garment("skirt", "skirt"),  # not seen
     "ワンピース": garment("dress", "dress"),  # not seen
-    "オーバーオール": garment("overalls", "pants", ambiguous=True),  # covers the legs but is also a one-piece
+    "オーバーオール": garment(
+        "overalls", "pants", ambiguous=True
+    ),  # covers the legs but is also a one-piece
     # outerwear (the Notion plan puts cardigans with outerwear)
     "ジャケット": garment("jacket", "outer"),
     "ダウンジャケット": garment("down jacket", "outer"),
@@ -66,7 +73,9 @@ TABLE = {
     "ネクタイ": garment("necktie", "scarf/tie"),  # not seen
     # known items with no class
     "腕時計": other("watch", "watch"),
-    "アイウェア/腕時計": other("eyewear or watch", "eyewear_watch"),  # one category for two items: not guessed
+    "アイウェア/腕時計": other(
+        "eyewear or watch", "eyewear_watch"
+    ),  # one category for two items: not guessed
     "リング": other("ring", "jewelry"),
     "ブレスレット": other("bracelet", "jewelry"),
     "バングル": other("bangle", "jewelry"),
@@ -81,20 +90,41 @@ def map_label(label):
     """Look a category up, ignoring the number OCEANS adds to a second item of the same kind (リング2)."""
     entry = TABLE.get(re.sub(r"\d+$", "", label))
     if entry is None:
-        return {"label": label, "english": None, "our_class": None, "group": None, "ambiguous": False,
-                "kind": "unknown"}
-    return {"label": label, **entry, "kind": "mapped" if entry["our_class"] else "unsupported"}
+        return {
+            "label": label,
+            "english": None,
+            "our_class": None,
+            "group": None,
+            "ambiguous": False,
+            "kind": "unknown",
+        }
+    return {
+        "label": label,
+        **entry,
+        "kind": "mapped" if entry["our_class"] else "unsupported",
+    }
 
 
 def apply(source, target):
     """Map every item of every snap in a snaps.jsonl file, write the result, and return a summary."""
-    summary = {"snaps": 0, "items": 0, "mapped": 0, "unsupported": Counter(), "unknown": Counter()}
+    summary = {
+        "snaps": 0,
+        "items": 0,
+        "mapped": 0,
+        "unsupported": Counter(),
+        "unknown": Counter(),
+    }
     with Path(source).open() as lines, Path(target).open("w") as out:
         for line in lines:
             snap = json.loads(line)
             items = [{**item, **map_label(item["category"])} for item in snap["items"]]
             classes = sorted({item["our_class"] for item in items if item["our_class"]})
-            out.write(json.dumps({**snap, "items": items, "our_classes": classes}, ensure_ascii=False) + "\n")
+            out.write(
+                json.dumps(
+                    {**snap, "items": items, "our_classes": classes}, ensure_ascii=False
+                )
+                + "\n"
+            )
             summary["snaps"] += 1
             summary["items"] += len(items)
             for item in items:
@@ -104,14 +134,23 @@ def apply(source, target):
                     summary["unsupported"][item["group"]] += 1
                 else:
                     summary["unknown"][item["category"]] += 1
-    summary["unsupported"], summary["unknown"] = dict(summary["unsupported"]), dict(summary["unknown"])
+    summary["unsupported"], summary["unknown"] = (
+        dict(summary["unsupported"]),
+        dict(summary["unknown"]),
+    )
     return summary
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--snaps", type=Path, default=Path("ml/datasets/oceans-snaps/snaps.jsonl"))
-    parser.add_argument("--out", type=Path, default=Path("ml/datasets/oceans-snaps/snaps-mapped.jsonl"))
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--snaps", type=Path, default=Path("ml/datasets/oceans-snaps/snaps.jsonl")
+    )
+    parser.add_argument(
+        "--out", type=Path, default=Path("ml/datasets/oceans-snaps/snaps-mapped.jsonl")
+    )
     args = parser.parse_args()
     summary = apply(args.snaps, args.out)
     print(f"{summary['snaps']} snaps, {summary['items']} items -> {args.out}")

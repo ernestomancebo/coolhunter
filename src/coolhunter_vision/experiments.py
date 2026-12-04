@@ -10,8 +10,20 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n")
 
 
-def evaluate(model, truth_path, images, output, device, imgsz, *, name, gallery, original_truth=None,
-             clahe=None, gamma=False):
+def evaluate(
+    model,
+    truth_path,
+    images,
+    output,
+    device,
+    imgsz,
+    *,
+    name,
+    gallery,
+    original_truth=None,
+    clahe=None,
+    gamma=False,
+):
     import cv2
 
     from . import contrast
@@ -33,8 +45,14 @@ def evaluate(model, truth_path, images, output, device, imgsz, *, name, gallery,
     if set(model.names.values()) != categories.keys():
         raise ValueError("model and ground truth have different category names")
 
-    settings = {"device": device, "imgsz": imgsz, "retina_masks": True,
-                "conf": 0.001, "max_det": 300, "verbose": False}
+    settings = {
+        "device": device,
+        "imgsz": imgsz,
+        "retina_masks": True,
+        "conf": 0.001,
+        "max_det": 300,
+        "verbose": False,
+    }
     # Warm up the predictor before measuring one-photo latency.
     photos = truth["images"]
     if not photos:
@@ -50,17 +68,27 @@ def evaluate(model, truth_path, images, output, device, imgsz, *, name, gallery,
             for binary, cls, confidence in zip(
                 result.masks.data.cpu().numpy(), boxes.cls.tolist(), boxes.conf.tolist()
             ):
-                predictions.append({
-                    "image_id": photo["id"],
-                    "category_id": categories[model.names[int(cls)]],
-                    "score": confidence,
-                    "segmentation": encode(binary),
-                })
+                predictions.append(
+                    {
+                        "image_id": photo["id"],
+                        "category_id": categories[model.names[int(cls)]],
+                        "score": confidence,
+                        "segmentation": encode(binary),
+                    }
+                )
         latency.append({"image_id": photo["id"], "ms": (perf_counter() - start) * 1000})
 
     report = score(truth, predictions)
-    report.update({"run": name, "prediction_settings": settings, "clahe": clahe, "gamma": gamma,
-                   "per_photo_ms": latency, "median_photo_ms": median(row["ms"] for row in latency)})
+    report.update(
+        {
+            "run": name,
+            "prediction_settings": settings,
+            "clahe": clahe,
+            "gamma": gamma,
+            "per_photo_ms": latency,
+            "median_photo_ms": median(row["ms"] for row in latency),
+        }
+    )
     output.mkdir(parents=True, exist_ok=True)
     write_json(output / "predictions.json", predictions)
     write_json(output / "metrics.json", report)
@@ -85,7 +113,8 @@ def compare(baseline, candidate):
         "images": baseline["images"],
         "instances": baseline["instances"],
         "median_photo_ms": {
-            "baseline": baseline["median_photo_ms"], "candidate": candidate["median_photo_ms"],
+            "baseline": baseline["median_photo_ms"],
+            "candidate": candidate["median_photo_ms"],
         },
         "classes": {
             label: {
@@ -94,8 +123,11 @@ def compare(baseline, candidate):
                     metric: {
                         "baseline": before[metric],
                         "candidate": candidate["classes"][label][metric],
-                        "delta": (candidate["classes"][label][metric] - before[metric]
-                                  if before[metric] is not None else None),
+                        "delta": (
+                            candidate["classes"][label][metric] - before[metric]
+                            if before[metric] is not None
+                            else None
+                        ),
                     }
                     for metric in ("mask_ap50_95", "recall50")
                 },
@@ -107,13 +139,21 @@ def compare(baseline, candidate):
 
 def compare_runs(args):
     baseline, candidate, street_baseline, street_candidate = (
-        json.loads(path.read_bytes()) for path in (
-            args.baseline, args.candidate, args.street_baseline, args.street_candidate
+        json.loads(path.read_bytes())
+        for path in (
+            args.baseline,
+            args.candidate,
+            args.street_baseline,
+            args.street_candidate,
         )
     )
-    if (baseline["run"] != street_baseline["run"]
-            or candidate["run"] != street_candidate["run"]):
-        raise ValueError("validation and street reports must use the same checkpoint and settings")
+    if (
+        baseline["run"] != street_baseline["run"]
+        or candidate["run"] != street_candidate["run"]
+    ):
+        raise ValueError(
+            "validation and street reports must use the same checkpoint and settings"
+        )
     if baseline["ground_truth_sha256"] == street_baseline["ground_truth_sha256"]:
         raise ValueError("street and validation sets must be independent")
     validation = compare(baseline, candidate)
@@ -123,8 +163,15 @@ def compare_runs(args):
         and candidate["median_photo_ms"] < baseline["median_photo_ms"]
     )
     with args.out.open("x") as output:
-        json.dump({"selected": "candidate" if keep_candidate else "baseline",
-                   "validation": validation, "street": street}, output, indent=2)
+        json.dump(
+            {
+                "selected": "candidate" if keep_candidate else "baseline",
+                "validation": validation,
+                "street": street,
+            },
+            output,
+            indent=2,
+        )
     print(f"Saved comparison to {args.out}")
 
 

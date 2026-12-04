@@ -25,7 +25,13 @@ CATALOG = [
     (3, BLUE, "Tshirts", "top", "blue"),
     (4, GREEN, "Jeans", "pants", "green"),
     (5, BLUE, "Jeans", "pants", "blue"),
-    (6, GREEN, "Tshirts", "top", "green"),  # looks like the pants query but must never be returned for it
+    (
+        6,
+        GREEN,
+        "Tshirts",
+        "top",
+        "green",
+    ),  # looks like the pants query but must never be returned for it
 ]
 
 
@@ -46,10 +52,14 @@ class MatcherTest(unittest.TestCase):
 
     def matcher(self, detections):
         segmenter = BoxSegmenter(detections, (200, 100))
-        return pipeline.Matcher.single(segmenter, self.embedder, self.index, self.rows), segmenter
+        return pipeline.Matcher.single(
+            segmenter, self.embedder, self.index, self.rows
+        ), segmenter
 
     def test_class_filtered_ranked_items_with_box_and_score(self):
-        matcher, _ = self.matcher([(0, 0.9, (10, 70, 10, 70)), (1, 0.8, (80, 180, 20, 60))])
+        matcher, _ = self.matcher(
+            [(0, 0.9, (10, 70, 10, 70)), (1, 0.8, (80, 180, 20, 60))]
+        )
         out = matcher.match(self.photo, k=2)
         self.assertEqual(out["photo"], str(self.photo))
         top, pants = out["garments"]
@@ -57,7 +67,9 @@ class MatcherTest(unittest.TestCase):
         self.assertAlmostEqual(top["score"], 0.9, places=5)
         self.assertEqual([item["id"] for item in top["items"]], [1, 2])
         self.assertGreater(top["items"][0]["score"], top["items"][1]["score"])
-        self.assertEqual(set(top["items"][0]), {"id", "path", "score", "article_type", "colour"})
+        self.assertEqual(
+            set(top["items"][0]), {"id", "path", "score", "article_type", "colour"}
+        )
         self.assertEqual(top["items"][0]["article_type"], "Tshirts")
         self.assertEqual(top["items"][0]["colour"], "red")
         self.assertEqual(top["items"][0]["path"], str(self.rows[0]["path"]))
@@ -70,7 +82,9 @@ class MatcherTest(unittest.TestCase):
         self.assertEqual(len(matcher.match(self.photo, k=1)["garments"][0]["items"]), 1)
 
     def test_one_garment_per_class_keeps_the_most_confident(self):
-        matcher, _ = self.matcher([(0, 0.4, (80, 120, 20, 60)), (0, 0.9, (10, 70, 10, 70))])
+        matcher, _ = self.matcher(
+            [(0, 0.4, (80, 120, 20, 60)), (0, 0.9, (10, 70, 10, 70))]
+        )
         garments = matcher.match(self.photo)["garments"]
         self.assertEqual(len(garments), 1)
         self.assertEqual(garments[0]["box"], [10, 10, 70, 70])
@@ -84,7 +98,9 @@ class MatcherTest(unittest.TestCase):
         self.assertIn("skirt", garment["note"])
 
     def test_unusable_crop_is_kept_with_a_note(self):
-        matcher, _ = self.matcher([(2, 0.7, (10, 20, 10, 20)), (0, 0.9, (10, 70, 10, 70))])
+        matcher, _ = self.matcher(
+            [(2, 0.7, (10, 20, 10, 20)), (0, 0.9, (10, 70, 10, 70))]
+        )
         dress, top = matcher.match(self.photo)["garments"][::-1]
         self.assertEqual(dress["class"], "dress")
         self.assertEqual(dress["items"], [])
@@ -94,7 +110,9 @@ class MatcherTest(unittest.TestCase):
         self.assertNotIn("note", top)
 
     def test_models_run_once_per_photo(self):
-        matcher, segmenter = self.matcher([(0, 0.9, (10, 70, 10, 70)), (1, 0.8, (80, 180, 20, 60))])
+        matcher, segmenter = self.matcher(
+            [(0, 0.9, (10, 70, 10, 70)), (1, 0.8, (80, 180, 20, 60))]
+        )
         matcher.match(self.photo)
         self.assertEqual(segmenter.calls, 1)
         self.assertEqual(self.embedder.calls, 1)
@@ -115,7 +133,10 @@ class RrfMatcherTest(unittest.TestCase):
         self.rows = swatch_rows(root, CATALOG)
         self.dino = MeanColourEmbedder("dinov2")
         self.clip = MeanColourEmbedder("fashionclip", power=3.0)
-        self.indexes = {"dinov2": catalog_index(self.dino, self.rows), "fashionclip": catalog_index(self.clip, self.rows)}
+        self.indexes = {
+            "dinov2": catalog_index(self.dino, self.rows),
+            "fashionclip": catalog_index(self.clip, self.rows),
+        }
         self.dino.calls = self.clip.calls = 0
         self.photo = root / "photo.png"
         image = np.full((200, 100, 3), 128, dtype=np.uint8)
@@ -126,7 +147,9 @@ class RrfMatcherTest(unittest.TestCase):
     def matcher(self, detections, depth=fusion.DEPTH):
         segmenter = BoxSegmenter(detections, (200, 100))
         embedders = {"dinov2": self.dino, "fashionclip": self.clip}
-        return pipeline.Matcher.rrf(segmenter, embedders, self.indexes, self.rows, depth=depth), segmenter
+        return pipeline.Matcher.rrf(
+            segmenter, embedders, self.indexes, self.rows, depth=depth
+        ), segmenter
 
     def single(self, embedder, detections):
         index = self.indexes[embedder.name]
@@ -138,22 +161,37 @@ class RrfMatcherTest(unittest.TestCase):
         matcher, _ = self.matcher(detections)
         top = matcher.match(self.photo, k=4)["garments"][0]
         ranked = {
-            name: [item["id"] for item in self.single(embedder, detections).match(self.photo, k=50)["garments"][0]["items"]]
+            name: [
+                item["id"]
+                for item in self.single(embedder, detections).match(self.photo, k=50)[
+                    "garments"
+                ][0]["items"]
+            ]
             for name, embedder in (("dinov2", self.dino), ("fashionclip", self.clip))
         }
-        self.assertNotEqual(ranked["dinov2"], ranked["fashionclip"])  # the fakes must disagree for this to mean anything
+        self.assertNotEqual(
+            ranked["dinov2"], ranked["fashionclip"]
+        )  # the fakes must disagree for this to mean anything
         for item in top["items"]:
-            self.assertEqual(set(item), {"id", "path", "score", "article_type", "colour", "ranks"})
+            self.assertEqual(
+                set(item), {"id", "path", "score", "article_type", "colour", "ranks"}
+            )
             ranks = {name: ids.index(item["id"]) + 1 for name, ids in ranked.items()}
             self.assertEqual(item["ranks"], ranks)
-            self.assertAlmostEqual(item["score"], sum(1 / (60 + r) for r in ranks.values()), places=9)
+            self.assertAlmostEqual(
+                item["score"], sum(1 / (60 + r) for r in ranks.values()), places=9
+            )
         scores = [item["score"] for item in top["items"]]
         self.assertEqual(scores, sorted(scores, reverse=True))
         self.assertEqual(sorted(item["id"] for item in top["items"]), [1, 2, 3, 6])
-        self.assertAlmostEqual(top["score"], 0.9, places=5)  # the garment's own score is still the segmenter's
+        self.assertAlmostEqual(
+            top["score"], 0.9, places=5
+        )  # the garment's own score is still the segmenter's
 
     def test_class_filter_and_k_apply(self):
-        matcher, _ = self.matcher([(0, 0.9, (10, 70, 10, 70)), (1, 0.8, (80, 180, 20, 60))])
+        matcher, _ = self.matcher(
+            [(0, 0.9, (10, 70, 10, 70)), (1, 0.8, (80, 180, 20, 60))]
+        )
         top, pants = matcher.match(self.photo, k=2)["garments"]
         self.assertEqual(len(top["items"]), 2)
         self.assertEqual(sorted(item["id"] for item in pants["items"]), [4, 5])
@@ -167,7 +205,13 @@ class RrfMatcherTest(unittest.TestCase):
             self.assertEqual(set(item["ranks"]), {"dinov2", "fashionclip"})
 
     def test_notes_survive_for_unusable_crops_and_classes_without_rows(self):
-        matcher, _ = self.matcher([(3, 0.7, (10, 70, 10, 70)), (2, 0.7, (80, 90, 10, 20)), (0, 0.9, (10, 70, 10, 70))])
+        matcher, _ = self.matcher(
+            [
+                (3, 0.7, (10, 70, 10, 70)),
+                (2, 0.7, (80, 90, 10, 20)),
+                (0, 0.9, (10, 70, 10, 70)),
+            ]
+        )
         garments = {g["class"]: g for g in matcher.match(self.photo)["garments"]}
         self.assertEqual(garments["skirt"]["items"], [])
         self.assertIn("skirt", garments["skirt"]["note"])
@@ -177,7 +221,9 @@ class RrfMatcherTest(unittest.TestCase):
         self.assertNotIn("note", garments["top"])
 
     def test_each_model_runs_once_per_photo(self):
-        matcher, segmenter = self.matcher([(0, 0.9, (10, 70, 10, 70)), (1, 0.8, (80, 180, 20, 60))])
+        matcher, segmenter = self.matcher(
+            [(0, 0.9, (10, 70, 10, 70)), (1, 0.8, (80, 180, 20, 60))]
+        )
         matcher.match(self.photo)
         self.assertEqual((segmenter.calls, self.dino.calls, self.clip.calls), (1, 1, 1))
 
@@ -191,19 +237,40 @@ class FromPathsTest(unittest.TestCase):
     """from_paths wiring, with every loader replaced by a fake: no real model or catalog is touched."""
 
     def load(self, name):
-        rows = [{"id": 1, "our_class": "top", "path": "x", "article_type": "t", "colour": "c"}]
+        rows = [
+            {
+                "id": 1,
+                "our_class": "top",
+                "path": "x",
+                "article_type": "t",
+                "colour": "c",
+            }
+        ]
         loaded, built = [], []
-        fake_embedders = types.SimpleNamespace(load_embedder=lambda n, device: loaded.append(n) or MeanColourEmbedder(n))
+        fake_embedders = types.SimpleNamespace(
+            load_embedder=lambda n, device: loaded.append(n) or MeanColourEmbedder(n)
+        )
         fake_yolo = types.SimpleNamespace(YOLO=lambda path: BoxSegmenter([], (10, 10)))
-        with mock.patch.dict(sys.modules, {"embedders": fake_embedders, "ultralytics": fake_yolo}), \
-                mock.patch.object(pipeline, "cached_catalog", return_value=(rows, {})), \
-                mock.patch("index.build_index", side_effect=lambda e, r, c, verbose=False: built.append(e.name) or "index"):
+        with (
+            mock.patch.dict(
+                sys.modules, {"embedders": fake_embedders, "ultralytics": fake_yolo}
+            ),
+            mock.patch.object(pipeline, "cached_catalog", return_value=(rows, {})),
+            mock.patch(
+                "index.build_index",
+                side_effect=lambda e, r, c, verbose=False: (
+                    built.append(e.name) or "index"
+                ),
+            ),
+        ):
             matcher = pipeline.Matcher.from_paths("w.pt", name, "cache", "root")
         return matcher, loaded, built
 
     def test_rrf_loads_and_indexes_both_models(self):
         matcher, loaded, built = self.load("rrf")
-        self.assertEqual((loaded, built), (["dinov2", "fashionclip"], ["dinov2", "fashionclip"]))
+        self.assertEqual(
+            (loaded, built), (["dinov2", "fashionclip"], ["dinov2", "fashionclip"])
+        )
         self.assertIsInstance(matcher.retriever, pipeline.RrfRetriever)
 
     def test_a_single_name_loads_one_model(self):

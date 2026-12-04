@@ -30,7 +30,9 @@ def signature(payload):
 def group(annotations: Path, images: Path, output: Path, report: Path):
     if output.exists() or report.exists():
         raise ValueError("choose unused paths for the group inventory and report")
-    records = sorted(json.loads(annotations.read_bytes())["images"], key=lambda row: row["id"])
+    records = sorted(
+        json.loads(annotations.read_bytes())["images"], key=lambda row: row["id"]
+    )
     parents = list(range(len(records)))
     buckets = defaultdict(list)
     hashes, thumbnails = [], []
@@ -56,7 +58,9 @@ def group(annotations: Path, images: Path, output: Path, report: Path):
         if digest in exact:
             prior = exact[digest]
             join(i, prior)
-            links.append({"left": records[prior]["id"], "right": record["id"], "kind": "exact"})
+            links.append(
+                {"left": records[prior]["id"], "right": record["id"], "kind": "exact"}
+            )
             hashes.append(None)
             thumbnails.append(None)
             continue
@@ -77,8 +81,15 @@ def group(annotations: Path, images: Path, output: Path, report: Path):
             error = float(np.abs(signed - thumbnails[prior]).mean())
             if error <= MAX_RGB_ERROR:
                 join(i, prior)
-                links.append({"left": records[prior]["id"], "right": record["id"],
-                              "kind": "visual", "hash_distance": distance, "rgb_error": error})
+                links.append(
+                    {
+                        "left": records[prior]["id"],
+                        "right": record["id"],
+                        "kind": "visual",
+                        "hash_distance": distance,
+                        "rgb_error": error,
+                    }
+                )
 
     groups = [records[root(index)]["id"] for index in range(len(records))]
     sizes = Counter(groups)
@@ -87,11 +98,23 @@ def group(annotations: Path, images: Path, output: Path, report: Path):
     with output.open("x", newline="") as target:
         writer = csv.writer(target)
         writer.writerow(("image_id", "group_id"))
-        writer.writerows((photo["id"], group_id) for photo, group_id in zip(records, groups))
+        writer.writerows(
+            (photo["id"], group_id) for photo, group_id in zip(records, groups)
+        )
     with report.open("x") as target:
-        json.dump({"images": len(records), "groups": len(sizes), "multi_photo_groups": sum(
-            size > 1 for size in sizes.values()
-        ), "largest_group": max(sizes.values(), default=0), "settings": {
-            "max_hash_distance": MAX_HASH_DISTANCE, "max_rgb_error": MAX_RGB_ERROR,
-        }, "links": links}, target, indent=2)
+        json.dump(
+            {
+                "images": len(records),
+                "groups": len(sizes),
+                "multi_photo_groups": sum(size > 1 for size in sizes.values()),
+                "largest_group": max(sizes.values(), default=0),
+                "settings": {
+                    "max_hash_distance": MAX_HASH_DISTANCE,
+                    "max_rgb_error": MAX_RGB_ERROR,
+                },
+                "links": links,
+            },
+            target,
+            indent=2,
+        )
     print(f"Grouped {len(records)} photos into {len(sizes)} groups")

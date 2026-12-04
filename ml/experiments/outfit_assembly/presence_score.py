@@ -20,13 +20,27 @@ import json
 import random
 from pathlib import Path
 
-CLASS_ORDER = ("headwear", "sunglasses", "scarf/tie", "top", "outer", "dress", "bag", "belt", "pants", "skirt",
-               "shorts", "footwear")
+CLASS_ORDER = (
+    "headwear",
+    "sunglasses",
+    "scarf/tie",
+    "top",
+    "outer",
+    "dress",
+    "bag",
+    "belt",
+    "pants",
+    "skirt",
+    "shorts",
+    "footwear",
+)
 STRATEGIES = ("whole", "person_first")
 BOOTSTRAP_RESAMPLES = 10000
 BOOTSTRAP_SEED = 20261203
 BOOTSTRAP_MIN_SNAPS = 15  # the paired bootstrap is reported from this many snaps
-SMALL_SAMPLE = 10  # classes with fewer labelled (person, class) pairs are marked small-sample
+SMALL_SAMPLE = (
+    10  # classes with fewer labelled (person, class) pairs are marked small-sample
+)
 _EPS = 1e-9
 
 
@@ -35,8 +49,11 @@ class UnfinishedError(ValueError):
 
 
 def _done(entry, may_be_unsure=True):
-    return bool(entry) and (bool(entry.get("classes")) or bool(entry.get("confirmed"))
-                            or (may_be_unsure and bool(entry.get("unsure"))))
+    return bool(entry) and (
+        bool(entry.get("classes"))
+        or bool(entry.get("confirmed"))
+        or (may_be_unsure and bool(entry.get("unsure")))
+    )
 
 
 def unfinished(data, labels):
@@ -62,16 +79,28 @@ def _f1(tp, fp, fn):
 
 
 def _summary(tp, fp, fn):
-    return {"tp": tp, "fp": fp, "fn": fn, "precision": _rate(tp, tp + fp), "recall": _rate(tp, tp + fn), "f1": _f1(tp, fp, fn)}
+    return {
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+        "precision": _rate(tp, tp + fp),
+        "recall": _rate(tp, tp + fn),
+        "f1": _f1(tp, fp, fn),
+    }
 
 
 def score(data, predictions, labels):
     """The report dict; raises UnfinishedError naming what is unfinished."""
     missing = unfinished(data, labels)
     if missing:
-        raise UnfinishedError(f"{len(missing)} unfinished, label them first: {', '.join(missing)}")
+        raise UnfinishedError(
+            f"{len(missing)} unfinished, label them first: {', '.join(missing)}"
+        )
     classes = list(data["classes"])
-    counts = {st: {c: {"tp": 0, "fp": 0, "fn": 0, "fn_undetected": 0} for c in classes} for st in STRATEGIES}
+    counts = {
+        st: {c: {"tp": 0, "fp": 0, "fn": 0, "fn_undetected": 0} for c in classes}
+        for st in STRATEGIES
+    }
     snap_counts = {st: {} for st in STRATEGIES}
     support = dict.fromkeys(classes, 0)
     undetected = dict.fromkeys(classes, 0)
@@ -93,7 +122,15 @@ def score(data, predictions, labels):
             for st in STRATEGIES:
                 predicted = set(predictions[name][st].get(str(person["index"]), []))
                 for c in classes:
-                    key = "tp" if c in predicted and c in truth else "fp" if c in predicted else "fn" if c in truth else None
+                    key = (
+                        "tp"
+                        if c in predicted and c in truth
+                        else "fp"
+                        if c in predicted
+                        else "fn"
+                        if c in truth
+                        else None
+                    )
                     if key:
                         counts[st][c][key] += 1
                         snap_counts[st][name][["tp", "fp", "fn"].index(key)] += 1
@@ -106,30 +143,72 @@ def score(data, predictions, labels):
                 snap_counts[st][name][2] += 1
     strategies = {}
     for st in STRATEGIES:
-        cells = {c: {**_summary(counts[st][c]["tp"], counts[st][c]["fp"], counts[st][c]["fn"]),
-                     "fn_undetected": counts[st][c]["fn_undetected"], "support": support[c],
-                     "small_sample": support[c] < SMALL_SAMPLE} for c in classes}
+        cells = {
+            c: {
+                **_summary(
+                    counts[st][c]["tp"], counts[st][c]["fp"], counts[st][c]["fn"]
+                ),
+                "fn_undetected": counts[st][c]["fn_undetected"],
+                "support": support[c],
+                "small_sample": support[c] < SMALL_SAMPLE,
+            }
+            for c in classes
+        }
         total = [sum(counts[st][c][k] for c in classes) for k in ("tp", "fp", "fn")]
         strategies[st] = {"classes": cells, "micro": _summary(*total)}
     rows = []
     for snap in data["snaps"]:
         name = snap["snap"]
-        f1 = {st: 1.0 if _f1(*snap_counts[st][name]) is None else _f1(*snap_counts[st][name]) for st in STRATEGIES}
+        f1 = {
+            st: 1.0
+            if _f1(*snap_counts[st][name]) is None
+            else _f1(*snap_counts[st][name])
+            for st in STRATEGIES
+        }
         difference = f1["person_first"] - f1["whole"]
-        winner = "tie" if abs(difference) < _EPS else "person_first" if difference > 0 else "whole"
-        rows.append({"snap": name, "whole_f1": f1["whole"], "person_first_f1": f1["person_first"],
-                     "difference": difference, "winner": winner})
+        winner = (
+            "tie"
+            if abs(difference) < _EPS
+            else "person_first"
+            if difference > 0
+            else "whole"
+        )
+        rows.append(
+            {
+                "snap": name,
+                "whole_f1": f1["whole"],
+                "person_first_f1": f1["person_first"],
+                "difference": difference,
+                "winner": winner,
+            }
+        )
     differences = [r["difference"] for r in rows]
-    paired = {"snaps": rows, "person_first_wins": sum(r["winner"] == "person_first" for r in rows),
-              "whole_wins": sum(r["winner"] == "whole" for r in rows), "ties": sum(r["winner"] == "tie" for r in rows),
-              "mean_difference": sum(differences) / len(rows) if rows else None}
+    paired = {
+        "snaps": rows,
+        "person_first_wins": sum(r["winner"] == "person_first" for r in rows),
+        "whole_wins": sum(r["winner"] == "whole" for r in rows),
+        "ties": sum(r["winner"] == "tie" for r in rows),
+        "mean_difference": sum(differences) / len(rows) if rows else None,
+    }
     if len(rows) >= BOOTSTRAP_MIN_SNAPS:
         low, high = bootstrap_interval(differences)
-        paired["bootstrap"] = {"resamples": BOOTSTRAP_RESAMPLES, "seed": BOOTSTRAP_SEED, "low": low, "high": high}
-    return {"snaps": len(data["snaps"]), "people_scored": scored, "unsure_people": unsure,
-            "missed_undetected": {"total": sum(undetected.values()),
-                                  "by_class": {c: n for c, n in undetected.items() if n}},
-            "strategies": strategies, "paired": paired}
+        paired["bootstrap"] = {
+            "resamples": BOOTSTRAP_RESAMPLES,
+            "seed": BOOTSTRAP_SEED,
+            "low": low,
+            "high": high,
+        }
+    return {
+        "snaps": len(data["snaps"]),
+        "people_scored": scored,
+        "unsure_people": unsure,
+        "missed_undetected": {
+            "total": sum(undetected.values()),
+            "by_class": {c: n for c, n in undetected.items() if n},
+        },
+        "strategies": strategies,
+        "paired": paired,
+    }
 
 
 def bootstrap_interval(values, resamples=BOOTSTRAP_RESAMPLES, seed=BOOTSTRAP_SEED):
@@ -143,8 +222,15 @@ def bootstrap_interval(values, resamples=BOOTSTRAP_RESAMPLES, seed=BOOTSTRAP_SEE
 
 def merge(datas, predictions, labels):
     """One data, predictions and labels from sequences of each (snap ids assumed disjoint)."""
-    data = {"classes": list(datas[0]["classes"]), "snaps": [s for d in datas for s in d["snaps"]]}
-    return data, {k: v for p in predictions for k, v in p.items()}, {k: v for lab in labels for k, v in lab.items()}
+    data = {
+        "classes": list(datas[0]["classes"]),
+        "snaps": [s for d in datas for s in d["snaps"]],
+    }
+    return (
+        data,
+        {k: v for p in predictions for k, v in p.items()},
+        {k: v for lab in labels for k, v in lab.items()},
+    )
 
 
 SUBSETS = ("multi", "single")
@@ -164,15 +250,27 @@ def snap_subsets(predictions, people=None):
         else:
             subsets[snap], source = "multi", "snap id pattern"
         if subsets[snap] not in SUBSETS:
-            raise ValueError(f"snap {snap}: subset {subsets[snap]!r} is neither 'single' nor 'multi'")
+            raise ValueError(
+                f"snap {snap}: subset {subsets[snap]!r} is neither 'single' nor 'multi'"
+            )
         sources[source] = sources.get(source, 0) + 1
     return subsets, sources
 
 
 def _stratum(data, predictions, labels, snaps):
-    part = score({"classes": data["classes"], "snaps": [s for s in data["snaps"] if s["snap"] in snaps]},
-                 predictions, labels)
-    return {"snaps": part["snaps"], **{st: part["strategies"][st]["micro"] for st in STRATEGIES}, "paired": part["paired"]}
+    part = score(
+        {
+            "classes": data["classes"],
+            "snaps": [s for s in data["snaps"] if s["snap"] in snaps],
+        },
+        predictions,
+        labels,
+    )
+    return {
+        "snaps": part["snaps"],
+        **{st: part["strategies"][st]["micro"] for st in STRATEGIES},
+        "paired": part["paired"],
+    }
 
 
 def score_batches(batches, people=None):
@@ -185,23 +283,35 @@ def score_batches(batches, people=None):
     for label, data, _, _ in batches:
         for snap in data["snaps"]:
             if snap["snap"] in seen:
-                raise ValueError(f"snap {snap['snap']} is in both {seen[snap['snap']]} and {label}: "
-                                 "the folders must hold different snaps")
+                raise ValueError(
+                    f"snap {snap['snap']} is in both {seen[snap['snap']]} and {label}: "
+                    "the folders must hold different snaps"
+                )
             seen[snap["snap"]] = label
     data, predictions, labels = merge(*zip(*(b[1:] for b in batches), strict=True))
     result = score(data, predictions, labels)
     subsets, sources = snap_subsets(predictions, people)
     present = {s for s in subsets.values()}
     if len(present) > 1 or "recorded" in sources:
-        result["strata"] = {name: _stratum(data, predictions, labels, {k for k, v in subsets.items() if v == name})
-                            for name in SUBSETS if name in present}
+        result["strata"] = {
+            name: _stratum(
+                data, predictions, labels, {k for k, v in subsets.items() if v == name}
+            )
+            for name in SUBSETS
+            if name in present
+        }
         result["strata"]["source"] = sources
     if len(batches) > 1:
         result["batches"] = []
         for label, data, predictions, labels in batches:
             part = score(data, predictions, labels)
-            result["batches"].append({"label": str(label), "snaps": part["snaps"],
-                                      **{st: part["strategies"][st]["micro"] for st in STRATEGIES}})
+            result["batches"].append(
+                {
+                    "label": str(label),
+                    "snaps": part["snaps"],
+                    **{st: part["strategies"][st]["micro"] for st in STRATEGIES},
+                }
+            )
     return result
 
 
@@ -210,42 +320,85 @@ def _num(value, digits=3):
 
 
 def _ordered(names):
-    return sorted(names, key=lambda c: (CLASS_ORDER.index(c) if c in CLASS_ORDER else len(CLASS_ORDER), c))
+    return sorted(
+        names,
+        key=lambda c: (
+            CLASS_ORDER.index(c) if c in CLASS_ORDER else len(CLASS_ORDER),
+            c,
+        ),
+    )
 
 
 def _stratified_lines(result):
     strata = result["strata"]
-    origin = {"recorded": "recorded by presence-build", "people.jsonl": "inferred from people.jsonl",
-              "snap id pattern": "inferred from the snap id pattern (the older folders hold only multi-person snaps: "
-              "numeric OCEANS ids and ern-* extras)"}
-    lines = ["", "## Stratified: multi-person and single-person snaps", "",
-             ("The strata are reported separately and no weighting between them is applied: the union row is the plain pooled "
-              "count over all snaps, so it depends on how many snaps each stratum holds."), "",
-             "Subset of each snap: " + "; ".join(f"{n} {origin[k]}" for k, n in strata["source"].items()) + "."]
+    origin = {
+        "recorded": "recorded by presence-build",
+        "people.jsonl": "inferred from people.jsonl",
+        "snap id pattern": "inferred from the snap id pattern (the older folders hold only multi-person snaps: "
+        "numeric OCEANS ids and ern-* extras)",
+    }
+    lines = [
+        "",
+        "## Stratified: multi-person and single-person snaps",
+        "",
+        (
+            "The strata are reported separately and no weighting between them is applied: the union row is the plain pooled "
+            "count over all snaps, so it depends on how many snaps each stratum holds."
+        ),
+        "",
+        "Subset of each snap: "
+        + "; ".join(f"{n} {origin[k]}" for k, n in strata["source"].items())
+        + ".",
+    ]
     for name in SUBSETS:
         if name not in strata:
             continue
         stratum, paired = strata[name], strata[name]["paired"]
-        lines += ["", f"### {STRATUM_NAMES[name].capitalize()} snaps ({stratum['snaps']})", "",
-                  "| strategy | tp | fp | fn | precision | recall | F1 |", "| --- | --- | --- | --- | --- | --- | --- |"]
+        lines += [
+            "",
+            f"### {STRATUM_NAMES[name].capitalize()} snaps ({stratum['snaps']})",
+            "",
+            "| strategy | tp | fp | fn | precision | recall | F1 |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
         for label, st in (("A whole", "whole"), ("B person_first", "person_first")):
             m = stratum[st]
-            lines.append(f"| {label} | {m['tp']} | {m['fp']} | {m['fn']} | {_num(m['precision'])} | {_num(m['recall'])} | "
-                         f"{_num(m['f1'])} |")
-        lines += ["", (f"B wins {paired['person_first_wins']}, A wins {paired['whole_wins']}, ties {paired['ties']}; "
-                       f"mean F1 difference (B minus A) {_num(paired['mean_difference'])}.")]
+            lines.append(
+                f"| {label} | {m['tp']} | {m['fp']} | {m['fn']} | {_num(m['precision'])} | {_num(m['recall'])} | "
+                f"{_num(m['f1'])} |"
+            )
+        lines += [
+            "",
+            (
+                f"B wins {paired['person_first_wins']}, A wins {paired['whole_wins']}, ties {paired['ties']}; "
+                f"mean F1 difference (B minus A) {_num(paired['mean_difference'])}."
+            ),
+        ]
         if "bootstrap" in paired:
             boot = paired["bootstrap"]
-            lines += [(f"Bootstrap 95% interval [{boot['low']:+.3f}, {boot['high']:+.3f}] "
-                       f"({boot['resamples']:,} resamples, seed {boot['seed']}).")]
+            lines += [
+                (
+                    f"Bootstrap 95% interval [{boot['low']:+.3f}, {boot['high']:+.3f}] "
+                    f"({boot['resamples']:,} resamples, seed {boot['seed']})."
+                )
+            ]
         else:
-            lines += [f"Bootstrap not reported: fewer than {BOOTSTRAP_MIN_SNAPS} snaps."]
-    lines += ["", f"### Union ({result['snaps']} snaps)", "",
-              "| strategy | tp | fp | fn | precision | recall | F1 |", "| --- | --- | --- | --- | --- | --- | --- |"]
+            lines += [
+                f"Bootstrap not reported: fewer than {BOOTSTRAP_MIN_SNAPS} snaps."
+            ]
+    lines += [
+        "",
+        f"### Union ({result['snaps']} snaps)",
+        "",
+        "| strategy | tp | fp | fn | precision | recall | F1 |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
     for label, st in (("A whole", "whole"), ("B person_first", "person_first")):
         m = result["strategies"][st]["micro"]
-        lines.append(f"| {label} | {m['tp']} | {m['fp']} | {m['fn']} | {_num(m['precision'])} | {_num(m['recall'])} | "
-                     f"{_num(m['f1'])} |")
+        lines.append(
+            f"| {label} | {m['tp']} | {m['fp']} | {m['fn']} | {_num(m['precision'])} | {_num(m['recall'])} | "
+            f"{_num(m['f1'])} |"
+        )
     return lines
 
 
@@ -253,59 +406,111 @@ def format_report(result):
     a, b = (result["strategies"][st] for st in STRATEGIES)
     paired, missed = result["paired"], result["missed_undetected"]
     batches = result.get("batches")
-    chosen = (f"The {result['snaps']} images were chosen where the strategies disagree most, so these numbers compare the "
-              "strategies on contested cases; they are not an absolute accuracy.")
+    chosen = (
+        f"The {result['snaps']} images were chosen where the strategies disagree most, so these numbers compare the "
+        "strategies on contested cases; they are not an absolute accuracy."
+    )
     if batches:
-        chosen = (f"The {result['snaps']} images come from {len(batches)} batches; the batches together cover every "
-                  "multi-person photo we have, so the union is not selected by disagreement.")
+        chosen = (
+            f"The {result['snaps']} images come from {len(batches)} batches; the batches together cover every "
+            "multi-person photo we have, so the union is not selected by disagreement."
+        )
     if "single" in result.get("strata", {}):
-        chosen = (f"The {result['snaps']} images are the multi-person photos we have (if any) and a random draw of "
-                  "single-person photos, reported separately below; none is selected by disagreement.")
+        chosen = (
+            f"The {result['snaps']} images are the multi-person photos we have (if any) and a random draw of "
+            "single-person photos, reported separately below; none is selected by disagreement."
+        )
     lines = [
-        "# Presence labels: whole (A) against person_first (B)", "",
-        chosen, "",
-        (f"{result['people_scored']} detected people scored; {result['unsure_people']} flagged \"can't tell\" and left out "
-         "of every count. A (person, class) pair is a true positive when the person wears the class and the strategy assigned "
-         "it to them; garments a strategy left unassigned count for neither side."), "",
-        (f"Classes worn by people the detector missed ({missed['total']}, "
-         f"{', '.join(f'{c} {n}' for c, n in missed['by_class'].items()) or 'none'}) were missed because the person was not "
-         "detected: they are false negatives for both strategies and are included in the fn column."), "",
-        "## Per class", "",
-        ("| class | labelled pairs | A tp | A fp | A fn | A prec | A rec | A F1 | B tp | B fp | B fn | B prec | B rec | B F1 | "
-         "fn, not detected |"),
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+        "# Presence labels: whole (A) against person_first (B)",
+        "",
+        chosen,
+        "",
+        (
+            f'{result["people_scored"]} detected people scored; {result["unsure_people"]} flagged "can\'t tell" and left out '
+            "of every count. A (person, class) pair is a true positive when the person wears the class and the strategy assigned "
+            "it to them; garments a strategy left unassigned count for neither side."
+        ),
+        "",
+        (
+            f"Classes worn by people the detector missed ({missed['total']}, "
+            f"{', '.join(f'{c} {n}' for c, n in missed['by_class'].items()) or 'none'}) were missed because the person was not "
+            "detected: they are false negatives for both strategies and are included in the fn column."
+        ),
+        "",
+        "## Per class",
+        "",
+        (
+            "| class | labelled pairs | A tp | A fp | A fn | A prec | A rec | A F1 | B tp | B fp | B fn | B prec | B rec | B F1 | "
+            "fn, not detected |"
+        ),
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
     for c in _ordered(a["classes"]):
         ca, cb = a["classes"][c], b["classes"][c]
         mark = " (small sample)" if ca["small_sample"] else ""
-        lines.append(f"| {c}{mark} | {ca['support']} | {ca['tp']} | {ca['fp']} | {ca['fn']} | {_num(ca['precision'])} | "
-                     f"{_num(ca['recall'])} | {_num(ca['f1'])} | {cb['tp']} | {cb['fp']} | {cb['fn']} | "
-                     f"{_num(cb['precision'])} | {_num(cb['recall'])} | {_num(cb['f1'])} | {ca['fn_undetected']} |")
-    lines += ["", f"Small sample: fewer than {SMALL_SAMPLE} labelled pairs.", "", "## Overall (micro)", "",
-              "| strategy | tp | fp | fn | precision | recall | F1 |", "| --- | --- | --- | --- | --- | --- | --- |"]
+        lines.append(
+            f"| {c}{mark} | {ca['support']} | {ca['tp']} | {ca['fp']} | {ca['fn']} | {_num(ca['precision'])} | "
+            f"{_num(ca['recall'])} | {_num(ca['f1'])} | {cb['tp']} | {cb['fp']} | {cb['fn']} | "
+            f"{_num(cb['precision'])} | {_num(cb['recall'])} | {_num(cb['f1'])} | {ca['fn_undetected']} |"
+        )
+    lines += [
+        "",
+        f"Small sample: fewer than {SMALL_SAMPLE} labelled pairs.",
+        "",
+        "## Overall (micro)",
+        "",
+        "| strategy | tp | fp | fn | precision | recall | F1 |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
     for label, m in (("A whole", a["micro"]), ("B person_first", b["micro"])):
-        lines.append(f"| {label} | {m['tp']} | {m['fp']} | {m['fn']} | {_num(m['precision'])} | {_num(m['recall'])} | "
-                     f"{_num(m['f1'])} |")
-    lines += ["", "## Paired comparison over snaps", "",
-              "| snap | A F1 | B F1 | B minus A | winner |", "| --- | --- | --- | --- | --- |"]
+        lines.append(
+            f"| {label} | {m['tp']} | {m['fp']} | {m['fn']} | {_num(m['precision'])} | {_num(m['recall'])} | "
+            f"{_num(m['f1'])} |"
+        )
+    lines += [
+        "",
+        "## Paired comparison over snaps",
+        "",
+        "| snap | A F1 | B F1 | B minus A | winner |",
+        "| --- | --- | --- | --- | --- |",
+    ]
     for r in paired["snaps"]:
         winner = {"whole": "A", "person_first": "B", "tie": "tie"}[r["winner"]]
-        lines.append(f"| {r['snap']} | {_num(r['whole_f1'])} | {_num(r['person_first_f1'])} | {r['difference']:+.3f} | {winner} |")
-    lines += ["", (f"B wins {paired['person_first_wins']}, A wins {paired['whole_wins']}, ties {paired['ties']}; "
-                   f"mean F1 difference (B minus A) {_num(paired['mean_difference'])}.")]
+        lines.append(
+            f"| {r['snap']} | {_num(r['whole_f1'])} | {_num(r['person_first_f1'])} | {r['difference']:+.3f} | {winner} |"
+        )
+    lines += [
+        "",
+        (
+            f"B wins {paired['person_first_wins']}, A wins {paired['whole_wins']}, ties {paired['ties']}; "
+            f"mean F1 difference (B minus A) {_num(paired['mean_difference'])}."
+        ),
+    ]
     if "bootstrap" in paired:
         boot = paired["bootstrap"]
-        lines += ["", (f"Bootstrap over snaps ({boot['resamples']:,} resamples, seed {boot['seed']}): mean F1 difference "
-                       f"(B minus A) {_num(paired['mean_difference'])}, 95% interval [{boot['low']:+.3f}, {boot['high']:+.3f}].")]
+        lines += [
+            "",
+            (
+                f"Bootstrap over snaps ({boot['resamples']:,} resamples, seed {boot['seed']}): mean F1 difference "
+                f"(B minus A) {_num(paired['mean_difference'])}, 95% interval [{boot['low']:+.3f}, {boot['high']:+.3f}]."
+            ),
+        ]
     if "strata" in result:
         lines += _stratified_lines(result)
     if batches:
-        lines += ["", "## Per batch", "",
-                  "| batch | snaps | A precision | A recall | A F1 | B precision | B recall | B F1 |",
-                  "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+        lines += [
+            "",
+            "## Per batch",
+            "",
+            "| batch | snaps | A precision | A recall | A F1 | B precision | B recall | B F1 |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
         for b in batches:
             a_, b_ = b["whole"], b["person_first"]
-            lines.append(f"| {b['label']} | {b['snaps']} | {_num(a_['precision'])} | {_num(a_['recall'])} | "
-                         f"{_num(a_['f1'])} | {_num(b_['precision'])} | {_num(b_['recall'])} | {_num(b_['f1'])} |")
+            lines.append(
+                f"| {b['label']} | {b['snaps']} | {_num(a_['precision'])} | {_num(a_['recall'])} | "
+                f"{_num(a_['f1'])} | {_num(b_['precision'])} | {_num(b_['recall'])} | {_num(b_['f1'])} |"
+            )
     return "\n".join(lines) + "\n"
 
 

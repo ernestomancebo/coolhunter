@@ -15,13 +15,25 @@ from pycocotools import mask as mask_utils
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
 import queries
 
-CLASSES = {"bag", "belt", "footwear", "outer", "dress", "sunglasses", "pants", "top", "shorts", "skirt",
-           "headwear", "scarf/tie"}
+CLASSES = {
+    "bag",
+    "belt",
+    "footwear",
+    "outer",
+    "dress",
+    "sunglasses",
+    "pants",
+    "top",
+    "shorts",
+    "skirt",
+    "headwear",
+    "scarf/tie",
+}
 
 
 def square_mask(h=100, w=100, top=30, left=30, size=40):
     mask = np.zeros((h, w), dtype=bool)
-    mask[top:top + size, left:left + size] = True
+    mask[top : top + size, left : left + size] = True
     return mask
 
 
@@ -44,7 +56,9 @@ class CropTest(unittest.TestCase):
         pixels = np.asarray(out)
         self.assertEqual(tuple(pixels[0, 0]), (1, 2, 3))
         self.assertEqual(tuple(pixels[12, 12]), (1, 2, 3))  # inside the hole
-        self.assertEqual(tuple(pixels[2, 2]), tuple(np.asarray(image)[30, 30]))  # inside the mask
+        self.assertEqual(
+            tuple(pixels[2, 2]), tuple(np.asarray(image)[30, 30])
+        )  # inside the mask
 
     def test_rect_keeps_original_pixels(self):
         image = gradient_image()
@@ -53,14 +67,20 @@ class CropTest(unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(out), np.asarray(image)[28:72, 28:72])
 
     def test_padding_is_clamped_to_the_image(self):
-        out = queries.crop(gradient_image(), square_mask(top=0, left=0, size=40), "rect", pad=0.5)
+        out = queries.crop(
+            gradient_image(), square_mask(top=0, left=0, size=40), "rect", pad=0.5
+        )
         self.assertEqual(out.size, (60, 60))
 
     def test_none_for_empty_or_tiny_mask(self):
         image = gradient_image()
-        self.assertIsNone(queries.crop(image, np.zeros((100, 100), dtype=bool), "masked"))
+        self.assertIsNone(
+            queries.crop(image, np.zeros((100, 100), dtype=bool), "masked")
+        )
         self.assertIsNone(queries.crop(image, square_mask(size=10), "rect"))
-        self.assertIsNotNone(queries.crop(image, square_mask(size=10), "rect", min_side=10))
+        self.assertIsNotNone(
+            queries.crop(image, square_mask(size=10), "rect", min_side=10)
+        )
 
     def test_bad_style_and_bad_mask_shape(self):
         with self.assertRaises(ValueError):
@@ -83,20 +103,45 @@ def write_truth(root):
     categories = [{"id": i + 1, "name": n} for i, n in enumerate(names)]
     images, annotations = [], []
     for image_id in range(1, 11):
-        images.append({"id": image_id, "file_name": f"images/val/{image_id}.jpg", "width": 20, "height": 10})
+        images.append(
+            {
+                "id": image_id,
+                "file_name": f"images/val/{image_id}.jpg",
+                "width": 20,
+                "height": 10,
+            }
+        )
     ann_id = 0
     for image_id in range(1, 11):
         for category_id in (1, 2, 4):
             ann_id += 1
             mask = np.zeros((10, 20), dtype=bool)
             mask[2:6, 3:9] = True
-            annotations.append({"id": ann_id, "image_id": image_id, "category_id": category_id,
-                                "iscrowd": 0, "segmentation": rle(mask)})
+            annotations.append(
+                {
+                    "id": ann_id,
+                    "image_id": image_id,
+                    "category_id": category_id,
+                    "iscrowd": 0,
+                    "segmentation": rle(mask),
+                }
+            )
     ann_id += 1
-    annotations.append({"id": ann_id, "image_id": 1, "category_id": 3, "iscrowd": 1,
-                        "segmentation": rle(np.ones((10, 20), dtype=bool))})
+    annotations.append(
+        {
+            "id": ann_id,
+            "image_id": 1,
+            "category_id": 3,
+            "iscrowd": 1,
+            "segmentation": rle(np.ones((10, 20), dtype=bool)),
+        }
+    )
     path = root / "truth.json"
-    path.write_text(json.dumps({"categories": categories, "images": images, "annotations": annotations}))
+    path.write_text(
+        json.dumps(
+            {"categories": categories, "images": images, "annotations": annotations}
+        )
+    )
     return path
 
 
@@ -110,7 +155,9 @@ class ModanetQueriesTest(unittest.TestCase):
         counts = {}
         for q in first:
             counts[q["our_class"]] = counts.get(q["our_class"], 0) + 1
-        self.assertEqual(counts, {"bag": 3, "footwear": 3})  # umbrella is not ours, the top is crowd
+        self.assertEqual(
+            counts, {"bag": 3, "footwear": 3}
+        )  # umbrella is not ours, the top is crowd
         self.assertTrue(set(counts) <= CLASSES)
         self.assertEqual([q["photo"] for q in first], [q["photo"] for q in again])
         self.assertNotEqual([q["photo"] for q in first], [q["photo"] for q in other])
@@ -137,8 +184,12 @@ class SegmenterQueriesTest(unittest.TestCase):
         masks[3, 4:, :2] = 0.9
         cls = torch.tensor([0.0, 0.0, 1.0, 2.0])
         conf = torch.tensor([0.4, 0.8, 0.9, 0.7])
-        model = FakeModel({"a.jpg": FakeResult(masks, cls, conf),
-                           "b.jpg": FakeResult(None, torch.zeros(0), torch.zeros(0))})
+        model = FakeModel(
+            {
+                "a.jpg": FakeResult(masks, cls, conf),
+                "b.jpg": FakeResult(None, torch.zeros(0), torch.zeros(0)),
+            }
+        )
         out = queries.segmenter_queries(model, [Path("a.jpg"), Path("b.jpg")], conf=0.3)
         # the person (class 1) is dropped; both tops are kept; highest score first
         self.assertEqual([q["our_class"] for q in out], ["top", "bag", "top"])
@@ -147,8 +198,13 @@ class SegmenterQueriesTest(unittest.TestCase):
         self.assertEqual(out[0]["mask"].dtype, bool)
         self.assertEqual(out[0]["mask"].shape, (6, 8))
         self.assertEqual(int(out[0]["mask"].sum()), 4)
-        self.assertEqual(model.calls[0], ("a.jpg", {"conf": 0.3, "retina_masks": True, "verbose": False}))
+        self.assertEqual(
+            model.calls[0],
+            ("a.jpg", {"conf": 0.3, "retina_masks": True, "verbose": False}),
+        )
 
     def test_no_detections(self):
         empty = FakeResult(torch.zeros((0, 6, 8)), torch.zeros(0), torch.zeros(0))
-        self.assertEqual(queries.segmenter_queries(FakeModel({"c.jpg": empty}), [Path("c.jpg")]), [])
+        self.assertEqual(
+            queries.segmenter_queries(FakeModel({"c.jpg": empty}), [Path("c.jpg")]), []
+        )

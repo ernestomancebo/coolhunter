@@ -13,7 +13,9 @@ def enhance(bgr, clip_limit=DEFAULT["clip_limit"], tile=DEFAULT["tile"]):
         raise ValueError("clip limit must be positive")
     lightness, a, b = cv2.split(cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB))
     equalizer = cv2.createCLAHE(clipLimit=clip_limit, tileGridSize=(tile, tile))
-    return cv2.cvtColor(cv2.merge((equalizer.apply(lightness), a, b)), cv2.COLOR_LAB2BGR)
+    return cv2.cvtColor(
+        cv2.merge((equalizer.apply(lightness), a, b)), cv2.COLOR_LAB2BGR
+    )
 
 
 # Fixed before scoring: about the darkest 12% of validation photos (mean Lab lightness, 0-255).

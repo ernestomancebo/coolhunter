@@ -35,8 +35,15 @@ class ParseSnapTest(unittest.TestCase):
 
     def test_items_pair_each_category_with_its_own_brand(self):
         pairs = [(i["category"], i["brand"]) for i in self.snap["items"]]
-        self.assertEqual(pairs, [("Hat", "New Era"), ("Jacket", "Buzz"), ("Shoes", None),
-                                 ("Pants", "Porter")])
+        self.assertEqual(
+            pairs,
+            [
+                ("Hat", "New Era"),
+                ("Jacket", "Buzz"),
+                ("Shoes", None),
+                ("Pants", "Porter"),
+            ],
+        )
 
     def test_an_item_without_a_brand_does_not_steal_the_next_ones(self):
         shoes, pants = self.snap["items"][2], self.snap["items"][3]
@@ -44,14 +51,22 @@ class ParseSnapTest(unittest.TestCase):
         self.assertEqual(pants["brand"], "Porter")
 
     def test_place_season_and_tags_are_read(self):
-        self.assertEqual((self.snap["place"], self.snap["season"]), ("Fukuoka", "Autumn"))
+        self.assertEqual(
+            (self.snap["place"], self.snap["season"]), ("Fukuoka", "Autumn")
+        )
         self.assertEqual(self.snap["tags"], ["#40s", "#slipon"])
 
     def test_only_full_size_images_of_this_snap_are_kept(self):
-        self.assertEqual(self.snap["main_image"],
-                         "https://images.oceans.tokyo.jp/media/snap/12956/images/main_image_aaa.jpg?h=1200")
-        self.assertEqual(self.snap["editor_images"],
-                         ["https://images.oceans.tokyo.jp/media/snap/12956/images/editor/bbb.jpg?h=1200"])
+        self.assertEqual(
+            self.snap["main_image"],
+            "https://images.oceans.tokyo.jp/media/snap/12956/images/main_image_aaa.jpg?h=1200",
+        )
+        self.assertEqual(
+            self.snap["editor_images"],
+            [
+                "https://images.oceans.tokyo.jp/media/snap/12956/images/editor/bbb.jpg?h=1200"
+            ],
+        )
 
     def test_a_page_without_a_main_image_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -79,8 +94,13 @@ class FetchLoopTest(unittest.TestCase):
                 return status, LIST_HTML.encode()
             return status, SNAP_HTML.replace("12956", url.rsplit("/", 1)[1]).encode()
 
-        result = snaps.collect(get, pauses.append, start="https://oceans.tokyo.jp/snap/list",
-                               limit=limits.get("limit", 2), done=limits.get("done", set()))
+        result = snaps.collect(
+            get,
+            pauses.append,
+            start="https://oceans.tokyo.jp/snap/list",
+            limit=limits.get("limit", 2),
+            done=limits.get("done", set()),
+        )
         return result, calls, pauses
 
     def test_stops_at_the_limit_and_pauses_between_requests(self):

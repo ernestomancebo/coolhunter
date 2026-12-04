@@ -14,16 +14,28 @@ import vast_screen
 
 
 def offer(ident, price, speed, **extra):
-    return {"id": ident, "dph_total": price, "dlperf": speed, "duration": 48 * 3600,
-            "inet_down_cost": 0.002, "inet_up_cost": 0.002, **extra}
+    return {
+        "id": ident,
+        "dph_total": price,
+        "dlperf": speed,
+        "duration": 48 * 3600,
+        "inet_down_cost": 0.002,
+        "inet_up_cost": 0.002,
+        **extra,
+    }
 
 
 class OfferTest(unittest.TestCase):
     def test_picks_best_speed_per_dollar_strictly_under_cap(self):
-        chosen = vast_screen.choose_offer([
-            offer(1, 0.20, 500), offer(2, 0.19, 60), offer(3, 0.15, 55),
-            offer(4, 0.10, 90, duration=3600), offer(5, 0.10, 90, inet_down_cost=0.5),
-        ])
+        chosen = vast_screen.choose_offer(
+            [
+                offer(1, 0.20, 500),
+                offer(2, 0.19, 60),
+                offer(3, 0.15, 55),
+                offer(4, 0.10, 90, duration=3600),
+                offer(5, 0.10, 90, inet_down_cost=0.5),
+            ]
+        )
         self.assertEqual(chosen["id"], 3)
 
     def test_no_eligible_offer(self):
@@ -63,12 +75,18 @@ class WaitTest(unittest.TestCase):
             return reply
 
         return vast_screen.acquire(
-            lambda: next(listings, []), rent, minutes,
-            now=lambda: clock[0], pause=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+            lambda: next(listings, []),
+            rent,
+            minutes,
+            now=lambda: clock[0],
+            pause=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+        )
 
     def test_waits_through_missing_and_declined_offers(self):
         listed = [offer(7, 0.19, 60)]
-        chosen, instance = self.acquire([[], listed, listed], [RuntimeError("gone"), 99], 5)
+        chosen, instance = self.acquire(
+            [[], listed, listed], [RuntimeError("gone"), 99], 5
+        )
         self.assertEqual((chosen["id"], instance), (7, 99))
 
     def test_gives_up_at_the_deadline(self):
@@ -87,12 +105,26 @@ class CombineTest(unittest.TestCase):
             for arm, score in (("A", 0.50), ("B", 0.53), ("C", 0.51)):
                 path = root / arm / f"screen/{arm}/train/validation/metrics.json"
                 path.parent.mkdir(parents=True)
-                path.write_text(json.dumps({"mask_map50_95": score, "mask_map75": score,
-                                            "ground_truth_sha256": "same"}))
+                path.write_text(
+                    json.dumps(
+                        {
+                            "mask_map50_95": score,
+                            "mask_map75": score,
+                            "ground_truth_sha256": "same",
+                        }
+                    )
+                )
             reports = vast_screen.collect([root / "A", root / "B", root / "C"])
             self.assertEqual(sorted(reports), ["A", "B", "C"])
-            path.write_text(json.dumps({"mask_map50_95": 0.5, "mask_map75": 0.5,
-                                        "ground_truth_sha256": "other"}))
+            path.write_text(
+                json.dumps(
+                    {
+                        "mask_map50_95": 0.5,
+                        "mask_map75": 0.5,
+                        "ground_truth_sha256": "other",
+                    }
+                )
+            )
             with self.assertRaises(ValueError):
                 vast_screen.collect([root / "A", root / "C"])
 
@@ -103,8 +135,13 @@ class LaunchTest(unittest.TestCase):
             root = Path(directory)
             start = monotonic()
             # Capturing output holds the pipe open the way an SSH session does.
-            subprocess.run(["bash", "-c", vast_screen.launch_command(root, "sleep 3; exit 7", 60)],
-                           capture_output=True, check=True, timeout=20, env=timeout_env(root))
+            subprocess.run(
+                ["bash", "-c", vast_screen.launch_command(root, "sleep 3; exit 7", 60)],
+                capture_output=True,
+                check=True,
+                timeout=20,
+                env=timeout_env(root),
+            )
             self.assertLess(monotonic() - start, 2)
             self.assertFalse((root / "worker.exit").exists())
             while not (root / "worker.exit").exists() and monotonic() - start < 15:
@@ -129,10 +166,16 @@ class ArmLoopTest(unittest.TestCase):
             binary.parent.mkdir(parents=True)
             binary.write_text(f'#!/bin/sh\n[ "$2" != "{failing}" ]\n')
             binary.chmod(0o755)
-            code = subprocess.run(["bash", "-c", "set -eu\n" + vast_screen.arm_loop(arms)],
-                                  cwd=root, capture_output=True, check=False).returncode
-            exits = {path.stem: path.read_text().strip()
-                     for path in (root / "screen").glob("*.exit")}
+            code = subprocess.run(
+                ["bash", "-c", "set -eu\n" + vast_screen.arm_loop(arms)],
+                cwd=root,
+                capture_output=True,
+                check=False,
+            ).returncode
+            exits = {
+                path.stem: path.read_text().strip()
+                for path in (root / "screen").glob("*.exit")
+            }
             return code, exits
 
     def test_failed_candidate_does_not_stop_the_next_one(self):

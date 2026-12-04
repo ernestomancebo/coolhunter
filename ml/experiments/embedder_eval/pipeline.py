@@ -15,7 +15,10 @@ from PIL import Image
 from queries import best_per_slot, crop, segmenter_queries
 
 _EXPERIMENTS = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(_EXPERIMENTS / "outfit_assembly"), str(_EXPERIMENTS / "oceans_snaps")]
+sys.path[:0] = [
+    str(_EXPERIMENTS / "outfit_assembly"),
+    str(_EXPERIMENTS / "oceans_snaps"),
+]
 import associate
 import person_first
 from person_masks import DEFAULT_WEIGHTS, person_masks
@@ -44,7 +47,11 @@ class SingleRetriever:
     def rank(self, query, class_rows, k):
         """[(row index, cosine score, {})] best first."""
         found, scores = search(self.index, query[None, :], k, subset=class_rows)
-        return [(int(j), float(s), {}) for j, s in zip(found[0], scores[0], strict=True) if j >= 0]
+        return [
+            (int(j), float(s), {})
+            for j, s in zip(found[0], scores[0], strict=True)
+            if j >= 0
+        ]
 
 
 class RrfRetriever:
@@ -57,15 +64,29 @@ class RrfRetriever:
 
     def embed(self, crops):
         """One query per crop: {name: (1, d) vector in that model's space}."""
-        vectors = {name: embedder.embed(crops) for name, embedder in self.embedders.items()}
-        return [{name: vecs[n][None, :] for name, vecs in vectors.items()} for n in range(len(crops))]
+        vectors = {
+            name: embedder.embed(crops) for name, embedder in self.embedders.items()
+        }
+        return [
+            {name: vecs[n][None, :] for name, vecs in vectors.items()}
+            for n in range(len(crops))
+        ]
 
     def rank(self, query, class_rows, k):
         """[(row index, fused score, {"ranks": {name: 1-based rank or None}})] best first."""
         lists = fusion.deep_lists(self.indexes, query, class_rows, self.depth)
         fused = fusion.rrf_scored(list(lists.values()))[:k]
         return [
-            (row, float(score), {"ranks": {name: found.index(row) + 1 if row in found else None for name, found in lists.items()}})
+            (
+                row,
+                float(score),
+                {
+                    "ranks": {
+                        name: found.index(row) + 1 if row in found else None
+                        for name, found in lists.items()
+                    }
+                },
+            )
             for row, score in fused
         ]
 
@@ -88,11 +109,21 @@ class Matcher:
         return cls(segmenter, SingleRetriever(embedder, index), rows, style)
 
     @classmethod
-    def rrf(cls, segmenter, embedders, indexes, rows, style="masked", depth=fusion.DEPTH):
+    def rrf(
+        cls, segmenter, embedders, indexes, rows, style="masked", depth=fusion.DEPTH
+    ):
         return cls(segmenter, RrfRetriever(embedders, indexes, depth), rows, style)
 
     @classmethod
-    def from_paths(cls, segmenter_path, embedder_name, cache_dir, catalog_root, device="mps", style="masked"):
+    def from_paths(
+        cls,
+        segmenter_path,
+        embedder_name,
+        cache_dir,
+        catalog_root,
+        device="mps",
+        style="masked",
+    ):
         """Load the segmenter, the embedder(s) (`rrf` is dinov2 and fashionclip fused), the (cached) catalog and indexes."""
         from embedders import load_embedder
         from index import build_index
@@ -102,10 +133,15 @@ class Matcher:
         segmenter = YOLO(str(segmenter_path))
         names = fusion.INPUTS if embedder_name == fusion.FUSED else (embedder_name,)
         embedders = {name: load_embedder(name, device) for name in names}
-        indexes = {name: build_index(embedder, rows, cache_dir, verbose=True) for name, embedder in embedders.items()}
+        indexes = {
+            name: build_index(embedder, rows, cache_dir, verbose=True)
+            for name, embedder in embedders.items()
+        }
         if embedder_name == fusion.FUSED:
             return cls.rrf(segmenter, embedders, indexes, rows, style)
-        return cls.single(segmenter, embedders[embedder_name], indexes[embedder_name], rows, style)
+        return cls.single(
+            segmenter, embedders[embedder_name], indexes[embedder_name], rows, style
+        )
 
     def match(self, photo_path, k=5):
         """{"photo": path, "garments": [{"class", "score", "box", "items", ["note"]}]}; items best score first.
@@ -116,17 +152,27 @@ class Matcher:
         with Image.open(photo_path) as handle:
             image = handle.convert("RGB")
         queries = best_per_slot(segmenter_queries(self.segmenter, [photo_path]))
-        return {"photo": str(Path(photo_path)), "garments": self.retrieve(image, queries, k)}
+        return {
+            "photo": str(Path(photo_path)),
+            "garments": self.retrieve(image, queries, k),
+        }
 
     def retrieve(self, image, queries, k):
         """One garment dict per query, in order, with its catalog items (see `match`)."""
         garments, pieces = [], []
         for query in queries:
-            garment = {"class": query["our_class"], "score": query["score"], "box": mask_box(query["mask"]), "items": []}
+            garment = {
+                "class": query["our_class"],
+                "score": query["score"],
+                "box": mask_box(query["mask"]),
+                "items": [],
+            }
             garments.append(garment)
             piece = crop(image, query["mask"], self.style)
             if piece is None:
-                garment["note"] = "crop unusable: the mask is empty or its box is under 32 px"
+                garment["note"] = (
+                    "crop unusable: the mask is empty or its box is under 32 px"
+                )
             elif not self.by_class.get(query["our_class"]):
                 garment["note"] = f"no catalog rows for class {query['our_class']}"
             else:
@@ -135,9 +181,17 @@ class Matcher:
             vectors = self.retriever.embed([piece for _, piece in pieces])
             for (garment, _), vector in zip(pieces, vectors, strict=True):
                 garment["items"] = [
-                    {"id": self.rows[j]["id"], "path": str(self.rows[j]["path"]), "score": score,
-                     "article_type": self.rows[j]["article_type"], "colour": self.rows[j]["colour"], **extra}
-                    for j, score, extra in self.retriever.rank(vector, self.by_class[garment["class"]], k)
+                    {
+                        "id": self.rows[j]["id"],
+                        "path": str(self.rows[j]["path"]),
+                        "score": score,
+                        "article_type": self.rows[j]["article_type"],
+                        "colour": self.rows[j]["colour"],
+                        **extra,
+                    }
+                    for j, score, extra in self.retriever.rank(
+                        vector, self.by_class[garment["class"]], k
+                    )
                 ]
         return garments
 
@@ -156,9 +210,13 @@ class OutfitMatcher:
     be run (then `notes` says so).
     """
 
-    def __init__(self, matcher, person_model, conf=0.3, proximity=True, strategy="whole"):
+    def __init__(
+        self, matcher, person_model, conf=0.3, proximity=True, strategy="whole"
+    ):
         if strategy not in person_first.STRATEGIES:
-            raise ValueError(f"unknown segmentation strategy {strategy!r}: one of {', '.join(person_first.STRATEGIES)}")
+            raise ValueError(
+                f"unknown segmentation strategy {strategy!r}: one of {', '.join(person_first.STRATEGIES)}"
+            )
         self.strategy = strategy
         self.proximity = proximity  # tie an unowned carried bag to the person it hangs next to, see associate
         self.matcher = matcher
@@ -166,11 +224,24 @@ class OutfitMatcher:
         self.conf = conf
 
     @classmethod
-    def from_paths(cls, segmenter_path, embedder_name, cache_dir, catalog_root, person_weights=DEFAULT_WEIGHTS,
-                   device="mps", style="masked", conf=0.3, proximity=True, strategy="whole"):
+    def from_paths(
+        cls,
+        segmenter_path,
+        embedder_name,
+        cache_dir,
+        catalog_root,
+        person_weights=DEFAULT_WEIGHTS,
+        device="mps",
+        style="masked",
+        conf=0.3,
+        proximity=True,
+        strategy="whole",
+    ):
         from ultralytics import YOLO
 
-        matcher = Matcher.from_paths(segmenter_path, embedder_name, cache_dir, catalog_root, device, style)
+        matcher = Matcher.from_paths(
+            segmenter_path, embedder_name, cache_dir, catalog_root, device, style
+        )
         return cls(matcher, YOLO(str(person_weights)), conf, proximity, strategy)
 
     def match(self, photo_path, k=5):
@@ -184,32 +255,59 @@ class OutfitMatcher:
         with Image.open(photo_path) as handle:
             image = handle.convert("RGB")
         people = person_masks(self.person_model, photo_path, self.conf)
-        entries, notes = person_first.segment_photo(self.strategy, self.matcher.segmenter, photo_path, people,
-                                                    proximity=self.proximity)
+        entries, notes = person_first.segment_photo(
+            self.strategy,
+            self.matcher.segmenter,
+            photo_path,
+            people,
+            proximity=self.proximity,
+        )
         groups = self.group_paired(entries)
         shown = [group[0] for group in groups]
         garments = self.matcher.retrieve(
-            image, [{"our_class": e["class"], "score": e["score"], "mask": e["mask"]} for e in shown], k)
+            image,
+            [
+                {"our_class": e["class"], "score": e["score"], "mask": e["mask"]}
+                for e in shown
+            ],
+            k,
+        )
         out = {
             "photo": str(Path(photo_path)),
             "people": [
-                {"person": {"index": n, "box": [float(v) for v in p["box"]], "score": p["conf"]}, "garments": []}
+                {
+                    "person": {
+                        "index": n,
+                        "box": [float(v) for v in p["box"]],
+                        "score": p["conf"],
+                    },
+                    "garments": [],
+                }
                 for n, p in enumerate(people)
             ],
             "unassigned": [],
-            "notes": ([] if people else ["no person detected: every garment is unassigned"]) + notes,
+            "notes": (
+                [] if people else ["no person detected: every garment is unassigned"]
+            )
+            + notes,
         }
         for garment, group in zip(garments, groups, strict=True):
             entry = group[0]
             garment["id"] = entry["id"]
             if entry["split_from"] is not None:
                 garment["split_from"] = entry["split_from"]
-            garment["association"] = {key: entry[key] for key in ("status", "person", "share", "reason")}
+            garment["association"] = {
+                key: entry[key] for key in ("status", "person", "share", "reason")
+            }
             garment["region"] = associate.REGION_GROUP[garment["class"]]
             if entry["status"] == "assigned" and entry["class"] in associate.PAIRED:
                 garment["instances"] = len(group)
                 garment["instance_boxes"] = [mask_box(e["mask"]) for e in group]
-            target = out["people"][entry["person"]]["garments"] if entry["status"] == "assigned" else out["unassigned"]
+            target = (
+                out["people"][entry["person"]]["garments"]
+                if entry["status"] == "assigned"
+                else out["unassigned"]
+            )
             target.append(garment)
         return out
 

@@ -17,11 +17,18 @@ from vast_full import release
 from vast_resume import rent
 from vast_screen import REMOTE, acquire, choose_offer, launch_command, search
 
-LOCAL = ROOT / "runs/local-clspw"  # subset, criteria and analysis, shared with the local test
+LOCAL = (
+    ROOT / "runs/local-clspw"
+)  # subset, criteria and analysis, shared with the local test
 MAX_HOURS = 6
 BUDGET = 1.50
 # name, cls_pw, seed; each seed's pair runs back to back
-RUNS = (("base-s0", 0, 0), ("weighted-s0", 0.25, 0), ("base-s1", 0, 1), ("weighted-s1", 0.25, 1))
+RUNS = (
+    ("base-s0", 0, 0),
+    ("weighted-s0", 0.25, 0),
+    ("base-s1", 0, 1),
+    ("weighted-s1", 0.25, 1),
+)
 SUBSET = "data/prepared/modanet"  # where REMOTE_SETUP expects a dataset
 
 STATUS = f"""cd {REMOTE}
@@ -51,12 +58,32 @@ echo "$code" > clspw/{name}.exit
 def stage_subset(bundle, subset):
     """Package the code and only the test's photos, which keeps the upload small."""
     with TemporaryDirectory() as directory:
-        shutil.copytree(subset, Path(directory) / SUBSET, ignore=shutil.ignore_patterns("*.cache"))
-        subprocess.run([
-            "tar", "--no-xattrs", "--exclude=__pycache__", "-cf", str(bundle),
-            "-C", str(ROOT), "src", "README.md", "pyproject.toml", "uv.lock", ".python-version",
-            "yolo11s-seg.pt", "-C", directory, "data",
-        ], check=True, timeout=300, env={"COPYFILE_DISABLE": "1", "PATH": "/usr/bin:/bin"})
+        shutil.copytree(
+            subset, Path(directory) / SUBSET, ignore=shutil.ignore_patterns("*.cache")
+        )
+        subprocess.run(
+            [
+                "tar",
+                "--no-xattrs",
+                "--exclude=__pycache__",
+                "-cf",
+                str(bundle),
+                "-C",
+                str(ROOT),
+                "src",
+                "README.md",
+                "pyproject.toml",
+                "uv.lock",
+                ".python-version",
+                "yolo11s-seg.pt",
+                "-C",
+                directory,
+                "data",
+            ],
+            check=True,
+            timeout=300,
+            env={"COPYFILE_DISABLE": "1", "PATH": "/usr/bin:/bin"},
+        )
     print(f"Staged {bundle.stat().st_size / 1e9:.2f} GB", flush=True)
 
 
@@ -66,17 +93,32 @@ def operate(vast, instance, output, bundle, deadline):
             vast("attach", "ssh", instance, KEY.with_suffix(".pub"), raw=False)
         except RuntimeError as exc:
             log.write(f"SSH attach response: {exc}\n".encode())
-        ssh, scp, target = connect(vast, instance, output, min(deadline, monotonic() + 720))
+        ssh, scp, target = connect(
+            vast, instance, output, min(deadline, monotonic() + 720)
+        )
 
         def command(argv, seconds, *, capture=False):
             remaining = min(seconds, max(1, deadline - monotonic()))
-            return subprocess.run(argv, check=True, timeout=remaining,
-                                  stdout=subprocess.PIPE if capture else log, stderr=log).stdout
+            return subprocess.run(
+                argv,
+                check=True,
+                timeout=remaining,
+                stdout=subprocess.PIPE if capture else log,
+                stderr=log,
+            ).stdout
 
         command([*ssh, f"mkdir -p {REMOTE}"], 30)
         command([*scp, str(bundle), f"{target}:/workspace/coolhunter-input.tar"], 900)
-        command([*ssh, (f"tar -xf /workspace/coolhunter-input.tar -C {REMOTE}"
-                        " && rm /workspace/coolhunter-input.tar")], 180)
+        command(
+            [
+                *ssh,
+                (
+                    f"tar -xf /workspace/coolhunter-input.tar -C {REMOTE}"
+                    " && rm /workspace/coolhunter-input.tar"
+                ),
+            ],
+            180,
+        )
         seconds = int(deadline - monotonic() - 10 * 60)
         command([*ssh, launch_command(REMOTE, REMOTE_SETUP + run_loop(), seconds)], 45)
         print(f"Remote test launched on instance {instance}", flush=True)
@@ -85,7 +127,9 @@ def operate(vast, instance, output, bundle, deadline):
         while monotonic() < deadline - 240:
             sleep(60)
             try:
-                status = command([*ssh, STATUS], 45, capture=True).decode(errors="replace")
+                status = command([*ssh, STATUS], 45, capture=True).decode(
+                    errors="replace"
+                )
                 (output / "progress.log").write_text(status)
                 exits, worker_code = {}, None
                 for line in status.split("\nLOG\n")[0].splitlines():
@@ -93,23 +137,42 @@ def operate(vast, instance, output, bundle, deadline):
                     if len(words) == 3 and words[0] == "EPOCHS":
                         if int(words[2]) > epochs.get(words[1], 0):
                             epochs[words[1]] = int(words[2])
-                            print(f"{time():.0f} {words[1]} finished epoch {words[2]}", flush=True)
+                            print(
+                                f"{time():.0f} {words[1]} finished epoch {words[2]}",
+                                flush=True,
+                            )
                     elif len(words) == 3 and words[0] == "EXIT":
                         exits[words[1]] = int(words[2])
                     elif len(words) == 2 and words[0] == "WORKER":
                         worker_code = int(words[1])
-                for name in [name for name, _, _ in RUNS if name in exits.keys() - fetched]:
+                for name in [
+                    name for name, _, _ in RUNS if name in exits.keys() - fetched
+                ]:
                     fetch(command, ssh, scp, target, output, name)
                     fetched.add(name)
                     print(f"Copied {name} (exit status {exits[name]})", flush=True)
                     compare(output)
                 answered = monotonic()
                 if worker_code is not None and exits.keys() <= fetched:
-                    command([*scp, f"{target}:{REMOTE}/run.log", str(output / "remote.log")], 60)
+                    command(
+                        [
+                            *scp,
+                            f"{target}:{REMOTE}/run.log",
+                            str(output / "remote.log"),
+                        ],
+                        60,
+                    )
                     if worker_code != 0:
-                        raise RuntimeError(f"remote test ended with status {worker_code}")
+                        raise RuntimeError(
+                            f"remote test ended with status {worker_code}"
+                        )
                     return
-            except (subprocess.SubprocessError, ValueError, OSError, tarfile.TarError) as exc:
+            except (
+                subprocess.SubprocessError,
+                ValueError,
+                OSError,
+                tarfile.TarError,
+            ) as exc:
                 print(f"Remote polling will retry: {exc}", flush=True)
                 if monotonic() - answered > 20 * 60:
                     raise RuntimeError("no successful poll for 20 minutes") from exc
@@ -117,8 +180,16 @@ def operate(vast, instance, output, bundle, deadline):
 
 
 def fetch(command, ssh, scp, target, output, name):
-    command([*ssh, (f"cd {REMOTE}/clspw && tar --exclude=last.pt -cf /workspace/{name}.tar "
-                    f"{name}.log {name}.exit $([ -d {name} ] && echo {name})")], 180)
+    command(
+        [
+            *ssh,
+            (
+                f"cd {REMOTE}/clspw && tar --exclude=last.pt -cf /workspace/{name}.tar "
+                f"{name}.log {name}.exit $([ -d {name} ] && echo {name})"
+            ),
+        ],
+        180,
+    )
     archive_path = output / f"{name}.tar"
     command([*scp, f"{target}:/workspace/{name}.tar", str(archive_path)], 600)
     with tarfile.open(archive_path) as archive:
@@ -128,8 +199,13 @@ def fetch(command, ssh, scp, target, output, name):
 
 def compare(output):
     """Apply the saved criteria to whatever has finished. A failure here must not stop training."""
-    done = subprocess.run([sys.executable, str(output / "analyze.py")], capture_output=True,
-                          text=True, timeout=600, check=False)
+    done = subprocess.run(
+        [sys.executable, str(output / "analyze.py")],
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
     (output / "results.txt").write_text(done.stdout + done.stderr)
     print(done.stdout + done.stderr[-1500:], flush=True)
 
@@ -137,28 +213,62 @@ def compare(output):
 def prepare_output(output):
     output.mkdir(parents=True, exist_ok=False)
     (output / "data").mkdir()
-    shutil.copy2(LOCAL / "data/val-cleaned.masks.json", output / "data/val-cleaned.masks.json")
+    shutil.copy2(
+        LOCAL / "data/val-cleaned.masks.json", output / "data/val-cleaned.masks.json"
+    )
     for name in ("analyze.py", "criteria.md", "subset.txt"):
         shutil.copy2(LOCAL / name, output / name)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, help="new output directory (required to rent)")
-    parser.add_argument("--offer", type=int, help="rent this offer, if it meets the limits")
+    parser.add_argument(
+        "--out", type=Path, help="new output directory (required to rent)"
+    )
+    parser.add_argument(
+        "--offer", type=int, help="rent this offer, if it meets the limits"
+    )
     parser.add_argument("--gpu", help='only rent this GPU model, such as "RTX 5070 Ti"')
-    parser.add_argument("--wait", type=int, default=0,
-                        help="minutes to wait, after packaging, for an eligible offer")
-    parser.add_argument("--dry-run", action="store_true", help="show the offer without renting")
+    parser.add_argument(
+        "--wait",
+        type=int,
+        default=0,
+        help="minutes to wait, after packaging, for an eligible offer",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="show the offer without renting"
+    )
     args = parser.parse_args()
     vast = vast_command()
-    choose = partial(choose_offer, offer_id=args.offer, gpu=args.gpu,
-                     hours=MAX_HOURS, budget=BUDGET, upload_gb=1)
+    choose = partial(
+        choose_offer,
+        offer_id=args.offer,
+        gpu=args.gpu,
+        hours=MAX_HOURS,
+        budget=BUDGET,
+        upload_gb=1,
+    )
     if args.dry_run:
         offer = choose(search(vast))
-        print(json.dumps({key: offer.get(key) for key in (
-            "id", "gpu_name", "dph_total", "dlperf", "cpu_cores_effective", "inet_down",
-            "inet_down_cost", "reliability2", "geolocation")}, indent=2))
+        print(
+            json.dumps(
+                {
+                    key: offer.get(key)
+                    for key in (
+                        "id",
+                        "gpu_name",
+                        "dph_total",
+                        "dlperf",
+                        "cpu_cores_effective",
+                        "inet_down",
+                        "inet_down_cost",
+                        "reliability2",
+                        "geolocation",
+                    )
+                },
+                indent=2,
+            )
+        )
         return
     if not args.out:
         parser.error("--out is required to rent")
@@ -169,32 +279,54 @@ def main():
     with TemporaryDirectory() as directory:
         bundle = Path(directory) / "input.tar"
         stage_subset(bundle, LOCAL / "data")
-        offer, instance = acquire(lambda: search(vast),
-                                  lambda ident: rent(vast, ident, output.name),
-                                  args.wait, choose=choose)
+        offer, instance = acquire(
+            lambda: search(vast),
+            lambda ident: rent(vast, ident, output.name),
+            args.wait,
+            choose=choose,
+        )
         start = monotonic()
         try:
-            (output / "instance.json").write_text(json.dumps({
-                "instance": instance, "offer": offer["id"], "gpu": offer["gpu_name"],
-                "hourly": offer["dph_total"], "rented_at": time(), "limit_hours": MAX_HOURS,
-                "location": offer.get("geolocation"),
-            }, indent=2))
-            print(f"Rented {offer['gpu_name']} offer {offer['id']} as instance {instance} "
-                  f"at ${offer['dph_total']:.4f}/hr in {offer.get('geolocation')}", flush=True)
+            (output / "instance.json").write_text(
+                json.dumps(
+                    {
+                        "instance": instance,
+                        "offer": offer["id"],
+                        "gpu": offer["gpu_name"],
+                        "hourly": offer["dph_total"],
+                        "rented_at": time(),
+                        "limit_hours": MAX_HOURS,
+                        "location": offer.get("geolocation"),
+                    },
+                    indent=2,
+                )
+            )
+            print(
+                f"Rented {offer['gpu_name']} offer {offer['id']} as instance {instance} "
+                f"at ${offer['dph_total']:.4f}/hr in {offer.get('geolocation')}",
+                flush=True,
+            )
             operate(vast, instance, output, bundle, start + MAX_HOURS * 3600)
         finally:
             for name in ("SIGINT", "SIGTERM", "SIGHUP"):
                 signal.signal(getattr(signal, name), signal.SIG_IGN)
             release(vast, instance)
             elapsed = monotonic() - start
-            (output / "billing-estimate.json").write_text(json.dumps({
-                "instance": instance, "elapsed_seconds": elapsed,
-                "compute_and_disk_usd": elapsed * offer["dph_total"] / 3600,
-            }, indent=2))
+            (output / "billing-estimate.json").write_text(
+                json.dumps(
+                    {
+                        "instance": instance,
+                        "elapsed_seconds": elapsed,
+                        "compute_and_disk_usd": elapsed * offer["dph_total"] / 3600,
+                    },
+                    indent=2,
+                )
+            )
             print(f"Released instance {instance}.", flush=True)
 
 
 if __name__ == "__main__":
+
     def interrupted(signum, _frame):
         raise KeyboardInterrupt(f"signal {signum}")
 

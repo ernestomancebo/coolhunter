@@ -76,7 +76,9 @@ def ownership(people, shape):
     for n, person in enumerate(people):
         mask = np.asarray(person["mask"], dtype=bool)
         if mask.shape != tuple(shape):
-            raise ValueError(f"person mask shape {mask.shape} does not match the garment shape {tuple(shape)}")
+            raise ValueError(
+                f"person mask shape {mask.shape} does not match the garment shape {tuple(shape)}"
+            )
         count += mask
         owner[mask] = n
     owner[count > 1] = CONTESTED
@@ -99,8 +101,12 @@ def _gap(mask, person_mask, height):
     person_mask = np.asarray(person_mask, dtype=bool)
     if not person_mask.any() or height <= 0:
         return float("inf")
-    dist = cv2.distanceTransform((~person_mask).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
-    return max(float(dist[mask].min()) - 1.0, 0.0) / height  # adjacent pixels are 1 apart centre to centre, and touch
+    dist = cv2.distanceTransform(
+        (~person_mask).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE
+    )
+    return (
+        max(float(dist[mask].min()) - 1.0, 0.0) / height
+    )  # adjacent pixels are 1 apart centre to centre, and touch
 
 
 def _proximity(garment, gid, mask, people, best):
@@ -119,14 +125,25 @@ def _proximity(garment, gid, mask, people, best):
         out[0]["distance"] = near[0][0]
         return out
     gap, person = near[0]
-    out = [_entry(garment, gid, mask, None, person, "assigned", best, PROXIMITY_ASSIGNED)]
+    out = [
+        _entry(garment, gid, mask, None, person, "assigned", best, PROXIMITY_ASSIGNED)
+    ]
     out[0]["distance"] = gap
     return out
 
 
 def _entry(garment, gid, mask, split_from, person, status, share, reason):
-    return {"id": gid, "split_from": split_from, "class": garment["class"], "mask": mask, "score": garment["score"],
-            "person": person, "status": status, "share": share, "reason": reason}
+    return {
+        "id": gid,
+        "split_from": split_from,
+        "class": garment["class"],
+        "mask": mask,
+        "score": garment["score"],
+        "person": person,
+        "status": status,
+        "share": share,
+        "reason": reason,
+    }
 
 
 def _unknown(garment, gid, mask, reason, best=0.0):
@@ -140,18 +157,52 @@ def _centre_x(mask):
 def _split(garment, gid, mask, owner, shares, pieces, people):
     # Piece ids number the pieces left to right, never by person index: the labelling page shows the ids and must not
     # reveal which person the model gave a piece to.
-    cut = sorted(((mask & (owner == i), i) for i in pieces), key=lambda pair: (_centre_x(pair[0]), pair[1]))
+    cut = sorted(
+        ((mask & (owner == i), i) for i in pieces),
+        key=lambda pair: (_centre_x(pair[0]), pair[1]),
+    )
     out = []
     for k, (piece, i) in enumerate(cut):
         if _plausible(garment["class"], piece, people[i]["box"]):
-            out.append(_entry(garment, f"{gid}-s{k}", piece, gid, i, "assigned", shares[i],
-                              "a piece of a mask spanning several people, owned by this person"))
+            out.append(
+                _entry(
+                    garment,
+                    f"{gid}-s{k}",
+                    piece,
+                    gid,
+                    i,
+                    "assigned",
+                    shares[i],
+                    "a piece of a mask spanning several people, owned by this person",
+                )
+            )
         else:
-            out.append(_entry(garment, f"{gid}-s{k}", piece, gid, None, "unknown", shares[i], "implausible region"))
+            out.append(
+                _entry(
+                    garment,
+                    f"{gid}-s{k}",
+                    piece,
+                    gid,
+                    None,
+                    "unknown",
+                    shares[i],
+                    "implausible region",
+                )
+            )
     return out
 
 
-def _one(garment, n, owner, people, min_share, margin, split_share, min_piece_area, proximity=False):
+def _one(
+    garment,
+    n,
+    owner,
+    people,
+    min_share,
+    margin,
+    split_share,
+    min_piece_area,
+    proximity=False,
+):
     gid = str(garment.get("id", n))
     mask = np.asarray(garment["mask"], dtype=bool)
     total = int(mask.sum())
@@ -160,29 +211,63 @@ def _one(garment, n, owner, people, min_share, margin, split_share, min_piece_ar
     owners = owner[mask]
     areas = [int((owners == i).sum()) for i in range(len(people))]
     shares = [area / total for area in areas]
-    pieces = [i for i, (s, a) in enumerate(zip(shares, areas, strict=True))
-              if s >= split_share - _EPS and a >= min_piece_area]
+    pieces = [
+        i
+        for i, (s, a) in enumerate(zip(shares, areas, strict=True))
+        if s >= split_share - _EPS and a >= min_piece_area
+    ]
     if len(pieces) >= 2:
         return _split(garment, gid, mask, owner, shares, pieces, people)
     best_any = max(shares, default=0.0)
     near = proximity and garment["class"] in PROXIMITY_CLASSES
     if best_any <= 0.0:
-        return _proximity(garment, gid, mask, people, 0.0) if near else _unknown(garment, gid, mask, "no person owns it")
-    candidates = sorted(((shares[i], i) for i in range(len(people))
-                         if shares[i] > 0.0 and _plausible(garment["class"], mask, people[i]["box"])),
-                        key=lambda c: (-c[0], c[1]))
+        return (
+            _proximity(garment, gid, mask, people, 0.0)
+            if near
+            else _unknown(garment, gid, mask, "no person owns it")
+        )
+    candidates = sorted(
+        (
+            (shares[i], i)
+            for i in range(len(people))
+            if shares[i] > 0.0 and _plausible(garment["class"], mask, people[i]["box"])
+        ),
+        key=lambda c: (-c[0], c[1]),
+    )
     if not candidates:
         return _unknown(garment, gid, mask, "implausible region", best_any)
     best, person = candidates[0]
     if best < min_share - _EPS:
-        return _proximity(garment, gid, mask, people, best) if near else _unknown(garment, gid, mask, "no person owns it", best)
+        return (
+            _proximity(garment, gid, mask, people, best)
+            if near
+            else _unknown(garment, gid, mask, "no person owns it", best)
+        )
     if len(candidates) > 1 and best - candidates[1][0] < margin - _EPS:
         return _unknown(garment, gid, mask, "too close to call", best)
-    return [_entry(garment, gid, mask, None, person, "assigned", best, "owned by this person at a plausible height")]
+    return [
+        _entry(
+            garment,
+            gid,
+            mask,
+            None,
+            person,
+            "assigned",
+            best,
+            "owned by this person at a plausible height",
+        )
+    ]
 
 
-def associate(garments, people, min_share=MIN_SHARE, margin=MARGIN, split_share=SPLIT_SHARE,
-              min_piece_area=MIN_PIECE_AREA, proximity=True):
+def associate(
+    garments,
+    people,
+    min_share=MIN_SHARE,
+    margin=MARGIN,
+    split_share=SPLIT_SHARE,
+    min_piece_area=MIN_PIECE_AREA,
+    proximity=True,
+):
     """The garment instances after association, in order: a garment that is split gives one entry per person piece.
 
     An entry is {"id", "split_from" (parent id or None), "class", "mask", "score", "person" (index or None),
@@ -198,7 +283,17 @@ def associate(garments, people, min_share=MIN_SHARE, margin=MARGIN, split_share=
     owner = ownership(people, np.asarray(garments[0]["mask"]).shape)
     out = []
     for n, garment in enumerate(garments):
-        out += _one(garment, n, owner, people, min_share, margin, split_share, min_piece_area, proximity)
+        out += _one(
+            garment,
+            n,
+            owner,
+            people,
+            min_share,
+            margin,
+            split_share,
+            min_piece_area,
+            proximity,
+        )
     return out
 
 
@@ -209,7 +304,10 @@ def _area(mask):
 def _verdict(candidate, kept):
     """How `candidate` relates to the kept entry `kept`: ("dup", iou), ("nested_in", share) when the candidate is the
     smaller (or equal) one, ("contains", share) when it is the larger one, else None (distinct)."""
-    a, b = np.asarray(candidate["mask"], dtype=bool), np.asarray(kept["mask"], dtype=bool)
+    a, b = (
+        np.asarray(candidate["mask"], dtype=bool),
+        np.asarray(kept["mask"], dtype=bool),
+    )
     inter = _area(a & b)
     area_a, area_b = _area(a), _area(b)
     union = area_a + area_b - inter
@@ -242,25 +340,36 @@ def dedupe(entries, paired=PAIRED):
             slots.setdefault((entry["person"], entry["class"]), []).append(n)
     for members in slots.values():
         kept = []
-        for n in sorted(members, key=lambda m: (-entries[m]["score"], str(entries[m]["id"]))):
+        for n in sorted(
+            members, key=lambda m: (-entries[m]["score"], str(entries[m]["id"]))
+        ):
             cand = entries[n]
             verdicts = [(k, _verdict(cand, entries[k])) for k in kept]
-            loser = next(((k, v) for k, v in verdicts if v and v[0] in ("dup", "nested_in")), None)
+            loser = next(
+                ((k, v) for k, v in verdicts if v and v[0] in ("dup", "nested_in")),
+                None,
+            )
             if loser is not None:
                 k, (kind, value) = loser
                 win = entries[k]["id"]
                 out[n]["status"] = "duplicate"
                 if kind == "dup":
-                    out[n]["reason"] = (f"duplicate of {win}: same {cand['class']} detected twice (mask IoU "
-                                        f"{value:.2f}), the more confident one is kept")
+                    out[n]["reason"] = (
+                        f"duplicate of {win}: same {cand['class']} detected twice (mask IoU "
+                        f"{value:.2f}), the more confident one is kept"
+                    )
                 else:
-                    out[n]["reason"] = (f"nested in {win}: {value:.0%} of this {cand['class']} lies inside a larger "
-                                        "one of this person, the larger one is kept")
+                    out[n]["reason"] = (
+                        f"nested in {win}: {value:.0%} of this {cand['class']} lies inside a larger "
+                        "one of this person, the larger one is kept"
+                    )
                 continue
             for k, v in verdicts:
                 if v and v[0] == "contains":
                     out[k]["status"] = "duplicate"
-                    out[k]["reason"] = (f"nested in {cand['id']}: {v[1]:.0%} of this {cand['class']} lies inside a "
-                                        "larger one of this person, the larger one is kept")
+                    out[k]["reason"] = (
+                        f"nested in {cand['id']}: {v[1]:.0%} of this {cand['class']} lies inside a "
+                        "larger one of this person, the larger one is kept"
+                    )
             kept = [k for k, v in verdicts if not (v and v[0] == "contains")] + [n]
     return out

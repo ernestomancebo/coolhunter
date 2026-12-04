@@ -10,7 +10,9 @@ NAMES = ("fashionclip", "dinov2", "openclip")
 
 def to_rgb(image):
     """Convert any PIL image to RGB, compositing transparency on white."""
-    if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
+    if image.mode in ("RGBA", "LA") or (
+        image.mode == "P" and "transparency" in image.info
+    ):
         rgba = image.convert("RGBA")
         background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
         return Image.alpha_composite(background, rgba).convert("RGB")
@@ -51,7 +53,9 @@ def _load_fashionclip(device):
     from transformers import CLIPModel, CLIPProcessor
 
     repo = "patrickjohncyh/fashion-clip"
-    model = CLIPModel.from_pretrained(repo, revision=FASHIONCLIP_REVISION).to(device).eval()
+    model = (
+        CLIPModel.from_pretrained(repo, revision=FASHIONCLIP_REVISION).to(device).eval()
+    )
     processor = CLIPProcessor.from_pretrained(repo, revision=FASHIONCLIP_REVISION)
 
     def encode(images):
@@ -69,9 +73,13 @@ def _load_dinov2(device):
     import timm
     import torch
 
-    model = timm.create_model("vit_base_patch14_dinov2.lvd142m", pretrained=True, num_classes=0)
+    model = timm.create_model(
+        "vit_base_patch14_dinov2.lvd142m", pretrained=True, num_classes=0
+    )
     model = model.to(device).eval()
-    transform = timm.data.create_transform(**timm.data.resolve_data_config({}, model=model))
+    transform = timm.data.create_transform(
+        **timm.data.resolve_data_config({}, model=model)
+    )
 
     def encode(images):
         batch = torch.stack([transform(image) for image in images]).to(device)
@@ -86,7 +94,9 @@ def _load_openclip(device):
     import open_clip
     import torch
 
-    model, _, preprocess = open_clip.create_model_and_transforms("ViT-B-32", pretrained="laion2b_s34b_b79k")
+    model, _, preprocess = open_clip.create_model_and_transforms(
+        "ViT-B-32", pretrained="laion2b_s34b_b79k"
+    )
     model = model.to(device).eval()
 
     def encode(images):
@@ -98,7 +108,11 @@ def _load_openclip(device):
     return encode
 
 
-_LOADERS = {"fashionclip": _load_fashionclip, "dinov2": _load_dinov2, "openclip": _load_openclip}
+_LOADERS = {
+    "fashionclip": _load_fashionclip,
+    "dinov2": _load_dinov2,
+    "openclip": _load_openclip,
+}
 
 
 def load_embedder(name, device="mps"):

@@ -41,7 +41,9 @@ def gallery(truth, root, output, predictions=None, limit=30):
         image_id = image["id"]
         objects, candidates = expected[image_id], detected[image_id]
         if predictions is None:
-            new_categories = {obj["category_id"] for obj in objects} - sampled_categories
+            new_categories = {
+                obj["category_id"] for obj in objects
+            } - sampled_categories
             if not new_categories:
                 continue
             sampled_categories.update(new_categories)
@@ -51,7 +53,9 @@ def gallery(truth, root, output, predictions=None, limit=30):
             issue_counts.update(flags)
             for obj in missed:
                 area = obj["area"]
-                size = "small" if area < 32**2 else "medium" if area < 96**2 else "large"
+                size = (
+                    "small" if area < 32**2 else "medium" if area < 96**2 else "large"
+                )
                 missed_by_size[size] += 1
             if not flags or len(samples) >= limit:
                 continue
@@ -66,14 +70,21 @@ def gallery(truth, root, output, predictions=None, limit=30):
         filename = f"{image_id}.jpg"
         panel.save(output / filename)
         samples.append({"image_id": image_id, "file": filename, "flags": flags})
-    (output / "index.json").write_text(json.dumps({
-        "samples": samples, "missing_classes": (
-            sorted(labels[c] for c in labels.keys() - sampled_categories)
-            if predictions is None else []
-        ),
-        "images_by_issue": dict(issue_counts),
-        "missed_instances_by_coco_area": dict(missed_by_size),
-    }, indent=2))
+    (output / "index.json").write_text(
+        json.dumps(
+            {
+                "samples": samples,
+                "missing_classes": (
+                    sorted(labels[c] for c in labels.keys() - sampled_categories)
+                    if predictions is None
+                    else []
+                ),
+                "images_by_issue": dict(issue_counts),
+                "missed_instances_by_coco_area": dict(missed_by_size),
+            },
+            indent=2,
+        )
+    )
 
 
 def failures(objects, candidates):
@@ -91,12 +102,17 @@ def failures(objects, candidates):
         covered = mask.iou(ground, [prediction["segmentation"]], [1])[:, 0]
         if sum(covered >= 0.5) > 1:
             flags.add("possible_merged_layers")
-        matches = [i for i in unmatched if row[i] >= 0.5
-                   and objects[i]["category_id"] == prediction["category_id"]]
+        matches = [
+            i
+            for i in unmatched
+            if row[i] >= 0.5 and objects[i]["category_id"] == prediction["category_id"]
+        ]
         if matches:
             unmatched.remove(max(matches, key=lambda i: (row[i], -i)))
-        elif any(row[i] >= 0.5 and obj["category_id"] != prediction["category_id"]
-                 for i, obj in enumerate(objects)):
+        elif any(
+            row[i] >= 0.5 and obj["category_id"] != prediction["category_id"]
+            for i, obj in enumerate(objects)
+        ):
             flags.add("label_error")
         else:
             flags.add("extra_prediction")

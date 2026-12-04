@@ -13,10 +13,22 @@ import numpy as np
 from PIL import Image
 from pycocotools import mask as mask_utils
 
-OUR_CLASSES = frozenset({
-    "bag", "belt", "footwear", "outer", "dress", "sunglasses", "pants", "top", "shorts", "skirt",
-    "headwear", "scarf/tie",
-})
+OUR_CLASSES = frozenset(
+    {
+        "bag",
+        "belt",
+        "footwear",
+        "outer",
+        "dress",
+        "sunglasses",
+        "pants",
+        "top",
+        "shorts",
+        "skirt",
+        "headwear",
+        "scarf/tie",
+    }
+)
 
 
 def crop(image, mask, style, pad=0.05, fill=(128, 128, 128), min_side=32):
@@ -26,12 +38,19 @@ def crop(image, mask, style, pad=0.05, fill=(128, 128, 128), min_side=32):
     image = image.convert("RGB")
     mask = np.asarray(mask, dtype=bool)
     if mask.shape != (image.height, image.width):
-        raise ValueError(f"mask shape {mask.shape} does not match image size {(image.height, image.width)}")
+        raise ValueError(
+            f"mask shape {mask.shape} does not match image size {(image.height, image.width)}"
+        )
     rows = np.flatnonzero(mask.any(axis=1))
     if rows.size == 0:
         return None
     cols = np.flatnonzero(mask.any(axis=0))
-    top, bottom, left, right = int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
+    top, bottom, left, right = (
+        int(rows[0]),
+        int(rows[-1]) + 1,
+        int(cols[0]),
+        int(cols[-1]) + 1,
+    )
     height, width = bottom - top, right - left
     if min(height, width) < min_side:
         return None
@@ -40,7 +59,9 @@ def crop(image, mask, style, pad=0.05, fill=(128, 128, 128), min_side=32):
     left, right = max(0, left - dx), min(image.width, right + dx)
     pixels = np.asarray(image)[top:bottom, left:right]
     if style == "masked":
-        pixels = np.where(mask[top:bottom, left:right, None], pixels, np.array(fill, dtype=np.uint8))
+        pixels = np.where(
+            mask[top:bottom, left:right, None], pixels, np.array(fill, dtype=np.uint8)
+        )
     return Image.fromarray(pixels.astype(np.uint8))
 
 
@@ -52,7 +73,11 @@ def modanet_queries(truth, images_root, per_class, seed=0):
     by_class = {}
     for ann in sorted(data["annotations"], key=lambda a: a["id"]):
         name = names.get(ann["category_id"])
-        if ann.get("iscrowd") or name not in OUR_CLASSES or ann["image_id"] not in files:
+        if (
+            ann.get("iscrowd")
+            or name not in OUR_CLASSES
+            or ann["image_id"] not in files
+        ):
             continue
         by_class.setdefault(name, []).append(ann)
     rng = random.Random(seed)
@@ -65,8 +90,17 @@ def modanet_queries(truth, images_root, per_class, seed=0):
             with warnings.catch_warnings():
                 # pycocotools' decode trips a NumPy 2 copy= deprecation inside its own Cython code
                 warnings.simplefilter("ignore", DeprecationWarning)
-                mask = mask_utils.decode({"size": seg["size"], "counts": seg["counts"]}).astype(bool)
-            out.append({"photo": files[ann["image_id"]], "our_class": name, "mask": mask, "score": 1.0})
+                mask = mask_utils.decode(
+                    {"size": seg["size"], "counts": seg["counts"]}
+                ).astype(bool)
+            out.append(
+                {
+                    "photo": files[ann["image_id"]],
+                    "our_class": name,
+                    "mask": mask,
+                    "score": 1.0,
+                }
+            )
     return out
 
 
@@ -84,8 +118,14 @@ def source_queries(model, source, conf=0.25, label=None):
     for mask, cls, score in zip(masks, classes, scores):
         name = model.names[int(cls)]
         if name in OUR_CLASSES:
-            found.append({"photo": str(source if label is None else label), "our_class": name, "mask": mask,
-                          "score": float(score)})
+            found.append(
+                {
+                    "photo": str(source if label is None else label),
+                    "our_class": name,
+                    "mask": mask,
+                    "score": float(score),
+                }
+            )
     return sorted(found, key=lambda q: -q["score"])
 
 

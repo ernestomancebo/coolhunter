@@ -16,15 +16,49 @@ ROOT = Path(__file__).parents[1] / "ml/experiments"
 sys.path[:0] = [str(ROOT / "embedder_eval"), str(ROOT / "outfit_assembly")]
 import assign
 
-DATA = {"snaps": [
-    {"snap": "7", "photo": "photos/7.jpg", "width": 8, "height": 8,
-     "people": [{"index": 0, "box": [0, 0, 4, 8]}, {"index": 1, "box": [4, 0, 8, 8]}],
-     "garments": [{"garment_id": "7-0", "class": "top", "mask": "masks/7-0.png", "box": [0, 0, 2, 2]},
-                  {"garment_id": "7-1", "class": "bag", "mask": "masks/7-1.png", "box": [5, 5, 7, 7]}]},
-    {"snap": "9", "photo": "photos/9.jpg", "width": 8, "height": 8,
-     "people": [{"index": 0, "box": [0, 0, 8, 8]}],
-     "garments": [{"garment_id": "9-0", "class": "pants", "mask": "masks/9-0.png", "box": [0, 0, 2, 2]}]},
-]}
+DATA = {
+    "snaps": [
+        {
+            "snap": "7",
+            "photo": "photos/7.jpg",
+            "width": 8,
+            "height": 8,
+            "people": [
+                {"index": 0, "box": [0, 0, 4, 8]},
+                {"index": 1, "box": [4, 0, 8, 8]},
+            ],
+            "garments": [
+                {
+                    "garment_id": "7-0",
+                    "class": "top",
+                    "mask": "masks/7-0.png",
+                    "box": [0, 0, 2, 2],
+                },
+                {
+                    "garment_id": "7-1",
+                    "class": "bag",
+                    "mask": "masks/7-1.png",
+                    "box": [5, 5, 7, 7],
+                },
+            ],
+        },
+        {
+            "snap": "9",
+            "photo": "photos/9.jpg",
+            "width": 8,
+            "height": 8,
+            "people": [{"index": 0, "box": [0, 0, 8, 8]}],
+            "garments": [
+                {
+                    "garment_id": "9-0",
+                    "class": "pants",
+                    "mask": "masks/9-0.png",
+                    "box": [0, 0, 2, 2],
+                }
+            ],
+        },
+    ]
+}
 
 
 class AssignServerTest(unittest.TestCase):
@@ -37,11 +71,17 @@ class AssignServerTest(unittest.TestCase):
         Image.new("RGB", (8, 8), (10, 20, 30)).save(self.root / "photos/7.jpg")
         Image.new("RGBA", (8, 8), (255, 0, 0, 100)).save(self.root / "masks/7-0.png")
         (self.root / "data.json").write_text(json.dumps(DATA))
-        (self.root / "predictions.json").write_text('{"7-0": {"person": 1, "status": "assigned", "share": 1.0}}')
+        (self.root / "predictions.json").write_text(
+            '{"7-0": {"person": 1, "status": "assigned", "share": 1.0}}'
+        )
         (Path(tmp.name) / "outside.jpg").write_bytes(b"outside")
         self.server = assign.make_server(self.root, 0)
         self.addCleanup(self.server.server_close)
-        thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread = threading.Thread(
+            target=self.server.serve_forever,
+            kwargs={"poll_interval": 0.01},
+            daemon=True,
+        )
         thread.start()
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
@@ -57,7 +97,9 @@ class AssignServerTest(unittest.TestCase):
 
     def post(self, body, path="/api/assign"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
-        request = urllib.request.Request(self.base + path, data=data, headers={"Content-Type": "application/json"})
+        request = urllib.request.Request(
+            self.base + path, data=data, headers={"Content-Type": "application/json"}
+        )
         try:
             with urllib.request.urlopen(request) as reply:
                 return reply.status
@@ -83,9 +125,13 @@ class AssignServerTest(unittest.TestCase):
             self.assertEqual(self.post({"garment_id": garment, "value": value}), 200)
         expected = {"7-0": 1, "7-1": "nobody", "9-0": "unsure"}
         self.assertEqual(self.assignments(), expected)
-        self.assertEqual(json.loads((self.root / "assignments.json").read_text()), expected)
+        self.assertEqual(
+            json.loads((self.root / "assignments.json").read_text()), expected
+        )
         self.assertEqual(list(self.root.glob("*.tmp")), [])
-        self.assertEqual(self.post({"garment_id": "7-0", "value": 0}), 200)  # person index 0 is not falsy-dropped
+        self.assertEqual(
+            self.post({"garment_id": "7-0", "value": 0}), 200
+        )  # person index 0 is not falsy-dropped
         self.assertEqual(self.assignments()["7-0"], 0)
 
     def test_null_clears(self):
@@ -97,18 +143,37 @@ class AssignServerTest(unittest.TestCase):
     def test_bad_bodies_are_400_and_leave_the_file_unchanged(self):
         self.post({"garment_id": "7-0", "value": 1})
         before = (self.root / "assignments.json").read_bytes()
-        bad = [b"not json", b"[]", b"", {"garment_id": "7-0"}, {"value": 1}, {"garment_id": 7, "value": 1},
-               {"garment_id": "7-0", "value": True}, {"garment_id": "7-0", "value": "1"},
-               {"garment_id": "7-0", "value": "maybe"}, {"garment_id": "7-0", "value": 2},  # snap 7 has people 0 and 1
-               {"garment_id": "7-0", "value": -1}, {"garment_id": "7-0", "value": 0.5},
-               {"garment_id": "9-0", "value": 1}, {"garment_id": "nope", "value": 0}]
+        bad = [
+            b"not json",
+            b"[]",
+            b"",
+            {"garment_id": "7-0"},
+            {"value": 1},
+            {"garment_id": 7, "value": 1},
+            {"garment_id": "7-0", "value": True},
+            {"garment_id": "7-0", "value": "1"},
+            {"garment_id": "7-0", "value": "maybe"},
+            {"garment_id": "7-0", "value": 2},  # snap 7 has people 0 and 1
+            {"garment_id": "7-0", "value": -1},
+            {"garment_id": "7-0", "value": 0.5},
+            {"garment_id": "9-0", "value": 1},
+            {"garment_id": "nope", "value": 0},
+        ]
         for body in bad:
             self.assertEqual(self.post(body), 400, body)
         self.assertEqual((self.root / "assignments.json").read_bytes(), before)
 
     def test_predictions_and_other_files_are_never_served(self):
-        for path in ("/predictions.json", "/data.json", "/assignments.json", "/api/predictions", "/api/key",
-                     "/photos/../predictions.json", "/photos/%2e%2e/predictions.json", "/nope"):
+        for path in (
+            "/predictions.json",
+            "/data.json",
+            "/assignments.json",
+            "/api/predictions",
+            "/api/key",
+            "/photos/../predictions.json",
+            "/photos/%2e%2e/predictions.json",
+            "/nope",
+        ):
             self.assertEqual(self.get(path)[0], 404, path)
         self.assertEqual(self.post({}, path="/api/other"), 404)
 
@@ -120,8 +185,12 @@ class AssignServerTest(unittest.TestCase):
         self.assertEqual(self.get("/masks/missing.png")[0], 404)
 
     def test_path_traversal_is_404(self):
-        for path in ("/photos/../../outside.jpg", "/photos/..%2f..%2foutside.jpg", "/photos/%2e%2e%2fpredictions.json",
-                     "/masks//etc/passwd"):
+        for path in (
+            "/photos/../../outside.jpg",
+            "/photos/..%2f..%2foutside.jpg",
+            "/photos/%2e%2e%2fpredictions.json",
+            "/masks//etc/passwd",
+        ):
             self.assertEqual(self.get(path)[0], 404, path)
 
     def test_page_has_no_external_url_no_rank_and_never_asks_for_predictions(self):
@@ -132,8 +201,21 @@ class AssignServerTest(unittest.TestCase):
 
     def test_page_keys_and_controls(self):
         text = assign.PAGE.read_text()
-        for needle in ('"n"', '"t"', '"u"', '"["', '"]"', "ArrowLeft", "ArrowRight", "unfinished", "sort by selection", "sort by person",
-                       "nobody", "can't tell", "/api/assign"):
+        for needle in (
+            '"n"',
+            '"t"',
+            '"u"',
+            '"["',
+            '"]"',
+            "ArrowLeft",
+            "ArrowRight",
+            "unfinished",
+            "sort by selection",
+            "sort by person",
+            "nobody",
+            "can't tell",
+            "/api/assign",
+        ):
             self.assertIn(needle, text)
 
 

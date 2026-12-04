@@ -17,5 +17,7 @@ def person_masks(model, path, conf=0.3):
     masks = result.masks.data.cpu().numpy() > 0.5
     return [
         {"box": [float(v) for v in xyxy], "conf": float(score), "mask": mask}
-        for xyxy, score, mask in zip(result.boxes.xyxy.tolist(), result.boxes.conf.tolist(), masks, strict=True)
+        for xyxy, score, mask in zip(
+            result.boxes.xyxy.tolist(), result.boxes.conf.tolist(), masks, strict=True
+        )
     ]

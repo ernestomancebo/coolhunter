@@ -14,7 +14,10 @@ from vast_benchmark import ROOT, connect, destroy, vast_command
 
 REMOTE = "/workspace/coolhunter"
 WORK = f"{REMOTE}/clean-validation-replay"
-CLEANED = ROOT / "runs/diagnostics-full-validation/validation-shoe-duplicates-collapsed.masks.json"
+CLEANED = (
+    ROOT
+    / "runs/diagnostics-full-validation/validation-shoe-duplicates-collapsed.masks.json"
+)
 
 
 def take_over(baseline, instance):
@@ -22,13 +25,24 @@ def take_over(baseline, instance):
     if paused["instance"] != instance:
         raise ValueError("paused supervisor belongs to a different Vast instance")
     pid = int(paused["pid"])
-    process = subprocess.run(["/bin/ps", "-p", str(pid), "-o", "stat=,command="],
-                             check=True, capture_output=True, text=True).stdout.strip()
-    if not process.startswith("T") or "scripts/vast_resume.py --offer 38951087" not in process:
+    process = subprocess.run(
+        ["/bin/ps", "-p", str(pid), "-o", "stat=,command="],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    if (
+        not process.startswith("T")
+        or "scripts/vast_resume.py --offer 38951087" not in process
+    ):
         raise RuntimeError("could not identify the paused supervisor")
     os.kill(pid, signal.SIGKILL)
-    subprocess.run(["/bin/launchctl", "remove", "local.coolhunter.vast-resume"],
-                   check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(
+        ["/bin/launchctl", "remove", "local.coolhunter.vast-resume"],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def replay(baseline, output):
@@ -43,30 +57,50 @@ def replay(baseline, output):
     instance = lease["instance"]
     remaining = lease["rented_at"] + lease["limit_hours"] * 3600 - time()
     if remaining < 25 * 60:
-        raise RuntimeError("the existing Vast rental has insufficient time for the replay")
+        raise RuntimeError(
+            "the existing Vast rental has insufficient time for the replay"
+        )
     vast = vast_command()
     ssh, scp, target = connect(vast, instance, output, monotonic() + 60)
-    marker = subprocess.run([*ssh, f"cat {REMOTE}/training/resume.epoch"],
-                            check=True, capture_output=True, text=True, timeout=15).stdout
+    marker = subprocess.run(
+        [*ssh, f"cat {REMOTE}/training/resume.epoch"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    ).stdout
     if marker.strip() != "19":
-        raise RuntimeError("the Vast worker does not have the expected epoch-19 checkpoint")
+        raise RuntimeError(
+            "the Vast worker does not have the expected epoch-19 checkpoint"
+        )
 
     take_over(baseline, instance)
     (output / "instance.json").write_text(json.dumps(lease, indent=2) + "\n")
     print(f"Using existing Vast instance {instance}, replaying epoch 20", flush=True)
     start = monotonic()
     try:
-        with TemporaryDirectory() as directory, (output / "progress.log").open("wb") as log:
+        with (
+            TemporaryDirectory() as directory,
+            (output / "progress.log").open("wb") as log,
+        ):
             bundle = Path(directory) / "replay.tar"
             with tarfile.open(bundle, "w") as archive:
                 for path in (ROOT / "src/coolhunter_vision").glob("*.py"):
                     archive.add(path, arcname=f"src/coolhunter_vision/{path.name}")
-                archive.add(ROOT / "scripts/validation_snapshot.py", arcname="validation_snapshot.py")
+                archive.add(
+                    ROOT / "scripts/validation_snapshot.py",
+                    arcname="validation_snapshot.py",
+                )
                 archive.add(CLEANED, arcname="cleaned.masks.json")
 
             def command(argv, timeout):
-                subprocess.run(argv, check=True, stdout=log, stderr=subprocess.STDOUT,
-                               timeout=timeout)
+                subprocess.run(
+                    argv,
+                    check=True,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    timeout=timeout,
+                )
 
             command([*ssh, f"mkdir -p {WORK}"], 30)
             command([*scp, str(bundle), f"{target}:{WORK}/replay.tar"], 120)
@@ -84,7 +118,9 @@ export PYTHONPATH={WORK}/src
 """
             command([*ssh, remote], min(45 * 60, remaining - 180))
             command([*ssh, f"tar -cf {WORK}/results.tar -C {WORK} epoch20"], 90)
-            command([*scp, f"{target}:{WORK}/results.tar", str(output / "results.tar")], 180)
+            command(
+                [*scp, f"{target}:{WORK}/results.tar", str(output / "results.tar")], 180
+            )
             with tarfile.open(output / "results.tar") as archive:
                 archive.extractall(output, filter="data")
         result = output / "epoch20"
@@ -92,19 +128,35 @@ export PYTHONPATH={WORK}/src
         if run["start_epoch"] != 20 or run["completed_epoch"] != 20:
             raise RuntimeError("the replay did not complete exactly epoch 20")
         clean = json.loads((result / "validation/metrics.json").read_bytes())
-        original = json.loads((result / "validation/original-metrics.json").read_bytes())
-        print(f"Epoch 20 | {clean['mask_map50_95']:.4%} cleaned | "
-              f"{original['mask_map50_95']:.4%} original", flush=True)
+        original = json.loads(
+            (result / "validation/original-metrics.json").read_bytes()
+        )
+        print(
+            f"Epoch 20 | {clean['mask_map50_95']:.4%} cleaned | "
+            f"{original['mask_map50_95']:.4%} original",
+            flush=True,
+        )
     finally:
         destroy(vast, instance)
-        (output / "release.json").write_text(json.dumps({
-            "instance": instance, "released_at": time(), "replay_seconds": monotonic() - start,
-            "rental_compute_and_disk_usd": (time() - lease["rented_at"]) * lease["hourly"] / 3600,
-        }, indent=2) + "\n")
+        (output / "release.json").write_text(
+            json.dumps(
+                {
+                    "instance": instance,
+                    "released_at": time(),
+                    "replay_seconds": monotonic() - start,
+                    "rental_compute_and_disk_usd": (time() - lease["rented_at"])
+                    * lease["hourly"]
+                    / 3600,
+                },
+                indent=2,
+            )
+            + "\n"
+        )
         print(f"Released Vast instance {instance}", flush=True)
 
 
 if __name__ == "__main__":
+
     def interrupted(signum, _frame):
         raise KeyboardInterrupt(f"signal {signum}")
 

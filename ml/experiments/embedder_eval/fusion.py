@@ -42,4 +42,6 @@ def deep_lists(embedder_indexes, queries_vecs, subset, depth=DEPTH):
 
 def fused_top(embedder_indexes, queries_vecs, subset, depth=DEPTH, top=10, k=RRF_K):
     """The first `top` row indices of one query's fused ranking; the deep lists are fused, not just their heads."""
-    return rrf(list(deep_lists(embedder_indexes, queries_vecs, subset, depth).values()), k=k)[:top]
+    return rrf(
+        list(deep_lists(embedder_indexes, queries_vecs, subset, depth).values()), k=k
+    )[:top]

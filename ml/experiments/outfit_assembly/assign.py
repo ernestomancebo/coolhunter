@@ -53,19 +53,36 @@ class Handler(judge.Handler):
             garment, value = body["garment_id"], body["value"]
             if not isinstance(garment, str):
                 raise TypeError("bad garment_id")
-        except (ValueError, KeyError, TypeError):
-            self.send_json(400, {"error": 'expected {garment_id, value: person index | "nobody" | "unsure" | null}'})
+        except ValueError, KeyError, TypeError:
+            self.send_json(
+                400,
+                {
+                    "error": 'expected {garment_id, value: person index | "nobody" | "unsure" | null}'
+                },
+            )
             return
         directory = self.server.directory
         with self.server.lock:
             data = judge.read_json(directory / "data.json", {"snaps": []})
-            people = {g["garment_id"]: len(s["people"]) for s in data["snaps"] for g in s["garments"]}
+            people = {
+                g["garment_id"]: len(s["people"])
+                for s in data["snaps"]
+                for g in s["garments"]
+            }
             if garment not in people:
                 self.send_json(400, {"error": "unknown garment"})
                 return
-            person = isinstance(value, int) and not isinstance(value, bool) and 0 <= value < people[garment]
-            if not (value is None or value in WORDS and isinstance(value, str) or person):
-                self.send_json(400, {"error": "unknown person, nobody, unsure or null expected"})
+            person = (
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and 0 <= value < people[garment]
+            )
+            if not (
+                value is None or value in WORDS and isinstance(value, str) or person
+            ):
+                self.send_json(
+                    400, {"error": "unknown person, nobody, unsure or null expected"}
+                )
                 return
             assignments = judge.read_json(directory / "assignments.json", {})
             if value is None:
@@ -82,14 +99,23 @@ def make_server(directory, port=8766):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--dir", type=Path, default=Path("ml/datasets/embedder-eval-outfit"))
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--dir", type=Path, default=Path("ml/datasets/embedder-eval-outfit")
+    )
     parser.add_argument("--port", type=int, default=8766)
     args = parser.parse_args()
     if not (args.dir / "data.json").is_file():
-        raise SystemExit(f"{args.dir}/data.json not found: run `just outfit-build` first")
+        raise SystemExit(
+            f"{args.dir}/data.json not found: run `just outfit-build` first"
+        )
     server = make_server(args.dir, args.port)
-    print(f"assign page: http://{judge.HOST}:{server.server_address[1]}/  (Ctrl-C to stop)", flush=True)
+    print(
+        f"assign page: http://{judge.HOST}:{server.server_address[1]}/  (Ctrl-C to stop)",
+        flush=True,
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:

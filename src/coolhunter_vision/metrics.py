@@ -48,11 +48,17 @@ def sample_polygons(truth, per_class):
         if instance["area"]:
             annotations.append(instance)
             counts[category] += 1
-        if len(counts) == len(truth["categories"]) and min(counts.values()) >= per_class:
+        if (
+            len(counts) == len(truth["categories"])
+            and min(counts.values()) >= per_class
+        ):
             break
     ids = {obj["image_id"] for obj in annotations}
-    return {"images": [by_id[i] for i in sorted(ids)], "categories": truth["categories"],
-            "annotations": annotations}
+    return {
+        "images": [by_id[i] for i in sorted(ids)],
+        "categories": truth["categories"],
+        "annotations": annotations,
+    }
 
 
 def score(truth, predictions):
@@ -68,20 +74,29 @@ def score(truth, predictions):
     image_ids = {image["id"] for image in truth["images"]}
     categories = sorted(truth["categories"], key=lambda category: category["id"])
     category_ids = {category["id"] for category in categories}
-    shapes = {image["id"]: [image["height"], image["width"]] for image in truth["images"]}
+    shapes = {
+        image["id"]: [image["height"], image["width"]] for image in truth["images"]
+    }
     detections = []
     for index, prediction in enumerate(predictions, 1):
         image_id = prediction["image_id"]
         category_id = prediction["category_id"]
         rle = prediction["segmentation"]
         if image_id not in image_ids or category_id not in category_ids:
-            raise ValueError(f"unknown prediction image or category: {image_id}, {category_id}")
+            raise ValueError(
+                f"unknown prediction image or category: {image_id}, {category_id}"
+            )
         if rle["size"] != shapes[image_id]:
             raise ValueError(f"prediction mask dimensions differ for image {image_id}")
-        detections.append({
-            **prediction, "id": index, "iscrowd": 0, "area": int(mask.area(rle)),
-            "bbox": mask.toBbox(rle).tolist(),
-        })
+        detections.append(
+            {
+                **prediction,
+                "id": index,
+                "iscrowd": 0,
+                "area": int(mask.area(rle)),
+                "bbox": mask.toBbox(rle).tolist(),
+            }
+        )
     detected.dataset = {**truth, "annotations": detections}
     with redirect_stdout(StringIO()):
         ground_truth.createIndex()
@@ -98,7 +113,9 @@ def score(truth, predictions):
     recall = recall_by_area[:, :, 0]
     ap75_index = int(np.flatnonzero(np.isclose(evaluator.params.iouThrs, 0.75))[0])
     return {
-        "ground_truth_sha256": sha256(json.dumps(truth, sort_keys=True).encode()).hexdigest(),
+        "ground_truth_sha256": sha256(
+            json.dumps(truth, sort_keys=True).encode()
+        ).hexdigest(),
         "images": len(image_ids),
         "instances": usable.total(),
         "predictions": len(predictions),
@@ -120,7 +137,7 @@ def score(truth, predictions):
             category["name"]: {
                 "instances": usable[category["id"]],
                 "mask_ap50_95": average(precision[:, :, index]),
-                "recall50": average(recall[0, index:index + 1]),
+                "recall50": average(recall[0, index : index + 1]),
             }
             for index, category in enumerate(categories)
         },
@@ -132,11 +149,18 @@ def prove(truth):
     if len(categories) < 2:
         raise ValueError("evaluator proof needs at least two categories")
     copied = [
-        {key: obj[key] for key in ("image_id", "category_id", "segmentation")} | {"score": 1.0}
-        for obj in truth["annotations"] if not obj["iscrowd"]
+        {key: obj[key] for key in ("image_id", "category_id", "segmentation")}
+        | {"score": 1.0}
+        for obj in truth["annotations"]
+        if not obj["iscrowd"]
     ]
     wrong = [
-        {**obj, "category_id": categories[(categories.index(obj["category_id"]) + 1) % len(categories)]}
+        {
+            **obj,
+            "category_id": categories[
+                (categories.index(obj["category_id"]) + 1) % len(categories)
+            ],
+        }
         for obj in copied
     ]
     results = {
@@ -147,6 +171,10 @@ def prove(truth):
     perfect = results["copied"]["mask_map50_95"]
     if perfect is None or not np.isclose(perfect, 1):
         raise ValueError("copied ground truth did not score 1.0")
-    if not all(results[name]["mask_map50_95"] < perfect for name in ("missing", "wrong_labels")):
-        raise ValueError("evaluator failed to penalize missing garments or wrong labels")
+    if not all(
+        results[name]["mask_map50_95"] < perfect for name in ("missing", "wrong_labels")
+    ):
+        raise ValueError(
+            "evaluator failed to penalize missing garments or wrong labels"
+        )
     return results

@@ -46,8 +46,14 @@ class WriteReportTest(unittest.TestCase):
         self.assertIn("## Retrieval (perturbed catalog images)", text)
         self.assertIn("### exact", text)
         self.assertIn("### style", text)
-        self.assertIn("| model | queries | recall@1 | recall@5 | hit@1 | hit@5 | map@1 | map@5 | ndcg@1 | ndcg@5 |", text)
-        self.assertIn("| dinov2 | 7 | 0.500 | 0.500 | 1.000 | 1.000 | 0.250 | 0.250 | - | - |", text)
+        self.assertIn(
+            "| model | queries | recall@1 | recall@5 | hit@1 | hit@5 | map@1 | map@5 | ndcg@1 | ndcg@5 |",
+            text,
+        )
+        self.assertIn(
+            "| dinov2 | 7 | 0.500 | 0.500 | 1.000 | 1.000 | 0.250 | 0.250 | - | - |",
+            text,
+        )
         self.assertEqual(saved["dinov2"]["exact"]["1"]["queries"], 7)
 
     def test_metrics_in_order_of_first_appearance(self):
@@ -67,8 +73,14 @@ class WriteReportTest(unittest.TestCase):
 class WriteByClassReportTest(unittest.TestCase):
     def test_one_table_per_style_with_counts_and_json(self):
         by_class = {
-            "m1": {"masked": {"top": {5: 0.5}, "pants": {5: None}}, "rect": {"top": {5: 0.25}, "pants": {5: 1.0}}},
-            "m2": {"masked": {"top": {5: 0.75}, "pants": {5: 0.0}}, "rect": {"top": {5: 0.5}, "pants": {5: 0.5}}},
+            "m1": {
+                "masked": {"top": {5: 0.5}, "pants": {5: None}},
+                "rect": {"top": {5: 0.25}, "pants": {5: 1.0}},
+            },
+            "m2": {
+                "masked": {"top": {5: 0.75}, "pants": {5: 0.0}},
+                "rect": {"top": {5: 0.5}, "pants": {5: 0.5}},
+            },
         }
         counts = {"masked": {"top": 4, "pants": 2}, "rect": {"top": 5, "pants": 3}}
         with TemporaryDirectory() as tmp:
@@ -97,7 +109,9 @@ class ParserTest(unittest.TestCase):
     def test_a_defaults(self):
         args = self.parse(["a"])
         self.assertEqual(args.models, ["fashionclip", "dinov2", "openclip"])
-        self.assertEqual((args.per_class, args.perturb_n, args.device), (20, 500, "mps"))
+        self.assertEqual(
+            (args.per_class, args.perturb_n, args.device), (20, 500, "mps")
+        )
         self.assertFalse(args.refresh_catalog)
 
     def test_sheets_default_segmenter_is_shown_in_help(self):
@@ -127,9 +141,23 @@ class MatchCommandTest(unittest.TestCase):
             matcher = mock.Mock()
             matcher.match.return_value = result
             out = io.StringIO()
-            with mock.patch("pipeline.Matcher.from_paths", return_value=matcher) as from_paths, \
-                    contextlib.redirect_stdout(out):
-                run.main(["match", "--photo", str(photo), "--k", "3", "--segmenter", str(weights)])
+            with (
+                mock.patch(
+                    "pipeline.Matcher.from_paths", return_value=matcher
+                ) as from_paths,
+                contextlib.redirect_stdout(out),
+            ):
+                run.main(
+                    [
+                        "match",
+                        "--photo",
+                        str(photo),
+                        "--k",
+                        "3",
+                        "--segmenter",
+                        str(weights),
+                    ]
+                )
         self.assertEqual(json.loads(out.getvalue()), result)
         matcher.match.assert_called_once_with(photo, 3)
         self.assertEqual(from_paths.call_args.args[1], "rrf")
@@ -142,7 +170,9 @@ class MatchCommandTest(unittest.TestCase):
             photo = Path(tmp) / "p.jpg"
             photo.write_bytes(b"x")
             args = parser.parse_args(["match", "--photo", str(photo)])
-        self.assertEqual((args.k, args.model, args.style, args.device), (5, "rrf", "masked", "mps"))
+        self.assertEqual(
+            (args.k, args.model, args.style, args.device), (5, "rrf", "masked", "mps")
+        )
 
     def test_model_choices_and_the_models_alias(self):
         parser = run.build_parser()
@@ -150,30 +180,50 @@ class MatchCommandTest(unittest.TestCase):
             photo = Path(tmp) / "p.jpg"
             photo.write_bytes(b"x")
             for name in ("rrf", "dinov2", "fashionclip", "openclip"):
-                self.assertEqual(parser.parse_args(["match", "--photo", str(photo), "--model", name]).model, name)
-            self.assertEqual(parser.parse_args(["match", "--photo", str(photo), "--models", "dinov2"]).model, "dinov2")
-            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.assertEqual(
+                    parser.parse_args(
+                        ["match", "--photo", str(photo), "--model", name]
+                    ).model,
+                    name,
+                )
+            self.assertEqual(
+                parser.parse_args(
+                    ["match", "--photo", str(photo), "--models", "dinov2"]
+                ).model,
+                "dinov2",
+            )
+            with (
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
                 parser.parse_args(["match", "--photo", str(photo), "--model", "nope"])
 
     def test_missing_default_segmenter_fails_before_any_loading(self):
         with TemporaryDirectory() as tmp:
             photo = Path(tmp) / "p.jpg"
             photo.write_bytes(b"x")
-            with mock.patch.object(run, "DEFAULT_SEGMENTER", str(Path(tmp) / "absent.pt")), \
-                    mock.patch("pipeline.Matcher.from_paths") as from_paths, \
-                    contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            with (
+                mock.patch.object(
+                    run, "DEFAULT_SEGMENTER", str(Path(tmp) / "absent.pt")
+                ),
+                mock.patch("pipeline.Matcher.from_paths") as from_paths,
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
                 run.main(["match", "--photo", str(photo)])
         from_paths.assert_not_called()
 
 
 class DefaultSegmenterTest(unittest.TestCase):
     def test_missing_default_segmenter_fails_before_any_loading(self):
-        with TemporaryDirectory() as tmp, \
-                mock.patch.object(run, "DEFAULT_SEGMENTER", str(Path(tmp) / "absent.pt")), \
-                mock.patch.object(run, "prepare") as prepare, \
-                mock.patch.object(run, "run_sheets") as run_sheets, \
-                contextlib.redirect_stderr(io.StringIO()) as err, \
-                self.assertRaises(SystemExit):
+        with (
+            TemporaryDirectory() as tmp,
+            mock.patch.object(run, "DEFAULT_SEGMENTER", str(Path(tmp) / "absent.pt")),
+            mock.patch.object(run, "prepare") as prepare,
+            mock.patch.object(run, "run_sheets") as run_sheets,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+            self.assertRaises(SystemExit),
+        ):
             run.main(["sheets"])
         self.assertIn("absent.pt", err.getvalue())
         prepare.assert_not_called()
@@ -187,11 +237,22 @@ class StreetPhotosSubsetTest(unittest.TestCase):
             (photos / str(snap)).mkdir(parents=True)
             (photos / str(snap) / "main.jpg").write_bytes(b"x")
         (Path(tmp) / "people.jsonl").write_text(
-            "".join(json.dumps({"id": snap, "subset": subset}) + "\n" for snap, subset in tags.items()))
+            "".join(
+                json.dumps({"id": snap, "subset": subset}) + "\n"
+                for snap, subset in tags.items()
+            )
+        )
         return photos
 
     def args(self, photos, subset, people=None):
-        return argparse.Namespace(photos_dir=photos, limit=None, modanet_photos=0, seed=0, subset=subset, people=people)
+        return argparse.Namespace(
+            photos_dir=photos,
+            limit=None,
+            modanet_photos=0,
+            seed=0,
+            subset=subset,
+            people=people,
+        )
 
     def names(self, photos):
         return [path.parent.name for path in photos]
@@ -205,8 +266,12 @@ class StreetPhotosSubsetTest(unittest.TestCase):
     def test_multi_and_all(self):
         with TemporaryDirectory() as tmp:
             photos = self.make(tmp, {1: "single", 2: "multi"})
-            self.assertEqual(self.names(run.street_photos(self.args(photos, "multi"))), ["2"])
-            self.assertEqual(self.names(run.street_photos(self.args(photos, "all"))), ["1", "2"])
+            self.assertEqual(
+                self.names(run.street_photos(self.args(photos, "multi"))), ["2"]
+            )
+            self.assertEqual(
+                self.names(run.street_photos(self.args(photos, "all"))), ["1", "2"]
+            )
 
     def test_a_snap_missing_from_the_people_file_is_an_error_not_a_silent_skip(self):
         with TemporaryDirectory() as tmp:
@@ -229,15 +294,27 @@ class StreetPhotosSubsetTest(unittest.TestCase):
 
 class RunSheetsTest(unittest.TestCase):
     def args(self, tmp, **extra):
-        values = {"photos_dir": Path(tmp) / "photos", "limit": None, "modanet_photos": 0, "seed": 0,
-                  "segmenter": Path(tmp) / "w.pt", "cache_dir": Path(tmp), "style": "masked", "out": Path(tmp) / "out",
-                  "subset": "all", "people": None}
+        values = {
+            "photos_dir": Path(tmp) / "photos",
+            "limit": None,
+            "modanet_photos": 0,
+            "seed": 0,
+            "segmenter": Path(tmp) / "w.pt",
+            "cache_dir": Path(tmp),
+            "style": "masked",
+            "out": Path(tmp) / "out",
+            "subset": "all",
+            "people": None,
+        }
         return argparse.Namespace(**{**values, **extra})
 
     def test_no_photos_fails_before_loading_anything(self):
         with TemporaryDirectory() as tmp:
             (Path(tmp) / "photos").mkdir()
-            with mock.patch.object(run, "prepare") as prepare, self.assertRaises(SystemExit) as raised:
+            with (
+                mock.patch.object(run, "prepare") as prepare,
+                self.assertRaises(SystemExit) as raised,
+            ):
                 run.run_sheets(self.args(tmp))
         self.assertIn("no photos", str(raised.exception))
         prepare.assert_not_called()
@@ -260,18 +337,31 @@ class RunSheetsTest(unittest.TestCase):
 
             def fake_segmenter_queries(_model, photos):
                 if photos[0].parent.name == "a":
-                    return [{"photo": str(photos[0]), "our_class": "top", "score": 0.9, "mask": "m"}]
+                    return [
+                        {
+                            "photo": str(photos[0]),
+                            "our_class": "top",
+                            "score": 0.9,
+                            "mask": "m",
+                        }
+                    ]
                 return []
 
             out = io.StringIO()
-            with mock.patch.object(run, "prepare", return_value=(rows, {}, {"m": Embedder()})), \
-                    mock.patch("index.build_index", return_value=object()), \
-                    mock.patch("index.search", return_value=(np.array([[0]]), np.array([[1.0]]))), \
-                    mock.patch("queries.segmenter_queries", fake_segmenter_queries), \
-                    mock.patch.object(run, "crop", return_value=Image.new("RGB", (4, 4))), \
-                    mock.patch("ultralytics.YOLO"), \
-                    mock.patch("judging.build_sheets") as build_sheets, \
-                    contextlib.redirect_stdout(out):
+            with (
+                mock.patch.object(
+                    run, "prepare", return_value=(rows, {}, {"m": Embedder()})
+                ),
+                mock.patch("index.build_index", return_value=object()),
+                mock.patch(
+                    "index.search", return_value=(np.array([[0]]), np.array([[1.0]]))
+                ),
+                mock.patch("queries.segmenter_queries", fake_segmenter_queries),
+                mock.patch.object(run, "crop", return_value=Image.new("RGB", (4, 4))),
+                mock.patch("ultralytics.YOLO"),
+                mock.patch("judging.build_sheets") as build_sheets,
+                contextlib.redirect_stdout(out),
+            ):
                 run.run_sheets(self.args(tmp))
         built_photos = build_sheets.call_args.args[0]
         self.assertEqual([photo.parent.name for photo in built_photos], ["a"])
@@ -280,8 +370,14 @@ class RunSheetsTest(unittest.TestCase):
 
 class CropQueriesTest(unittest.TestCase):
     def test_skipped_crops_are_counted_per_style_and_dropped(self):
-        queries = [{"photo": "p", "our_class": name, "mask": mask} for name, mask in
-                   (("top", "ok"), ("pants", "tiny"), ("footwear", "rect-tiny"))]
+        queries = [
+            {"photo": "p", "our_class": name, "mask": mask}
+            for name, mask in (
+                ("top", "ok"),
+                ("pants", "tiny"),
+                ("footwear", "rect-tiny"),
+            )
+        ]
 
         def fake_crop(image, mask, style):
             if mask == "tiny" or (mask == "rect-tiny" and style == "rect"):
@@ -289,7 +385,9 @@ class CropQueriesTest(unittest.TestCase):
             return f"{mask}/{style}"
 
         with mock.patch.object(run, "crop", fake_crop):
-            crops, classes, skipped = run.crop_queries(queries, lambda photo: "image", ("masked", "rect"))
+            crops, classes, skipped = run.crop_queries(
+                queries, lambda photo: "image", ("masked", "rect")
+            )
         self.assertEqual(skipped, {"masked": 1, "rect": 2})
         self.assertEqual(crops["masked"], ["ok/masked", "rect-tiny/masked"])
         self.assertEqual(classes["masked"], ["top", "footwear"])
@@ -300,31 +398,55 @@ class CropQueriesTest(unittest.TestCase):
         queries = [{"photo": "p", "our_class": "top", "mask": "m"}] * 3
         loaded = []
         with mock.patch.object(run, "crop", lambda image, mask, style: image):
-            run.crop_queries(queries, lambda photo: loaded.append(photo) or "img", ("masked", "rect"))
+            run.crop_queries(
+                queries, lambda photo: loaded.append(photo) or "img", ("masked", "rect")
+            )
         self.assertEqual(loaded, ["p"])
 
 
 class CatalogCacheTest(unittest.TestCase):
-    ROWS: ClassVar = [{"id": 1, "path": Path("/x/1.jpg"), "article_type": "Tshirts", "our_class": "top",
-                       "colour": "Blue", "gender": "Men"}]
-    STATS: ClassVar = {"rows": 1, "missing_image": 0, "unreadable_image": 0, "unmapped_types": 0}
+    ROWS: ClassVar = [
+        {
+            "id": 1,
+            "path": Path("/x/1.jpg"),
+            "article_type": "Tshirts",
+            "our_class": "top",
+            "colour": "Blue",
+            "gender": "Men",
+        }
+    ]
+    STATS: ClassVar = {
+        "rows": 1,
+        "missing_image": 0,
+        "unreadable_image": 0,
+        "unmapped_types": 0,
+    }
 
     def test_second_call_reads_the_cache(self):
-        with TemporaryDirectory() as tmp, mock.patch.object(
-            catalog, "load_catalog", return_value=(self.ROWS, self.STATS)
-        ) as loader:
+        with (
+            TemporaryDirectory() as tmp,
+            mock.patch.object(
+                catalog, "load_catalog", return_value=(self.ROWS, self.STATS)
+            ) as loader,
+        ):
             first = run.cached_catalog(Path("root"), Path(tmp))
             second = run.cached_catalog(Path("root"), Path(tmp))
             self.assertEqual(loader.call_count, 1)
-            self.assertIsInstance(json.loads((Path(tmp) / "catalog.json").read_text())["rows"][0]["path"], str)
+            self.assertIsInstance(
+                json.loads((Path(tmp) / "catalog.json").read_text())["rows"][0]["path"],
+                str,
+            )
         self.assertEqual(first, second)
         self.assertEqual(second[0][0]["path"], Path("/x/1.jpg"))
         self.assertEqual(second[1], self.STATS)
 
     def test_refresh_reloads(self):
-        with TemporaryDirectory() as tmp, mock.patch.object(
-            catalog, "load_catalog", return_value=(self.ROWS, self.STATS)
-        ) as loader:
+        with (
+            TemporaryDirectory() as tmp,
+            mock.patch.object(
+                catalog, "load_catalog", return_value=(self.ROWS, self.STATS)
+            ) as loader,
+        ):
             run.cached_catalog(Path("root"), Path(tmp))
             run.cached_catalog(Path("root"), Path(tmp), refresh=True)
             self.assertEqual(loader.call_count, 2)

@@ -40,8 +40,8 @@ class FakeMachine:
             raise RuntimeError("connection reset")
         if offset in self.short_first:
             self.short_first.discard(offset)
-            return self.blob[offset:offset + length // 2]
-        return self.blob[offset:offset + length]
+            return self.blob[offset : offset + length // 2]
+        return self.blob[offset : offset + length]
 
 
 class PlanChunksTest(unittest.TestCase):
@@ -65,9 +65,14 @@ class PullTest(unittest.TestCase):
     def pull(self, machine, **options):
         with TemporaryDirectory() as directory:
             target = Path(directory) / "resume.pt"
-            sha = vast_pull.pull(machine, "/workspace/coolhunter/full/train/resume.pt", target, **options)
-            return sha, target.read_bytes() if target.exists() else None, sorted(
-                path.name for path in Path(directory).iterdir())
+            sha = vast_pull.pull(
+                machine, "/workspace/coolhunter/full/train/resume.pt", target, **options
+            )
+            return (
+                sha,
+                target.read_bytes() if target.exists() else None,
+                sorted(path.name for path in Path(directory).iterdir()),
+            )
 
     def test_reassembles_the_file_and_returns_its_checksum(self):
         machine = FakeMachine()
@@ -76,7 +81,9 @@ class PullTest(unittest.TestCase):
         self.assertEqual(names, ["resume.pt"])
         self.assertEqual(len(machine.chunks_asked), 4)
 
-    def test_copies_to_a_stable_name_first_so_a_running_job_cannot_change_it_mid_download(self):
+    def test_copies_to_a_stable_name_first_so_a_running_job_cannot_change_it_mid_download(
+        self,
+    ):
         machine = FakeMachine()
         self.pull(machine)
         self.assertEqual(machine.copy_commands, 1)
@@ -157,7 +164,9 @@ class PullTest(unittest.TestCase):
                 raise RuntimeError("connection reset")
 
             with self.assertRaises(RuntimeError):
-                vast_pull.pull(broken, "/remote/resume.pt", target, streams=2, attempts=1)
+                vast_pull.pull(
+                    broken, "/remote/resume.pt", target, streams=2, attempts=1
+                )
             self.assertEqual(target.read_bytes(), b"old good checkpoint")
 
 

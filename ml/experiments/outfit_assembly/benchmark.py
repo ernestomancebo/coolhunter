@@ -33,7 +33,11 @@ os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 import torch  # noqa: F401
 
 _EXPERIMENTS = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(_EXPERIMENTS / "embedder_eval"), str(_EXPERIMENTS / "oceans_snaps"), str(Path(__file__).resolve().parent)]
+sys.path[:0] = [
+    str(_EXPERIMENTS / "embedder_eval"),
+    str(_EXPERIMENTS / "oceans_snaps"),
+    str(Path(__file__).resolve().parent),
+]
 import associate
 import person_first
 import street_set
@@ -42,7 +46,9 @@ from person_masks import person_masks
 STRATEGIES = person_first.STRATEGIES
 STREET_CLASSES = street_set.STREET_CLASSES
 MIN_GAIN = 0.05  # B's recall must exceed A's by at least this (5 points)
-MAX_UNLISTED_RISE = 0.10  # and its unlisted count must not rise by more than this fraction
+MAX_UNLISTED_RISE = (
+    0.10  # and its unlisted count must not rise by more than this fraction
+)
 SMALL_SAMPLE = 20  # classes with fewer labelled items are marked small-sample
 TOP = 15  # snaps shown in the disagreement table
 VERDICT_LABELS = ("B better", "no clear difference")
@@ -101,8 +107,12 @@ def single_recall(snaps, people, results):
     for name in STREET_CLASSES:
         labelled = sum(checked[s][name]["labelled"] for s in checked)
         detected = sum(checked[s][name]["found"] for s in checked)
-        out[name] = {"labelled": labelled, "detected": detected, "recall": detected / labelled if labelled else None,
-                     "unlisted": unlisted[name]}
+        out[name] = {
+            "labelled": labelled,
+            "detected": detected,
+            "recall": detected / labelled if labelled else None,
+            "unlisted": unlisted[name],
+        }
     return out
 
 
@@ -111,17 +121,31 @@ def verdict(a, b):
     "small_sample"}. B is better when recall_B - recall_A >= MIN_GAIN and unlisted_B <= unlisted_A * (1 + MAX_UNLISTED_RISE)."""
     small = a["labelled"] < SMALL_SAMPLE
     if a["recall"] is None or b["recall"] is None:
-        return {"verdict": "no clear difference", "recall_gain": None, "unlisted_change": None, "small_sample": small}
+        return {
+            "verdict": "no clear difference",
+            "recall_gain": None,
+            "unlisted_change": None,
+            "small_sample": small,
+        }
     gain = b["recall"] - a["recall"]
-    better = gain >= MIN_GAIN - _EPS and b["unlisted"] <= a["unlisted"] * (1 + MAX_UNLISTED_RISE) + _EPS
+    better = (
+        gain >= MIN_GAIN - _EPS
+        and b["unlisted"] <= a["unlisted"] * (1 + MAX_UNLISTED_RISE) + _EPS
+    )
     change = (b["unlisted"] - a["unlisted"]) / a["unlisted"] if a["unlisted"] else None
-    return {"verdict": VERDICT_LABELS[0] if better else VERDICT_LABELS[1], "recall_gain": gain,
-            "unlisted_change": change, "small_sample": small}
+    return {
+        "verdict": VERDICT_LABELS[0] if better else VERDICT_LABELS[1],
+        "recall_gain": gain,
+        "unlisted_change": change,
+        "small_sample": small,
+    }
 
 
 def median_seconds(results):
     """Median of the strategy seconds of the records in {snap: record}; None without records."""
-    return statistics.median(r["seconds"] for r in results.values()) if results else None
+    return (
+        statistics.median(r["seconds"] for r in results.values()) if results else None
+    )
 
 
 def disagreement(a, b):
@@ -132,15 +156,35 @@ def disagreement(a, b):
         if len(a[snap]["people"]) != len(b[snap]["people"]):
             raise ValueError(f"snap {snap}: the strategies saw different people")
         people = []
-        for n, (sa, sb) in enumerate(zip(class_sets(a[snap]), class_sets(b[snap]), strict=True)):
-            people.append({"person": n, "whole": sa, "person_first": sb, "difference": len(set(sa) ^ set(sb))})
+        for n, (sa, sb) in enumerate(
+            zip(class_sets(a[snap]), class_sets(b[snap]), strict=True)
+        ):
+            people.append(
+                {
+                    "person": n,
+                    "whole": sa,
+                    "person_first": sb,
+                    "difference": len(set(sa) ^ set(sb)),
+                }
+            )
             whole_only += len(set(sa) - set(sb))
             first_only += len(set(sb) - set(sa))
-        snaps[snap] = {"people": people, "score": sum(p["difference"] for p in people),
-                       "unassigned": {"whole": sum(g["status"] != "assigned" for g in a[snap]["garments"]),
-                                      "person_first": sum(g["status"] != "assigned" for g in b[snap]["garments"])}}
-    return {"snaps": snaps, "whole_only": whole_only, "person_first_only": first_only,
-            "total": sum(s["score"] for s in snaps.values())}
+        snaps[snap] = {
+            "people": people,
+            "score": sum(p["difference"] for p in people),
+            "unassigned": {
+                "whole": sum(g["status"] != "assigned" for g in a[snap]["garments"]),
+                "person_first": sum(
+                    g["status"] != "assigned" for g in b[snap]["garments"]
+                ),
+            },
+        }
+    return {
+        "snaps": snaps,
+        "whole_only": whole_only,
+        "person_first_only": first_only,
+        "total": sum(s["score"] for s in snaps.values()),
+    }
 
 
 def top_snaps(result, n=TOP):
@@ -150,9 +194,16 @@ def top_snaps(result, n=TOP):
 
 
 def _params(photo, person_conf, seg_conf, proximity, model_key):
-    return {"person_conf": person_conf, "seg_conf": seg_conf, "proximity": proximity, "models": model_key,
-            "photo_bytes": Path(photo).stat().st_size, "pad": person_first.PERSON_PAD,
-            "min_side": person_first.MIN_PERSON_SIDE, "max_people": person_first.MAX_PEOPLE}
+    return {
+        "person_conf": person_conf,
+        "seg_conf": seg_conf,
+        "proximity": proximity,
+        "models": model_key,
+        "photo_bytes": Path(photo).stat().st_size,
+        "pad": person_first.PERSON_PAD,
+        "min_side": person_first.MIN_PERSON_SIDE,
+        "max_people": person_first.MAX_PEOPLE,
+    }
 
 
 def photo_results(snap, photo, get_models, cache_dir, params, clock=time.perf_counter):
@@ -175,15 +226,36 @@ def photo_results(snap, photo, get_models, cache_dir, params, clock=time.perf_co
         cache_dir.mkdir(parents=True, exist_ok=True)
         for strategy in missing:
             start = clock()
-            entries, notes = person_first.segment_photo(strategy, segmenter, photo, people, params["seg_conf"],
-                                                        params["proximity"])
+            entries, notes = person_first.segment_photo(
+                strategy,
+                segmenter,
+                photo,
+                people,
+                params["seg_conf"],
+                params["proximity"],
+            )
             seconds = clock() - start
             record = {
-                "snap": str(snap), "strategy": strategy, "params": params, "seconds": seconds,
-                "people_seconds": people_seconds, "notes": notes,
-                "people": [{"index": n, "box": [float(v) for v in p["box"]]} for n, p in enumerate(people)],
-                "garments": [{"id": e["id"], "class": e["class"], "person": e["person"], "status": e["status"],
-                              "score": e["score"]} for e in entries],
+                "snap": str(snap),
+                "strategy": strategy,
+                "params": params,
+                "seconds": seconds,
+                "people_seconds": people_seconds,
+                "notes": notes,
+                "people": [
+                    {"index": n, "box": [float(v) for v in p["box"]]}
+                    for n, p in enumerate(people)
+                ],
+                "garments": [
+                    {
+                        "id": e["id"],
+                        "class": e["class"],
+                        "person": e["person"],
+                        "status": e["status"],
+                        "score": e["score"],
+                    }
+                    for e in entries
+                ],
             }
             (cache_dir / f"{snap}.{strategy}.json").write_text(json.dumps(record))
             found[strategy] = record
@@ -201,17 +273,33 @@ def _photo(photos_dir, snap):
     return Path(photos_dir) / str(snap) / "main.jpg"
 
 
-def run_benchmark(photos_dir, snaps_path, people_path, extra_photos, cache_dir, out, get_models, person_conf=0.3,
-                  seg_conf=0.25, proximity=True, model_key=""):
+def run_benchmark(
+    photos_dir,
+    snaps_path,
+    people_path,
+    extra_photos,
+    cache_dir,
+    out,
+    get_models,
+    person_conf=0.3,
+    seg_conf=0.25,
+    proximity=True,
+    model_key="",
+):
     """Run (or read from the cache) both strategies on the labelled single snaps, the multi snaps and the extra photos;
     write `out` (markdown), its .json and cache_dir/disagreement.json; returns the report dict."""
     snaps = _read_jsonl(snaps_path)
     subsets = {str(t["id"]): t["subset"] for t in _read_jsonl(people_path)}
     singles = [s for s in snaps if subsets.get(str(s["id"])) == "single"]
-    multis = sorted((i for i, subset in subsets.items() if subset == "multi"), key=lambda i: (len(i), i))
+    multis = sorted(
+        (i for i, subset in subsets.items() if subset == "multi"),
+        key=lambda i: (len(i), i),
+    )
     extras = {Path(p).parent.name: Path(p) for p in extra_photos}
     if len(extras) != len(list(extra_photos)):
-        raise SystemExit("two extra photos share a parent folder name: the folder name is the snap id")
+        raise SystemExit(
+            "two extra photos share a parent folder name: the folder name is the snap id"
+        )
     clash = sorted(set(extras) & set(multis))
     if clash:
         raise SystemExit(f"extra photo ids already are multi snaps: {', '.join(clash)}")
@@ -222,8 +310,16 @@ def run_benchmark(photos_dir, snaps_path, people_path, extra_photos, cache_dir, 
         raise SystemExit(f"photos not found for snaps: {', '.join(missing)}")
 
     def evaluate(batch):
-        return {i: photo_results(i, p, get_models, cache_dir,
-                                 _params(p, person_conf, seg_conf, proximity, model_key)) for i, p in batch.items()}
+        return {
+            i: photo_results(
+                i,
+                p,
+                get_models,
+                cache_dir,
+                _params(p, person_conf, seg_conf, proximity, model_key),
+            )
+            for i, p in batch.items()
+        }
 
     single = evaluate(photos)
     multi = evaluate(multi_photos)
@@ -234,19 +330,37 @@ def run_benchmark(photos_dir, snaps_path, people_path, extra_photos, cache_dir, 
     cache_dir = Path(cache_dir)
     (cache_dir / "disagreement.json").write_text(json.dumps(compared, indent=2))
     report = {
-        "params": {"person_conf": person_conf, "seg_conf": seg_conf, "proximity": proximity,
-                   "pad": person_first.PERSON_PAD, "min_side": person_first.MIN_PERSON_SIDE,
-                   "max_people": person_first.MAX_PEOPLE, "min_gain": MIN_GAIN, "max_unlisted_rise": MAX_UNLISTED_RISE,
-                   "small_sample": SMALL_SAMPLE},
+        "params": {
+            "person_conf": person_conf,
+            "seg_conf": seg_conf,
+            "proximity": proximity,
+            "pad": person_first.PERSON_PAD,
+            "min_side": person_first.MIN_PERSON_SIDE,
+            "max_people": person_first.MAX_PEOPLE,
+            "min_gain": MIN_GAIN,
+            "max_unlisted_rise": MAX_UNLISTED_RISE,
+            "small_sample": SMALL_SAMPLE,
+        },
         "single": {
             "snaps": len(photos),
-            "strategies": {st: {"median_seconds": median_seconds(by_strategy[st]), "classes": cells[st]}
-                           for st in STRATEGIES},
-            "verdicts": {c: verdict(cells["whole"][c], cells["person_first"][c]) for c in STREET_CLASSES},
+            "strategies": {
+                st: {
+                    "median_seconds": median_seconds(by_strategy[st]),
+                    "classes": cells[st],
+                }
+                for st in STRATEGIES
+            },
+            "verdicts": {
+                c: verdict(cells["whole"][c], cells["person_first"][c])
+                for c in STREET_CLASSES
+            },
         },
         "multi": {
-            "snaps": len(multi_photos), "extra_photos": len(extras), "whole_only": compared["whole_only"],
-            "person_first_only": compared["person_first_only"], "total_disagreement": compared["total"],
+            "snaps": len(multi_photos),
+            "extra_photos": len(extras),
+            "whole_only": compared["whole_only"],
+            "person_first_only": compared["person_first_only"],
+            "total_disagreement": compared["total"],
             "median_seconds": {st: median_seconds(multi_by[st]) for st in STRATEGIES},
             "top": top_snaps(compared),
         },
@@ -267,28 +381,44 @@ def format_report(report):
     single, multi, p = report["single"], report["multi"], report["params"]
     a, b = single["strategies"]["whole"], single["strategies"]["person_first"]
     lines = [
-        "# Strategy benchmark: whole (A) against person_first (B)", "",
-        (f"Parameters: person_conf {p['person_conf']}, seg_conf {p['seg_conf']}, proximity {p['proximity']}, pad {p['pad']}, "
-        f"min side {p['min_side']}, max people {p['max_people']}. Rule (docs/superpowers/plans/2026-12-03-person-first.md): "
-        f"B better when recall gain >= {p['min_gain']} and unlisted rise <= {p['max_unlisted_rise']}; "
-        f"small sample under {p['small_sample']} labelled."), "",
-        f"## Single-person recall ({single['snaps']} snaps)", "",
+        "# Strategy benchmark: whole (A) against person_first (B)",
+        "",
+        (
+            f"Parameters: person_conf {p['person_conf']}, seg_conf {p['seg_conf']}, proximity {p['proximity']}, pad {p['pad']}, "
+            f"min side {p['min_side']}, max people {p['max_people']}. Rule (docs/superpowers/plans/2026-12-03-person-first.md): "
+            f"B better when recall gain >= {p['min_gain']} and unlisted rise <= {p['max_unlisted_rise']}; "
+            f"small sample under {p['small_sample']} labelled."
+        ),
+        "",
+        f"## Single-person recall ({single['snaps']} snaps)",
+        "",
         "| class | labelled | A detected | A recall | A unlisted | B detected | B recall | B unlisted | recall gain | verdict |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for name in STREET_CLASSES:
         ca, cb, v = a["classes"][name], b["classes"][name], single["verdicts"][name]
         mark = " (small sample)" if v["small_sample"] else ""
-        lines.append(f"| {name} | {ca['labelled']} | {ca['detected']} | {_num(ca['recall'])} | {ca['unlisted']} | "
-                     f"{cb['detected']} | {_num(cb['recall'])} | {cb['unlisted']} | {_num(v['recall_gain'])} | "
-                     f"{v['verdict']}{mark} |")
-    lines += ["", f"Median seconds per photo: A {_num(a['median_seconds'])}, B {_num(b['median_seconds'])}.", "",
-              f"## Multi-person agreement ({multi['snaps']} snaps, {multi['extra_photos']} extra photos)", "",
-              (f"Garment classes assigned by A and not B: {multi['whole_only']}; by B and not A: {multi['person_first_only']}; "
-              f"total disagreement {multi['total_disagreement']}. Median seconds per photo: "
-              f"A {_num(multi['median_seconds']['whole'])}, B {_num(multi['median_seconds']['person_first'])}. "
-              "No labels: this is not an accuracy."), "",
-              f"| snap | disagreement (top {TOP}) |", "| --- | --- |"]
+        lines.append(
+            f"| {name} | {ca['labelled']} | {ca['detected']} | {_num(ca['recall'])} | {ca['unlisted']} | "
+            f"{cb['detected']} | {_num(cb['recall'])} | {cb['unlisted']} | {_num(v['recall_gain'])} | "
+            f"{v['verdict']}{mark} |"
+        )
+    lines += [
+        "",
+        f"Median seconds per photo: A {_num(a['median_seconds'])}, B {_num(b['median_seconds'])}.",
+        "",
+        f"## Multi-person agreement ({multi['snaps']} snaps, {multi['extra_photos']} extra photos)",
+        "",
+        (
+            f"Garment classes assigned by A and not B: {multi['whole_only']}; by B and not A: {multi['person_first_only']}; "
+            f"total disagreement {multi['total_disagreement']}. Median seconds per photo: "
+            f"A {_num(multi['median_seconds']['whole'])}, B {_num(multi['median_seconds']['person_first'])}. "
+            "No labels: this is not an accuracy."
+        ),
+        "",
+        f"| snap | disagreement (top {TOP}) |",
+        "| --- | --- |",
+    ]
     lines += [f"| {t['snap']} | {t['score']} |" for t in multi["top"]]
     return "\n".join(lines) + "\n"
 
@@ -300,7 +430,9 @@ def model_loader(segmenter_path, person_weights):
     def get_models():
         if not cached:
             if not Path(segmenter_path).is_file():
-                raise SystemExit(f"--segmenter: file not found: {segmenter_path} (needed: some photo is not cached)")
+                raise SystemExit(
+                    f"--segmenter: file not found: {segmenter_path} (needed: some photo is not cached)"
+                )
             from ultralytics import YOLO
 
             cached.append((YOLO(str(segmenter_path)), YOLO(str(person_weights))))

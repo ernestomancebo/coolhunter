@@ -20,8 +20,13 @@ import run
 SHAPE = (200, 200)
 PEOPLE = [(0, 0, 100, 200, 0.9), (100, 0, 200, 200, 0.8)]
 # (class id, score, (top, bottom, left, right)); ids 0 top, 1 pants, 2 dress, 3 skirt
-DETECTIONS = [(0, 0.9, (40, 100, 10, 90)), (0, 0.8, (40, 100, 110, 190)), (1, 0.7, (120, 190, 20, 80)),
-              (0, 0.5, (45, 95, 15, 85)), (3, 0.4, (130, 180, 60, 140))]
+DETECTIONS = [
+    (0, 0.9, (40, 100, 10, 90)),
+    (0, 0.8, (40, 100, 110, 190)),
+    (1, 0.7, (120, 190, 20, 80)),
+    (0, 0.5, (45, 95, 15, 85)),
+    (3, 0.4, (130, 180, 60, 140)),
+]
 
 
 class OutfitBuildTest(unittest.TestCase):
@@ -33,15 +38,29 @@ class OutfitBuildTest(unittest.TestCase):
         for snap in ("12", "5"):
             folder = self.root / "images" / snap
             folder.mkdir(parents=True)
-            Image.new("RGB", (SHAPE[1], SHAPE[0]), (30, 60, 90)).save(folder / "main.jpg")
+            Image.new("RGB", (SHAPE[1], SHAPE[0]), (30, 60, 90)).save(
+                folder / "main.jpg"
+            )
             self.photos.append(folder / "main.jpg")
         self.out = self.root / "out"
 
     def build(self, detections=DETECTIONS, people=PEOPLE, photos=None, **options):
         segmenter = BoxSegmenter(detections, SHAPE)
         persons = FakePersonModel(
-            people, SHAPE, rect_masks(SHAPE, [(int(y1), int(y2), int(x1), int(x2)) for x1, y1, x2, y2, _ in people]))
-        count = outfit_build.build(self.photos if photos is None else photos, segmenter, persons, self.out, **options)
+            people,
+            SHAPE,
+            rect_masks(
+                SHAPE,
+                [(int(y1), int(y2), int(x1), int(x2)) for x1, y1, x2, y2, _ in people],
+            ),
+        )
+        count = outfit_build.build(
+            self.photos if photos is None else photos,
+            segmenter,
+            persons,
+            self.out,
+            **options,
+        )
         return count, segmenter, persons
 
     def data(self):
@@ -54,16 +73,38 @@ class OutfitBuildTest(unittest.TestCase):
         self.assertEqual(len(persons.calls), 2)
         data = self.data()
         self.assertEqual(set(data), {"snaps"})
-        self.assertEqual([s["snap"] for s in data["snaps"]], ["12", "5"])  # the order given
+        self.assertEqual(
+            [s["snap"] for s in data["snaps"]], ["12", "5"]
+        )  # the order given
         snap = data["snaps"][0]
-        self.assertEqual(set(snap), {"snap", "photo", "width", "height", "people", "garments"})
-        self.assertEqual((snap["photo"], snap["width"], snap["height"]), ("photos/12.jpg", 200, 200))
-        self.assertEqual(snap["people"], [{"index": 0, "box": [0.0, 0.0, 100.0, 200.0], "mask": "masks/12-person0.png"},
-                                          {"index": 1, "box": [100.0, 0.0, 200.0, 200.0], "mask": "masks/12-person1.png"}])
+        self.assertEqual(
+            set(snap), {"snap", "photo", "width", "height", "people", "garments"}
+        )
+        self.assertEqual(
+            (snap["photo"], snap["width"], snap["height"]), ("photos/12.jpg", 200, 200)
+        )
+        self.assertEqual(
+            snap["people"],
+            [
+                {
+                    "index": 0,
+                    "box": [0.0, 0.0, 100.0, 200.0],
+                    "mask": "masks/12-person0.png",
+                },
+                {
+                    "index": 1,
+                    "box": [100.0, 0.0, 200.0, 200.0],
+                    "mask": "masks/12-person1.png",
+                },
+            ],
+        )
         # the skirt spans both people: it is labelled as one piece per person, never as the whole mask
         ids = ["12-0", "12-1", "12-2", "12-3", "12-4-s0", "12-4-s1"]
         self.assertEqual([g["garment_id"] for g in snap["garments"]], ids)
-        self.assertEqual([g["class"] for g in snap["garments"]], ["top", "top", "pants", "top", "skirt", "skirt"])
+        self.assertEqual(
+            [g["class"] for g in snap["garments"]],
+            ["top", "top", "pants", "top", "skirt", "skirt"],
+        )
         for garment in snap["garments"]:
             self.assertEqual(set(garment), {"garment_id", "class", "mask", "box"})
             self.assertEqual(garment["mask"], f"masks/{garment['garment_id']}.png")
@@ -71,7 +112,9 @@ class OutfitBuildTest(unittest.TestCase):
         self.assertEqual(snap["garments"][4]["box"], [60, 130, 100, 180])
         self.assertEqual(snap["garments"][5]["box"], [100, 130, 140, 180])
         self.assertEqual(snap["garments"][0]["box"], [10, 40, 90, 100])
-        self.assertEqual((self.out / "photos/12.jpg").read_bytes(), self.photos[0].read_bytes())
+        self.assertEqual(
+            (self.out / "photos/12.jpg").read_bytes(), self.photos[0].read_bytes()
+        )
 
     def test_masks_overlay_exactly_the_garment(self):
         self.build()
@@ -105,7 +148,9 @@ class OutfitBuildTest(unittest.TestCase):
             names = MappingProxyType({0: "bag"})
 
         people = [(0, 0, 100, 200, 0.9)]
-        segmenter = BagSegmenter([(0, 0.9, (80, 120, 104, 130))], SHAPE)  # hangs 4 px outside the person
+        segmenter = BagSegmenter(
+            [(0, 0.9, (80, 120, 104, 130))], SHAPE
+        )  # hangs 4 px outside the person
         persons = FakePersonModel(people, SHAPE, rect_masks(SHAPE, [(0, 200, 0, 100)]))
         outfit_build.build(self.photos[:1], segmenter, persons, self.out, **options)
         return json.loads((self.out / "predictions.json").read_text())["12-0"]
@@ -118,19 +163,28 @@ class OutfitBuildTest(unittest.TestCase):
 
     def test_proximity_can_be_switched_off(self):
         prediction = self.build_bag(proximity=False)
-        self.assertEqual((prediction["status"], prediction["person"]), ("unknown", None))
+        self.assertEqual(
+            (prediction["status"], prediction["person"]), ("unknown", None)
+        )
         self.assertNotIn("distance", prediction)
 
     def test_person_first_strategy_segments_each_person_crop(self):
         persons = FakePersonModel(
-            PEOPLE, SHAPE, rect_masks(SHAPE, [(0, 200, 0, 100), (0, 200, 100, 200)]))
+            PEOPLE, SHAPE, rect_masks(SHAPE, [(0, 200, 0, 100), (0, 200, 100, 200)])
+        )
         # person 0's crop is x 0-110, person 1's is x 90-200 (both full height)
-        segmenter = CropSegmenter([[(0, 0.9, (40, 100, 10, 90))], [(1, 0.7, (120, 190, 20, 80))]] * 2, SHAPE)
-        outfit_build.build(self.photos[:1], segmenter, persons, self.out, strategy="person_first")
+        segmenter = CropSegmenter(
+            [[(0, 0.9, (40, 100, 10, 90))], [(1, 0.7, (120, 190, 20, 80))]] * 2, SHAPE
+        )
+        outfit_build.build(
+            self.photos[:1], segmenter, persons, self.out, strategy="person_first"
+        )
         self.assertEqual(len(segmenter.calls), 2)
         predictions = json.loads((self.out / "predictions.json").read_text())
-        self.assertEqual({k: (v["person"], v["status"]) for k, v in predictions.items()},
-                         {"12-0": (0, "assigned"), "12-1": (1, "assigned")})
+        self.assertEqual(
+            {k: (v["person"], v["status"]) for k, v in predictions.items()},
+            {"12-0": (0, "assigned"), "12-1": (1, "assigned")},
+        )
 
     def test_default_strategy_is_whole(self):
         _, segmenter, _ = self.build()
@@ -139,25 +193,56 @@ class OutfitBuildTest(unittest.TestCase):
     def test_data_json_holds_no_prediction(self):
         self.build()
         text = (self.out / "data.json").read_text()
-        for word in ("status", "share", "reason", "unknown", "duplicate", '"person"', "assigned", "split_from"):
+        for word in (
+            "status",
+            "share",
+            "reason",
+            "unknown",
+            "duplicate",
+            '"person"',
+            "assigned",
+            "split_from",
+        ):
             self.assertNotIn(word, text)
 
     def test_predictions_come_from_associate_and_dedupe(self):
         self.build()
         predictions = json.loads((self.out / "predictions.json").read_text())
         self.assertEqual(len(predictions), 12)
-        self.assertEqual(set(predictions["12-0"]), {"person", "status", "share", "split_from"})
-        self.assertEqual((predictions["12-0"]["person"], predictions["12-0"]["status"]), (0, "assigned"))
-        self.assertEqual((predictions["12-1"]["person"], predictions["12-1"]["status"]), (1, "assigned"))
-        self.assertEqual((predictions["12-2"]["person"], predictions["12-2"]["status"]), (0, "assigned"))
+        self.assertEqual(
+            set(predictions["12-0"]), {"person", "status", "share", "split_from"}
+        )
+        self.assertEqual(
+            (predictions["12-0"]["person"], predictions["12-0"]["status"]),
+            (0, "assigned"),
+        )
+        self.assertEqual(
+            (predictions["12-1"]["person"], predictions["12-1"]["status"]),
+            (1, "assigned"),
+        )
+        self.assertEqual(
+            (predictions["12-2"]["person"], predictions["12-2"]["status"]),
+            (0, "assigned"),
+        )
         # the weaker top inside the first person's mask is labelled too, and flagged duplicate
-        self.assertEqual((predictions["12-3"]["person"], predictions["12-3"]["status"]), (0, "duplicate"))
+        self.assertEqual(
+            (predictions["12-3"]["person"], predictions["12-3"]["status"]),
+            (0, "duplicate"),
+        )
         self.assertIsNone(predictions["12-0"]["split_from"])
         # the skirt spanning both people is split into one assigned piece per person
         self.assertNotIn("12-4", predictions)
-        self.assertEqual([(predictions[f"12-4-s{n}"]["person"], predictions[f"12-4-s{n}"]["status"],
-                           predictions[f"12-4-s{n}"]["split_from"]) for n in (0, 1)],
-                         [(0, "assigned", "12-4"), (1, "assigned", "12-4")])
+        self.assertEqual(
+            [
+                (
+                    predictions[f"12-4-s{n}"]["person"],
+                    predictions[f"12-4-s{n}"]["status"],
+                    predictions[f"12-4-s{n}"]["split_from"],
+                )
+                for n in (0, 1)
+            ],
+            [(0, "assigned", "12-4"), (1, "assigned", "12-4")],
+        )
         self.assertAlmostEqual(predictions["12-0"]["share"], 1.0)
 
     def test_paired_instances_are_labelled_individually_and_not_flagged(self):
@@ -166,7 +251,10 @@ class OutfitBuildTest(unittest.TestCase):
         snap = self.data()["snaps"][0]
         self.assertEqual([g["garment_id"] for g in snap["garments"]], ["12-0", "12-1"])
         predictions = json.loads((self.out / "predictions.json").read_text())
-        self.assertEqual([predictions[g]["status"] for g in ("12-0", "12-1")], ["assigned", "assigned"])
+        self.assertEqual(
+            [predictions[g]["status"] for g in ("12-0", "12-1")],
+            ["assigned", "assigned"],
+        )
 
     def test_refuses_to_overwrite_labels_unless_forced(self):
         self.build()
@@ -197,7 +285,13 @@ class OutfitBuildTest(unittest.TestCase):
         subsets = {"12": "multi", "5": "single", "7": "none"}
         picked = outfit_build.select_snaps(self.root / "images", subsets, "multi")
         self.assertEqual([p.parent.name for p in picked], ["12"])
-        self.assertEqual([p.parent.name for p in outfit_build.select_snaps(self.root / "images", subsets, "all")], ["5", "12"])
+        self.assertEqual(
+            [
+                p.parent.name
+                for p in outfit_build.select_snaps(self.root / "images", subsets, "all")
+            ],
+            ["5", "12"],
+        )
         with self.assertRaises(SystemExit) as caught:
             outfit_build.select_snaps(self.root / "images", {"12": "multi"}, "single")
         self.assertIn("5", str(caught.exception))
@@ -208,8 +302,19 @@ class OutfitBuildTest(unittest.TestCase):
         weights = self.root / "w.pt"
         weights.write_bytes(b"x")
         with self.assertRaises(SystemExit) as caught:
-            run.main(["outfit-build", "--subset", "all", "--out", str(self.out), "--segmenter", str(weights),
-                      "--photos-dir", str(self.root / "images")])
+            run.main(
+                [
+                    "outfit-build",
+                    "--subset",
+                    "all",
+                    "--out",
+                    str(self.out),
+                    "--segmenter",
+                    str(weights),
+                    "--photos-dir",
+                    str(self.root / "images"),
+                ]
+            )
         self.assertIn("assignments.json", str(caught.exception))
         self.assertFalse((self.out / "data.json").exists())
 
@@ -217,18 +322,33 @@ class OutfitBuildTest(unittest.TestCase):
         args = run.parse_args(run.build_parser(), ["outfit-build"])
         self.assertEqual(args.subset, "multi")
         self.assertEqual(args.out, Path("ml/datasets/embedder-eval-outfit"))
-        args = run.parse_args(run.build_parser(), ["outfit-build", "--subset", "single"])
+        args = run.parse_args(
+            run.build_parser(), ["outfit-build", "--subset", "single"]
+        )
         self.assertEqual(args.out, Path("ml/datasets/embedder-eval-outfit-single"))
-        args = run.parse_args(run.build_parser(), ["outfit-build", "--subset", "all", "--out", "x"])
+        args = run.parse_args(
+            run.build_parser(), ["outfit-build", "--subset", "all", "--out", "x"]
+        )
         self.assertEqual(args.out, Path("x"))
         self.assertFalse(args.force)
         self.assertEqual(args.person_weights, "yolo11n-seg.pt")
-        self.assertTrue(run.parse_args(run.build_parser(), ["outfit-build", "--force"]).force)
+        self.assertTrue(
+            run.parse_args(run.build_parser(), ["outfit-build", "--force"]).force
+        )
         self.assertEqual(args.strategy, "whole")
-        args = run.parse_args(run.build_parser(), ["outfit-build", "--strategy", "person_first"])
-        self.assertEqual(args.out, Path("ml/datasets/embedder-eval-outfit-person-first"))
-        args = run.parse_args(run.build_parser(), ["outfit-build", "--strategy", "person_first", "--subset", "single"])
-        self.assertEqual(args.out, Path("ml/datasets/embedder-eval-outfit-single-person-first"))
+        args = run.parse_args(
+            run.build_parser(), ["outfit-build", "--strategy", "person_first"]
+        )
+        self.assertEqual(
+            args.out, Path("ml/datasets/embedder-eval-outfit-person-first")
+        )
+        args = run.parse_args(
+            run.build_parser(),
+            ["outfit-build", "--strategy", "person_first", "--subset", "single"],
+        )
+        self.assertEqual(
+            args.out, Path("ml/datasets/embedder-eval-outfit-single-person-first")
+        )
 
 
 class ExtraPhotosTest(unittest.TestCase):
@@ -248,11 +368,15 @@ class ExtraPhotosTest(unittest.TestCase):
         self.models()
         outfit_build.build(photos, *self.fakes, self.out)
         (self.out / "assignments.json").write_text('{"12-0": 0}')
-        self.extra = self.make_extra("ern-01", size=(200, 100))  # stored size 200 wide x 100 tall
+        self.extra = self.make_extra(
+            "ern-01", size=(200, 100)
+        )  # stored size 200 wide x 100 tall
 
     def models(self, detections=DETECTIONS):
         segmenter = BoxSegmenter(detections, SHAPE)
-        persons = FakePersonModel(PEOPLE, SHAPE, rect_masks(SHAPE, [(0, 200, 0, 100), (0, 200, 100, 200)]))
+        persons = FakePersonModel(
+            PEOPLE, SHAPE, rect_masks(SHAPE, [(0, 200, 0, 100), (0, 200, 100, 200)])
+        )
         self.fakes = (segmenter, persons)
 
     def make_extra(self, folder, size=(200, 100), orientation=None, gps=False):
@@ -267,10 +391,16 @@ class ExtraPhotosTest(unittest.TestCase):
         return path
 
     def snapshot(self):
-        return {str(p.relative_to(self.out)): p.read_bytes() for p in sorted(self.out.rglob("*")) if p.is_file()}
+        return {
+            str(p.relative_to(self.out)): p.read_bytes()
+            for p in sorted(self.out.rglob("*"))
+            if p.is_file()
+        }
 
     def append(self, photos=None, **options):
-        return outfit_build.build_extra([self.extra] if photos is None else photos, *self.fakes, self.out, **options)
+        return outfit_build.build_extra(
+            [self.extra] if photos is None else photos, *self.fakes, self.out, **options
+        )
 
     def test_append_keeps_existing_entries_and_files(self):
         before = self.snapshot()
@@ -288,17 +418,40 @@ class ExtraPhotosTest(unittest.TestCase):
         predictions = json.loads((self.out / "predictions.json").read_text())
         for key, value in predictions_before.items():
             self.assertEqual(predictions[key], value)
-        self.assertEqual({k for k in predictions if k.startswith("ern-01-")},
-                         {"ern-01-0", "ern-01-1", "ern-01-2", "ern-01-3", "ern-01-4-s0", "ern-01-4-s1"})
+        self.assertEqual(
+            {k for k in predictions if k.startswith("ern-01-")},
+            {
+                "ern-01-0",
+                "ern-01-1",
+                "ern-01-2",
+                "ern-01-3",
+                "ern-01-4-s0",
+                "ern-01-4-s1",
+            },
+        )
         new = data["snaps"][2]
-        self.assertEqual((new["photo"], new["width"], new["height"]), ("photos/ern-01.jpg", 200, 100))
-        self.assertEqual([p["mask"] for p in new["people"]], ["masks/ern-01-person0.png", "masks/ern-01-person1.png"])
+        self.assertEqual(
+            (new["photo"], new["width"], new["height"]), ("photos/ern-01.jpg", 200, 100)
+        )
+        self.assertEqual(
+            [p["mask"] for p in new["people"]],
+            ["masks/ern-01-person0.png", "masks/ern-01-person1.png"],
+        )
         self.assertTrue((self.out / "masks/ern-01-4-s1.png").is_file())
 
     def test_appended_snap_is_blind(self):
         self.append()
         text = (self.out / "data.json").read_text()
-        for word in ("status", "share", "reason", "unknown", "duplicate", '"person"', "assigned", "split_from"):
+        for word in (
+            "status",
+            "share",
+            "reason",
+            "unknown",
+            "duplicate",
+            '"person"',
+            "assigned",
+            "split_from",
+        ):
             self.assertNotIn(word, text)
 
     def test_refuses_an_existing_snap_id_and_writes_nothing(self):
@@ -315,7 +468,9 @@ class ExtraPhotosTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as caught:
                 self.append()
             self.assertIn("outfit-build", str(caught.exception))
-            (self.out / name).write_text('{"snaps": []}' if name == "data.json" else "{}")
+            (self.out / name).write_text(
+                '{"snaps": []}' if name == "data.json" else "{}"
+            )
         self.assertFalse((self.out / "photos/ern-01.jpg").exists())
 
     def test_refuses_two_extras_with_the_same_folder_name(self):
@@ -329,7 +484,9 @@ class ExtraPhotosTest(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
 
     def test_stored_copy_is_upright_and_has_no_metadata(self):
-        photo = self.make_extra("ern-02", size=(100, 200), orientation=6, gps=True)  # displayed rotated: 200 wide x 100 tall
+        photo = self.make_extra(
+            "ern-02", size=(100, 200), orientation=6, gps=True
+        )  # displayed rotated: 200 wide x 100 tall
         with Image.open(photo) as handle:
             self.assertIn(0x8825, handle.getexif())
         self.append([photo])
@@ -347,31 +504,55 @@ class ExtraPhotosTest(unittest.TestCase):
         seen = []
         segmenter, persons = self.fakes
         predict = segmenter.predict
-        segmenter.predict = lambda source, **kwargs: seen.append(source) or predict(source, **kwargs)
+        segmenter.predict = lambda source, **kwargs: (
+            seen.append(source) or predict(source, **kwargs)
+        )
         person_predict = persons.predict
-        persons.predict = lambda source, **kwargs: seen.append(source) or person_predict(source, **kwargs)
+        persons.predict = lambda source, **kwargs: (
+            seen.append(source) or person_predict(source, **kwargs)
+        )
         self.append()
-        self.assertEqual([Path(p) for p in seen], [self.out / "photos/ern-01.jpg"] * 2)  # the people, then the garments
+        self.assertEqual(
+            [Path(p) for p in seen], [self.out / "photos/ern-01.jpg"] * 2
+        )  # the people, then the garments
 
     def test_writes_are_atomic_and_leave_no_temp_files(self):
         replaced = []
         real = os.replace
-        os.replace = lambda src, dst: (replaced.append(Path(dst).name), real(src, dst))[1]
+        os.replace = lambda src, dst: (replaced.append(Path(dst).name), real(src, dst))[
+            1
+        ]
         self.addCleanup(setattr, os, "replace", real)
         self.append()
         self.assertEqual(sorted(replaced), ["data.json", "predictions.json"])
-        self.assertEqual(sorted(p.name for p in self.out.iterdir()),
-                         ["assignments.json", "data.json", "masks", "photos", "predictions.json"])
+        self.assertEqual(
+            sorted(p.name for p in self.out.iterdir()),
+            ["assignments.json", "data.json", "masks", "photos", "predictions.json"],
+        )
 
     def test_command_line_and_refusal_before_loading_models(self):
-        args = run.parse_args(run.build_parser(), ["outfit-build", "--extra-photos", "a.jpg", "b.jpg"])
+        args = run.parse_args(
+            run.build_parser(), ["outfit-build", "--extra-photos", "a.jpg", "b.jpg"]
+        )
         self.assertEqual(args.extra_photos, [Path("a.jpg"), Path("b.jpg")])
-        self.assertIsNone(run.parse_args(run.build_parser(), ["outfit-build"]).extra_photos)
+        self.assertIsNone(
+            run.parse_args(run.build_parser(), ["outfit-build"]).extra_photos
+        )
         weights = self.root / "w.pt"
         weights.write_bytes(b"x")
         (self.out / "data.json").unlink()
         with self.assertRaises(SystemExit) as caught:
-            run.main(["outfit-build", "--out", str(self.out), "--segmenter", str(weights), "--extra-photos", str(self.extra)])
+            run.main(
+                [
+                    "outfit-build",
+                    "--out",
+                    str(self.out),
+                    "--segmenter",
+                    str(weights),
+                    "--extra-photos",
+                    str(self.extra),
+                ]
+            )
         self.assertIn("outfit-build", str(caught.exception))
 
 

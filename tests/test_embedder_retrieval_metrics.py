@@ -39,7 +39,9 @@ class MetricTest(unittest.TestCase):
         ranked, relevant = [9, 8, 1, 7], {1}
         self.assertEqual(rm.recall_at_k(ranked, relevant, 5), 1.0)
         self.assertAlmostEqual(rm.average_precision_at_k(ranked, relevant, 5), 1 / 3)
-        self.assertAlmostEqual(rm.ndcg_at_k(ranked, relevant, 5), 0.5)  # (1/log2(4)) / (1/log2(2))
+        self.assertAlmostEqual(
+            rm.ndcg_at_k(ranked, relevant, 5), 0.5
+        )  # (1/log2(4)) / (1/log2(2))
         self.assertEqual(rm.recall_at_k(ranked, relevant, 2), 0.0)
         self.assertEqual(rm.hit_at_k(ranked, relevant, 2), 0.0)
         self.assertEqual(rm.ndcg_at_k(ranked, relevant, 2), 0.0)
@@ -48,7 +50,9 @@ class MetricTest(unittest.TestCase):
         ranked, relevant = [1, 9, 2], {1, 2}
         self.assertEqual(rm.recall_at_k(ranked, relevant, 3), 1.0)
         self.assertEqual(rm.recall_at_k(ranked, relevant, 2), 0.5)
-        self.assertAlmostEqual(rm.average_precision_at_k(ranked, relevant, 3), (1 + 2 / 3) / 2)
+        self.assertAlmostEqual(
+            rm.average_precision_at_k(ranked, relevant, 3), (1 + 2 / 3) / 2
+        )
         self.assertAlmostEqual(rm.ndcg_at_k(ranked, relevant, 3), (1 + 0.5) / IDCG_TWO)
 
     def test_k_below_relevant_count_uses_k_as_the_divisor(self):
@@ -92,7 +96,10 @@ class SummariseTest(unittest.TestCase):
 
     def test_no_usable_queries(self):
         out = rm.summarise([[1]], [set()], ks=(1,))
-        self.assertEqual(out[1], {"recall": None, "hit": None, "map": None, "ndcg": None, "queries": 0})
+        self.assertEqual(
+            out[1],
+            {"recall": None, "hit": None, "map": None, "ndcg": None, "queries": 0},
+        )
 
 
 RED, GREEN, BLUE = (200, 0, 0), (0, 200, 0), (0, 0, 200)
@@ -144,21 +151,33 @@ class PerturbationRetrievalTest(unittest.TestCase):
         self.assertAlmostEqual(out["exact"][1]["hit"], 1.0)
 
     def test_n_limits_the_sample_and_is_deterministic(self):
-        a = rm.perturbation_retrieval(self.embedder, self.rows, self.index, n=3, seed=7, ks=(1,))
-        b = rm.perturbation_retrieval(self.embedder, self.rows, self.index, n=3, seed=7, ks=(1,))
+        a = rm.perturbation_retrieval(
+            self.embedder, self.rows, self.index, n=3, seed=7, ks=(1,)
+        )
+        b = rm.perturbation_retrieval(
+            self.embedder, self.rows, self.index, n=3, seed=7, ks=(1,)
+        )
         self.assertEqual(a, b)
         self.assertLessEqual(a["exact"][1]["queries"], 3)
 
     def test_samples_the_same_rows_as_perturbation_test(self):
         # the A2 table and the retrieval table must describe the same queries: the perturbation seed is the row's id hash
-        rows = [row | {"our_class": "top", "article_type": "Shirts", "colour": "red"} for row in self.rows]
+        rows = [
+            row | {"our_class": "top", "article_type": "Shirts", "colour": "red"}
+            for row in self.rows
+        ]
         seeds = []
-        eval_a.perturb = lambda image, seed: seeds.append(seed) or image  # restored by identity_perturb's cleanup
+        eval_a.perturb = lambda image, seed: (
+            seeds.append(seed) or image
+        )  # restored by identity_perturb's cleanup
         eval_a.perturbation_test(self.embedder, rows, self.index, n=4, seed=11, ks=(1,))
         a2, seeds[:] = list(seeds), []
-        rm.perturbation_retrieval(self.embedder, rows, self.index, n=4, seed=11, ks=(1,))
+        rm.perturbation_retrieval(
+            self.embedder, rows, self.index, n=4, seed=11, ks=(1,)
+        )
         self.assertEqual(len(a2), 4)
         self.assertEqual(seeds, a2)
+
 
 if __name__ == "__main__":
     unittest.main()

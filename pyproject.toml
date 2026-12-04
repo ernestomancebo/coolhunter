@@ -30,6 +30,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "pre-commit>=4.7.0",
     "ruff>=0.17.6",
     "types-pycocotools>=2.0.0.20261122",
     "types-pyyaml>=6.0.12.20261122",
