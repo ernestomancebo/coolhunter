@@ -6,7 +6,7 @@
 
 **Architecture:** A uv workspace at the repo root. The root project (`coolhunter-vision`, training code) stays where it is and gains a dependency on the new member `packages/core` (`coolhunter-core`, import name `coolhunter_core`, src layout, `uv_build` backend like the root). Modules move with `git mv` in four dependency-ordered steps; every importer is rewritten to package imports; no shims.
 
-**Tech Stack:** uv workspaces, uv_build, unittest (existing), ruff, Python >=3.14.
+**Tech Stack:** uv workspaces, uv_build, unittest (Tasks 0-5), then pytest and Faker (Task 6), ruff, Python >=3.14.
 
 **Spec:** `docs/superpowers/specs/2026-12-03-api-design.md` (sections "Repository layout (phase 1)", "Decisions settled after the builder check").
 
@@ -22,7 +22,7 @@
 - Do not touch or stage `.beads/metadata.json`, `.env.example`. The owner must have committed their `pyproject.toml` / `uv.lock` edits before Task 1 (Task 0 checks).
 - Never commit images, anything under `ml/datasets/`, `runs/`, or `*.pt`.
 - Commits on master with explicit pathspecs (`git add <each path>`), plain imperative subject lines, NO Co-Authored-By, NO session id or link, NO mention of Claude/AI/agents/automation. Pre-commit hooks may reformat files and reject the first commit: after each commit run `git log -1 --format=%s` and `git status --short`, re-add and re-commit until the commit exists.
-- Commit only when `uv run --locked ruff check`, `uv run --locked python -m unittest discover -s tests` and `uv run --locked python -m unittest discover -s packages/core/tests` are green (from Task 1 on).
+- Commit only when `uv run --locked ruff check`, `uv run --locked python -m unittest discover -s tests` and `uv run --locked python -m unittest discover -s packages/core/tests` are green (from Task 1 on). From Task 6 on the gate is `uv run --locked ruff check && uv run --locked pytest`.
 
 ## Review Focus
 
@@ -30,7 +30,8 @@
 2. Import order: a fresh interpreter that imports `coolhunter_core.fusion` (or `.index`) first and then `faiss` must not crash with the OpenMP clash (Task 2 keeps the subprocess tests from `test_embedder_index.py`, rewritten for the new import path).
 3. Scripts run directly (`python ml/experiments/embedder_eval/run.py --help` and every subcommand's `--help`, the `just` recipes) resolve `coolhunter_core` with no `sys.path` edits (Task 5 smoke).
 4. No leftover path hacks for moved code: `grep -rn "sys.path" ml tests` shows only edits for modules that stayed in `ml/experiments` (Task 5).
-5. Training CLI and Vast scripts unaffected: `uv run --locked coolhunter-vision --help` still works and `tests/test_vast_*`, `test_screening`, `test_metrics` pass unchanged (Task 1 and Task 5).
+5. Test runner switch hides nothing: pytest collects the same number of tests as unittest ran, same-named test files in the two test directories do not collide, and Faker data is seeded so no test is flaky (Task 6).
+6. Training CLI and Vast scripts unaffected: `uv run --locked coolhunter-vision --help` still works and `tests/test_vast_*`, `test_screening`, `test_metrics` pass unchanged (Task 1 and Task 5).
 
 ---
 
@@ -130,6 +131,29 @@
 - [ ] **Step 5: Equivalence.** Re-run the four baseline commands from Task 0 into `after-<n>-<strategy>.json` and compare with the baselines (`diff`, or a JSON load and compare ignoring nothing). They must be identical. The run must load from cache (no embedding progress lines) and take about the baseline wall time. Any difference: stop and report, do not commit.
 - [ ] **Step 6: Docs.** Update the layout lines (`ml/README.md` "Planned" `api/` bullet stays; add the `packages/core` description; HANDOFF section 1 layout) so they name `packages/core`.
 - [ ] **Step 7: Commit** moved and changed paths explicitly: "Move the matcher into the core package and drop the path edits".
+
+---
+
+### Task 6: pytest and Faker-backed fakes
+
+Scope (my call, owner to confirm): switch the runner to pytest, which collects the existing `unittest.TestCase` classes unchanged, and use Faker to upgrade the shared fakes. The existing tests are not rewritten into plain functions wholesale; new tests and the tests that use the fakes move to pytest style with fixtures. Converting the rest can follow later, file by file.
+
+**Files:**
+- Modify: root `pyproject.toml` (dev dependency group: `pytest`, `faker`; `[tool.pytest.ini_options]`), `packages/core/pyproject.toml` (optional extra `testing = ["faker"]`), `Justfile` (`test` recipe), `README.md` and `docs/HANDOFF.md` where they name the unittest command, `uv.lock`
+- Create: `packages/core/tests/conftest.py`, `tests/conftest.py`, `packages/core/tests/test_testing.py`
+- Modify: `packages/core/src/coolhunter_core/testing.py` and the tests that use the fakes
+
+**Interfaces:**
+- Consumes: `coolhunter_core.testing` from Task 2 (`MeanColourEmbedder` and the swatch catalog, flat index and fake segmenter helpers), `coolhunter_core.catalog.ARTICLE_TYPE_TO_CLASS`.
+- Produces: `testing.fake_catalog_rows(fake, n, classes=None) -> list[dict]` (rows shaped like `load_catalog` rows: `id` unique int, `path`, `article_type` chosen from `ARTICLE_TYPE_TO_CLASS` entries that have a class, `our_class` from that mapping, `colour`, `gender`; `fake` is a `faker.Faker`), `testing.fake_person(fake, width, height) -> dict` (`{"box", "conf"}` inside the image), and pytest fixtures `fake` (a `Faker` seeded with 0 per test), `mean_colour_embedder`, `swatch_catalog` in both `conftest.py` files. Faker is imported only inside these helpers (not at module import), so the API image, which does not install the `testing` extra, can still import `coolhunter_core`.
+
+- [ ] **Step 1: Baseline.** Record the unittest total from Task 5 (BASELINE + 1) as N.
+- [ ] **Step 2: Runner switch (failing first).** Add `pytest` and `faker` to the root dev group and the `testing` extra on core; root `[tool.pytest.ini_options]`: `testpaths = ["tests", "packages/core/tests"]`, `addopts = "--import-mode=importlib"` (same-named files in the two directories must not collide). Run `uv run --locked pytest`: it must collect and pass exactly N tests. If the count differs, find the difference (a test that unittest ran under another name, `subTest` handling) and fix before going on; do not lower the bar.
+- [ ] **Step 3: Tests for the new helpers (write first, see them fail)** in `packages/core/tests/test_testing.py`: `test_rows_are_deterministic_for_a_seed` (two `Faker` instances seeded alike give identical rows), `test_rows_are_unique_and_match_the_class_mapping` (ids unique; every `our_class == ARTICLE_TYPE_TO_CLASS[article_type]`; `classes=["top"]` restricts every row to top), `test_person_box_inside_image` (box within `width` x `height`, `x1<x2`, `y1<y2`, `conf` in (0, 1]), `test_testing_imports_without_faker` (importing `coolhunter_core.testing` in a subprocess with `faker` blocked via `sys.modules["faker"] = None` succeeds).
+- [ ] **Step 4: Implement** `fake_catalog_rows`, `fake_person` and the fixtures. The existing swatch catalog keeps its meaning (its colours are what the mean-colour embedder sees), so Faker supplies only metadata (ids, article types, colours, genders, names), never pixels.
+- [ ] **Step 5: Use them.** Replace hand-written row dicts and person boxes in the tests that build them (`test_matcher`, `test_outfit_matcher`, `test_street_set`, `test_street_score`, `test_embedder_run`, `test_presence_*`) where a helper fits; leave a test as it is when its values are asserted literally. Convert the tests you touch to pytest style (plain functions, fixtures, `pytest.raises`, `tmp_path`).
+- [ ] **Step 6: Verify.** `uv run --locked ruff check && uv run --locked pytest` passes with at least N tests (N plus the new ones); run `uv run --locked pytest -p no:randomly --count`-free twice to check nothing depends on order (use `-p no:cacheprovider` if cache noise); `just test` runs pytest; the unittest commands are gone from `Justfile`, `README.md`, `docs/HANDOFF.md`.
+- [ ] **Step 7: Commit** explicit paths: "Run the tests with pytest and build the fake catalog data with Faker".
 
 ---
 

@@ -142,6 +142,9 @@ pass unchanged in count.
   Docker base image on 3.14 are not verified. Phase 0 is a gate: if any of them fails to install or import with
   torch and faiss on 3.14, stop and ask the owner (options: lower the floor for the whole workspace, a lower floor
   for core and api only, or drop that dependency). Nothing else is built before the gate passes.
+- **Test runner (owner's decision, after the move).** pytest replaces unittest as the runner; the existing `TestCase`
+  classes run unchanged and are converted file by file. Faker upgrades the shared fakes (catalog rows, person boxes),
+  seeded, imported lazily so `coolhunter_core` has no Faker dependency at runtime.
 - **Tests.** The count stays 668 across the root suite and the core suite together. The root project depends on
   `coolhunter_core` as a workspace dependency. Every importer is rewritten to the new names; no shims or `sys.path`
   edits for moved code. `just` recipes keep their names.
