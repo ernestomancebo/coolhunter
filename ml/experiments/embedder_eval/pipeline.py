@@ -17,9 +17,8 @@ from PIL import Image
 _EXPERIMENTS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [
     str(_EXPERIMENTS / "outfit_assembly"),
-]
-import associate
-import person_first
+]  # outfit_build, presence and the rest of outfit_assembly, which run.py imports after this module
+from coolhunter_core import association, person_first
 from coolhunter_core.people import DEFAULT_WEIGHTS, person_masks
 
 
@@ -201,7 +200,7 @@ class OutfitMatcher:
     Every segmenter instance is searched (not one per class). A garment mask spanning several people is split into
     one piece per person and each piece is searched with its own crop. A person's instances of a paired class
     (footwear) are one item. Garments that cannot be tied to one person with confidence, and duplicates of a garment
-    the same person already has (same class, overlapping masks, see `associate.dedupe`), go to `unassigned`. Distinct
+    the same person already has (same class, overlapping masks, see `association.dedupe`), go to `unassigned`. Distinct
     same-class items of one person (masks that hardly overlap) are separate garments of that person.
 
     `strategy` picks how the garments are segmented (see `person_first`): "whole" (default) segments the whole photo;
@@ -298,8 +297,8 @@ class OutfitMatcher:
             garment["association"] = {
                 key: entry[key] for key in ("status", "person", "share", "reason")
             }
-            garment["region"] = associate.REGION_GROUP[garment["class"]]
-            if entry["status"] == "assigned" and entry["class"] in associate.PAIRED:
+            garment["region"] = association.REGION_GROUP[garment["class"]]
+            if entry["status"] == "assigned" and entry["class"] in association.PAIRED:
                 garment["instances"] = len(group)
                 garment["instance_boxes"] = [mask_box(e["mask"]) for e in group]
             target = (
@@ -316,7 +315,7 @@ class OutfitMatcher:
         (most confident first, the group sits where its first instance was); every other entry is a group of one."""
         groups, slots = [], {}
         for entry in entries:
-            if entry["status"] == "assigned" and entry["class"] in associate.PAIRED:
+            if entry["status"] == "assigned" and entry["class"] in association.PAIRED:
                 slot = (entry["person"], entry["class"])
                 if slot not in slots:
                     slots[slot] = []

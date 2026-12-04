@@ -17,7 +17,7 @@ from urllib.parse import unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "embedder_eval"))
 import judge
-import person_first
+from coolhunter_core import person_first
 
 PAGE = Path(__file__).with_name("presence.html")
 # the key that toggles each class on the page (n = nothing visible, u = can't tell are taken)

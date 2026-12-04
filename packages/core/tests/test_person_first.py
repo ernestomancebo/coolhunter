@@ -1,22 +1,15 @@
 """Person-first segmentation: crop each person, segment the crop, map back, associate once, keep a crop's own people."""
 
-import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from coolhunter_core.testing import CropSegmenter, FakePersonModel, rect_masks
-from PIL import Image
-
-ROOT = Path(__file__).parents[1] / "ml/experiments"
-sys.path[:0] = [
-    str(ROOT / "embedder_eval"),
-    str(ROOT / "outfit_assembly"),
-]
-import person_first
+from coolhunter_core import person_first
 from coolhunter_core.people import person_masks
 from coolhunter_core.segmentation import segmenter_queries
+from coolhunter_core.testing import CropSegmenter, FakePersonModel, rect_masks
+from PIL import Image
 
 SHAPE = (200, 300)  # height, width
 TOP, PANTS, FOOTWEAR, BAG = 0, 1, 4, 5

@@ -16,8 +16,8 @@ from PIL import Image
 ROOT = Path(__file__).parents[1] / "ml/experiments"
 sys.path[:0] = [str(ROOT / "embedder_eval"), str(ROOT / "outfit_assembly")]
 import judge
-import person_first
 import presence
+from coolhunter_core import person_first
 
 CLASSES = [
     "bag",

@@ -33,13 +33,9 @@ os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 import torch  # noqa: F401
 
 _EXPERIMENTS = Path(__file__).resolve().parents[1]
-sys.path[:0] = [
-    str(_EXPERIMENTS / "embedder_eval"),
-    str(Path(__file__).resolve().parent),
-]
-import associate
-import person_first
+sys.path[:0] = [str(_EXPERIMENTS / "embedder_eval")]
 import street_set
+from coolhunter_core import association, person_first
 from coolhunter_core.people import person_masks
 
 STRATEGIES = person_first.STRATEGIES
@@ -80,7 +76,7 @@ def _main_garments(record):
     for g in record["garments"]:
         if g["status"] != "assigned" or g["person"] != main:
             continue
-        if g["class"] in associate.PAIRED:
+        if g["class"] in association.PAIRED:
             if g["class"] in paired:
                 continue
             paired.add(g["class"])

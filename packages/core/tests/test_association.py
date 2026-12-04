@@ -1,13 +1,9 @@
 """Garment-to-person association by person instance masks and body region: pure functions on synthetic masks."""
 
-import sys
 import unittest
-from pathlib import Path
 
 import numpy as np
-
-sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/outfit_assembly"))
-import associate
+from coolhunter_core import association
 
 H, W = 100, 100
 
@@ -45,34 +41,38 @@ def two_people():
 
 class ConstantsTest(unittest.TestCase):
     def test_constants(self):
-        self.assertEqual((associate.MIN_SHARE, associate.MARGIN), (0.6, 0.15))
-        self.assertEqual((associate.SPLIT_SHARE, associate.MIN_PIECE_AREA), (0.25, 400))
-        self.assertEqual(associate.PAIRED, {"footwear"})
-        self.assertEqual(associate.REGIONS["footwear"], (0.75, 1.05))
-        self.assertEqual(len(associate.REGIONS), 12)
+        self.assertEqual((association.MIN_SHARE, association.MARGIN), (0.6, 0.15))
+        self.assertEqual(
+            (association.SPLIT_SHARE, association.MIN_PIECE_AREA), (0.25, 400)
+        )
+        self.assertEqual(association.PAIRED, {"footwear"})
+        self.assertEqual(association.REGIONS["footwear"], (0.75, 1.05))
+        self.assertEqual(len(association.REGIONS), 12)
 
     def test_the_box_only_rule_is_gone(self):
-        self.assertFalse(hasattr(associate, "share"))
+        self.assertFalse(hasattr(association, "share"))
 
 
 class OwnershipTest(unittest.TestCase):
     def test_owned_contested_and_unowned_pixels(self):
-        owner = associate.ownership(two_people(), (H, W))
+        owner = association.ownership(two_people(), (H, W))
         self.assertEqual(owner[50, 10], 0)
         self.assertEqual(owner[50, 90], 1)
-        self.assertEqual(owner[50, 50], associate.CONTESTED)
+        self.assertEqual(owner[50, 50], association.CONTESTED)
         self.assertEqual(
-            associate.ownership([person(mask(0, 50, 0, 50))], (H, W))[80, 80],
-            associate.UNOWNED,
+            association.ownership([person(mask(0, 50, 0, 50))], (H, W))[80, 80],
+            association.UNOWNED,
         )
 
     def test_no_people(self):
-        self.assertTrue((associate.ownership([], (H, W)) == associate.UNOWNED).all())
+        self.assertTrue(
+            (association.ownership([], (H, W)) == association.UNOWNED).all()
+        )
 
 
 class NoSplitTest(unittest.TestCase):
     def test_single_clear_person(self):
-        out = associate.associate(
+        out = association.associate(
             [garment("top", mask(30, 50, 30, 50))], [person(mask(0, 100, 20, 80))]
         )
         self.assertEqual(
@@ -87,13 +87,15 @@ class NoSplitTest(unittest.TestCase):
             garment("top", mask(30, 50, 65, 95)),
             garment("pants", mask(60, 90, 70, 90)),
         ]
-        out = associate.associate(garments, two_people())
+        out = association.associate(garments, two_people())
         self.assertEqual([r["person"] for r in out], [0, 1, 1])
         self.assertTrue(all(r["status"] == "assigned" for r in out))
 
     def test_contested_pixels_belong_to_nobody(self):
         # a garment only in the overlap of the two people is owned by nobody
-        out = associate.associate([garment("top", mask(30, 50, 42, 58))], two_people())
+        out = association.associate(
+            [garment("top", mask(30, 50, 42, 58))], two_people()
+        )
         self.assertEqual(
             (out[0]["person"], out[0]["status"], out[0]["reason"]),
             (None, "unknown", "no person owns it"),
@@ -101,7 +103,7 @@ class NoSplitTest(unittest.TestCase):
         self.assertEqual(out[0]["share"], 0.0)
 
     def test_garment_outside_every_person(self):
-        out = associate.associate(
+        out = association.associate(
             [garment("top", mask(30, 50, 0, 20))], [person(mask(0, 100, 50, 100))]
         )
         self.assertEqual(
@@ -116,13 +118,13 @@ class NoSplitTest(unittest.TestCase):
             person(mask(0, 140, 0, 50, shape), box=[0, 0, 50, 100]),
             person(mask(0, 140, 50, 100, shape), box=[50, 40, 100, 140]),
         ]
-        out = associate.associate(
+        out = association.associate(
             [garment("pants", mask(60, 80, 40, 60, shape))], people, min_share=0.4
         )
         self.assertEqual(
             (out[0]["person"], out[0]["status"], out[0]["share"]), (0, "assigned", 0.5)
         )
-        out = associate.associate(
+        out = association.associate(
             [garment("pants", mask(60, 80, 40, 60, shape))], people
         )
         self.assertEqual(
@@ -130,30 +132,30 @@ class NoSplitTest(unittest.TestCase):
         )
 
     def test_implausible_region(self):
-        out = associate.associate(
+        out = association.associate(
             [garment("footwear", mask(2, 12, 20, 60))], [person(mask(0, 100, 0, 100))]
         )
         self.assertEqual(
             (out[0]["status"], out[0]["reason"]), ("unknown", "implausible region")
         )
-        low = associate.associate(
+        low = association.associate(
             [garment("footwear", mask(88, 98, 20, 60))], [person(mask(0, 100, 0, 100))]
         )
         self.assertEqual(low[0]["status"], "assigned")
 
     def test_region_boundaries_are_inclusive(self):
         people = [person(mask(0, 100, 0, 100))]
-        edge = associate.associate(
+        edge = association.associate(
             [garment("top", mask(5, 15, 0, 100))], people
         )  # centroid 10.0, top allows 0.10
         self.assertEqual(edge[0]["status"], "assigned")
-        out = associate.associate(
+        out = association.associate(
             [garment("top", mask(4, 15, 0, 100))], people
         )  # centroid 9.5
         self.assertEqual(out[0]["reason"], "implausible region")
 
     def test_empty_mask(self):
-        out = associate.associate(
+        out = association.associate(
             [garment("top", np.zeros((H, W), dtype=bool))],
             [person(mask(0, 100, 0, 100))],
         )
@@ -163,18 +165,18 @@ class NoSplitTest(unittest.TestCase):
         )
 
     def test_no_people_everything_unknown(self):
-        out = associate.associate(
+        out = association.associate(
             [garment("top", mask(30, 50, 30, 70)), garment("bag", mask(1, 5, 1, 5))], []
         )
         self.assertEqual([r["status"] for r in out], ["unknown", "unknown"])
-        self.assertEqual(associate.associate([], []), [])
+        self.assertEqual(association.associate([], []), [])
 
     def test_min_share_boundary(self):
         # 12 of 20 columns owned by the person (the other 8 unowned): share exactly 0.6 is accepted
         people = [person(mask(0, 100, 0, 52))]
-        at = associate.associate([garment("top", mask(30, 50, 40, 60))], people)
+        at = association.associate([garment("top", mask(30, 50, 40, 60))], people)
         self.assertEqual((at[0]["share"], at[0]["status"]), (0.6, "assigned"))
-        below = associate.associate([garment("top", mask(30, 50, 41, 61))], people)
+        below = association.associate([garment("top", mask(30, 50, 41, 61))], people)
         self.assertAlmostEqual(below[0]["share"], 0.55)
         self.assertEqual(
             (below[0]["status"], below[0]["reason"]), ("unknown", "no person owns it")
@@ -183,7 +185,7 @@ class NoSplitTest(unittest.TestCase):
     def test_margin_makes_two_close_candidates_too_close_to_call(self):
         # two disjoint people whose shares differ by less than the margin
         people = [person(mask(0, 100, 0, 50)), person(mask(0, 100, 50, 100))]
-        out = associate.associate(
+        out = association.associate(
             [garment("top", mask(30, 50, 0, 100))],
             people,
             min_share=0.3,
@@ -192,7 +194,7 @@ class NoSplitTest(unittest.TestCase):
         self.assertEqual(
             (out[0]["status"], out[0]["reason"]), ("unknown", "too close to call")
         )
-        out = associate.associate(
+        out = association.associate(
             [garment("top", mask(30, 50, 0, 100))],
             people,
             min_share=0.3,
@@ -211,13 +213,13 @@ class SplitTest(unittest.TestCase):
         # same picture, people listed in the opposite order: ids still count the pieces left to right
         swapped = list(reversed(self.setup_people()))
         garments = [garment("pants", mask(55, 95, 20, 80), score=0.8, gid="7-3")]
-        out = associate.associate(garments, swapped)
+        out = association.associate(garments, swapped)
         self.assertEqual([e["id"] for e in out], ["7-3-s0", "7-3-s1"])
         self.assertEqual([e["person"] for e in out], [1, 0])
 
     def test_one_mask_spanning_two_people_is_split(self):
         garments = [garment("pants", mask(55, 95, 20, 80), score=0.8, gid="7-3")]
-        out = associate.associate(garments, self.setup_people())
+        out = association.associate(garments, self.setup_people())
         self.assertEqual([e["id"] for e in out], ["7-3-s0", "7-3-s1"])
         self.assertEqual([e["split_from"] for e in out], ["7-3", "7-3"])
         self.assertEqual([e["person"] for e in out], [0, 1])
@@ -230,7 +232,7 @@ class SplitTest(unittest.TestCase):
 
     def test_contested_pixels_are_in_no_piece(self):
         people = [person(mask(0, 100, 0, 55)), person(mask(0, 100, 45, 100))]
-        out = associate.associate([garment("pants", mask(55, 95, 20, 80))], people)
+        out = association.associate([garment("pants", mask(55, 95, 20, 80))], people)
         self.assertEqual(len(out), 2)
         np.testing.assert_array_equal(out[0]["mask"], mask(55, 95, 20, 45))
         np.testing.assert_array_equal(out[1]["mask"], mask(55, 95, 55, 80))
@@ -238,18 +240,18 @@ class SplitTest(unittest.TestCase):
     def test_piece_below_min_area_prevents_the_split(self):
         # person 1 owns 30% of the garment but only 6 x 20 = 120 pixels: no split, the rule falls back to shares
         people = [person(mask(0, 100, 0, 70)), person(mask(0, 100, 70, 100))]
-        out = associate.associate([garment("pants", mask(60, 80, 50, 80))], people)
+        out = association.associate([garment("pants", mask(60, 80, 50, 80))], people)
         self.assertEqual(len(out), 1)
         self.assertIsNone(out[0]["split_from"])
 
     def test_split_share_boundary(self):
         # person 1 owns exactly 25% (25 of 100 columns): split; 24% of the columns: no split
         people = [person(mask(0, 100, 0, 75)), person(mask(0, 100, 75, 100))]
-        out = associate.associate(
+        out = association.associate(
             [garment("pants", mask(55, 95, 0, 100))], people, min_piece_area=1
         )
         self.assertEqual(len(out), 2)
-        out = associate.associate(
+        out = association.associate(
             [garment("pants", mask(55, 95, 0, 100))],
             [people[0], person(mask(0, 100, 76, 100))],
             min_piece_area=1,
@@ -259,9 +261,9 @@ class SplitTest(unittest.TestCase):
     def test_min_piece_area_boundary(self):
         # two pieces of exactly 20 x 20 = 400 pixels each: split; one pixel fewer in a piece: no split
         people = [person(mask(0, 100, 0, 50)), person(mask(0, 100, 50, 100))]
-        out = associate.associate([garment("pants", mask(60, 80, 30, 70))], people)
+        out = association.associate([garment("pants", mask(60, 80, 30, 70))], people)
         self.assertEqual(len(out), 2)
-        out = associate.associate([garment("pants", mask(60, 80, 31, 70))], people)
+        out = association.associate([garment("pants", mask(60, 80, 31, 70))], people)
         self.assertEqual(len(out), 1)
 
     def test_piece_with_implausible_region_is_unknown(self):
@@ -270,14 +272,14 @@ class SplitTest(unittest.TestCase):
             person(mask(0, 100, 0, 50)),
             person(mask(0, 100, 50, 100), box=[50, 0, 100, 50]),
         ]
-        out = associate.associate([garment("pants", mask(55, 95, 20, 80))], people)
+        out = association.associate([garment("pants", mask(55, 95, 20, 80))], people)
         self.assertEqual((out[0]["status"], out[1]["status"]), ("assigned", "unknown"))
         self.assertEqual(out[1]["reason"], "implausible region")
         self.assertIsNone(out[1]["person"])
         self.assertEqual(out[1]["split_from"], "0")
 
     def test_default_ids_are_the_indexes(self):
-        out = associate.associate(
+        out = association.associate(
             [
                 garment("top", mask(30, 50, 5, 20)),
                 garment("pants", mask(55, 95, 20, 80)),
@@ -295,7 +297,7 @@ class DedupeTest(unittest.TestCase):
             garment("top", mask(25, 45, 10, 90), 0.8),
             garment("pants", mask(60, 90, 10, 90), 0.4),
         ]
-        out = associate.dedupe(associate.associate(garments, people))
+        out = association.dedupe(association.associate(garments, people))
         self.assertEqual(
             [r["status"] for r in out], ["duplicate", "assigned", "assigned"]
         )
@@ -307,7 +309,7 @@ class DedupeTest(unittest.TestCase):
             garment("footwear", mask(88, 98, 20, 40), 0.5),
             garment("footwear", mask(88, 98, 60, 80), 0.8),
         ]
-        out = associate.dedupe(associate.associate(garments, people))
+        out = association.dedupe(association.associate(garments, people))
         self.assertEqual([r["status"] for r in out], ["assigned", "assigned"])
 
     def test_same_class_on_different_people_is_kept(self):
@@ -316,14 +318,14 @@ class DedupeTest(unittest.TestCase):
             garment("top", mask(30, 50, 5, 45)),
             garment("top", mask(30, 50, 55, 95)),
         ]
-        out = associate.dedupe(associate.associate(garments, people))
+        out = association.dedupe(association.associate(garments, people))
         self.assertEqual([r["status"] for r in out], ["assigned", "assigned"])
 
     def test_unknown_stays_unknown_and_input_not_mutated(self):
-        results = associate.associate(
+        results = association.associate(
             [garment("top", mask(30, 50, 0, 20))], [person(mask(0, 100, 50, 100))]
         )
-        out = associate.dedupe(results)
+        out = association.dedupe(results)
         self.assertEqual(out[0]["status"], "unknown")
         self.assertIsNot(out[0], results[0])
 
@@ -348,10 +350,10 @@ def statuses(out):
 
 class DedupeRulesTest(unittest.TestCase):
     def test_constants(self):
-        self.assertEqual((associate.DUP_IOU, associate.NEST_SHARE), (0.5, 0.5))
+        self.assertEqual((association.DUP_IOU, association.NEST_SHARE), (0.5, 0.5))
 
     def test_near_identical_pair_keeps_the_higher_score(self):
-        out = associate.dedupe(
+        out = association.dedupe(
             [
                 entry("a", "top", mask(20, 60, 10, 90), 0.6),
                 entry("b", "top", mask(21, 60, 10, 90), 0.9),
@@ -366,7 +368,7 @@ class DedupeRulesTest(unittest.TestCase):
             mask(20, 40, 10, 30),
             mask(10, 70, 10, 50),
         )  # inside the coat, IoU 400/2400
-        out = associate.dedupe(
+        out = association.dedupe(
             [entry("sliver", "outer", sliver, 0.9), entry("coat", "outer", coat, 0.6)]
         )
         self.assertEqual(statuses(out), {"sliver": "duplicate", "coat": "assigned"})
@@ -374,7 +376,7 @@ class DedupeRulesTest(unittest.TestCase):
         self.assertIn("coat", out[0]["reason"])
 
     def test_nested_pair_where_the_higher_scoring_is_larger_drops_the_small_one(self):
-        out = associate.dedupe(
+        out = association.dedupe(
             [
                 entry("coat", "outer", mask(10, 70, 10, 50), 0.9),
                 entry("sliver", "outer", mask(20, 40, 10, 30), 0.6),
@@ -384,7 +386,7 @@ class DedupeRulesTest(unittest.TestCase):
         self.assertIn("nested", out[1]["reason"])
 
     def test_disjoint_pair_keeps_both(self):
-        out = associate.dedupe(
+        out = association.dedupe(
             [
                 entry("a", "outer", mask(10, 70, 10, 50), 0.9),
                 entry("b", "outer", mask(80, 90, 60, 70), 0.5),
@@ -395,7 +397,7 @@ class DedupeRulesTest(unittest.TestCase):
 
     def test_three_instances_mix_the_rules(self):
         big = mask(0, 40, 0, 40)  # 1600
-        out = associate.dedupe(
+        out = association.dedupe(
             [
                 entry("big", "top", big, 0.9),
                 entry(
@@ -408,7 +410,7 @@ class DedupeRulesTest(unittest.TestCase):
             statuses(out), {"big": "assigned", "twin": "duplicate", "far": "assigned"}
         )
         # a lower-scoring larger one replaces the kept small one but a distinct one survives
-        out = associate.dedupe(
+        out = association.dedupe(
             [
                 entry("small", "top", mask(10, 20, 10, 20), 0.9),
                 entry("far", "top", mask(60, 80, 60, 80), 0.8),
@@ -421,7 +423,7 @@ class DedupeRulesTest(unittest.TestCase):
         )
 
     def test_candidate_replaces_every_kept_instance_nested_in_it(self):
-        out = associate.dedupe(
+        out = association.dedupe(
             [
                 entry("s1", "top", mask(0, 10, 0, 10), 0.9),
                 entry("s2", "top", mask(20, 30, 20, 30), 0.8),
@@ -434,11 +436,11 @@ class DedupeRulesTest(unittest.TestCase):
 
     def test_iou_exactly_at_the_threshold_is_a_duplicate(self):
         a, b = mask(0, 10, 0, 10), mask(0, 10, 0, 5)  # IoU 50/100
-        out = associate.dedupe([entry("a", "top", a, 0.5), entry("b", "top", b, 0.9)])
+        out = association.dedupe([entry("a", "top", a, 0.5), entry("b", "top", b, 0.9)])
         self.assertEqual(statuses(out), {"a": "duplicate", "b": "assigned"})
         self.assertIn("duplicate of", out[0]["reason"])
         # just below: nested, the larger one (a) stays
-        out = associate.dedupe(
+        out = association.dedupe(
             [entry("a", "top", a, 0.5), entry("b", "top", mask(0, 10, 0, 4), 0.9)]
         )
         self.assertEqual(statuses(out), {"a": "assigned", "b": "duplicate"})
@@ -449,19 +451,19 @@ class DedupeRulesTest(unittest.TestCase):
             mask(0, 10, 0, 10),
             mask(0, 10, 5, 20),
         )  # 50 shared of 100 (smaller); IoU 50/150
-        out = associate.dedupe([entry("a", "top", a, 0.9), entry("b", "top", b, 0.5)])
+        out = association.dedupe([entry("a", "top", a, 0.9), entry("b", "top", b, 0.5)])
         self.assertEqual(
             statuses(out), {"a": "duplicate", "b": "assigned"}
         )  # b is larger
         self.assertIn("nested", out[0]["reason"])
-        out = associate.dedupe(
+        out = association.dedupe(
             [entry("a", "top", a, 0.9), entry("b", "top", mask(0, 10, 6, 21), 0.5)]
         )  # 40 shared
         self.assertEqual(statuses(out), {"a": "assigned", "b": "assigned"})
 
     def test_other_person_or_class_never_interacts(self):
         m = mask(0, 40, 0, 40)
-        out = associate.dedupe(
+        out = association.dedupe(
             [
                 entry("a", "top", m, 0.9),
                 entry("b", "top", m, 0.8, person_=1),
@@ -474,7 +476,7 @@ class DedupeRulesTest(unittest.TestCase):
 
     def test_unknown_stays_unknown_and_never_blocks(self):
         m = mask(0, 40, 0, 40)
-        out = associate.dedupe(
+        out = association.dedupe(
             [
                 entry("u", "top", m, 0.99, person_=None, status="unknown"),
                 entry("a", "top", m, 0.5),
@@ -486,15 +488,15 @@ class DedupeRulesTest(unittest.TestCase):
         m = mask(0, 40, 0, 40)
         forward = [entry("a", "top", m, 0.7), entry("b", "top", m, 0.7)]
         self.assertEqual(
-            statuses(associate.dedupe(forward)), {"a": "assigned", "b": "duplicate"}
+            statuses(association.dedupe(forward)), {"a": "assigned", "b": "duplicate"}
         )
         self.assertEqual(
-            statuses(associate.dedupe(forward[::-1])),
+            statuses(association.dedupe(forward[::-1])),
             {"b": "duplicate", "a": "assigned"},
         )
 
     def test_output_keeps_the_input_order(self):
-        out = associate.dedupe(
+        out = association.dedupe(
             [
                 entry("b", "top", mask(0, 5, 0, 5), 0.2),
                 entry("a", "top", mask(50, 60, 50, 60), 0.9),
@@ -529,22 +531,22 @@ def bag(left, right, top=40, bottom=60):
 
 
 def one(g, people, **options):
-    out = associate.associate([g], people, **options)
+    out = association.associate([g], people, **options)
     return out[0]
 
 
 class ProximityTest(unittest.TestCase):
     def test_constants(self):
-        self.assertEqual(associate.PROX_MAX, 0.08)
-        self.assertEqual(associate.PROX_MARGIN, 0.04)
-        self.assertEqual(associate.PROXIMITY_CLASSES, {"bag"})
+        self.assertEqual(association.PROX_MAX, 0.08)
+        self.assertEqual(association.PROX_MARGIN, 0.04)
+        self.assertEqual(association.PROXIMITY_CLASSES, {"bag"})
 
     def test_bag_hanging_close_to_one_person_gets_that_person(self):
         out = one(
             bag(33, 40), [person(mask(0, 100, 0, 30))]
         )  # 3 px of a 100 px box: 3%
         self.assertEqual((out["status"], out["person"]), ("assigned", 0))
-        self.assertEqual(out["reason"], associate.PROXIMITY_ASSIGNED)
+        self.assertEqual(out["reason"], association.PROXIMITY_ASSIGNED)
         self.assertEqual(out["share"], 0.0)
         self.assertAlmostEqual(out["distance"], 0.03)
 
@@ -647,7 +649,7 @@ class ProximityTest(unittest.TestCase):
             (owned["status"], owned["person"], owned["reason"]),
             ("assigned", 0, "owned by this person at a plausible height"),
         )
-        pants = associate.associate(
+        pants = association.associate(
             [garment("pants", mask(50, 90, 20, 80))], two_people()
         )
         self.assertEqual(len(pants), 2)
@@ -661,15 +663,15 @@ class ProximityTest(unittest.TestCase):
             bag(35, 42),
             garment("top", mask(40, 60, 33, 40)),
         ]
-        old = associate.associate(garments, side_by_side(), proximity=False)
+        old = association.associate(garments, side_by_side(), proximity=False)
         self.assertTrue(all(set(e) == OLD_KEYS for e in old))
         self.assertEqual(
             [old[n]["reason"] for n in (0, 2, 3)], ["no person owns it"] * 3
         )
         self.assertEqual((old[1]["status"], old[1]["person"]), ("assigned", 0))
-        new = associate.associate(garments, side_by_side())
+        new = association.associate(garments, side_by_side())
         self.assertEqual(new[0]["status"], "assigned")
-        self.assertEqual(new[2]["reason"], associate.PROXIMITY_TIE)
+        self.assertEqual(new[2]["reason"], association.PROXIMITY_TIE)
         for n in (1, 3):
             for key in OLD_KEYS - {"mask"}:
                 self.assertEqual(new[n][key], old[n][key])
@@ -678,9 +680,9 @@ class ProximityTest(unittest.TestCase):
 
 class RegionGroupTest(unittest.TestCase):
     def test_every_class_has_a_group(self):
-        self.assertEqual(set(associate.REGION_GROUP), set(associate.REGIONS))
+        self.assertEqual(set(association.REGION_GROUP), set(association.REGIONS))
         self.assertEqual(
-            set(associate.REGION_GROUP.values()),
+            set(association.REGION_GROUP.values()),
             {"head", "upper", "lower", "full", "feet", "accessory"},
         )
 

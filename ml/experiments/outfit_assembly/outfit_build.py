@@ -18,7 +18,7 @@ from PIL import Image, ImageOps
 
 _EXPERIMENTS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(_EXPERIMENTS / "embedder_eval")]
-import person_first
+from coolhunter_core import person_first
 from coolhunter_core.people import person_masks
 
 OVERLAY = (

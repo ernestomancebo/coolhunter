@@ -1,19 +1,19 @@
 """Segmentation strategies for the outfit pipeline: "whole" (the current one) and "person_first" (the alternative).
 
-whole: segment the garments on the whole photo; association and dedupe tie them to the people (`associate`).
+whole: segment the garments on the whole photo; association and dedupe tie them to the people (`association`).
 
 person_first: detect the people first (`person_masks`, the same detector as `whole`); for each person crop the photo to
 that person's box expanded by PERSON_PAD (a fraction of the box width and height on each side, clamped to the photo),
 run the garment segmenter on that crop, and paste each mask back into a full-photo mask. All the crop garments then go
-through the EXISTING `associate.associate` ONCE with the full people list (splitting, ownership, plausible region,
+through the EXISTING `association.associate` ONCE with the full people list (splitting, ownership, plausible region,
 proximity for bags, min share and margin behave as in `whole`). Keep rules, the only new part:
 - a garment (or a piece of a split mask) from crop i is kept only when the association assigned it to person i; one
   assigned to another person is dropped, because that person's own crop produces it (this removes the neighbours'
   garments seen in the padded crop);
 - a garment left unknown is kept as unknown, then de-duplicated ACROSS crops: same class and mask IoU >= DUP_IOU, the
   higher score stays;
-- then `associate.dedupe` runs per person, exactly as in `whole`.
-The result has the entry format of `associate`/`dedupe`, so `OutfitMatcher`, `outfit_build` and `outfit_score` take
+- then `association.dedupe` runs per person, exactly as in `whole`.
+The result has the entry format of `association.associate`/`dedupe`, so `OutfitMatcher`, `outfit_build` and `outfit_score` take
 either strategy.
 
 Edge cases (design decisions, fixed a priori):
@@ -26,18 +26,10 @@ Edge cases (design decisions, fixed a priori):
 The constants are exported and not to be tuned on any photo.
 """
 
-import sys
-from pathlib import Path
-
 import numpy as np
 from PIL import Image, ImageOps
 
-_EXPERIMENTS = Path(__file__).resolve().parents[1]
-sys.path[:0] = [
-    str(_EXPERIMENTS / "embedder_eval"),
-    str(Path(__file__).resolve().parent),
-]
-import associate
+from coolhunter_core import association
 from coolhunter_core.segmentation import segmenter_queries, source_queries
 
 STRATEGIES = ("whole", "person_first")
@@ -71,7 +63,9 @@ def whole_entries(segmenter, photo, people, conf=0.25, proximity=True, id_prefix
         }
         for n, q in enumerate(queries)
     ]
-    return associate.dedupe(associate.associate(inputs, people, proximity=proximity))
+    return association.dedupe(
+        association.associate(inputs, people, proximity=proximity)
+    )
 
 
 def _crops(people, shape, notes):
@@ -150,11 +144,11 @@ def person_first_entries(
                 }
             )
     kept = []
-    for entry in associate.associate(inputs, people, proximity=proximity):
+    for entry in association.associate(inputs, people, proximity=proximity):
         origin = source[entry["split_from"] or entry["id"]]
         if entry["status"] == "unknown" or entry["person"] == origin:
             kept.append(entry)
-    return associate.dedupe(_dedupe_across_crops(kept, source)), notes
+    return association.dedupe(_dedupe_across_crops(kept, source)), notes
 
 
 def _dedupe_across_crops(entries, source):
@@ -169,7 +163,7 @@ def _dedupe_across_crops(entries, source):
         if any(
             w["class"] == entry["class"]
             and source[w["split_from"] or w["id"]] != origin
-            and _iou(w["mask"], entry["mask"]) >= associate.DUP_IOU
+            and _iou(w["mask"], entry["mask"]) >= association.DUP_IOU
             for w in winners
         ):
             dropped.add(entry["id"])
@@ -183,7 +177,7 @@ def segment_photo(
 ):
     """(entries, notes) after segmentation, association and dedupe for `strategy` ("whole" or "person_first").
 
-    `people` is the output of `person_masks` for the photo. Entries are those of `associate.dedupe`; garment ids are
+    `people` is the output of `person_masks` for the photo. Entries are those of `association.dedupe`; garment ids are
     id_prefix + a number. Notes are strings about what the strategy did (empty for "whole").
     """
     if strategy == "whole":

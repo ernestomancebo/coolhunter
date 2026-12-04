@@ -29,7 +29,7 @@ import outfit_build  # pipeline puts outfit_assembly on sys.path
 import outfit_score
 import presence_build
 import presence_score
-from person_first import STRATEGIES
+from coolhunter_core.person_first import STRATEGIES
 
 HERE = Path(__file__).resolve().parent
 MODELS = ["fashionclip", "dinov2", "openclip"]
