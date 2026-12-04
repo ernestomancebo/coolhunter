@@ -7,6 +7,12 @@ resolution-markers = [
     "sys_platform == 'darwin'",
 ]
 
+[manifest]
+members = [
+    "coolhunter-core",
+    "coolhunter-vision",
+]
+
 [[package]]
 name = "aiodns"
 version = "3.6.1"
@@ -487,11 +493,45 @@ wheels = [
 ]
 
 [[package]]
+name = "coolhunter-core"
+version = "0.1.0"
+source = { editable = "packages/core" }
+dependencies = [
+    { name = "faiss-cpu" },
+    { name = "numpy" },
+    { name = "open-clip-torch" },
+    { name = "opencv-python" },
+    { name = "pillow" },
+    { name = "pycocotools" },
+    { name = "timm" },
+    { name = "torch" },
+    { name = "torchvision" },
+    { name = "transformers" },
+    { name = "ultralytics" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "faiss-cpu", specifier = ">=1.16.0" },
+    { name = "numpy" },
+    { name = "open-clip-torch", specifier = ">=4.2.2" },
+    { name = "opencv-python", specifier = ">=5.1.0.95" },
+    { name = "pillow" },
+    { name = "pycocotools", specifier = ">=2.0.11" },
+    { name = "timm", specifier = ">=1.0.31" },
+    { name = "torch", specifier = ">=2.15.0" },
+    { name = "torchvision", specifier = ">=0.29.2" },
+    { name = "transformers", specifier = ">=5.25.1" },
+    { name = "ultralytics", specifier = ">=8.4.220" },
+]
+
+[[package]]
 name = "coolhunter-vision"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "albumentations" },
+    { name = "coolhunter-core" },
     { name = "faiss-cpu" },
     { name = "open-clip-torch" },
     { name = "opencv-python" },
@@ -515,6 +555,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "albumentations", specifier = ">=2.0.8" },
+    { name = "coolhunter-core", editable = "packages/core" },
     { name = "faiss-cpu", specifier = ">=1.16.0" },
     { name = "open-clip-torch", specifier = ">=4.2.2" },
     { name = "opencv-python", specifier = ">=5.1.0.95" },

@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "albumentations>=2.0.8",
+    "coolhunter-core",
     "faiss-cpu>=1.16.0",
     "open-clip-torch>=4.2.2",
     "opencv-python>=5.1.0.95",
@@ -20,6 +21,12 @@ dependencies = [
     "ultralytics>=8.4.220",
     "vastai>=1.12.0",
 ]
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+coolhunter-core = { workspace = true }
 
 [project.scripts]
 coolhunter-vision = "coolhunter_vision.cli:main"

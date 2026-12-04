@@ -1,0 +1,22 @@
+[project]
+name = "coolhunter-core"
+version = "0.1.0"
+description = "Importable pipeline core for coolhunter-vision"
+requires-python = ">=3.14"
+dependencies = [
+    "faiss-cpu>=1.16.0",
+    "numpy",
+    "open-clip-torch>=4.2.2",
+    "opencv-python>=5.1.0.95",
+    "pillow",
+    "pycocotools>=2.0.11",
+    "timm>=1.0.31",
+    "torch>=2.15.0",
+    "torchvision>=0.29.2",
+    "transformers>=5.25.1",
+    "ultralytics>=8.4.220",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
