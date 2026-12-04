@@ -8,6 +8,10 @@ ml/
   experiments/  one folder per experiment: question, setup, results
 ```
 
+The reusable retrieval and outfit code (index, fusion, embedders, catalog, segmentation, people, association,
+person_first, matcher) lives in the `coolhunter_core` package under `packages/core/`; the experiment scripts here
+import it.
+
 ## Experiments
 
 - `experiments/embedder_eval/`: compares image embedders for catalog retrieval; see its README.md.

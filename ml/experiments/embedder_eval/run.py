@@ -21,11 +21,13 @@ import torch  # noqa: F401, I001
 import coolhunter_core.index as _index  # noqa: F401
 from coolhunter_core import fusion
 from coolhunter_core.catalog import cached_catalog
-from pipeline import Matcher, OutfitMatcher
+from coolhunter_core.matcher import Matcher, OutfitMatcher
 from coolhunter_core.segmentation import best_per_slot, crop
 
+# benchmark, outfit_build and the other outfit_assembly scripts stay under ml/experiments
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "outfit_assembly"))
 import benchmark
-import outfit_build  # pipeline puts outfit_assembly on sys.path
+import outfit_build
 import outfit_score
 import presence_build
 import presence_score

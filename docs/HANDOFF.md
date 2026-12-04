@@ -20,7 +20,8 @@ street photo -> segmenter -> garment crops -> embedder -> class-filtered similar
 - Decisions already made: single person first (multi-person and pose are deferred); match the outfit, not a brand;
   no RAG.
 - Layout: `src/coolhunter_vision/` (CLI, dataset prep, training, metrics), `scripts/` (Vast launchers), `tests/`,
-  `ml/` (datasets cards and experiments, see `ml/README.md`), `docs/superpowers/` (specs and plans),
+  `packages/core/` (the `coolhunter_core` workspace package: retrieval, segmentation, outfit association and the
+  matcher, with its own tests), `ml/` (datasets cards and experiments, see `ml/README.md`), `docs/superpowers/` (specs and plans),
   `README.md` and `Justfile` (setup and recipes; run `just` to list them). Tools: Just, uv, the Vast CLI,
   beads (`bd`).
 

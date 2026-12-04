@@ -21,8 +21,8 @@ from coolhunter_core.testing import (
 )
 from PIL import Image
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
-import pipeline
+sys.path.insert(0, str(Path(__file__).parents[3] / "ml/experiments/embedder_eval"))
+import coolhunter_core.matcher as core_matcher
 import run
 
 RED, GREEN, BLUE = (200, 0, 0), (0, 200, 0), (0, 0, 200)
@@ -61,7 +61,7 @@ class OutfitMatcherTest(unittest.TestCase):
 
     def outfit(self, detections, people=None, conf=0.3, masks=None):
         segmenter = BoxSegmenter(detections, SHAPE)
-        matcher = pipeline.Matcher.single(
+        matcher = core_matcher.Matcher.single(
             segmenter, self.embedder, self.index, self.rows
         )
         people = self.people if people is None else people
@@ -71,7 +71,7 @@ class OutfitMatcherTest(unittest.TestCase):
                 [(int(y1), int(y2), int(x1), int(x2)) for x1, y1, x2, y2, _ in people],
             )
         model = FakePersonModel(people, SHAPE, masks)
-        return pipeline.OutfitMatcher(matcher, model, conf), matcher, model
+        return core_matcher.OutfitMatcher(matcher, model, conf), matcher, model
 
     def two_person_detections(self):
         return [
@@ -274,7 +274,7 @@ class OutfitMatcherTest(unittest.TestCase):
 
     def test_unknown_strategy_is_refused(self):
         with self.assertRaises(ValueError):
-            pipeline.OutfitMatcher(None, None, strategy="sideways")
+            core_matcher.OutfitMatcher(None, None, strategy="sideways")
 
     def test_person_first_segments_each_person_crop_and_groups_by_person(self):
         responses = [
@@ -283,11 +283,11 @@ class OutfitMatcherTest(unittest.TestCase):
         ]
         # crops: person 0 x 0-110 (box 0-100 padded, clamped), person 1 x 90-200
         segmenter = CropSegmenter(responses, SHAPE)
-        matcher = pipeline.Matcher.single(
+        matcher = core_matcher.Matcher.single(
             segmenter, self.embedder, self.index, self.rows
         )
         masks = rect_masks(SHAPE, [(0, 200, 0, 100), (0, 200, 100, 200)])
-        outfit = pipeline.OutfitMatcher(
+        outfit = core_matcher.OutfitMatcher(
             matcher, FakePersonModel(self.people, SHAPE, masks), strategy="person_first"
         )
         out = outfit.match(self.photo, k=1)
@@ -301,10 +301,10 @@ class OutfitMatcherTest(unittest.TestCase):
 
     def test_person_first_with_nobody_falls_back_and_notes_it(self):
         segmenter = CropSegmenter([[(0, 0.9, (40, 100, 10, 90))]], SHAPE)
-        matcher = pipeline.Matcher.single(
+        matcher = core_matcher.Matcher.single(
             segmenter, self.embedder, self.index, self.rows
         )
-        outfit = pipeline.OutfitMatcher(
+        outfit = core_matcher.OutfitMatcher(
             matcher, FakePersonModel([], SHAPE), strategy="person_first"
         )
         out = outfit.match(self.photo)
@@ -331,9 +331,10 @@ class OutfitCommandTest(unittest.TestCase):
             out = io.StringIO()
             with (
                 mock.patch(
-                    "pipeline.OutfitMatcher.from_paths", return_value=outfit
+                    "coolhunter_core.matcher.OutfitMatcher.from_paths",
+                    return_value=outfit,
                 ) as from_paths,
-                mock.patch("pipeline.Matcher.from_paths") as plain,
+                mock.patch("coolhunter_core.matcher.Matcher.from_paths") as plain,
                 contextlib.redirect_stdout(out),
             ):
                 run.main(
@@ -366,7 +367,8 @@ class OutfitCommandTest(unittest.TestCase):
                 outfit.match.return_value = {}
                 with (
                     mock.patch(
-                        "pipeline.OutfitMatcher.from_paths", return_value=outfit
+                        "coolhunter_core.matcher.OutfitMatcher.from_paths",
+                        return_value=outfit,
                     ) as from_paths,
                     contextlib.redirect_stdout(io.StringIO()),
                 ):

@@ -10,16 +10,12 @@ and never served). No retrieval: only the segmenter, the person segmenter and th
 import json
 import os
 import shutil
-import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageOps
-
-_EXPERIMENTS = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(_EXPERIMENTS / "embedder_eval")]
 from coolhunter_core import person_first
 from coolhunter_core.people import person_masks
+from PIL import Image, ImageOps
 
 OVERLAY = (
     255,

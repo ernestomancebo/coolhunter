@@ -143,7 +143,7 @@ class MatchCommandTest(unittest.TestCase):
             out = io.StringIO()
             with (
                 mock.patch(
-                    "pipeline.Matcher.from_paths", return_value=matcher
+                    "coolhunter_core.matcher.Matcher.from_paths", return_value=matcher
                 ) as from_paths,
                 contextlib.redirect_stdout(out),
             ):
@@ -206,7 +206,7 @@ class MatchCommandTest(unittest.TestCase):
                 mock.patch.object(
                     run, "DEFAULT_SEGMENTER", str(Path(tmp) / "absent.pt")
                 ),
-                mock.patch("pipeline.Matcher.from_paths") as from_paths,
+                mock.patch("coolhunter_core.matcher.Matcher.from_paths") as from_paths,
                 contextlib.redirect_stderr(io.StringIO()),
                 self.assertRaises(SystemExit),
             ):

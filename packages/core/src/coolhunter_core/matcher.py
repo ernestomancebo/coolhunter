@@ -4,22 +4,16 @@ One garment per class per photo (the most confident one). Each garment is search
 its own class only, like production. A garment that cannot be searched is still returned, with no items and a note.
 """
 
-import sys
 from pathlib import Path
 
 import numpy as np
-from coolhunter_core import fusion
-from coolhunter_core.catalog import cached_catalog
-from coolhunter_core.index import rows_by_class, search
-from coolhunter_core.segmentation import best_per_slot, crop, segmenter_queries
 from PIL import Image
 
-_EXPERIMENTS = Path(__file__).resolve().parents[1]
-sys.path[:0] = [
-    str(_EXPERIMENTS / "outfit_assembly"),
-]  # outfit_build, presence and the rest of outfit_assembly, which run.py imports after this module
-from coolhunter_core import association, person_first
+from coolhunter_core import association, fusion, person_first
+from coolhunter_core.catalog import cached_catalog
+from coolhunter_core.index import rows_by_class, search
 from coolhunter_core.people import DEFAULT_WEIGHTS, person_masks
+from coolhunter_core.segmentation import best_per_slot, crop, segmenter_queries
 
 
 def mask_box(mask):
@@ -123,9 +117,10 @@ class Matcher:
         style="masked",
     ):
         """Load the segmenter, the embedder(s) (`rrf` is dinov2 and fashionclip fused), the (cached) catalog and indexes."""
+        from ultralytics import YOLO
+
         from coolhunter_core.embedders import load_embedder
         from coolhunter_core.index import build_index
-        from ultralytics import YOLO
 
         rows, _ = cached_catalog(catalog_root, cache_dir)
         segmenter = YOLO(str(segmenter_path))

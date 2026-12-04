@@ -7,7 +7,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
+import coolhunter_core.matcher as core_matcher
 import numpy as np
+from coolhunter_core import fusion
 from coolhunter_core.testing import (
     BoxSegmenter,
     MeanColourEmbedder,
@@ -15,10 +17,6 @@ from coolhunter_core.testing import (
     swatch_rows,
 )
 from PIL import Image
-
-sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
-import pipeline
-from coolhunter_core import fusion
 
 RED, GREEN, BLUE = (200, 0, 0), (0, 200, 0), (0, 0, 200)
 
@@ -57,7 +55,7 @@ class MatcherTest(unittest.TestCase):
 
     def matcher(self, detections):
         segmenter = BoxSegmenter(detections, (200, 100))
-        return pipeline.Matcher.single(
+        return core_matcher.Matcher.single(
             segmenter, self.embedder, self.index, self.rows
         ), segmenter
 
@@ -152,14 +150,14 @@ class RrfMatcherTest(unittest.TestCase):
     def matcher(self, detections, depth=fusion.DEPTH):
         segmenter = BoxSegmenter(detections, (200, 100))
         embedders = {"dinov2": self.dino, "fashionclip": self.clip}
-        return pipeline.Matcher.rrf(
+        return core_matcher.Matcher.rrf(
             segmenter, embedders, self.indexes, self.rows, depth=depth
         ), segmenter
 
     def single(self, embedder, detections):
         index = self.indexes[embedder.name]
         segmenter = BoxSegmenter(detections, (200, 100))
-        return pipeline.Matcher.single(segmenter, embedder, index, self.rows)
+        return core_matcher.Matcher.single(segmenter, embedder, index, self.rows)
 
     def test_fused_order_scores_and_ranks(self):
         detections = [(0, 0.9, (10, 70, 10, 70))]
@@ -261,7 +259,7 @@ class FromPathsTest(unittest.TestCase):
                 sys.modules,
                 {"coolhunter_core.embedders": fake_embedders, "ultralytics": fake_yolo},
             ),
-            mock.patch.object(pipeline, "cached_catalog", return_value=(rows, {})),
+            mock.patch.object(core_matcher, "cached_catalog", return_value=(rows, {})),
             mock.patch(
                 "coolhunter_core.index.build_index",
                 side_effect=lambda e, r, c, verbose=False: (
@@ -269,7 +267,7 @@ class FromPathsTest(unittest.TestCase):
                 ),
             ),
         ):
-            matcher = pipeline.Matcher.from_paths("w.pt", name, "cache", "root")
+            matcher = core_matcher.Matcher.from_paths("w.pt", name, "cache", "root")
         return matcher, loaded, built
 
     def test_rrf_loads_and_indexes_both_models(self):
@@ -277,12 +275,12 @@ class FromPathsTest(unittest.TestCase):
         self.assertEqual(
             (loaded, built), (["dinov2", "fashionclip"], ["dinov2", "fashionclip"])
         )
-        self.assertIsInstance(matcher.retriever, pipeline.RrfRetriever)
+        self.assertIsInstance(matcher.retriever, core_matcher.RrfRetriever)
 
     def test_a_single_name_loads_one_model(self):
         matcher, loaded, built = self.load("openclip")
         self.assertEqual((loaded, built), (["openclip"], ["openclip"]))
-        self.assertIsInstance(matcher.retriever, pipeline.SingleRetriever)
+        self.assertIsInstance(matcher.retriever, core_matcher.SingleRetriever)
 
 
 if __name__ == "__main__":
