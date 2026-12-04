@@ -109,9 +109,11 @@ pass unchanged in count.
     tests use the fakes instead.
   - `prod`: frozen. Installed from the lockfile (`uv sync --frozen --no-dev`), no source mounts, no reload, non-root
     user, started with `gunicorn -k uvicorn_worker.UvicornWorker` (package `uvicorn-worker`).
-  - Compose: `docker-compose.yml` defines the prod-like `api` service (port `127.0.0.1:8000:8000`, read-only volumes
-    for models, catalog images and the index cache); `docker-compose.dev.yml` overrides it to the `dev` target and adds
-    the source mounts. `just` recipes wrap both.
+  - Compose (owner's decision: a single file): `docker-compose.yml` defines two services built from the two targets
+    and selected with profiles: `api` (target `prod`, profile `prod`) and `api-dev` (target `dev`, profile `dev`, source
+    bind-mounted). Both use the same port (`127.0.0.1:8000:8000`) and the same read-only volumes for models, catalog
+    images and the index cache; the profiles keep them from running together. `just` recipes wrap
+    `docker compose --profile dev|prod up`. No override file.
   - Worker count (my call): default **1** gunicorn worker, configurable. Each worker loads its own copy of the two
     embedders, the segmenter, the person model and the FAISS indexes, and the pipeline already serialises runs inside a
     process, so extra workers multiply memory and compete for the same CPU cores without adding throughput on a single
