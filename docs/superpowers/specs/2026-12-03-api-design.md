@@ -14,7 +14,8 @@ the first step is to make the working parts an importable package, then build th
 - One implementation of the pipeline, imported by the experiments and by the API. No copies.
 - `POST /v1/match`: multipart photo in, per-person JSON out (the existing outfit schema, as pydantic models).
 - Catalog product images served as static files, so a client can show each matched item.
-- Docker image for the API; docker-compose with the API service and volumes, ready for extra services later.
+- Docker image with a live-reload `dev` target (uvicorn) and a frozen `prod` target (gunicorn with uvicorn workers);
+  docker-compose with the API service and volumes, ready for extra services later.
 - Pydantic models for request/response schemas; `pydantic-settings` for configuration (environment variables).
 - structlog for logging; dependency-injector for wiring.
 - A CLI client (`match photo.jpg`) and a single-file test web page.
@@ -101,9 +102,21 @@ pass unchanged in count.
 - **Logging** (structlog, JSON in containers, console in dev): one `request` event per call with request id, duration,
   image dimensions, people count, garment count, timings per stage (segment, people, embed, search). Never image
   bytes, file names, EXIF or response bodies.
-- **Docker**: multi-stage image built with uv from the workspace (core + api only); CPU torch; non-root user.
-  `docker-compose.yml` has service `api`, port `127.0.0.1:8000:8000`, read-only volumes for models, catalog images
-  and the index cache. Weights and the 15 GB catalog are never baked into the image.
+- **Docker and processes** (owner's decision: two modes). One Dockerfile with two targets built from the same
+  workspace (core + api only; CPU torch; weights and the 15 GB catalog never baked in):
+  - `dev`: runs `uvicorn --reload` for live reload; includes dev dependencies; compose bind-mounts the source
+    (`api/`, `packages/core/`) so edits restart the server. Each reload reloads the models, so it is slow by nature;
+    tests use the fakes instead.
+  - `prod`: frozen. Installed from the lockfile (`uv sync --frozen --no-dev`), no source mounts, no reload, non-root
+    user, started with `gunicorn -k uvicorn_worker.UvicornWorker` (package `uvicorn-worker`).
+  - Compose: `docker-compose.yml` defines the prod-like `api` service (port `127.0.0.1:8000:8000`, read-only volumes
+    for models, catalog images and the index cache); `docker-compose.dev.yml` overrides it to the `dev` target and adds
+    the source mounts. `just` recipes wrap both.
+  - Worker count (my call): default **1** gunicorn worker, configurable. Each worker loads its own copy of the two
+    embedders, the segmenter, the person model and the FAISS indexes, and the pipeline already serialises runs inside a
+    process, so extra workers multiply memory and compete for the same CPU cores without adding throughput on a single
+    CPU box. Models are loaded in the worker (lifespan), never with gunicorn `--preload` (forking after torch has
+    initialised is unsafe). Graceful timeout and request timeout are set above the longest expected pipeline run.
 - **CLI client**: `coolhunter-api match photo.jpg [--url ...] [--k 5] [--no-people]` posts the photo and prints the JSON
   (httpx). Separate from the existing `coolhunter-vision` training CLI.
 - **Test web page**: one static HTML file served at `/`; pick a photo, call `/v1/match`, draw boxes and mask outlines
@@ -112,7 +125,7 @@ pass unchanged in count.
 ### Constraints
 
 - Python >=3.14 is the project floor today. Phase 0 of the plan must confirm that `dependency-injector`,
-  `structlog`, `fastapi`, `pydantic-settings`, `python-multipart` and `httpx` install and run on it with torch and faiss
+  `structlog`, `fastapi`, `pydantic-settings`, `python-multipart` and `httpx`, `gunicorn` and `uvicorn-worker` install and run on it with torch and faiss
   (and that the Docker base image offers it); if one does not, say so before building around it.
 - No images, nothing under `ml/datasets/` or `runs/` committed. OCEANS photos never leave the machine.
 - Commits on master with explicit pathspecs, plain imperative subjects, no attribution lines or session links.
@@ -123,7 +136,7 @@ pass unchanged in count.
 ## Decisions settled after the builder check (my calls, owner to confirm)
 
 - **Python floor.** Resolution check: `fastapi`, `pydantic-settings`, `python-multipart`, `structlog`,
-  `dependency-injector` (4.49.1), `httpx`, `uvicorn` all resolve for 3.14. Wheels for `dependency-injector` and the
+  `dependency-injector` (4.49.1), `httpx`, `uvicorn`, `gunicorn` (27.0.1) and `uvicorn-worker` (0.4.0) all resolve for 3.14. Wheels for `dependency-injector` and the
   Docker base image on 3.14 are not verified. Phase 0 is a gate: if any of them fails to install or import with
   torch and faiss on 3.14, stop and ask the owner (options: lower the floor for the whole workspace, a lower floor
   for core and api only, or drop that dependency). Nothing else is built before the gate passes.
