@@ -118,7 +118,6 @@ outfit-score *args:
 attribute-labels *args:
     uv run --locked python ml/experiments/attributes/attribute_labels.py --root ml/datasets/fashion-product-images-full --out ml/datasets/attribute-labels/labels.jsonl --report ml/experiments/attributes/results/label-stats.md "$@"
 
-# Run both unittest suites (the root tests and the core package tests)
-test:
-    uv run --locked python -m unittest discover -s tests
-    uv run --locked python -m unittest discover -s packages/core/tests
+# Run the tests (the root tests and the core package tests) with pytest
+test *args:
+    uv run --locked pytest "$@"

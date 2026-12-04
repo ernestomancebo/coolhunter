@@ -21,9 +21,9 @@ street photo -> segmenter -> garment crops -> embedder -> class-filtered similar
   no RAG.
 - Layout: `src/coolhunter_vision/` (CLI, dataset prep, training, metrics), `scripts/` (Vast launchers), `tests/`,
   `packages/core/` (the `coolhunter_core` workspace package: retrieval, segmentation, outfit association and the
-  matcher, with its own tests), `ml/` (datasets cards and experiments, see `ml/README.md`), `docs/superpowers/` (specs and plans),
-  `README.md` and `Justfile` (setup and recipes; run `just` to list them). Tools: Just, uv, the Vast CLI,
-  beads (`bd`).
+  matcher, with its own tests), `ml/` (datasets cards and experiments, see `ml/README.md`), `docs/superpowers/`
+  (specs and plans), `README.md` and `Justfile` (setup and recipes; run `just` to list them). Tools: Just, uv, the
+  Vast CLI, beads (`bd`). Tests run with pytest (`just test`, or `uv run --locked pytest`).
 
 ## 2. The segmenter
 
