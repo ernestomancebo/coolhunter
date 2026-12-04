@@ -7,10 +7,10 @@ its own class only, like production. A garment that cannot be searched is still 
 import sys
 from pathlib import Path
 
-import fusion
 import numpy as np
-from catalog import cached_catalog
-from index import rows_by_class, search
+from coolhunter_core import fusion
+from coolhunter_core.catalog import cached_catalog
+from coolhunter_core.index import rows_by_class, search
 from PIL import Image
 from queries import best_per_slot, crop, segmenter_queries
 
@@ -125,8 +125,8 @@ class Matcher:
         style="masked",
     ):
         """Load the segmenter, the embedder(s) (`rrf` is dinov2 and fashionclip fused), the (cached) catalog and indexes."""
-        from embedders import load_embedder
-        from index import build_index
+        from coolhunter_core.embedders import load_embedder
+        from coolhunter_core.index import build_index
         from ultralytics import YOLO
 
         rows, _ = cached_catalog(catalog_root, cache_dir)

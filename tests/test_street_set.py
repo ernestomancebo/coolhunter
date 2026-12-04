@@ -10,13 +10,17 @@ from types import MappingProxyType
 from unittest import mock
 
 import numpy as np
-from embedder_fakes import BoxSegmenter, MeanColourEmbedder, catalog_index, swatch_rows
+from coolhunter_core.testing import (
+    BoxSegmenter,
+    MeanColourEmbedder,
+    catalog_index,
+    swatch_rows,
+)
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
-import catalog
-import fusion
 import street_set
+from coolhunter_core import catalog, fusion
 
 SHAPE = (100, 80)  # height, width of the fake photos
 

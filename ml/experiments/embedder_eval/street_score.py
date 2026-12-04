@@ -9,9 +9,9 @@ ids]}}, class-filtered, best first. Dev and test are scored separately.
 import json
 from pathlib import Path
 
-import fusion
 import retrieval_metrics
-from index import rows_by_class, search
+from coolhunter_core import fusion
+from coolhunter_core.index import rows_by_class, search
 from street_set import META
 
 KS = (1, 5, 10)

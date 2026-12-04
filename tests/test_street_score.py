@@ -11,14 +11,14 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 import numpy as np
-from embedder_fakes import MeanColourEmbedder, catalog_index, swatch_rows
+from coolhunter_core.testing import MeanColourEmbedder, catalog_index, swatch_rows
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
-import fusion
 import run
 import street_score
 import street_set
+from coolhunter_core import fusion
 
 ROWS = [
     {"id": 1, "our_class": "top", "article_type": "Tshirts"},

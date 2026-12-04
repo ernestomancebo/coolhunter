@@ -9,7 +9,12 @@ from tempfile import TemporaryDirectory
 from types import MappingProxyType
 
 import numpy as np
-from embedder_fakes import BoxSegmenter, CropSegmenter, FakePersonModel, rect_masks
+from coolhunter_core.testing import (
+    BoxSegmenter,
+    CropSegmenter,
+    FakePersonModel,
+    rect_masks,
+)
 from PIL import Image, ImageOps
 
 ROOT = Path(__file__).parents[1] / "ml/experiments"

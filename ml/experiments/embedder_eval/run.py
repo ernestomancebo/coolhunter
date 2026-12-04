@@ -18,9 +18,9 @@ from pathlib import Path
 # (timm's DINOv2 weight init) segfault, so torch is imported before faiss (index.py sets the same variable).
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 import torch  # noqa: F401, I001
-import index as _index  # noqa: F401
-import fusion
-from catalog import cached_catalog
+import coolhunter_core.index as _index  # noqa: F401
+from coolhunter_core import fusion
+from coolhunter_core.catalog import cached_catalog
 from pipeline import Matcher, OutfitMatcher
 from queries import best_per_slot, crop
 
@@ -648,7 +648,7 @@ def build_parser():
 
 def prepare(args):
     """Load the (cached) catalog and the embedders; returns (rows, stats, {name: embedder})."""
-    from embedders import load_embedder
+    from coolhunter_core.embedders import load_embedder
 
     rows, stats = cached_catalog(
         args.catalog_root, args.cache_dir, args.refresh_catalog
@@ -660,8 +660,8 @@ def prepare(args):
 
 
 def run_a(args):
+    from coolhunter_core.index import build_index
     from eval_a import perturbation_test, type_agreement, type_agreement_by_class
-    from index import build_index
     from PIL import Image
     from queries import modanet_queries
     from retrieval_metrics import perturbation_retrieval
@@ -783,7 +783,7 @@ def street_photos(args):
 
 
 def run_sheets(args):
-    from index import build_index, rows_by_class, search
+    from coolhunter_core.index import build_index, rows_by_class, search
     from judging import build_sheets
     from PIL import Image
     from queries import segmenter_queries
@@ -905,7 +905,7 @@ def _need_build(args, flag):
 
 def run_street_add_model(args):
     import street_set
-    from index import build_index
+    from coolhunter_core.index import build_index
     from PIL import Image
 
     _need_build(args, "--add-model")
@@ -942,7 +942,7 @@ def run_street_add_model(args):
 
 def run_street_extend(args):
     import street_set
-    from index import build_index
+    from coolhunter_core.index import build_index
     from PIL import Image
 
     _need_build(args, "--extend")
@@ -989,7 +989,7 @@ def run_street_build(args):
             "use --extend to add garments to this pool, or move the file away first"
         )
     import street_set
-    from index import build_index
+    from coolhunter_core.index import build_index
     from PIL import Image
     from ultralytics import YOLO
 
@@ -1046,7 +1046,7 @@ def run_street_build(args):
 
 def run_street_score(args):
     import street_score
-    from index import build_index
+    from coolhunter_core.index import build_index
     from PIL import Image
 
     queries = json.loads((args.dir / "queries.json").read_text())

@@ -3,9 +3,9 @@
 import random
 import zlib
 
-import index as _index  # noqa: F401  (sets the OpenMP environment before faiss and torch load)
+import coolhunter_core.index as _index  # noqa: F401  (sets the OpenMP environment before faiss and torch load)
 import numpy as np
-from index import rows_by_class, search
+from coolhunter_core.index import rows_by_class, search
 from PIL import Image, ImageEnhance, ImageFilter
 
 

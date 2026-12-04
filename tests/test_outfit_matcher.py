@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 import numpy as np
-from embedder_fakes import (
+from coolhunter_core.testing import (
     BoxSegmenter,
     CropSegmenter,
     FakePersonModel,

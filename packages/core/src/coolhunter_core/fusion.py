@@ -2,7 +2,7 @@
 
 from fractions import Fraction
 
-from index import search
+from coolhunter_core.index import search
 
 FUSED = "rrf"  # the name the fused ranking goes by next to the embedders
 INPUTS = ("dinov2", "fashionclip")  # the models whose rankings rrf fuses

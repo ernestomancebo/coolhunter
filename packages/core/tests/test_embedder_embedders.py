@@ -1,15 +1,11 @@
 """Embedders must give unit-norm float32 vectors from any PIL image mode."""
 
 import os
-import sys
 import unittest
-from pathlib import Path
 
 import numpy as np
+from coolhunter_core import embedders
 from PIL import Image
-
-sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
-import embedders
 
 
 class ToRgbTests(unittest.TestCase):

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from embedder_fakes import FakePersonModel, rect_masks
+from coolhunter_core.testing import FakePersonModel, rect_masks
 from PIL import Image
 
 ROOT = Path(__file__).parents[1] / "ml/experiments"

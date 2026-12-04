@@ -7,11 +7,9 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import coolhunter_core.index as idx
 import numpy as np
 from PIL import Image
-
-sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
-import index as idx
 
 
 def unit(n, d, seed=0):
@@ -240,8 +238,7 @@ class BuildIndexTest(unittest.TestCase):
 CHILD = """
 import sys
 import torch
-sys.path.insert(0, {folder!r})
-import index
+import coolhunter_core.index as index
 import numpy as np
 import faiss
 
@@ -263,9 +260,8 @@ class SharedProcessTest(unittest.TestCase):
             for key, value in os.environ.items()
             if key != "KMP_DUPLICATE_LIB_OK"
         }
-        folder = str(Path(__file__).parents[1] / "ml/experiments/embedder_eval")
         result = subprocess.run(
-            [sys.executable, "-c", CHILD.format(folder=folder)],
+            [sys.executable, "-c", CHILD],
             check=False,
             env=env,
             capture_output=True,
@@ -277,8 +273,7 @@ class SharedProcessTest(unittest.TestCase):
 
 TIMM_CHILD = """
 import sys
-sys.path.insert(0, {folder!r})
-import index
+import coolhunter_core.index as index
 import timm
 
 timm.create_model("vit_tiny_patch16_224", pretrained=False, num_classes=0)
@@ -293,9 +288,8 @@ class ImportOrderTest(unittest.TestCase):
             for key, value in os.environ.items()
             if key != "KMP_DUPLICATE_LIB_OK"
         }
-        folder = str(Path(__file__).parents[1] / "ml/experiments/embedder_eval")
         result = subprocess.run(
-            [sys.executable, "-c", TIMM_CHILD.format(folder=folder)],
+            [sys.executable, "-c", TIMM_CHILD],
             check=False,
             env=env,
             capture_output=True,

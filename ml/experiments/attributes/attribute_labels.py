@@ -13,12 +13,10 @@ import argparse
 import hashlib
 import json
 import re
-import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "embedder_eval"))
-from catalog import ARTICLE_TYPE_TO_CLASS
+from coolhunter_core.catalog import ARTICLE_TYPE_TO_CLASS
 
 CLASSES = (
     "bag",

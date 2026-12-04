@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from embedder_fakes import (
+from coolhunter_core.testing import (
     MeanColourEmbedder,
     catalog_index,
     identity_perturb,

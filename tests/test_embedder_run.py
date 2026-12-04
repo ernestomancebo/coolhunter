@@ -12,8 +12,8 @@ from typing import ClassVar
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
-import catalog
 import run
+from coolhunter_core import catalog
 
 
 class WriteReportTest(unittest.TestCase):
@@ -352,9 +352,10 @@ class RunSheetsTest(unittest.TestCase):
                 mock.patch.object(
                     run, "prepare", return_value=(rows, {}, {"m": Embedder()})
                 ),
-                mock.patch("index.build_index", return_value=object()),
+                mock.patch("coolhunter_core.index.build_index", return_value=object()),
                 mock.patch(
-                    "index.search", return_value=(np.array([[0]]), np.array([[1.0]]))
+                    "coolhunter_core.index.search",
+                    return_value=(np.array([[0]]), np.array([[1.0]])),
                 ),
                 mock.patch("queries.segmenter_queries", fake_segmenter_queries),
                 mock.patch.object(run, "crop", return_value=Image.new("RGB", (4, 4))),

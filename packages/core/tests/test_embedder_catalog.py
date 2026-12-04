@@ -1,15 +1,12 @@
 """The Myntra catalog table must map article types into our 12 classes and skip unusable rows."""
 
 import json
-import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from coolhunter_core import catalog
 from PIL import Image
-
-sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
-import catalog
 
 
 def build(root, products, csv_extra=()):

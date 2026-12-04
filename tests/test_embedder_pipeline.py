@@ -8,12 +8,17 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 import numpy as np
-from embedder_fakes import BoxSegmenter, MeanColourEmbedder, catalog_index, swatch_rows
+from coolhunter_core.testing import (
+    BoxSegmenter,
+    MeanColourEmbedder,
+    catalog_index,
+    swatch_rows,
+)
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
-import fusion
 import pipeline
+from coolhunter_core import fusion
 
 RED, GREEN, BLUE = (200, 0, 0), (0, 200, 0), (0, 0, 200)
 
@@ -253,11 +258,12 @@ class FromPathsTest(unittest.TestCase):
         fake_yolo = types.SimpleNamespace(YOLO=lambda path: BoxSegmenter([], (10, 10)))
         with (
             mock.patch.dict(
-                sys.modules, {"embedders": fake_embedders, "ultralytics": fake_yolo}
+                sys.modules,
+                {"coolhunter_core.embedders": fake_embedders, "ultralytics": fake_yolo},
             ),
             mock.patch.object(pipeline, "cached_catalog", return_value=(rows, {})),
             mock.patch(
-                "index.build_index",
+                "coolhunter_core.index.build_index",
                 side_effect=lambda e, r, c, verbose=False: (
                     built.append(e.name) or "index"
                 ),

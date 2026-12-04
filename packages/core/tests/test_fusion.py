@@ -1,15 +1,11 @@
 """Reciprocal rank fusion: hand-computed examples, and the class-filtered fused search of one query."""
 
-import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
 import numpy as np
-from embedder_fakes import make_index
-
-sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
-import fusion
+from coolhunter_core import fusion
+from coolhunter_core.testing import make_index
 
 
 class RrfTest(unittest.TestCase):

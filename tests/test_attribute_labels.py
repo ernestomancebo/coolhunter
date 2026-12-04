@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).parents[1] / "ml/experiments"
-sys.path[:0] = [str(ROOT / "embedder_eval"), str(ROOT / "attributes")]
+sys.path.insert(0, str(ROOT / "attributes"))
 import attribute_labels as al
 
 

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-from embedder_fakes import FakePersonModel, rect_masks
+from coolhunter_core.testing import FakePersonModel, rect_masks
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/outfit_assembly"))
 import person_masks as pm

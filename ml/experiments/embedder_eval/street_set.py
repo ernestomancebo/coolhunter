@@ -11,9 +11,9 @@ import os
 import random
 from pathlib import Path
 
-import fusion
-from catalog import ARTICLE_TYPE_TO_CLASS
-from index import rows_by_class, search
+from coolhunter_core import fusion
+from coolhunter_core.catalog import ARTICLE_TYPE_TO_CLASS
+from coolhunter_core.index import rows_by_class, search
 from PIL import Image
 from queries import best_per_slot, crop, segmenter_queries
 

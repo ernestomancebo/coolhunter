@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 import torch
-from embedder_fakes import FakeModel, FakeResult
+from coolhunter_core.testing import FakeModel, FakeResult
 from PIL import Image
 from pycocotools import mask as mask_utils
 

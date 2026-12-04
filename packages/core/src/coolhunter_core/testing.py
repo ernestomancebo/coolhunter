@@ -1,7 +1,5 @@
 """Fakes shared by the embedder evaluation tests: a mean-colour embedder, a swatch catalog with its flat index,
 the identity perturbation patch and fake ultralytics segmenters.
-
-Import this after the test has put ml/experiments/embedder_eval on sys.path.
 """
 
 from types import MappingProxyType, SimpleNamespace

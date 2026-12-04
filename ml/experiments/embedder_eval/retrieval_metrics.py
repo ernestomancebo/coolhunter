@@ -8,7 +8,7 @@ import math
 
 import eval_a  # sets the OpenMP environment before faiss and torch load
 import numpy as np
-from index import rows_by_class, search
+from coolhunter_core.index import rows_by_class, search
 
 
 def _top(ranked, k):
