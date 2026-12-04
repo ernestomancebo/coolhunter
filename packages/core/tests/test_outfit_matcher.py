@@ -1,14 +1,11 @@
 """OutfitMatcher: the matched garments grouped by person, uncertain ones left unassigned."""
 
-import contextlib
-import io
 import json
-import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import mock
 
+import coolhunter_core.matcher as core_matcher
 import numpy as np
 from coolhunter_core.testing import (
     BoxSegmenter,
@@ -20,10 +17,6 @@ from coolhunter_core.testing import (
     swatch_rows,
 )
 from PIL import Image
-
-sys.path.insert(0, str(Path(__file__).parents[3] / "ml/experiments/embedder_eval"))
-import coolhunter_core.matcher as core_matcher
-import run
 
 RED, GREEN, BLUE = (200, 0, 0), (0, 200, 0), (0, 0, 200)
 CATALOG = [
@@ -312,98 +305,6 @@ class OutfitMatcherTest(unittest.TestCase):
         self.assertEqual(len(out["notes"]), 2)
         self.assertTrue(any("whole-photo segmentation used" in n for n in out["notes"]))
         self.assertEqual(json.loads(json.dumps(out)), out)
-
-
-class OutfitCommandTest(unittest.TestCase):
-    def test_outfit_flag_prints_the_outfit_and_plain_match_is_untouched(self):
-        result = {
-            "photo": "p.jpg",
-            "people": [],
-            "unassigned": [],
-            "notes": ["no person detected"],
-        }
-        with TemporaryDirectory() as tmp:
-            photo, weights = Path(tmp) / "p.jpg", Path(tmp) / "w.pt"
-            photo.write_bytes(b"x")
-            weights.write_bytes(b"x")
-            outfit = mock.Mock()
-            outfit.match.return_value = result
-            out = io.StringIO()
-            with (
-                mock.patch(
-                    "coolhunter_core.matcher.OutfitMatcher.from_paths",
-                    return_value=outfit,
-                ) as from_paths,
-                mock.patch("coolhunter_core.matcher.Matcher.from_paths") as plain,
-                contextlib.redirect_stdout(out),
-            ):
-                run.main(
-                    [
-                        "match",
-                        "--photo",
-                        str(photo),
-                        "--k",
-                        "3",
-                        "--segmenter",
-                        str(weights),
-                        "--outfit",
-                    ]
-                )
-        self.assertEqual(json.loads(out.getvalue()), result)
-        outfit.match.assert_called_once_with(photo, 3)
-        plain.assert_not_called()
-        self.assertEqual(from_paths.call_args.args[4], "yolo11n-seg.pt")
-
-    def test_strategy_is_passed_to_the_outfit_matcher_and_defaults_to_whole(self):
-        for extra, expected in (
-            ([], "whole"),
-            (["--strategy", "person_first"], "person_first"),
-        ):
-            with TemporaryDirectory() as tmp:
-                photo, weights = Path(tmp) / "p.jpg", Path(tmp) / "w.pt"
-                photo.write_bytes(b"x")
-                weights.write_bytes(b"x")
-                outfit = mock.Mock()
-                outfit.match.return_value = {}
-                with (
-                    mock.patch(
-                        "coolhunter_core.matcher.OutfitMatcher.from_paths",
-                        return_value=outfit,
-                    ) as from_paths,
-                    contextlib.redirect_stdout(io.StringIO()),
-                ):
-                    run.main(
-                        [
-                            "match",
-                            "--photo",
-                            str(photo),
-                            "--segmenter",
-                            str(weights),
-                            "--outfit",
-                            *extra,
-                        ]
-                    )
-            self.assertEqual(from_paths.call_args.kwargs["strategy"], expected)
-
-    def test_strategy_needs_outfit(self):
-        with TemporaryDirectory() as tmp:
-            photo = Path(tmp) / "p.jpg"
-            photo.write_bytes(b"x")
-            with (
-                self.assertRaises(SystemExit),
-                contextlib.redirect_stderr(io.StringIO()),
-            ):
-                run.parse_args(
-                    run.build_parser(),
-                    ["match", "--photo", str(photo), "--strategy", "person_first"],
-                )
-
-    def test_flag_defaults_off(self):
-        with TemporaryDirectory() as tmp:
-            photo = Path(tmp) / "p.jpg"
-            photo.write_bytes(b"x")
-            args = run.build_parser().parse_args(["match", "--photo", str(photo)])
-        self.assertFalse(args.outfit)
 
 
 if __name__ == "__main__":

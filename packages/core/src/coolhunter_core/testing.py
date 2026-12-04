@@ -115,7 +115,9 @@ def fake_catalog_rows(fake, n, classes=None):
 
 
 def fake_person(fake, width, height):
-    """A person detection {"box": (x1, y1, x2, y2), "conf"} strictly inside a width x height image."""
+    """A person detection {"box": (x1, y1, x2, y2), "conf"} inside a width x height image (edges allowed).
+
+    Needs width and height of at least 2."""
     x1 = fake.random_int(min=0, max=width - 2)
     y1 = fake.random_int(min=0, max=height - 2)
     x2 = fake.random_int(min=x1 + 1, max=width)
