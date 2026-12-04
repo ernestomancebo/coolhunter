@@ -9,9 +9,9 @@ from tempfile import TemporaryDirectory
 from coolhunter_core.testing import (
     MeanColourEmbedder,
     catalog_index,
-    identity_perturb,
     swatch_rows,
 )
+from eval_support import identity_perturb
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
 import eval_a

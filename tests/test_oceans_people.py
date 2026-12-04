@@ -5,47 +5,26 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 
-import numpy as np
+from coolhunter_core.testing import FakeDetectModel, detect_box
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/oceans_snaps"))
 import people
 
 
-def box(top, bottom, conf=0.9):
-    return {"conf": conf, "xyxy": [10.0, float(top), 50.0, float(bottom)]}
-
-
-class FakeModel:
-    """Stands in for an ultralytics model: returns the configured boxes for any path."""
-
-    def __init__(self, by_name, height=1000):
-        self.by_name = by_name
-        self.height = height
-        self.calls = []
-
-    def predict(self, source, **kwargs):
-        self.calls.append((source, kwargs))
-        found = self.by_name.get(Path(source).parent.name, [])
-        boxes = SimpleNamespace(
-            xyxy=np.array([b["xyxy"] for b in found], dtype=np.float32).reshape(-1, 4),
-            conf=np.array([b["conf"] for b in found], dtype=np.float32),
-        )
-        return [SimpleNamespace(boxes=boxes, orig_shape=(self.height, 800))]
-
-
 class ClassifyTest(unittest.TestCase):
     def test_single(self):
-        result = people.classify([box(100, 900)], 1000)
+        result = people.classify([detect_box(100, 900)], 1000)
         self.assertEqual(result, {"people": 1, "prominent": 1, "subset": "single"})
 
     def test_multi_with_two_prominent(self):
-        result = people.classify([box(0, 700), box(100, 900)], 1000)
+        result = people.classify([detect_box(0, 700), detect_box(100, 900)], 1000)
         self.assertEqual(result, {"people": 2, "prominent": 2, "subset": "multi"})
 
     def test_small_background_people_do_not_count(self):
-        result = people.classify([box(100, 900), box(300, 450), box(0, 200)], 1000)
+        result = people.classify(
+            [detect_box(100, 900), detect_box(300, 450), detect_box(0, 200)], 1000
+        )
         self.assertEqual(result, {"people": 3, "prominent": 1, "subset": "single"})
 
     def test_no_people(self):
@@ -54,15 +33,15 @@ class ClassifyTest(unittest.TestCase):
         )
 
     def test_only_small_people_is_none(self):
-        self.assertEqual(people.classify([box(0, 100)], 1000)["subset"], "none")
+        self.assertEqual(people.classify([detect_box(0, 100)], 1000)["subset"], "none")
 
     def test_box_exactly_at_threshold_is_prominent(self):
-        result = people.classify([box(100, 600)], 1000)
+        result = people.classify([detect_box(100, 600)], 1000)
         self.assertEqual(result["prominent"], 1)
         self.assertEqual(result["subset"], "single")
 
     def test_just_below_threshold_is_not_prominent(self):
-        self.assertEqual(people.classify([box(100, 599)], 1000)["prominent"], 0)
+        self.assertEqual(people.classify([detect_box(100, 599)], 1000)["prominent"], 0)
 
 
 class TagTest(unittest.TestCase):
@@ -74,8 +53,12 @@ class TagTest(unittest.TestCase):
             (folder / "editor1.jpg").write_bytes(b"")
 
     def test_writes_one_sorted_line_per_snap(self):
-        model = FakeModel(
-            {"2": [box(100, 900)], "10": [box(0, 700), box(100, 900)], "9": []}
+        model = FakeDetectModel(
+            {
+                "2": [detect_box(100, 900)],
+                "10": [detect_box(0, 700), detect_box(100, 900)],
+                "9": [],
+            }
         )
         with TemporaryDirectory() as tmp:
             images = Path(tmp) / "images"
@@ -96,7 +79,7 @@ class TagTest(unittest.TestCase):
         self.assertEqual(len(model.calls), 3)  # main.jpg only
 
     def test_rerun_rewrites_the_file(self):
-        model = FakeModel({"1": [box(100, 900)]})
+        model = FakeDetectModel({"1": [detect_box(100, 900)]})
         with TemporaryDirectory() as tmp:
             images = Path(tmp) / "images"
             self.make_images(images, [1])

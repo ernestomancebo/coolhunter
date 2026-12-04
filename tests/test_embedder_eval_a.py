@@ -10,10 +10,10 @@ import numpy as np
 from coolhunter_core.testing import (
     MeanColourEmbedder,
     catalog_index,
-    identity_perturb,
     make_index,
     swatch_rows,
 )
+from eval_support import identity_perturb
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))

@@ -2,35 +2,17 @@
 
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 import coolhunter_core.people as pm
 import numpy as np
-from coolhunter_core.testing import FakePersonModel, rect_masks
+from coolhunter_core.testing import (
+    FakeDetectModel,
+    FakePersonModel,
+    detect_box,
+    rect_masks,
+)
 
 SHAPE = (60, 80)
-
-
-def box(top, bottom, conf=0.9):
-    return {"conf": conf, "xyxy": [10.0, float(top), 50.0, float(bottom)]}
-
-
-class FakeModel:
-    """Stands in for an ultralytics model: returns the configured boxes for any path."""
-
-    def __init__(self, by_name, height=1000):
-        self.by_name = by_name
-        self.height = height
-        self.calls = []
-
-    def predict(self, source, **kwargs):
-        self.calls.append((source, kwargs))
-        found = self.by_name.get(Path(source).parent.name, [])
-        boxes = SimpleNamespace(
-            xyxy=np.array([b["xyxy"] for b in found], dtype=np.float32).reshape(-1, 4),
-            conf=np.array([b["conf"] for b in found], dtype=np.float32),
-        )
-        return [SimpleNamespace(boxes=boxes, orig_shape=(self.height, 800))]
 
 
 class PersonMasksTest(unittest.TestCase):
@@ -71,7 +53,7 @@ class PersonMasksTest(unittest.TestCase):
 
 class DetectTest(unittest.TestCase):
     def test_returns_boxes_and_height_and_asks_for_people_only(self):
-        model = FakeModel({"7": [box(100, 900, 0.8)]}, height=1200)
+        model = FakeDetectModel({"7": [detect_box(100, 900, 0.8)]}, height=1200)
         boxes, height = pm.detect(model, Path("images/7/main.jpg"), conf=0.25)
         self.assertEqual(height, 1200)
         self.assertEqual(len(boxes), 1)

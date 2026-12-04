@@ -1,7 +1,11 @@
-"""Fakes shared by the embedder evaluation tests: a mean-colour embedder, a swatch catalog with its flat index,
-the identity perturbation patch and fake ultralytics segmenters.
+"""Fakes shared by the tests: a mean-colour embedder, a swatch catalog with its flat index, fake ultralytics models
+and Faker-backed metadata (catalog rows, person boxes).
+
+Faker is only needed by the helpers that take a `faker.Faker` (installed with the `testing` extra); nothing here
+imports it, so the module imports without it.
 """
 
+from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
 
 import numpy as np
@@ -12,6 +16,8 @@ import faiss
 
 # isort: on
 from PIL import Image
+
+from coolhunter_core.catalog import ARTICLE_TYPE_TO_CLASS
 
 
 class MeanColourEmbedder:
@@ -75,13 +81,70 @@ def catalog_index(embedder, rows):
     return make_index(embedder.embed(images))
 
 
-def identity_perturb(test):
-    """Make eval_a.perturb return the image unchanged for the duration of the test."""
-    import eval_a
+def fake_catalog_rows(fake, n, classes=None):
+    """n catalog rows shaped like load_catalog's, with metadata from the seeded `faker.Faker` `fake` (no pixels).
 
-    real = eval_a.perturb
-    eval_a.perturb = lambda image, seed: image
-    test.addCleanup(setattr, eval_a, "perturb", real)
+    Ids are unique; `article_type` is drawn from ARTICLE_TYPE_TO_CLASS entries that have a class (restricted to
+    `classes` when given) and `our_class` comes from that mapping; `path` is <id>.jpg (nothing is written).
+    """
+    types = sorted(
+        t
+        for t, c in ARTICLE_TYPE_TO_CLASS.items()
+        if c is not None and (classes is None or c in classes)
+    )
+    ids = set()
+    while len(ids) < n:
+        ids.add(fake.random_int(min=1000, max=999999))
+    rows = []
+    for pid in sorted(ids):
+        article_type = fake.random_element(types)
+        rows.append(
+            {
+                "id": pid,
+                "path": Path(f"{pid}.jpg"),
+                "article_type": article_type,
+                "our_class": ARTICLE_TYPE_TO_CLASS[article_type],
+                "colour": fake.color_name(),
+                "gender": fake.random_element(
+                    ["Men", "Women", "Boys", "Girls", "Unisex"]
+                ),
+            }
+        )
+    fake.random.shuffle(rows)
+    return rows
+
+
+def fake_person(fake, width, height):
+    """A person detection {"box": (x1, y1, x2, y2), "conf"} strictly inside a width x height image."""
+    x1 = fake.random_int(min=0, max=width - 2)
+    y1 = fake.random_int(min=0, max=height - 2)
+    x2 = fake.random_int(min=x1 + 1, max=width)
+    y2 = fake.random_int(min=y1 + 1, max=height)
+    return {"box": (x1, y1, x2, y2), "conf": fake.random_int(min=1, max=100) / 100}
+
+
+def detect_box(top, bottom, conf=0.9):
+    """A person box as FakeDetectModel takes it: x from 10 to 50, y from top to bottom."""
+    return {"conf": conf, "xyxy": [10.0, float(top), 50.0, float(bottom)]}
+
+
+class FakeDetectModel:
+    """Stands in for an ultralytics detection model: returns the `detect_box` boxes configured for the photo's
+    parent directory name (none for any other); `calls` records (source, kwargs)."""
+
+    def __init__(self, by_name, height=1000):
+        self.by_name = by_name
+        self.height = height
+        self.calls = []
+
+    def predict(self, source, **kwargs):
+        self.calls.append((source, kwargs))
+        found = self.by_name.get(Path(source).parent.name, [])
+        boxes = SimpleNamespace(
+            xyxy=np.array([b["xyxy"] for b in found], dtype=np.float32).reshape(-1, 4),
+            conf=np.array([b["conf"] for b in found], dtype=np.float32),
+        )
+        return [SimpleNamespace(boxes=boxes, orig_shape=(self.height, 800))]
 
 
 class FakeResult:

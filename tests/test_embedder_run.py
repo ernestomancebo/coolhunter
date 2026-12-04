@@ -8,12 +8,13 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import ClassVar
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
+import pytest
 import run
 from coolhunter_core import catalog
+from coolhunter_core.testing import fake_catalog_rows
 
 
 class WriteReportTest(unittest.TestCase):
@@ -408,52 +409,41 @@ class CropQueriesTest(unittest.TestCase):
         self.assertEqual(loaded, ["p"])
 
 
-class CatalogCacheTest(unittest.TestCase):
-    ROWS: ClassVar = [
-        {
-            "id": 1,
-            "path": Path("/x/1.jpg"),
-            "article_type": "Tshirts",
-            "our_class": "top",
-            "colour": "Blue",
-            "gender": "Men",
-        }
-    ]
-    STATS: ClassVar = {
-        "rows": 1,
-        "missing_image": 0,
-        "unreadable_image": 0,
-        "unmapped_types": 0,
-    }
+STATS = {
+    "rows": 3,
+    "missing_image": 0,
+    "unreadable_image": 0,
+    "unmapped_types": 0,
+}
 
-    def test_second_call_reads_the_cache(self):
-        with (
-            TemporaryDirectory() as tmp,
-            mock.patch.object(
-                catalog, "load_catalog", return_value=(self.ROWS, self.STATS)
-            ) as loader,
-        ):
-            first = run.cached_catalog(Path("root"), Path(tmp))
-            second = run.cached_catalog(Path("root"), Path(tmp))
-            self.assertEqual(loader.call_count, 1)
-            self.assertIsInstance(
-                json.loads((Path(tmp) / "catalog.json").read_text())["rows"][0]["path"],
-                str,
-            )
-        self.assertEqual(first, second)
-        self.assertEqual(second[0][0]["path"], Path("/x/1.jpg"))
-        self.assertEqual(second[1], self.STATS)
 
-    def test_refresh_reloads(self):
-        with (
-            TemporaryDirectory() as tmp,
-            mock.patch.object(
-                catalog, "load_catalog", return_value=(self.ROWS, self.STATS)
-            ) as loader,
-        ):
-            run.cached_catalog(Path("root"), Path(tmp))
-            run.cached_catalog(Path("root"), Path(tmp), refresh=True)
-            self.assertEqual(loader.call_count, 2)
+@pytest.fixture
+def catalog_rows(fake):
+    return fake_catalog_rows(fake, 3)
+
+
+def test_catalog_second_call_reads_the_cache(tmp_path, catalog_rows):
+    with mock.patch.object(
+        catalog, "load_catalog", return_value=(catalog_rows, STATS)
+    ) as loader:
+        first = run.cached_catalog(Path("root"), tmp_path)
+        second = run.cached_catalog(Path("root"), tmp_path)
+    assert loader.call_count == 1
+    cached = json.loads((tmp_path / "catalog.json").read_text())["rows"]
+    assert all(isinstance(row["path"], str) for row in cached)
+    assert first == second
+    assert [row["path"] for row in second[0]] == [row["path"] for row in catalog_rows]
+    assert all(isinstance(row["path"], Path) for row in second[0])
+    assert second[1] == STATS
+
+
+def test_catalog_refresh_reloads(tmp_path, catalog_rows):
+    with mock.patch.object(
+        catalog, "load_catalog", return_value=(catalog_rows, STATS)
+    ) as loader:
+        run.cached_catalog(Path("root"), tmp_path)
+        run.cached_catalog(Path("root"), tmp_path, refresh=True)
+    assert loader.call_count == 2
 
 
 class BestPerSlotTest(unittest.TestCase):
