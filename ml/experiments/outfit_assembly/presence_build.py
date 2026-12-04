@@ -24,7 +24,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import benchmark
 import outfit_build
-from person_masks import person_masks
+from coolhunter_core.people import person_masks
 
 N_SNAPS = 11
 CLASSES = (

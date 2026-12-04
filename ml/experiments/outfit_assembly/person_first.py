@@ -35,11 +35,10 @@ from PIL import Image, ImageOps
 _EXPERIMENTS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [
     str(_EXPERIMENTS / "embedder_eval"),
-    str(_EXPERIMENTS / "oceans_snaps"),
     str(Path(__file__).resolve().parent),
 ]
 import associate
-from queries import segmenter_queries, source_queries
+from coolhunter_core.segmentation import segmenter_queries, source_queries
 
 STRATEGIES = ("whole", "person_first")
 PERSON_PAD = 0.10  # each side of a person's box grows by this fraction of the box's width (x) or height (y)

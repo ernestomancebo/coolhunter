@@ -22,7 +22,7 @@ import coolhunter_core.index as _index  # noqa: F401
 from coolhunter_core import fusion
 from coolhunter_core.catalog import cached_catalog
 from pipeline import Matcher, OutfitMatcher
-from queries import best_per_slot, crop
+from coolhunter_core.segmentation import best_per_slot, crop
 
 import benchmark
 import outfit_build  # pipeline puts outfit_assembly on sys.path
@@ -661,9 +661,9 @@ def prepare(args):
 
 def run_a(args):
     from coolhunter_core.index import build_index
+    from coolhunter_core.segmentation import modanet_queries
     from eval_a import perturbation_test, type_agreement, type_agreement_by_class
     from PIL import Image
-    from queries import modanet_queries
     from retrieval_metrics import perturbation_retrieval
 
     rows, stats, embedders = prepare(args)
@@ -784,9 +784,9 @@ def street_photos(args):
 
 def run_sheets(args):
     from coolhunter_core.index import build_index, rows_by_class, search
+    from coolhunter_core.segmentation import segmenter_queries
     from judging import build_sheets
     from PIL import Image
-    from queries import segmenter_queries
     from ultralytics import YOLO
 
     photos = street_photos(args)

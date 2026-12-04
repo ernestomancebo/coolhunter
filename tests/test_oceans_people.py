@@ -1,4 +1,4 @@
-"""People tags for the OCEANS snaps: prominence classification, detection wrapper and the jsonl writer."""
+"""People tags for the OCEANS snaps: prominence classification and the jsonl writer."""
 
 import json
 import sys
@@ -63,19 +63,6 @@ class ClassifyTest(unittest.TestCase):
 
     def test_just_below_threshold_is_not_prominent(self):
         self.assertEqual(people.classify([box(100, 599)], 1000)["prominent"], 0)
-
-
-class DetectTest(unittest.TestCase):
-    def test_returns_boxes_and_height_and_asks_for_people_only(self):
-        model = FakeModel({"7": [box(100, 900, 0.8)]}, height=1200)
-        boxes, height = people.detect(model, Path("images/7/main.jpg"), conf=0.25)
-        self.assertEqual(height, 1200)
-        self.assertEqual(len(boxes), 1)
-        self.assertAlmostEqual(boxes[0]["conf"], 0.8, places=5)
-        self.assertEqual(boxes[0]["xyxy"], [10.0, 100.0, 50.0, 900.0])
-        kwargs = model.calls[0][1]
-        self.assertEqual(kwargs["classes"], [0])
-        self.assertEqual(kwargs["conf"], 0.25)
 
 
 class TagTest(unittest.TestCase):

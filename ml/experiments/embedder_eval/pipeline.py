@@ -11,17 +11,16 @@ import numpy as np
 from coolhunter_core import fusion
 from coolhunter_core.catalog import cached_catalog
 from coolhunter_core.index import rows_by_class, search
+from coolhunter_core.segmentation import best_per_slot, crop, segmenter_queries
 from PIL import Image
-from queries import best_per_slot, crop, segmenter_queries
 
 _EXPERIMENTS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [
     str(_EXPERIMENTS / "outfit_assembly"),
-    str(_EXPERIMENTS / "oceans_snaps"),
 ]
 import associate
 import person_first
-from person_masks import DEFAULT_WEIGHTS, person_masks
+from coolhunter_core.people import DEFAULT_WEIGHTS, person_masks
 
 
 def mask_box(mask):

@@ -8,6 +8,8 @@ import argparse
 import json
 from pathlib import Path
 
+from coolhunter_core.people import detect
+
 PROMINENT = 0.5
 
 
@@ -18,21 +20,6 @@ def classify(boxes, height):
     )
     subset = "none" if prominent == 0 else "single" if prominent == 1 else "multi"
     return {"people": len(boxes), "prominent": prominent, "subset": subset}
-
-
-def predict(model, path, conf=0.3, **options):
-    """The ultralytics result for the person class (COCO class 0) of one photo; options go to `model.predict`."""
-    return model.predict(str(path), classes=[0], conf=conf, verbose=False, **options)[0]
-
-
-def detect(model, path, conf=0.3):
-    """Person boxes ({"conf", "xyxy"} in pixels) and the photo height, from an ultralytics detection model."""
-    result = predict(model, path, conf)
-    boxes = [
-        {"conf": float(score), "xyxy": [float(v) for v in xyxy]}
-        for xyxy, score in zip(result.boxes.xyxy.tolist(), result.boxes.conf.tolist())
-    ]
-    return boxes, int(result.orig_shape[0])
 
 
 def tag(images_dir, out_path, model, conf=0.3):

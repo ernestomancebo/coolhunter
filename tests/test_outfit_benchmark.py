@@ -16,7 +16,6 @@ ROOT = Path(__file__).parents[1] / "ml/experiments"
 sys.path[:0] = [
     str(ROOT / "embedder_eval"),
     str(ROOT / "outfit_assembly"),
-    str(ROOT / "oceans_snaps"),
 ]
 import benchmark
 import run

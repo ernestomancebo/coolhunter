@@ -1,19 +1,16 @@
 """Query crops: masked/rect crops, ModaNet ground-truth queries and segmenter queries."""
 
 import json
-import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import coolhunter_core.segmentation as queries
 import numpy as np
 import torch
 from coolhunter_core.testing import FakeModel, FakeResult
 from PIL import Image
 from pycocotools import mask as mask_utils
-
-sys.path.insert(0, str(Path(__file__).parents[1] / "ml/experiments/embedder_eval"))
-import queries
 
 CLASSES = {
     "bag",

@@ -13,11 +13,10 @@ ROOT = Path(__file__).parents[1] / "ml/experiments"
 sys.path[:0] = [
     str(ROOT / "embedder_eval"),
     str(ROOT / "outfit_assembly"),
-    str(ROOT / "oceans_snaps"),
 ]
 import person_first
-from person_masks import person_masks
-from queries import segmenter_queries
+from coolhunter_core.people import person_masks
+from coolhunter_core.segmentation import segmenter_queries
 
 SHAPE = (200, 300)  # height, width
 TOP, PANTS, FOOTWEAR, BAG = 0, 1, 4, 5

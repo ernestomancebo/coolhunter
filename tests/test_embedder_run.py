@@ -357,7 +357,10 @@ class RunSheetsTest(unittest.TestCase):
                     "coolhunter_core.index.search",
                     return_value=(np.array([[0]]), np.array([[1.0]])),
                 ),
-                mock.patch("queries.segmenter_queries", fake_segmenter_queries),
+                mock.patch(
+                    "coolhunter_core.segmentation.segmenter_queries",
+                    fake_segmenter_queries,
+                ),
                 mock.patch.object(run, "crop", return_value=Image.new("RGB", (4, 4))),
                 mock.patch("ultralytics.YOLO"),
                 mock.patch("judging.build_sheets") as build_sheets,

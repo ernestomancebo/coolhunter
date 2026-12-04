@@ -14,8 +14,8 @@ from pathlib import Path
 from coolhunter_core import fusion
 from coolhunter_core.catalog import ARTICLE_TYPE_TO_CLASS
 from coolhunter_core.index import rows_by_class, search
+from coolhunter_core.segmentation import best_per_slot, crop, segmenter_queries
 from PIL import Image
-from queries import best_per_slot, crop, segmenter_queries
 
 STREET_CLASSES = (
     "footwear",

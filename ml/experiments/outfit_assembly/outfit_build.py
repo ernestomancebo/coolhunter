@@ -17,9 +17,9 @@ import numpy as np
 from PIL import Image, ImageOps
 
 _EXPERIMENTS = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(_EXPERIMENTS / "embedder_eval"), str(_EXPERIMENTS / "oceans_snaps")]
+sys.path[:0] = [str(_EXPERIMENTS / "embedder_eval")]
 import person_first
-from person_masks import person_masks
+from coolhunter_core.people import person_masks
 
 OVERLAY = (
     255,

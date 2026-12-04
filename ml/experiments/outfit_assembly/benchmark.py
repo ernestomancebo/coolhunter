@@ -35,13 +35,12 @@ import torch  # noqa: F401
 _EXPERIMENTS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [
     str(_EXPERIMENTS / "embedder_eval"),
-    str(_EXPERIMENTS / "oceans_snaps"),
     str(Path(__file__).resolve().parent),
 ]
 import associate
 import person_first
 import street_set
-from person_masks import person_masks
+from coolhunter_core.people import person_masks
 
 STRATEGIES = person_first.STRATEGIES
 STREET_CLASSES = street_set.STREET_CLASSES
