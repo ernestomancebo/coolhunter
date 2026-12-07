@@ -87,6 +87,7 @@ forbidden_modules = [
     "dependency_injector",
     "tenacity",
     "httpx",
+    "vercel",
     "faker",
     "coolhunter_core",
     "coolhunter_api.container",
