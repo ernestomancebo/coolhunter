@@ -1,0 +1,82 @@
+import asyncio
+from datetime import UTC, datetime
+
+import pytest
+from coolhunter_api.application.forget_me import FORGOTTEN, ForgetMe
+from coolhunter_api.application.ports import ColourStudy, ThreadMessage
+from coolhunter_api.domain.profile import MatchPreference, Profile
+from coolhunter_api.platform.errors import UpstreamError
+from coolhunter_api.testing import (
+    InMemoryColourStudyStore,
+    InMemoryConversationBlobs,
+    InMemoryProfileStore,
+    InMemoryThreadStore,
+)
+
+NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
+ME = "user-key-me"
+OTHER = "user-key-other"
+
+
+class Rig:
+    def __init__(self, blobs=None):
+        self.profiles = InMemoryProfileStore()
+        self.threads = InMemoryThreadStore()
+        self.studies = InMemoryColourStudyStore()
+        self.blobs = blobs or InMemoryConversationBlobs()
+        self.forget = ForgetMe(self.profiles, self.threads, self.studies, self.blobs)
+
+    async def fill(self, user_key):
+        profile = Profile().set(MatchPreference(value="style", confirmed_at=NOW), NOW)
+        await self.profiles.save(user_key, profile)
+        await self.studies.save(
+            user_key, ColourStudy(step="awaiting_selfie", updated_at=NOW)
+        )
+        thread = await self.threads.create_thread(user_key, NOW)
+        await self.threads.append_message(
+            user_key,
+            thread.id,
+            ThreadMessage(id="m1", role="user", text="hi", created_at=NOW),
+        )
+        self.blobs.put(user_key, thread.id, "boxed.png")
+        return thread
+
+
+def test_forget_me_clears_every_store_for_the_user_only():
+    rig = Rig()
+
+    async def run():
+        await rig.fill(ME)
+        kept = await rig.fill(OTHER)
+        text = await rig.forget(ME)
+        return text, kept
+
+    text, kept = asyncio.run(run())
+
+    assert text == FORGOTTEN
+    assert asyncio.run(rig.profiles.load(ME)) == Profile()
+    assert asyncio.run(rig.studies.load(ME)) is None
+    assert asyncio.run(rig.threads.list_threads(ME)) == ()
+    assert rig.blobs.names(ME) == ()
+    assert rig.blobs.deleted_users == [ME]
+
+    assert not asyncio.run(rig.profiles.load(OTHER)).is_empty
+    assert asyncio.run(rig.studies.load(OTHER)) is not None
+    assert [t.id for t in asyncio.run(rig.threads.list_threads(OTHER))] == [kept.id]
+    assert rig.blobs.names(OTHER) == (f"{kept.id}/boxed.png",)
+
+
+def test_forget_me_with_nothing_stored_is_fine():
+    assert asyncio.run(Rig().forget(ME)) == FORGOTTEN
+
+
+def test_a_failing_store_does_not_stop_the_others_and_the_error_surfaces():
+    rig = Rig(blobs=InMemoryConversationBlobs(error=UpstreamError("blob down")))
+    asyncio.run(rig.fill(ME))
+
+    with pytest.raises(UpstreamError):
+        asyncio.run(rig.forget(ME))
+
+    assert asyncio.run(rig.profiles.load(ME)) == Profile()
+    assert asyncio.run(rig.studies.load(ME)) is None
+    assert asyncio.run(rig.threads.list_threads(ME)) == ()
