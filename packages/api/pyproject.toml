@@ -26,6 +26,8 @@ dependencies = [
     "pi-heif>=1.4.0",
     "gunicorn>=27.0.1",
     "uvicorn-worker>=0.4.0",
+    "psycopg[binary]>=3.3.9",
+    "alembic>=1.20.1",
 ]
 
 [project.scripts]
