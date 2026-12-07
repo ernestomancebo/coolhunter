@@ -7,6 +7,7 @@ from coolhunter_api.application.ports import ColourStudy, ThreadMessage
 from coolhunter_api.domain.profile import MatchPreference, Profile
 from coolhunter_api.platform.errors import UpstreamError
 from coolhunter_api.testing import (
+    FakeSelfieInbox,
     InMemoryColourStudyStore,
     InMemoryConversationBlobs,
     InMemoryProfileStore,
@@ -16,15 +17,27 @@ from coolhunter_api.testing import (
 NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
 ME = "user-key-me"
 OTHER = "user-key-other"
+ME_OWNER = "user_2me"
+
+
+class FailingInbox(FakeSelfieInbox):
+    async def delete_all(self, owner):
+        raise UpstreamError("blob down")
 
 
 class Rig:
-    def __init__(self, blobs=None):
+    def __init__(self, blobs=None, inbox=None):
         self.profiles = InMemoryProfileStore()
         self.threads = InMemoryThreadStore()
         self.studies = InMemoryColourStudyStore()
         self.blobs = blobs or InMemoryConversationBlobs()
-        self.forget = ForgetMe(self.profiles, self.threads, self.studies, self.blobs)
+        self.inbox = inbox or FakeSelfieInbox()
+        self.forget_me = ForgetMe(
+            self.profiles, self.threads, self.studies, self.blobs, self.inbox
+        )
+
+    async def forget(self, user_key, owner=ME_OWNER):
+        return await self.forget_me(user_key, owner)
 
     async def fill(self, user_key):
         profile = Profile().set(MatchPreference(value="style", confirmed_at=NOW), NOW)
@@ -56,9 +69,10 @@ def test_forget_me_clears_every_store_for_the_user_only():
     assert text == FORGOTTEN
     assert asyncio.run(rig.profiles.load(ME)) == Profile()
     assert asyncio.run(rig.studies.load(ME)) is None
-    assert asyncio.run(rig.threads.list_threads(ME)) == ()
+    assert rig.inbox.deleted_owners == [ME_OWNER]
     assert rig.blobs.names(ME) == ()
     assert rig.blobs.deleted_users == [ME]
+    assert rig.inbox.deleted_owners == [ME_OWNER]
 
     assert not asyncio.run(rig.profiles.load(OTHER)).is_empty
     assert asyncio.run(rig.studies.load(OTHER)) is not None
@@ -80,3 +94,16 @@ def test_a_failing_store_does_not_stop_the_others_and_the_error_surfaces():
     assert asyncio.run(rig.profiles.load(ME)) == Profile()
     assert asyncio.run(rig.studies.load(ME)) is None
     assert asyncio.run(rig.threads.list_threads(ME)) == ()
+    assert rig.inbox.deleted_owners == [ME_OWNER]
+
+
+def test_a_failing_selfie_delete_does_not_stop_the_others_and_surfaces():
+    rig = Rig(inbox=FailingInbox())
+    asyncio.run(rig.fill(ME))
+
+    with pytest.raises(UpstreamError):
+        asyncio.run(rig.forget(ME))
+
+    assert asyncio.run(rig.profiles.load(ME)) == Profile()
+    assert asyncio.run(rig.threads.list_threads(ME)) == ()
+    assert rig.blobs.deleted_users == [ME]

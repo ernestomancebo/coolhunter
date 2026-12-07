@@ -209,6 +209,51 @@ def test_the_sweep_needs_an_aware_time(blob_server):
         asyncio.run(inbox(blob_server).sweep(blob_server.now.replace(tzinfo=None)))
 
 
+def test_delete_all_deletes_every_selfie_of_the_owner_only(blob_server):
+    blob_server.page_limit = 2
+    mine = [f"selfies/{OWNER}/{n}.jpg" for n in range(5)]
+    for name in mine:
+        blob_server.put(name)
+    kept = [
+        f"selfies/{OWNER}x/a.jpg",
+        "selfies/user_someoneelse/a.jpg",
+        f"conversations/{OWNER}/c1/crop.png",
+    ]
+    for name in kept:
+        blob_server.put(name)
+
+    asyncio.run(inbox(blob_server).delete_all(OWNER))
+
+    assert sorted(blob_server.deleted) == sorted(mine)
+    assert sorted(blob_server.blobs) == sorted(kept)
+
+
+def test_delete_all_with_nothing_stored_sends_no_delete(blob_server):
+    asyncio.run(inbox(blob_server).delete_all(OWNER))
+
+    assert blob_server.delete_batches == []
+
+
+@pytest.mark.parametrize("owner", ["", "a/b", ".", ".."])
+def test_delete_all_refuses_an_owner_that_is_not_one_path_segment(blob_server, owner):
+    blob_server.put(SELFIE)
+
+    with pytest.raises(ValueError):
+        asyncio.run(inbox(blob_server).delete_all(owner))
+
+    assert blob_server.requests == []
+
+
+def test_a_failed_delete_all_is_an_upstream_error_that_leaks_nothing(blob_server):
+    blob_server.put(SELFIE)
+    blob_server.delete_error = 503
+
+    with pytest.raises(UpstreamError) as raised:
+        asyncio.run(inbox(blob_server).delete_all(OWNER))
+
+    _assert_leaks_nothing(raised.value, blob_server)
+
+
 def _assert_leaks_nothing(error: Exception, server) -> None:
     message = str(error)
     for leak in (OIDC_TOKEN, "https://", "blob.vercel-storage.com", server.store_id):

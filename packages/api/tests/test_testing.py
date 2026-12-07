@@ -509,6 +509,15 @@ def test_selfie_inbox_refuses_other_prefixes_and_deletes_nothing(pathname):
     assert inbox.deleted == []
 
 
+def test_selfie_inbox_delete_all_records_the_owner():
+    from coolhunter_api.testing import FakeSelfieInbox
+
+    inbox = FakeSelfieInbox()
+    asyncio.run(inbox.delete_all("u1"))
+    assert inbox.deleted_owners == ["u1"]
+    assert inbox.takes == []
+
+
 def test_face_analyser_returns_its_samples_or_raises():
     from coolhunter_api.platform.errors import NoFaceFound
     from coolhunter_api.testing import FakeFaceAnalyser

@@ -732,6 +732,7 @@ class FakeSelfieInbox:
         self._error = error
         self.takes: list[tuple[str, str]] = []
         self.deleted: list[str] = []
+        self.deleted_owners: list[str] = []
 
     async def take(self, pathname: str, owner: str) -> bytes:
         self.takes.append((pathname, owner))
@@ -743,6 +744,9 @@ class FakeSelfieInbox:
             return self._images.get(pathname, self.content)
         finally:
             self.deleted.append(pathname)
+
+    async def delete_all(self, owner: str) -> None:
+        self.deleted_owners.append(owner)
 
 
 # a selfie in daylight with white paper; measures as a warm, medium study

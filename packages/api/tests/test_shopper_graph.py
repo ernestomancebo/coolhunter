@@ -78,7 +78,9 @@ class Rig:
             study=ColourStudyFlow(
                 self.studies, self.profiles, self.inbox, self.analyser, clock
             ),
-            forget_me=ForgetMe(self.profiles, self.threads, self.studies, self.blobs),
+            forget_me=ForgetMe(
+                self.profiles, self.threads, self.studies, self.blobs, self.inbox
+            ),
             threads=self.threads,
             studies=self.studies,
             profiles=self.profiles,
@@ -422,6 +424,7 @@ def test_forget_me_clears_every_store_and_the_blobs():
     assert asyncio.run(rig.threads.list_threads(USER)) == ()
     assert rig.blobs.names(USER) == ()
     assert rig.blobs.deleted_users == [USER]
+    assert rig.inbox.deleted_owners == [OWNER]
     assert _parts(result, "data-profile") == [
         {"type": "data-profile", "data": {"summary": ""}}
     ]

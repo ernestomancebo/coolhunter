@@ -3,7 +3,7 @@
 The front end uploads to `selfies/{owner}/{name}` (owner = the Clerk user id), so
 only that prefix is ever read. The read stops at the upload cap, and the blob is
 deleted whatever happens once a read was tried. A daily sweep deletes any selfie
-a failed request left behind.
+a failed request left behind, and "forget me" deletes all of an owner's.
 """
 
 from datetime import datetime, timedelta
@@ -11,7 +11,7 @@ from typing import Any
 
 from vercel import blob
 
-from coolhunter_api.application.ports import is_selfie_of
+from coolhunter_api.application.ports import is_selfie_of, selfie_prefix
 from coolhunter_api.infrastructure.blob_store import BlobConnection
 from coolhunter_api.platform.errors import InvalidPhoto, PhotoTooLarge
 from coolhunter_api.platform.settings import Settings
@@ -59,6 +59,17 @@ class BlobSelfieInbox:
         if total == 0:
             raise InvalidPhoto("the selfie is empty")
         return b"".join(chunks)
+
+    async def delete_all(self, owner: str) -> None:
+        if not owner or "/" in owner or owner in (".", ".."):
+            raise ValueError("owner must be one path segment")
+        async with self._blob.session("delete the selfies"):
+            # listed in full first, so deleting never shifts a page still to come
+            names = [
+                item.pathname
+                async for item in self._blob.list_blobs(selfie_prefix(owner))
+            ]
+            await self._blob.delete(names)
 
     async def sweep(self, now: datetime, max_age: timedelta = SELFIE_MAX_AGE) -> int:
         """Delete the selfies uploaded more than max_age before now; return how many."""

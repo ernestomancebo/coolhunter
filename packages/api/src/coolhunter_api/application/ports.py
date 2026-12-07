@@ -506,6 +506,14 @@ class SelfieInbox(Protocol):
         """
         ...
 
+    async def delete_all(self, owner: str) -> None:
+        """Delete every selfie under the owner's prefix; none is fine.
+
+        An owner that is not one path segment raises ValueError and deletes
+        nothing. Raises UpstreamError.
+        """
+        ...
+
 
 @runtime_checkable
 class FaceAnalyser(Protocol):

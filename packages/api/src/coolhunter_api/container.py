@@ -159,4 +159,5 @@ class ShopperContainer(containers.DeclarativeContainer):
         threads=adapters.threads,
         studies=adapters.studies,
         blobs=adapters.conversation_blobs,
+        inbox=adapters.selfie_inbox,
     )

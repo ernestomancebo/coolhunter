@@ -278,7 +278,7 @@ def build_shopper_graph() -> CompiledStateGraph[
         intent = state["intent"]
         assert intent is not None
         if _FORGET_ALL.search(state["text"]):
-            text = await runtime.context.forget_me(state["user_key"])
+            text = await runtime.context.forget_me(state["user_key"], state["owner"])
             return {
                 "reply": text,
                 "parts": [_profile_part(Profile())],
