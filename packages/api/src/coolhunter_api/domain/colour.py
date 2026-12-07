@@ -55,6 +55,7 @@ Channel = Annotated[float, Field(ge=0.0, le=1.0, allow_inf_nan=False)]
 RGB = tuple[Channel, Channel, Channel]
 
 Balance = Literal["paper", "gray_world"]
+HairSource = Literal["hair", "eyebrows"]
 Undertone = Literal["warm", "neutral", "cool"]
 Lightness = Literal["light", "medium", "deep"]
 Chroma = Literal["soft", "clear"]
@@ -90,6 +91,8 @@ class RegionSamples(BaseModel):
     """Mean sRGB colour (0..1) of each region, as the face analyser measured it.
 
     `balanced_by` is set by white_balance; an analyser leaves it None.
+    `hair_source` says where the hair colour was read: the hair, or the
+    eyebrows when no hair shows (bald, a hat, covered).
     """
 
     model_config = _MODEL
@@ -100,6 +103,7 @@ class RegionSamples(BaseModel):
     image_mean: RGB
     paper: RGB | None = None
     balanced_by: Balance | None = None
+    hair_source: HairSource = "hair"
 
 
 class Lab(BaseModel):
@@ -122,7 +126,10 @@ class Lab(BaseModel):
 
 
 class ColourReadout(BaseModel):
-    """What one selfie says: four plain readings and the numbers behind them."""
+    """What one selfie says: four plain readings and the numbers behind them.
+
+    `hair_source` defaults to "hair" so readouts stored before it existed load.
+    """
 
     model_config = _MODEL
 
@@ -134,6 +141,7 @@ class ColourReadout(BaseModel):
     skin: Lab
     hair: Lab
     iris: Lab
+    hair_source: HairSource = "hair"
 
     @property
     def skin_hue(self) -> float:
@@ -280,6 +288,7 @@ def white_balance(samples: RegionSamples) -> RegionSamples:
         image_mean=apply(samples.image_mean),
         paper=None if samples.paper is None else apply(samples.paper),
         balanced_by=method,
+        hair_source=samples.hair_source,
     )
 
 
@@ -336,6 +345,7 @@ def measure(samples: RegionSamples) -> ColourReadout:
         skin=skin,
         hair=hair,
         iris=iris,
+        hair_source=balanced.hair_source,
     )
 
 

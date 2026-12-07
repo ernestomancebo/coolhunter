@@ -18,8 +18,10 @@ from coolhunter_api.infrastructure.mediapipe_face import (
     FACE_SKIN,
     HAIR,
     LEFT_EYE_CONTOUR,
+    LEFT_EYEBROW_CONTOUR,
     LEFT_IRIS,
     RIGHT_EYE_CONTOUR,
+    RIGHT_EYEBROW_CONTOUR,
     RIGHT_IRIS,
     MediaPipeFaceAnalyser,
     downscale,
@@ -44,6 +46,7 @@ IRIS = (0.35, 0.45, 0.60)
 GRAY = (0.50, 0.50, 0.50)
 SHIRT = (0.40, 0.40, 0.60)
 PAPER = (0.94, 0.94, 0.91)
+BROW = (0.22, 0.16, 0.12)
 
 
 def _close(actual, expected, tolerance=2 / 255):
@@ -311,10 +314,72 @@ def test_too_little_face_skin_raises_no_face_found():
         _analyse(_png(rgb), FakeRunners(categories, landmarks))
 
 
-def test_no_hair_raises_no_face_found():
+def test_the_mediapipe_eyebrow_contours_are_the_face_mesh_ones():
+    # FACEMESH_RIGHT_EYEBROW / FACEMESH_LEFT_EYEBROW: upper edge outer -> inner,
+    # then the lower edge inner -> outer, so the polygon closes without crossing
+    assert RIGHT_EYEBROW_CONTOUR == (70, 63, 105, 66, 107, 55, 65, 52, 53, 46)
+    assert LEFT_EYEBROW_CONTOUR == (300, 293, 334, 296, 336, 285, 295, 282, 283, 276)
+
+
+BROW_TOP, BROW_BOTTOM, BROW_HALF_WIDTH = 66, 76, 18
+
+
+def _with_brows(landmarks):
+    """The eyebrow contour points as a box above each eye, in contour order."""
+    points = list(landmarks)
+    for (centre_x, _), contour in zip(
+        EYES, (RIGHT_EYEBROW_CONTOUR, LEFT_EYEBROW_CONTOUR), strict=True
+    ):
+        upper, lower = contour[:5], contour[5:]
+        xs = np.linspace(centre_x - BROW_HALF_WIDTH, centre_x + BROW_HALF_WIDTH, 5)
+        for index, x in zip(upper, xs, strict=True):
+            points[index] = (x / 300, BROW_TOP / 240)
+        for index, x in zip(lower, xs[::-1], strict=True):
+            points[index] = (x / 300, BROW_BOTTOM / 240)
+    return points
+
+
+def _bald_selfie(brows=True):
+    """The selfie with a bare head (no hair) and sparse eyebrows above the eyes."""
+    rgb, categories, landmarks = _selfie()
+    categories[categories == HAIR] = FACE_SKIN
+    rgb[20:60, 80:220] = np.round(np.array(SKIN) * 255)
+    if brows:
+        for centre_x, _ in EYES:
+            left, right = (
+                int(centre_x) - BROW_HALF_WIDTH,
+                int(centre_x) + BROW_HALF_WIDTH,
+            )
+            rgb[BROW_TOP:BROW_BOTTOM, left:right] = np.round(np.array(BROW) * 255)
+            rgb[BROW_TOP:BROW_BOTTOM, left:right:4] = np.round(np.array(SKIN) * 255)
+    return rgb, categories, _with_brows(landmarks)
+
+
+def test_without_hair_the_hair_colour_is_read_from_the_eyebrows():
+    rgb, categories, landmarks = _bald_selfie()
+    samples = _analyse(_png(rgb), FakeRunners(categories, landmarks))
+    assert samples.hair_source == "eyebrows"
+    assert _close(samples.hair, BROW)
+    assert _close(samples.skin, SKIN)
+
+
+def test_with_hair_the_eyebrows_are_not_used():
+    rgb, categories, landmarks = _selfie()
+    samples = _analyse(_png(rgb), FakeRunners(categories, _with_brows(landmarks)))
+    assert samples.hair_source == "hair"
+    assert _close(samples.hair, HAIR_RGB)
+
+
+def test_no_hair_and_no_eyebrows_raises_no_face_found():
+    rgb, categories, landmarks = _bald_selfie(brows=False)
+    with pytest.raises(NoFaceFound, match="hair nor eyebrows"):
+        _analyse(_png(rgb), FakeRunners(categories, landmarks))
+
+
+def test_no_hair_and_no_eyebrow_landmarks_raises_no_face_found():
     rgb, categories, landmarks = _selfie()
     categories[categories == HAIR] = BACKGROUND
-    with pytest.raises(NoFaceFound):
+    with pytest.raises(NoFaceFound, match="hair nor eyebrows"):
         _analyse(_png(rgb), FakeRunners(categories, landmarks))
 
 

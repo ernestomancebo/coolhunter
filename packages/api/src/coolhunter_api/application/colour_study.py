@@ -29,6 +29,8 @@ from coolhunter_api.application.ports import (
 )
 from coolhunter_api.domain.colour import (
     Balance,
+    ColourReadout,
+    HairSource,
     Jewellery,
     StudyAnswers,
     Tan,
@@ -113,13 +115,21 @@ def _tan(text: str) -> Tan | None:
     return "unsure" if _matches(_UNSURE, text) else None
 
 
-def playback_text(season: Season, balanced_by: Balance) -> str:
+def playback_text(
+    season: Season, balanced_by: Balance, hair_source: HairSource = "hair"
+) -> str:
     """'Soft Autumn: olive, camel, rust, warm teal. Right?'"""
     colours = ", ".join(PALETTES[season][:PLAYBACK_COLOURS])
     line = f"{season}: {colours}. Right?"
+    if hair_source == "eyebrows":
+        line = "Your hair didn't show, so I read its colour from your eyebrows. " + line
     if balanced_by == "gray_world":
         return "I couldn't see the white paper, so this is a rougher read. " + line
     return line
+
+
+def _playback(season: Season, readout: ColourReadout) -> str:
+    return playback_text(season, readout.balanced_by, readout.hair_source)
 
 
 class StudyTurn(BaseModel):
@@ -235,7 +245,7 @@ class ColourStudyFlow:
             season=season,
         )
         return StudyTurn(
-            text=playback_text(season, study.readout.balanced_by),
+            text=_playback(season, study.readout),
             step="playback",
             season=season,
             palette=PALETTES[season],
@@ -261,7 +271,7 @@ class ColourStudyFlow:
             return await self._confirm(user_key, study)
         assert study.readout is not None and study.season is not None
         return StudyTurn(
-            text=f"{NOT_CAUGHT} {playback_text(study.season, study.readout.balanced_by)}",
+            text=f"{NOT_CAUGHT} {_playback(study.season, study.readout)}",
             step="playback",
             season=study.season,
             palette=PALETTES[study.season],

@@ -12,8 +12,12 @@ Regions, from the segmenter's categories (0 background, 1 hair, 2 body skin,
 
 - skin: face-skin pixels, eroded so edges (hairline, jaw, shadowed borders) drop
   out, minus the eye openings.
-- hair: hair pixels, eroded the same way. A face with no visible hair raises
-  NoFaceFound for now: the study needs a hair colour.
+- hair: hair pixels, eroded the same way. When too little hair shows (bald, a
+  hat, covered), the eyebrows stand in: each eyebrow's landmark contour is
+  filled, pixels that look like face skin (luminance at least
+  BROW_MAX_SKIN_LUMA of the skin's) are dropped, and of the rest only the
+  darkest BROW_DARK_FRACTION is kept, since a brow is sparse hairs over skin.
+  hair_source then says "eyebrows". With neither hair nor eyebrows, NoFaceFound.
 - iris: a ring between the pupil and the iris edge in both eyes, kept inside the
   eye opening (the eyelids cover part of the iris), without catchlights (very
   bright) or pupil (very dark) pixels.
@@ -43,7 +47,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from coolhunter_api.domain.colour import RGB, RegionSamples
+from coolhunter_api.domain.colour import RGB, HairSource, RegionSamples
 from coolhunter_api.infrastructure.photo_decode import is_image, open_rgb
 from coolhunter_api.platform.errors import InvalidPhoto, NoFaceFound, TooDark
 
@@ -56,6 +60,11 @@ RIGHT_IRIS = (468, 469, 470, 471, 472)
 LEFT_IRIS = (473, 474, 475, 476, 477)
 RIGHT_EYE_CONTOUR = (33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246)  # fmt: skip
 LEFT_EYE_CONTOUR = (362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398)  # fmt: skip
+# each eyebrow's outline: FACEMESH_*_EYEBROW is two polylines, the upper edge
+# (70-63-105-66-107, 300-293-334-296-336) and the lower (46-53-52-65-55,
+# 276-283-282-295-285), both outer -> inner; upper then lower reversed closes it
+RIGHT_EYEBROW_CONTOUR = (70, 63, 105, 66, 107, 55, 65, 52, 53, 46)
+LEFT_EYEBROW_CONTOUR = (300, 293, 334, 296, 336, 285, 295, 282, 283, 276)
 LANDMARKS_WITH_IRISES = 478
 
 # (call) thresholds; see the module docstring
@@ -64,6 +73,9 @@ ERODE_FRACTION = 0.01  # mask erosion radius, as a fraction of the longest side
 TRIM_FRACTION = 0.2  # dropped from each luminance end by robust_mean
 MIN_SKIN_PIXELS = 400  # eroded face-skin pixels needed
 MIN_HAIR_PIXELS = 100  # eroded hair pixels needed
+MIN_BROW_PIXELS = 30  # kept eyebrow pixels needed, both brows together
+BROW_MAX_SKIN_LUMA = 0.85  # brow pixels at least this share of skin luminance are skin
+BROW_DARK_FRACTION = 0.5  # of the remaining brow pixels, the darkest share is kept
 MIN_IRIS_PIXELS = 10  # ring pixels needed, both eyes together
 MIN_IRIS_RADIUS_PX = 2.0  # a smaller iris is too few pixels to sample
 PUPIL_FRACTION = 0.4  # the ring starts this far out from the iris centre...
@@ -198,6 +210,22 @@ def _eye_openings(shape: tuple[int, ...], points: np.ndarray) -> np.ndarray:
     return mask.astype(bool)
 
 
+def eyebrow_pixels(
+    image: np.ndarray, points: np.ndarray, skin_luma: float
+) -> np.ndarray:
+    """The darker, non-skin pixels inside both eyebrow outlines, as (N, 3)."""
+    mask = np.zeros(image.shape[:2], np.uint8)
+    for contour in (RIGHT_EYEBROW_CONTOUR, LEFT_EYEBROW_CONTOUR):
+        polygon = np.round(points[list(contour)]).astype(np.int32)
+        cv2.fillPoly(mask, [polygon], 1)
+    pixels = image[mask.astype(bool)]
+    brightness = luma(pixels)
+    not_skin = brightness < BROW_MAX_SKIN_LUMA * skin_luma
+    pixels, brightness = pixels[not_skin], brightness[not_skin]
+    keep = int(len(pixels) * BROW_DARK_FRACTION)
+    return pixels[np.argsort(brightness, kind="stable")[:keep]]
+
+
 def measure(
     image: np.ndarray,
     categories: np.ndarray,
@@ -221,12 +249,19 @@ def measure(
     if skin_mask.sum() < MIN_SKIN_PIXELS:
         raise NoFaceFound("too little face skin")
     skin = robust_mean(image[skin_mask])
-    if float(luma(np.array(skin))) < TOO_DARK_SKIN_LUMA:
+    skin_luma = float(luma(np.array(skin)))
+    if skin_luma < TOO_DARK_SKIN_LUMA:
         raise TooDark
 
+    hair_source: HairSource = "hair"
     hair_mask = erode(categories == HAIR, pixels)
-    if hair_mask.sum() < MIN_HAIR_PIXELS:
-        raise NoFaceFound("hair not visible")
+    if hair_mask.sum() >= MIN_HAIR_PIXELS:
+        hair = robust_mean(image[hair_mask])
+    else:
+        brows = eyebrow_pixels(image, points, skin_luma)
+        if len(brows) < MIN_BROW_PIXELS:
+            raise NoFaceFound("neither hair nor eyebrows visible")
+        hair, hair_source = robust_mean(brows), "eyebrows"
 
     rings = []
     for centre, *edges in (RIGHT_IRIS, LEFT_IRIS):
@@ -239,10 +274,11 @@ def measure(
     mean = image.reshape(-1, 3).mean(axis=0, dtype=np.float64).clip(0.0, 1.0)
     return RegionSamples(
         skin=skin,
-        hair=robust_mean(image[hair_mask]),
+        hair=hair,
         iris=robust_mean(iris),
         image_mean=(float(mean[0]), float(mean[1]), float(mean[2])),
         paper=find_paper(image, categories),
+        hair_source=hair_source,
     )
 
 

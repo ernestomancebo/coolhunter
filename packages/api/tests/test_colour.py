@@ -118,6 +118,17 @@ def test_region_samples_needs_skin_hair_iris_and_image_mean():
     samples = RegionSamples(skin=GREY, hair=GREY, iris=GREY, image_mean=GREY)
     assert samples.paper is None
     assert samples.balanced_by is None
+    assert samples.hair_source == "hair"
+
+
+def test_region_samples_name_where_the_hair_colour_came_from():
+    assert _samples(hair_source="eyebrows").hair_source == "eyebrows"
+    with pytest.raises(ValidationError):
+        _samples(hair_source="beard")
+
+
+def test_white_balance_keeps_the_hair_source():
+    assert white_balance(_samples(hair_source="eyebrows")).hair_source == "eyebrows"
 
 
 def test_region_samples_are_frozen():
@@ -195,6 +206,11 @@ def test_measure_balances_and_keeps_the_raw_numbers():
     assert readout.skin_hue == pytest.approx(readout.skin.hue)
 
 
+def test_measure_carries_the_hair_source_into_the_readout():
+    assert measure(_samples()).hair_source == "hair"
+    assert measure(_samples(hair_source="eyebrows")).hair_source == "eyebrows"
+
+
 def test_measure_reports_gray_world_when_there_is_no_paper():
     assert measure(_samples(paper=None)).balanced_by == "gray_world"
 
@@ -268,6 +284,14 @@ def test_same_samples_give_the_same_readout_and_season():
 def test_readout_survives_a_round_trip_through_json():
     readout = measure(_samples())
     assert ColourReadout.model_validate_json(readout.model_dump_json()) == readout
+    brows = measure(_samples(hair_source="eyebrows"))
+    assert ColourReadout.model_validate_json(brows.model_dump_json()) == brows
+
+
+def test_a_readout_stored_before_hair_source_existed_still_loads():
+    stored = measure(_samples()).model_dump(mode="json")
+    del stored["hair_source"]
+    assert ColourReadout.model_validate(stored).hair_source == "hair"
 
 
 # --- season rules ---

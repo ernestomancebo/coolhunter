@@ -303,6 +303,25 @@ def test_playback_text_names_the_season_and_four_colours():
     assert "white paper" in rough
 
 
+def test_playback_says_when_the_hair_colour_came_from_the_eyebrows():
+    line = "Soft Autumn: olive, camel, rust, warm teal. Right?"
+    assert playback_text(Season.SOFT_AUTUMN, "paper", "hair") == line
+    brows = playback_text(Season.SOFT_AUTUMN, "paper", "eyebrows")
+    assert brows.endswith(line)
+    assert "eyebrows" in brows and brows.count(".") == line.count(".") + 1
+    rough = playback_text(Season.SOFT_AUTUMN, "gray_world", "eyebrows")
+    assert "white paper" in rough and "eyebrows" in rough and rough.endswith(line)
+
+
+def test_a_study_read_from_the_eyebrows_says_so_at_playback():
+    samples = SAMPLES.model_copy(update={"hair_source": "eyebrows"})
+    rig = Rig(analyser=FakeFaceAnalyser(samples))
+    turn = rig.to_playback()
+    assert turn.step == "playback"
+    assert "eyebrows" in turn.text
+    assert rig.study().readout.hair_source == "eyebrows"
+
+
 @pytest.mark.parametrize("text", ["yes", "Yes, that's right", "yep", "correct!"])
 def test_yes_saves_season_and_palette_and_clears_the_study(text):
     rig = Rig()
