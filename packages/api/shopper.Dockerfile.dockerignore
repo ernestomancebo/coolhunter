@@ -1,0 +1,13 @@
+# BuildKit reads this instead of the root .dockerignore when building with
+# -f packages/api/shopper.Dockerfile. Only what the shopper image copies.
+*
+!pyproject.toml
+!uv.lock
+!packages/api/pyproject.toml
+!packages/api/src
+!packages/api/migrations
+!packages/core/pyproject.toml
+!packages/core/src
+**/__pycache__
+**/*.pyc
+**/.DS_Store

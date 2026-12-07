@@ -1,0 +1,112 @@
+# The shopper API (entrypoints/shopper_main.py) as its own image, for Vercel's
+# Container Runtime or a plain `docker run`. Build from the repo root:
+#   docker build -f packages/api/shopper.Dockerfile -t coolhunter-shopper .
+# shopper.Dockerfile.dockerignore (beside this file) limits the context to what
+# the build copies. Settings and secrets come from the environment at run time.
+
+FROM python:3.14-slim AS build
+COPY --from=ghcr.io/astral-sh/uv:0.13.1 /uv /bin/uv
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never
+WORKDIR /app
+
+# The shopper never runs the matcher's models. coolhunter-core imports them
+# lazily, so they are left out with every package only they need;
+# tests/test_shopper_dockerfile.py recomputes this list from uv.lock.
+ARG SKIP="\
+ --no-install-package colorama\
+ --no-install-package cuda-bindings\
+ --no-install-package cuda-pathfinder\
+ --no-install-package cuda-toolkit\
+ --no-install-package faiss-cpu\
+ --no-install-package filelock\
+ --no-install-package fsspec\
+ --no-install-package ftfy\
+ --no-install-package hf-xet\
+ --no-install-package huggingface-hub\
+ --no-install-package jinja2\
+ --no-install-package kernels\
+ --no-install-package markdown-it-py\
+ --no-install-package mdurl\
+ --no-install-package mpmath\
+ --no-install-package networkx\
+ --no-install-package nvidia-cublas\
+ --no-install-package nvidia-cuda-cccl\
+ --no-install-package nvidia-cuda-cupti\
+ --no-install-package nvidia-cuda-nvrtc\
+ --no-install-package nvidia-cuda-runtime\
+ --no-install-package nvidia-cudnn-cu13\
+ --no-install-package nvidia-cufft\
+ --no-install-package nvidia-cufile\
+ --no-install-package nvidia-cusolver\
+ --no-install-package nvidia-cusparse\
+ --no-install-package nvidia-cusparselt-cu13\
+ --no-install-package nvidia-ml-py\
+ --no-install-package nvidia-nccl-cu13\
+ --no-install-package nvidia-nvjitlink\
+ --no-install-package nvidia-nvshmem-cu13\
+ --no-install-package nvidia-nvtx\
+ --no-install-package open-clip-torch\
+ --no-install-package polars\
+ --no-install-package polars-runtime-32\
+ --no-install-package psutil\
+ --no-install-package pygments\
+ --no-install-package rich\
+ --no-install-package safetensors\
+ --no-install-package setuptools\
+ --no-install-package shellingham\
+ --no-install-package sympy\
+ --no-install-package timm\
+ --no-install-package tokenizers\
+ --no-install-package tomlkit\
+ --no-install-package torch\
+ --no-install-package torchvision\
+ --no-install-package tqdm\
+ --no-install-package transformers\
+ --no-install-package triton\
+ --no-install-package typer\
+ --no-install-package ultralytics\
+ --no-install-package ultralytics-platform\
+ --no-install-package ultralytics-thop\
+ --no-install-package wcwidth"
+
+# Third-party packages first, so a code change reuses this layer.
+COPY pyproject.toml uv.lock ./
+COPY packages/api/pyproject.toml packages/api/pyproject.toml
+COPY packages/core/pyproject.toml packages/core/pyproject.toml
+RUN uv sync --locked --no-dev --package coolhunter-api --no-editable \
+    --no-install-workspace $SKIP
+
+COPY packages/api/src packages/api/src
+COPY packages/core/src packages/core/src
+RUN uv sync --locked --no-dev --package coolhunter-api --no-editable $SKIP
+
+# The colour study's two MediaPipe models, checked against their pinned sha256.
+ENV COOLHUNTER_SELFIE_SEGMENTER_WEIGHTS=/app/weights/mediapipe/selfie_multiclass_256x256.tflite \
+    COOLHUNTER_FACE_LANDMARKER_WEIGHTS=/app/weights/mediapipe/face_landmarker.task
+RUN /app/.venv/bin/python -m coolhunter_api.entrypoints.fetch_models
+
+FROM python:3.14-slim AS prod
+# Shared libraries the wheels link but don't bundle, so importing fails without
+# them: cv2 (opencv-python) needs libGL, GLib and libxcb; libmediapipe needs EGL
+# and GLESv2. Nothing renders: the face analyser runs on the CPU.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libgl1 libglib2.0-0t64 libxcb1 libegl1 libgles2 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --create-home --home-dir /home/app app
+WORKDIR /app
+COPY --from=build /app/.venv /app/.venv
+COPY --from=build /app/weights/mediapipe /app/weights/mediapipe
+COPY packages/api/migrations /app/migrations
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    COOLHUNTER_MIGRATIONS_DIR=/app/migrations \
+    COOLHUNTER_SELFIE_SEGMENTER_WEIGHTS=/app/weights/mediapipe/selfie_multiclass_256x256.tflite \
+    COOLHUNTER_FACE_LANDMARKER_WEIGHTS=/app/weights/mediapipe/face_landmarker.task
+USER app
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('PORT', '8000'), timeout=3)"]
+CMD ["sh", "-c", "python -m coolhunter_api.entrypoints.migrate && exec uvicorn coolhunter_api.entrypoints.shopper_main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]
