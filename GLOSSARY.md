@@ -80,7 +80,7 @@ _Avoid_: Product, item, result
 
 **Refinement**:
 Re-ranking a search's listings by how visually similar their thumbnails are to the garment's crop.
-_Avoid_: Filtering (it ranks, it does not only drop), re-retrieval
+_Avoid_: Filtering (it ranks, it does not only drop), re-retrieval, revision (that searches again)
 
 **Match**:
 A listing kept for a garment after refinement, ranked by visual similarity.
@@ -89,7 +89,7 @@ _Avoid_: Item, hit (hit is an evaluation measure)
 ### Talking to the agent
 
 **Conversation**:
-One person's thread with the agent on one channel. A photo sent in a conversation gets an answer in the same conversation.
+One person's exchange with the agent on one channel. A photo sent in a conversation gets an answer in the same conversation.
 _Avoid_: Chat, session, thread
 
 **Price band**:
@@ -123,9 +123,39 @@ The named colours that suit a season. It ranks results; it never hides one.
 _Avoid_: Colours, swatch (that is how it is shown)
 
 **Focus**:
-What the shopper is looking at in a conversation right now: the people and garments of the last photo, the ones the user has chosen, and a question waiting for the user's pick. Narrowing and refining work on it.
+What the shopper is looking at in a conversation right now: the people and garments of the last photo, the ones the user has chosen, and a question waiting for the user's pick. Narrowing and revision work on it.
 _Avoid_: Context, selection, state
 
 **Boxed photo**:
 A copy of a photo with a numbered box around each person, numbered left to right, shown to the user so both sides mean the same person by "person 2".
 _Avoid_: Annotated image, overlay
+
+**Revision**:
+Searching again for the garments in focus with what the user just asked to change, such as a lower price or another colour.
+_Avoid_: Refine, refinement (that re-ranks by look), re-search
+
+### The shopper's agents
+
+**Router**:
+The agent that reads each message and decides which agent answers it.
+_Avoid_: Dispatcher, classifier
+
+**Stylist**:
+The agent that keeps the profile: it records, confirms and forgets facts.
+_Avoid_: Facts agent, profile agent
+
+**Colorist**:
+The agent that runs the colour study.
+_Avoid_: Colour analyst
+
+**Matcher**:
+The agent that finds the people and garments in a photo and describes them.
+_Avoid_: Detector, analyser
+
+**Finder**:
+The agent that searches for the garments in focus and returns matches.
+_Avoid_: Searcher, shopper (that is the whole service)
+
+**Reviser**:
+The agent that runs a revision.
+_Avoid_: Refiner
