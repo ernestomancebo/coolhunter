@@ -9,24 +9,35 @@ again on every call and a new client is built when it changes.
 Nothing here logs; a prompt may carry profile data.
 """
 
-import os
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 import httpx
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
+from coolhunter_api.infrastructure.vercel_oidc import (
+    OIDC_TOKEN_ENV,
+    TokenSource,
+    clean_token,
+    oidc_token_source,
+)
 from coolhunter_api.platform.settings import Settings
 
-OIDC_TOKEN_ENV = "VERCEL_OIDC_TOKEN"
+__all__ = [
+    "MAX_TOKENS",
+    "OIDC_TOKEN_ENV",
+    "ZERO_DATA_RETENTION",
+    "GatewayChats",
+    "GatewayNotConfigured",
+    "TokenSource",
+]
+
 # a short reply or a structured reading never needs more
 MAX_TOKENS = 600
 ZERO_DATA_RETENTION: Mapping[str, Any] = {
     "providerOptions": {"gateway": {"zeroDataRetention": True}}
 }
-
-TokenSource = Callable[[], str | None]
 
 
 class GatewayNotConfigured(RuntimeError):
@@ -39,17 +50,13 @@ class GatewayNotConfigured(RuntimeError):
         )
 
 
-def _clean(value: str | None) -> str | None:
-    value = (value or "").strip()
-    return value or None
-
-
 class GatewayChats:
     """Hands out the Gateway chat model, built for the current credential.
 
     The API key wins when set. Otherwise `token_source` gives the OIDC token on each
-    call (by default the VERCEL_OIDC_TOKEN variable of `environ`). With the default
-    source and no token at build time, building fails at once.
+    call (by default the current request's token, else the VERCEL_OIDC_TOKEN variable
+    of `environ`). With the default source and no token at build time, building fails
+    at once.
     """
 
     def __init__(
@@ -69,11 +76,10 @@ class GatewayChats:
         self._timeout = timeout
         self._max_tokens = max_tokens
         self._http = http_async_client
-        self._api_key = _clean(api_key)
+        self._api_key = clean_token(api_key)
         if token_source is None:
-            env = os.environ if environ is None else environ
-            token_source = lambda: env.get(OIDC_TOKEN_ENV)
-            if self._api_key is None and _clean(token_source()) is None:
+            token_source = oidc_token_source(environ)
+            if self._api_key is None and clean_token(token_source()) is None:
                 raise GatewayNotConfigured()
         self._token_source = token_source
         self._built: tuple[str, ChatOpenAI] | None = None
@@ -90,7 +96,7 @@ class GatewayChats:
         )
 
     def __call__(self) -> ChatOpenAI:
-        credential = self._api_key or _clean(self._token_source())
+        credential = self._api_key or clean_token(self._token_source())
         if credential is None:
             raise GatewayNotConfigured()
         if self._built is None or self._built[0] != credential:

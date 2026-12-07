@@ -115,6 +115,18 @@ def test_without_a_key_the_oidc_token_authenticates():
     assert wire.requests[0].headers["authorization"] == f"Bearer {TOKEN}"
 
 
+def test_inside_a_request_its_oidc_token_authenticates():
+    from coolhunter_api.infrastructure.vercel_oidc import request_oidc_token
+
+    wire = Wire()
+    gateway = chats(wire, api_key=None, environ={OIDC_TOKEN_ENV: TOKEN})
+
+    with request_oidc_token("request-token"):
+        asyncio.run(gateway().ainvoke("hi"))
+
+    assert wire.requests[0].headers["authorization"] == "Bearer request-token"
+
+
 def test_the_api_key_wins_over_the_oidc_token():
     wire = Wire()
     gateway = chats(wire, environ={OIDC_TOKEN_ENV: TOKEN})
