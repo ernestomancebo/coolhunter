@@ -245,7 +245,7 @@ DATABASE_FIELDS = ["database_url", "database_url_unpooled"]
 @pytest.fixture
 def shopper_env(clean_env):
     """clean_env, plus the bare names Vercel injects, so the host can't leak in."""
-    for name in [*VERCEL_ALIASES.values(), "PORT"]:
+    for name in [*VERCEL_ALIASES.values(), "PORT", "BLOB_STORE_ID"]:
         clean_env.delenv(name, raising=False)
     return clean_env
 
@@ -291,6 +291,57 @@ def test_the_prefixed_name_beats_the_bare_one(shopper_env, fake, field, bare):
     shopper_env.setenv(f"COOLHUNTER_{bare}", prefixed)
     shopper_env.setenv(bare, plain)
     assert getattr(Settings(_env_file=None), field).get_secret_value() == prefixed
+
+
+# The Vercel project's Neon integration injects its URLs under a custom prefix.
+NEON_STORAGE_NAMES = {
+    "database_url": "COOLHUNTER_STORAGE_DATABASE_URL",
+    "database_url_unpooled": "COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED",
+}
+
+
+@pytest.mark.parametrize(("field", "name"), list(NEON_STORAGE_NAMES.items()))
+def test_each_neon_storage_name_is_read(shopper_env, fake, field, name):
+    value = _neon_url(fake)
+    shopper_env.setenv(name, value)
+    assert getattr(Settings(_env_file=None), field).get_secret_value() == value
+
+
+@pytest.mark.parametrize(("field", "name"), list(NEON_STORAGE_NAMES.items()))
+def test_the_prefixed_name_beats_the_neon_storage_one(shopper_env, fake, field, name):
+    prefixed, storage = _neon_url(fake), _neon_url(fake)
+    shopper_env.setenv(f"COOLHUNTER_{VERCEL_ALIASES[field]}", prefixed)
+    shopper_env.setenv(name, storage)
+    assert getattr(Settings(_env_file=None), field).get_secret_value() == prefixed
+
+
+@pytest.mark.parametrize(("field", "name"), list(NEON_STORAGE_NAMES.items()))
+def test_the_neon_storage_name_beats_the_bare_one(shopper_env, fake, field, name):
+    storage, bare = _neon_url(fake), _neon_url(fake)
+    shopper_env.setenv(name, storage)
+    shopper_env.setenv(VERCEL_ALIASES[field], bare)
+    assert getattr(Settings(_env_file=None), field).get_secret_value() == storage
+
+
+def test_blob_store_id_defaults_to_none(shopper_env):
+    assert Settings(_env_file=None).blob_store_id is None
+
+
+@pytest.mark.parametrize("name", ["COOLHUNTER_BLOB_STORE_ID", "BLOB_STORE_ID"])
+def test_blob_store_id_is_read(shopper_env, name):
+    shopper_env.setenv(name, "store_abc123")
+    assert Settings(_env_file=None).blob_store_id == "store_abc123"
+
+
+def test_the_prefixed_blob_store_id_beats_the_bare_one(shopper_env):
+    shopper_env.setenv("COOLHUNTER_BLOB_STORE_ID", "store_prefixed")
+    shopper_env.setenv("BLOB_STORE_ID", "store_bare")
+    assert Settings(_env_file=None).blob_store_id == "store_prefixed"
+
+
+def test_blob_store_id_can_be_set_by_name(shopper_env):
+    settings = Settings(_env_file=None, blob_store_id="store_abc123")
+    assert settings.blob_store_id == "store_abc123"
 
 
 def test_the_bare_port_is_read(shopper_env):

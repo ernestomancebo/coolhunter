@@ -42,13 +42,17 @@ _QUOTES = ('"', "'")
 _POSTGRES_DSN: TypeAdapter[PostgresDsn] = TypeAdapter(PostgresDsn)
 
 
-def _env(name: str) -> AliasChoices:
-    """Read COOLHUNTER_<name> first, then the bare <name> Vercel injects.
+def _env(name: str, *also: str) -> AliasChoices:
+    """Read COOLHUNTER_<name> first, then any of `also`, then the bare <name> Vercel injects.
 
     A validation_alias bypasses env_prefix, so the prefixed name is listed here.
     The field's own name stays accepted for keyword construction (validate_by_name).
     """
-    return AliasChoices(f"COOLHUNTER_{name}", name)
+    return AliasChoices(f"COOLHUNTER_{name}", *also, name)
+
+
+# The Vercel project's Neon integration injects its URLs under this custom prefix.
+_NEON_PREFIX = "COOLHUNTER_STORAGE_"
 
 
 class Settings(BaseSettings):
@@ -142,9 +146,15 @@ class Settings(BaseSettings):
     port: int = Field(8000, ge=1, le=65535, validation_alias=_env("PORT"))
 
     # Shopper (ADR 0009). Postgres DSNs carry a password, so they are secrets.
-    database_url: SecretStr | None = Field(None, validation_alias=_env("DATABASE_URL"))
+    database_url: SecretStr | None = Field(
+        None,
+        validation_alias=_env("DATABASE_URL", f"{_NEON_PREFIX}DATABASE_URL"),
+    )
     database_url_unpooled: SecretStr | None = Field(
-        None, validation_alias=_env("DATABASE_URL_UNPOOLED")
+        None,
+        validation_alias=_env(
+            "DATABASE_URL_UNPOOLED", f"{_NEON_PREFIX}DATABASE_URL_UNPOOLED"
+        ),
     )
     user_key_secret: SecretStr | None = None
     clerk_issuer: AnyHttpUrl | None = None
@@ -154,6 +164,8 @@ class Settings(BaseSettings):
     blob_read_write_token: SecretStr | None = Field(
         None, validation_alias=_env("BLOB_READ_WRITE_TOKEN")
     )
+    # The private Blob store, reached by Vercel OIDC instead of a token.
+    blob_store_id: str | None = Field(None, validation_alias=_env("BLOB_STORE_ID"))
     gateway_base_url: AnyHttpUrl = AnyHttpUrl("https://ai-gateway.vercel.sh/v1")
     gateway_api_key: SecretStr | None = Field(
         None, validation_alias=_env("AI_GATEWAY_API_KEY")
