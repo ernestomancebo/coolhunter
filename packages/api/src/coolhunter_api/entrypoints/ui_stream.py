@@ -108,8 +108,13 @@ def ui_message(message: ThreadMessage) -> dict[str, JsonValue]:
     return {"id": message.id, "role": message.role, "parts": parts}
 
 
+def is_chat_id(value: object) -> bool:
+    """A chat, thread or message id as the chat app makes them."""
+    return isinstance(value, str) and _ID.match(value) is not None
+
+
 def _id(value: Any) -> str:
-    if not isinstance(value, str) or not _ID.match(value):
+    if not is_chat_id(value):
         raise InvalidChatRequest("not a usable id")
     return value
 

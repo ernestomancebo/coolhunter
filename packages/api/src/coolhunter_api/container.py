@@ -1,12 +1,20 @@
-"""Composition root: wires the use cases to their ports and settings."""
+"""Composition roots: wire the use cases to their ports and settings.
+
+ApplicationContainer serves the photo-matching app (entrypoints.main);
+ShopperContainer serves the slim shopper app (entrypoints.shopper_main) and
+reaches none of the matching pipeline's adapters.
+"""
 
 from collections.abc import Sequence
 
 from dependency_injector import containers, providers
 
+from coolhunter_api.application.colour_study import ColourStudyFlow
 from coolhunter_api.application.describe_garment import DescribeGarment
 from coolhunter_api.application.describe_people import DescribePeople
+from coolhunter_api.application.facts import FactsTurn
 from coolhunter_api.application.find_garments import FindGarments
+from coolhunter_api.application.forget_me import ForgetMe
 from coolhunter_api.application.match_outfit import MatchOutfit
 from coolhunter_api.application.ports import (
     Describer,
@@ -18,7 +26,10 @@ from coolhunter_api.application.refine_listings import RefineListings
 from coolhunter_api.application.search_budget import SearchBudget
 from coolhunter_api.application.search_listings import SearchListings
 from coolhunter_api.domain.match import Versions
-from coolhunter_api.infrastructure.container import AdaptersContainer
+from coolhunter_api.infrastructure.container import (
+    AdaptersContainer,
+    ShopperAdaptersContainer,
+)
 from coolhunter_api.platform.container import PlatformContainer
 
 
@@ -121,4 +132,31 @@ class ApplicationContainer(containers.DeclarativeContainer):
         describe_people=providers.Callable(
             _when_enabled, _settings.person_describer_enabled, describe_people
         ),
+    )
+
+
+class ShopperContainer(containers.DeclarativeContainer):
+    platform = providers.Container(PlatformContainer)
+    adapters = providers.Container(ShopperAdaptersContainer, settings=platform.settings)
+
+    facts = providers.Singleton(
+        FactsTurn,
+        profiles=adapters.profiles,
+        agent=adapters.facts_agent,
+        clock=platform.clock,
+    )
+    study = providers.Singleton(
+        ColourStudyFlow,
+        studies=adapters.studies,
+        profiles=adapters.profiles,
+        inbox=adapters.selfie_inbox,
+        analyser=adapters.face_analyser,
+        clock=platform.clock,
+    )
+    forget_me = providers.Singleton(
+        ForgetMe,
+        profiles=adapters.profiles,
+        threads=adapters.threads,
+        studies=adapters.studies,
+        blobs=adapters.conversation_blobs,
     )
