@@ -450,3 +450,26 @@ def test_messages_are_appended_to_the_thread_in_order():
     assert all(isinstance(m, ThreadMessage) for m in messages)
     assert len({m.id for m in messages}) == 4
     assert all(m.created_at == NOW for m in messages)
+
+
+def test_a_turn_stores_both_messages_under_the_ids_the_caller_gave():
+    rig = Rig([Intent(kind="help")])
+
+    asyncio.run(
+        run_turn(
+            rig.graph,
+            rig.deps,
+            user_key=USER,
+            owner=OWNER,
+            thread_id=rig.thread_id,
+            text="what can you do?",
+            now=NOW,
+            user_message_id="user-msg-1",
+            reply_message_id="reply-msg-1",
+        )
+    )
+
+    assert [(m.id, m.role) for m in rig.messages()] == [
+        ("user-msg-1", "user"),
+        ("reply-msg-1", "assistant"),
+    ]

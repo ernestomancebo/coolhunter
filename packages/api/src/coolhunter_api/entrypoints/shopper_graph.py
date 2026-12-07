@@ -138,6 +138,8 @@ class TurnInput(TypedDict):
     selfie: str | None
     now: datetime
     user_message_id: str
+    # the id the reply is stored under, which the chat app streams it with
+    reply_message_id: str
 
 
 class TurnOutput(TypedDict):
@@ -279,7 +281,7 @@ def build_shopper_graph() -> CompiledStateGraph[
                 state["user_key"],
                 state["thread_id"],
                 ThreadMessage(
-                    id=uuid.uuid4().hex,
+                    id=state["reply_message_id"],
                     role="assistant",
                     text=state["reply"],
                     parts=tuple(parts),
@@ -326,6 +328,7 @@ async def run_turn(
     selfie: str | None = None,
     now: datetime,
     user_message_id: str | None = None,
+    reply_message_id: str | None = None,
 ) -> TurnResult:
     """Run one turn. Raises ThreadNotFound and whatever the stores raise."""
     out = await graph.ainvoke(
@@ -337,6 +340,7 @@ async def run_turn(
             selfie=selfie,
             now=now,
             user_message_id=user_message_id or uuid.uuid4().hex,
+            reply_message_id=reply_message_id or uuid.uuid4().hex,
         ),
         context=deps,
     )
