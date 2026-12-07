@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import { isApiPath, isPublicPath } from "@/lib/routes";
+import { threadPath } from "@/lib/api-route";
+
+describe("routes", () => {
+  it.each(["/sign-in", "/sign-in/factor-one", "/sign-up", "/waitlist", "/api/cron/purge"])(
+    "%s is public",
+    (path) => expect(isPublicPath(path)).toBe(true),
+  );
+
+  it.each(["/", "/api/chat", "/api/threads", "/api/selfie", "/api/cron", "/sign-inx", "/waitlisted"])(
+    "%s needs a session",
+    (path) => expect(isPublicPath(path)).toBe(false),
+  );
+
+  it("knows API paths", () => {
+    expect(isApiPath("/api/chat")).toBe(true);
+    expect(isApiPath("/apis")).toBe(false);
+  });
+
+  it("builds thread paths only from usable ids", () => {
+    expect(threadPath("abc_1-2", "/messages")).toBe("/v1/threads/abc_1-2/messages");
+    expect(threadPath("../internal/purge")).toBeNull();
+    expect(threadPath("a/b")).toBeNull();
+  });
+});
