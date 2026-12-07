@@ -72,6 +72,16 @@ def as_data(text: str) -> str:
     return json.dumps(drop_urls(text), ensure_ascii=False)
 
 
+def delimited(text: str, tag: str) -> str:
+    """The person's text as data between <tag> and </tag>, never able to close the tag.
+
+    The text is a JSON string (see as_data) whose < and > are escaped, so neither a
+    closing tag nor a new one can appear inside it.
+    """
+    quoted = as_data(text).replace("<", "\\u003c").replace(">", "\\u003e")
+    return f"<{tag}>{quoted}</{tag}>"
+
+
 def unfence(text: str) -> str:
     """The text without a surrounding ``` fence. No regex: no backtracking."""
     text = text.strip()

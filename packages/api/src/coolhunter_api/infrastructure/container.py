@@ -17,6 +17,9 @@ from coolhunter_api.infrastructure.conversation_store import SqliteConversationS
 from coolhunter_api.infrastructure.core_finder import CoreGarmentFinder
 from coolhunter_api.infrastructure.describer import LangChainDescriber
 from coolhunter_api.infrastructure.embedders import CoreEmbedder
+from coolhunter_api.infrastructure.facts_agent import GatewayFactsAgent
+from coolhunter_api.infrastructure.gateway_intent import GatewayIntentReader
+from coolhunter_api.infrastructure.gateway_llm import GatewayChats
 from coolhunter_api.infrastructure.keiki import KeikiClient
 from coolhunter_api.infrastructure.lazy_yolo import LazyYolo
 from coolhunter_api.infrastructure.person_crop import PillowPersonCropper
@@ -92,6 +95,24 @@ def _chat_agent(settings: Settings) -> LangGraphChatAgent:
         timeout=settings.chat_timeout_seconds,
         max_tool_calls=settings.chat_max_tool_calls,
     )
+
+
+def gateway_chats(settings: Settings) -> GatewayChats:
+    """The shopper's chat models on AI Gateway, zero data retention on every request.
+
+    Raises GatewayNotConfigured with neither AI_GATEWAY_API_KEY nor VERCEL_OIDC_TOKEN.
+    """
+    return GatewayChats.from_settings(settings)
+
+
+def gateway_intent_reader(
+    settings: Settings, chats: GatewayChats
+) -> GatewayIntentReader:
+    return GatewayIntentReader(chats=chats, timeout=settings.chat_timeout_seconds)
+
+
+def gateway_facts_agent(settings: Settings, chats: GatewayChats) -> GatewayFactsAgent:
+    return GatewayFactsAgent(chats=chats, timeout=settings.chat_timeout_seconds)
 
 
 def _shopping_search(key: SecretStr | None, client: httpx.AsyncClient) -> SerpApiSearch:
