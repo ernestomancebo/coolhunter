@@ -1,0 +1,373 @@
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from coolhunter_api.domain.garment import CLASS_NAMES
+from coolhunter_api.domain.profile import (
+    FACT_KINDS,
+    PALETTES,
+    STALENESS,
+    BudgetPreference,
+    ColourFact,
+    MatchPreference,
+    Measurements,
+    Profile,
+    Season,
+    SizeFact,
+)
+from pydantic import ValidationError
+
+THEN = datetime(2026, 1, 1, tzinfo=UTC)
+NOW = datetime(2026, 12, 6, tzinfo=UTC)
+
+
+def _size(cls="top", value="M", at=THEN):
+    return SizeFact(garment_class=cls, value=value, confirmed_at=at)
+
+
+def _full(at=THEN):
+    return (
+        Profile()
+        .set(_size("top", "M"), at)
+        .set(_size("pants", "32/32"), at)
+        .set(Measurements(height_cm=170, waist_cm=72, confirmed_at=at), at)
+        .set(
+            BudgetPreference(
+                kind="max_price", max_price=Decimal(80), currency="EUR", confirmed_at=at
+            ),
+            at,
+        )
+        .set(MatchPreference(value="style", confirmed_at=at), at)
+        .set(ColourFact(season=Season.SOFT_AUTUMN, confirmed_at=at), at)
+    )
+
+
+# --- seasons and palettes
+
+
+def test_there_are_twelve_seasons():
+    assert len(Season) == 12
+    assert Season.SOFT_AUTUMN == "Soft Autumn"
+
+
+@pytest.mark.parametrize("season", list(Season))
+def test_every_season_has_a_palette_of_unique_plain_names(season):
+    names = PALETTES[season]
+    assert 8 <= len(names) <= 12
+    assert len(set(names)) == len(names)
+    assert all(n and n == n.strip().lower() for n in names)
+
+
+def test_palettes_cannot_be_changed():
+    with pytest.raises(TypeError):
+        PALETTES[Season.SOFT_AUTUMN] = ("red",)  # type: ignore[index]
+
+
+def test_colour_fact_derives_its_palette():
+    fact = ColourFact(season=Season.SOFT_AUTUMN, confirmed_at=THEN)
+    assert fact.palette == PALETTES[Season.SOFT_AUTUMN]
+    assert {"olive", "camel", "rust", "warm teal"} <= set(fact.palette)
+
+
+# --- fact validation
+
+
+def test_naive_timestamps_are_rejected():
+    naive = datetime(2026, 1, 1)
+    with pytest.raises(ValidationError):
+        _size(at=naive)
+    with pytest.raises(ValueError, match="timezone"):
+        Profile().set(_size(), naive)
+    with pytest.raises(ValueError, match="timezone"):
+        _full().stale(naive)
+    with pytest.raises(ValueError, match="timezone"):
+        _full().confirm("sizes", naive)
+
+
+def test_size_value_is_trimmed_and_capped(fake):
+    assert _size(value="  EU 42 ").value == "EU 42"
+    for bad in ("", "   ", fake.pystr(min_chars=41, max_chars=60)):
+        with pytest.raises(ValidationError):
+            _size(value=bad)
+
+
+def test_size_class_comes_from_the_garment_classes(fake):
+    for cls in CLASS_NAMES:
+        assert _size(cls=cls).garment_class == cls
+    with pytest.raises(ValidationError):
+        _size(cls=fake.word() + "-not-a-class")
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {},
+        {"height_cm": 0},
+        {"height_cm": -170},
+        {"height_cm": 400},
+        {"chest_cm": 10},
+        {"waist_cm": 500},
+        {"hips_cm": 0},
+        {"inseam_cm": 300},
+    ],
+)
+def test_measurements_reject_missing_or_implausible_values(kw):
+    with pytest.raises(ValidationError):
+        Measurements(confirmed_at=THEN, **kw)
+
+
+def test_measurements_accept_plausible_values():
+    m = Measurements(
+        height_cm=182.5,
+        chest_cm=100,
+        waist_cm=84,
+        hips_cm=98,
+        inseam_cm=81,
+        confirmed_at=THEN,
+    )
+    assert m.chest_cm == 100
+
+
+def test_budget_max_price_needs_a_positive_price_and_a_currency():
+    b = BudgetPreference(
+        kind="max_price", max_price=Decimal(80), currency="eur", confirmed_at=THEN
+    )
+    assert b.currency == "EUR"
+    for bad in (
+        {"kind": "max_price", "max_price": Decimal(0), "currency": "EUR"},
+        {"kind": "max_price", "max_price": Decimal(-5), "currency": "EUR"},
+        {"kind": "max_price", "currency": "EUR"},
+        {"kind": "middle_band", "max_price": Decimal(80), "currency": "EUR"},
+        {"kind": "max_price", "max_price": Decimal(80), "currency": "euro"},
+        {"kind": "middle_band", "currency": "E1"},
+        {"kind": "cheap", "currency": "EUR"},
+    ):
+        with pytest.raises(ValidationError):
+            BudgetPreference(confirmed_at=THEN, **bad)
+
+
+def test_budget_middle_band_has_no_price():
+    b = BudgetPreference(kind="middle_band", currency="USD", confirmed_at=THEN)
+    assert b.max_price is None
+
+
+def test_match_preference_is_exact_or_style():
+    assert MatchPreference(value="exact", confirmed_at=THEN).value == "exact"
+    with pytest.raises(ValidationError):
+        MatchPreference(value="similar", confirmed_at=THEN)
+
+
+def test_facts_and_profiles_are_immutable():
+    with pytest.raises(ValidationError):
+        _size().value = "L"  # type: ignore[misc]
+    with pytest.raises(ValidationError):
+        Profile().budget = None  # type: ignore[misc]
+
+
+def test_a_profile_holds_one_size_per_class():
+    with pytest.raises(ValidationError):
+        Profile(sizes=(_size("top", "M"), _size("top", "L")))
+
+
+# --- set
+
+
+def test_an_empty_profile_has_no_facts():
+    p = Profile()
+    assert p.is_empty
+    assert p.sizes == ()
+    assert p.measurements is p.budget is p.match is p.colour is None
+
+
+def test_set_records_each_kind_and_stamps_now():
+    p = _full(at=NOW)
+    assert not p.is_empty
+    assert [s.value for s in p.sizes] == ["M", "32/32"]
+    assert p.measurements and p.measurements.waist_cm == 72
+    assert p.budget and p.budget.max_price == Decimal(80)
+    assert p.match and p.match.value == "style"
+    assert p.colour and p.colour.season is Season.SOFT_AUTUMN
+    stamps = [s.confirmed_at for s in p.sizes] + [
+        p.measurements.confirmed_at,
+        p.budget.confirmed_at,
+        p.match.confirmed_at,
+        p.colour.confirmed_at,
+    ]
+    assert stamps == [NOW] * 6
+
+
+def test_set_uses_now_not_the_facts_own_stamp():
+    p = Profile().set(_size(at=THEN), NOW)
+    assert p.sizes[0].confirmed_at == NOW
+
+
+def test_set_returns_a_new_profile():
+    before = Profile()
+    after = before.set(_size(), NOW)
+    assert before.is_empty
+    assert after is not before
+
+
+def test_setting_a_size_replaces_that_class_only():
+    p = _full().set(_size("top", "L"), NOW)
+    assert [(s.garment_class, s.value) for s in p.sizes] == [
+        ("top", "L"),
+        ("pants", "32/32"),
+    ]
+
+
+def test_setting_a_kind_again_replaces_it():
+    p = _full().set(MatchPreference(value="exact", confirmed_at=NOW), NOW)
+    assert p.match == MatchPreference(value="exact", confirmed_at=NOW)
+
+
+# --- confirm
+
+
+@pytest.mark.parametrize("kind", FACT_KINDS)
+def test_confirm_refreshes_one_kind(kind):
+    day = timedelta(days=1)
+    windows = dict.fromkeys(FACT_KINDS, day)
+    p = _full(at=THEN).confirm(kind, NOW)
+    assert p.stale(NOW, windows) == tuple(k for k in FACT_KINDS if k != kind)
+
+
+def test_confirm_refreshes_every_size():
+    p = _full().confirm("sizes", NOW)
+    assert {s.confirmed_at for s in p.sizes} == {NOW}
+
+
+def test_confirm_of_a_missing_fact_changes_nothing():
+    assert Profile().confirm("budget", NOW) == Profile()
+
+
+# --- forget
+
+
+@pytest.mark.parametrize("kind", FACT_KINDS)
+def test_forget_removes_one_kind(kind):
+    full = _full()
+    p = full.forget(kind)
+    assert getattr(p, kind) in (None, ())
+    for other in (k for k in FACT_KINDS if k != kind):
+        assert getattr(p, other) == getattr(full, other)
+
+
+def test_forgetting_everything_leaves_an_empty_profile():
+    p = _full()
+    for kind in FACT_KINDS:
+        p = p.forget(kind)
+    assert p.is_empty
+
+
+def test_forget_one_garment_class_keeps_the_others():
+    p = _full().forget_size("top")
+    assert [s.garment_class for s in p.sizes] == ["pants"]
+    assert p.forget_size("top") == p
+
+
+def test_size_for_looks_up_one_class():
+    assert _full().size_for("pants") == _size("pants", "32/32")
+    assert _full().size_for("skirt") is None
+
+
+# --- staleness
+
+
+def test_default_windows():
+    assert STALENESS == {
+        "sizes": timedelta(days=365),
+        "measurements": timedelta(days=365),
+        "budget": timedelta(days=90),
+        "match": timedelta(days=180),
+        "colour": None,
+    }
+
+
+def test_nothing_is_stale_on_an_empty_profile():
+    assert Profile().stale(NOW) == ()
+
+
+@pytest.mark.parametrize(
+    ("kind", "days"),
+    [("sizes", 365), ("measurements", 365), ("budget", 90), ("match", 180)],
+)
+def test_a_fact_is_stale_only_past_its_window(kind, days):
+    p = _full(at=THEN)
+    at_window = THEN + timedelta(days=days)
+    assert kind not in p.stale(at_window)
+    assert kind in p.stale(at_window + timedelta(microseconds=1))
+
+
+def test_colour_is_never_stale_by_default():
+    assert "colour" not in _full(at=THEN).stale(THEN + timedelta(days=36500))
+
+
+def test_stale_lists_kinds_in_a_fixed_order():
+    p = _full(at=THEN)
+    assert p.stale(THEN + timedelta(days=400)) == (
+        "sizes",
+        "measurements",
+        "budget",
+        "match",
+    )
+
+
+def test_one_old_size_makes_sizes_stale():
+    later = THEN + timedelta(days=400)
+    p = _full(at=THEN).set(_size("top", "L"), later)
+    assert p.stale(later) == ("sizes", "measurements", "budget", "match")
+    assert p.forget_size("pants").stale(later) == ("measurements", "budget", "match")
+
+
+def test_stale_takes_its_windows_from_the_caller():
+    p = _full(at=THEN)
+    later = THEN + timedelta(days=2)
+    windows = {
+        "sizes": None,
+        "measurements": None,
+        "budget": timedelta(days=1),
+        "match": None,
+        "colour": timedelta(days=1),
+    }
+    assert p.stale(later, windows) == ("budget", "colour")
+    # a kind left out of the windows is never stale
+    assert p.stale(later, {"match": timedelta(days=1)}) == ("match",)
+
+
+# --- summary
+
+
+def test_summary_of_a_full_profile():
+    assert _full().summary() == (
+        "size M (top), size 32/32 (pants), height 170 cm, waist 72 cm, "
+        "under 80 EUR, same style, Soft Autumn"
+    )
+
+
+def test_summary_of_an_empty_profile_is_empty():
+    assert Profile().summary() == ""
+
+
+def test_summary_wording_for_the_other_choices():
+    p = (
+        Profile()
+        .set(
+            BudgetPreference(kind="middle_band", currency="USD", confirmed_at=NOW), NOW
+        )
+        .set(MatchPreference(value="exact", confirmed_at=NOW), NOW)
+        .set(
+            BudgetPreference(
+                kind="max_price",
+                max_price=Decimal("79.90"),
+                currency="USD",
+                confirmed_at=NOW,
+            ),
+            NOW,
+        )
+    )
+    assert p.summary() == "under 79.90 USD, the exact item"
+    middle = p.set(
+        BudgetPreference(kind="middle_band", currency="USD", confirmed_at=NOW), NOW
+    )
+    assert middle.summary() == "middle price band (USD), the exact item"
