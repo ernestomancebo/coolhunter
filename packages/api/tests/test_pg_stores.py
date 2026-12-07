@@ -290,6 +290,45 @@ def test_thread_store_hides_threads_of_other_users(stores):
     assert theirs == ()
 
 
+def test_thread_store_opens_a_thread_under_the_id_the_chat_app_chose(stores):
+    async def scenario(_profiles, threads, _studies):
+        made = await threads.create_thread("a", START, thread_id="chat-abc123")
+        again = await threads.create_thread(
+            "a", LATER, title="ignored", thread_id="chat-abc123"
+        )
+        return made, again, await threads.list_threads("a")
+
+    made, again, listed = run(stores, scenario)
+    assert made.id == "chat-abc123"
+    assert made.created_at == START and made.title is None
+    # opening it again is a no-op that returns the thread as it stands
+    assert again == made
+    assert [t.id for t in listed] == ["chat-abc123"]
+
+
+def test_thread_store_refuses_an_id_another_user_holds(stores):
+    from coolhunter_api.platform.errors import ThreadNotFound
+
+    async def scenario(_profiles, threads, _studies):
+        await threads.create_thread("a", START, thread_id="chat-abc123")
+        try:
+            await threads.create_thread("b", LATER, thread_id="chat-abc123")
+        except ThreadNotFound:
+            refused = True
+        else:
+            refused = False
+        return (
+            refused,
+            await threads.list_threads("b"),
+            await threads.get_thread("a", "chat-abc123"),
+        )
+
+    refused, theirs, kept = run(stores, scenario)
+    assert refused
+    assert theirs == ()
+    assert kept is not None and kept.created_at == START
+
+
 def test_thread_store_appends_messages_in_order_and_replaces_by_id(stores):
     swatch = {"type": "data-palette", "data": {"season": "Soft Autumn", "n": 1.5}}
 

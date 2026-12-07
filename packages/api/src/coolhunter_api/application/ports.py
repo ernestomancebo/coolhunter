@@ -382,9 +382,17 @@ class ThreadStore(Protocol):
     async def get_thread(self, user_key: str, thread_id: str) -> Thread | None: ...
 
     async def create_thread(
-        self, user_key: str, at: datetime, title: str | None = None
+        self,
+        user_key: str,
+        at: datetime,
+        title: str | None = None,
+        thread_id: str | None = None,
     ) -> Thread:
-        """Open a thread; the store picks its id."""
+        """Open a thread; the store picks its id unless `thread_id` is given.
+
+        With a `thread_id` the user already holds, nothing changes and that thread
+        is returned. One another user holds raises ThreadNotFound.
+        """
         ...
 
     async def rename_thread(self, user_key: str, thread_id: str, title: str) -> None:

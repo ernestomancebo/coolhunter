@@ -192,7 +192,10 @@ _THREAD_COLUMNS = (
 
 
 class SqlThreadStore:
-    """Thread ids are random UUID hex strings. Another user's thread reads as unknown."""
+    """Thread ids are random UUID hex strings unless the caller picks one.
+
+    Another user's thread reads as unknown.
+    """
 
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
@@ -236,12 +239,22 @@ class SqlThreadStore:
         return None if row is None else _thread(row)
 
     async def create_thread(
-        self, user_key: str, at: datetime, title: str | None = None
+        self,
+        user_key: str,
+        at: datetime,
+        title: str | None = None,
+        thread_id: str | None = None,
     ) -> Thread:
-        thread = Thread(id=uuid.uuid4().hex, title=title, created_at=at, updated_at=at)
+        thread = Thread(
+            id=thread_id or uuid.uuid4().hex,
+            title=title,
+            created_at=at,
+            updated_at=at,
+        )
         async with _transaction(self._engine, "thread create") as connection:
-            await connection.execute(
-                insert(threads).values(
+            created = await connection.scalar(
+                insert(threads)
+                .values(
                     id=thread.id,
                     user_key=user_key,
                     title=thread.title,
@@ -249,7 +262,21 @@ class SqlThreadStore:
                     created_at=thread.created_at,
                     updated_at=thread.updated_at,
                 )
+                .on_conflict_do_nothing(index_elements=[threads.c.id])
+                .returning(threads.c.id)
             )
+            if created is None:
+                # the id is taken: the user's own thread is opened again as it is
+                row = (
+                    await connection.execute(
+                        select(*_THREAD_COLUMNS).where(
+                            threads.c.id == thread.id, threads.c.user_key == user_key
+                        )
+                    )
+                ).one_or_none()
+                if row is None:
+                    raise ThreadNotFound("no such thread")
+                return _thread(row)
         return thread
 
     async def rename_thread(self, user_key: str, thread_id: str, title: str) -> None:

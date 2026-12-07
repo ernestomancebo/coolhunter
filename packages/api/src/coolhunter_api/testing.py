@@ -611,7 +611,7 @@ class InMemoryProfileStore:
 
 
 class InMemoryThreadStore:
-    """Thread ids are thread-1, thread-2, ... across all users."""
+    """Thread ids are thread-1, thread-2, ... across all users, unless given."""
 
     def __init__(self) -> None:
         self._threads: dict[str, tuple[str, Thread]] = {}
@@ -639,12 +639,18 @@ class InMemoryThreadStore:
             return None
 
     async def create_thread(
-        self, user_key: str, at: datetime, title: str | None = None
+        self,
+        user_key: str,
+        at: datetime,
+        title: str | None = None,
+        thread_id: str | None = None,
     ) -> Thread:
-        self._counter += 1
-        thread = Thread(
-            id=f"thread-{self._counter}", title=title, created_at=at, updated_at=at
-        )
+        if thread_id is not None and thread_id in self._threads:
+            return self._owned(user_key, thread_id)
+        if thread_id is None:
+            self._counter += 1
+            thread_id = f"thread-{self._counter}"
+        thread = Thread(id=thread_id, title=title, created_at=at, updated_at=at)
         self._threads[thread.id] = (user_key, thread)
         self._messages[thread.id] = []
         return thread
