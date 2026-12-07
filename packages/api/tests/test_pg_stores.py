@@ -466,6 +466,32 @@ def test_colour_study_store_saves_loads_replaces_and_clears(stores):
     assert run(stores, scenario) == (None, (study, None), answered, None)
 
 
+def test_colour_study_store_purges_studies_idle_since_the_cutoff(stores):
+    from coolhunter_api.application.ports import ColourStudy
+
+    cutoff = START + timedelta(days=30)
+
+    async def scenario(_profiles, _threads, studies):
+        await studies.save("a", ColourStudy(step="awaiting_selfie", updated_at=START))
+        await studies.save(
+            "b", ColourStudy(step="awaiting_selfie", updated_at=START - timedelta(1))
+        )
+        await studies.save("c", ColourStudy(step="awaiting_selfie", updated_at=cutoff))
+        purged = await studies.purge(cutoff)
+        again = await studies.purge(cutoff)
+        return (
+            purged,
+            again,
+            await studies.load("a"),
+            await studies.load("b"),
+            await studies.load("c"),
+        )
+
+    purged, again, a, b, c = run(stores, scenario)
+    assert (purged, again, a, b) == (2, 0, None, None)
+    assert c is not None and c.updated_at == cutoff
+
+
 def test_colour_study_store_round_trips_a_readout(stores):
     from coolhunter_api.application.ports import ColourStudy
     from coolhunter_api.domain.colour import ColourReadout, Lab, StudyAnswers

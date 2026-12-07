@@ -2,7 +2,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from coolhunter_api.application.ports import ThreadMessage
+from coolhunter_api.application.ports import ColourStudy, ThreadMessage
 from coolhunter_api.application.purge import (
     SELFIE_MAX_AGE,
     DeleteThread,
@@ -13,6 +13,7 @@ from coolhunter_api.platform.errors import UpstreamError
 from coolhunter_api.testing import (
     FakeClock,
     FakeSelfieInbox,
+    InMemoryColourStudyStore,
     InMemoryConversationBlobs,
     InMemoryThreadStore,
 )
@@ -45,9 +46,11 @@ class Rig:
         self.threads = InMemoryThreadStore()
         self.blobs = OrderCheckingBlobs(self.threads, failing)
         self.inbox = FakeSelfieInbox()
+        self.studies = InMemoryColourStudyStore()
         self.purge = PurgeExpired(
             threads=self.threads,
             blobs=self.blobs,
+            studies=self.studies,
             inbox=self.inbox,
             clock=FakeClock(NOW),
             retention=RETENTION,
@@ -76,7 +79,7 @@ def test_files_go_before_the_rows_of_each_expired_thread():
 
     purged = asyncio.run(rig.purge())
 
-    assert purged == Purged(threads=2, files_failed=0, selfies=0)
+    assert purged == Purged(threads=2, files_failed=0, studies=0, selfies=0)
     assert rig.blobs.rows_present == {"old-a": True, "old-b": True}
     assert rig.ids(ALICE) == ["busy"]
     assert rig.ids(BOB) == []
@@ -88,13 +91,31 @@ def test_a_thread_whose_files_fail_keeps_its_rows_for_the_next_run():
 
     purged = asyncio.run(rig.purge())
 
-    assert purged == Purged(threads=1, files_failed=1, selfies=0)
+    assert purged == Purged(threads=1, files_failed=1, studies=0, selfies=0)
     assert sorted(rig.ids(ALICE)) == ["busy", "old-a"]
     assert rig.ids(BOB) == []
 
     rig.blobs.failing.clear()
     assert asyncio.run(rig.purge()).threads == 1
     assert rig.ids(ALICE) == ["busy"]
+
+
+def test_abandoned_colour_studies_go_with_the_old_conversations():
+    rig = Rig()
+
+    async def seed():
+        await rig.studies.save(
+            ALICE, ColourStudy(step="awaiting_selfie", updated_at=OLD)
+        )
+        await rig.studies.save(BOB, ColourStudy(step="awaiting_selfie", updated_at=NOW))
+
+    asyncio.run(seed())
+
+    purged = asyncio.run(rig.purge())
+
+    assert purged.studies == 1
+    assert asyncio.run(rig.studies.load(ALICE)) is None
+    assert asyncio.run(rig.studies.load(BOB)) is not None
 
 
 def test_stale_selfies_are_swept_with_the_selfie_max_age():

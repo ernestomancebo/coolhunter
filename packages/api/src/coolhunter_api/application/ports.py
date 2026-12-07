@@ -475,6 +475,10 @@ class ColourStudyStore(Protocol):
         """Drop the study; nothing stored is fine."""
         ...
 
+    async def purge(self, older_than: datetime) -> int:
+        """Delete the studies not updated since older_than; return how many."""
+        ...
+
 
 def selfie_prefix(owner: str) -> str:
     """Where the chat app uploads an owner's selfies."""

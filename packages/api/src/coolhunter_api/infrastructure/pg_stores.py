@@ -411,3 +411,10 @@ class SqlColourStudyStore:
             await connection.execute(
                 delete(colour_studies).where(colour_studies.c.user_key == user_key)
             )
+
+    async def purge(self, older_than: datetime) -> int:
+        async with _transaction(self._engine, "study purge") as connection:
+            result = await connection.execute(
+                delete(colour_studies).where(colour_studies.c.updated_at < older_than)
+            )
+        return result.rowcount

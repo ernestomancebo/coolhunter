@@ -711,6 +711,12 @@ class InMemoryColourStudyStore:
     async def clear(self, user_key: str) -> None:
         self._studies.pop(user_key, None)
 
+    async def purge(self, older_than: datetime) -> int:
+        idle = [k for k, s in self._studies.items() if s.updated_at < older_than]
+        for user_key in idle:
+            del self._studies[user_key]
+        return len(idle)
+
 
 class FakeSelfieInbox:
     """Serves `images` by pathname (else `content`), or raises `error`.

@@ -17,6 +17,7 @@ import pytest
 from coolhunter_api.application.colour_study import ASK_JEWELLERY, ASK_SELFIE
 from coolhunter_api.application.conversation_key import user_key
 from coolhunter_api.application.ports import (
+    ColourStudy,
     Intent,
     StatedBudget,
     StatedFacts,
@@ -580,7 +581,7 @@ def test_purge_needs_the_cron_secret(clean_env, headers):
     assert rig.inbox.sweeps == []
 
 
-def test_purge_drops_idle_threads_their_files_and_stale_selfies(clean_env):
+def test_purge_drops_idle_threads_their_files_old_studies_and_stale_selfies(clean_env):
     rig = Rig()
     rig.inbox.stale = 3
     old = NOW - timedelta(days=31)
@@ -589,6 +590,7 @@ def test_purge_drops_idle_threads_their_files_and_stale_selfies(clean_env):
     async def seed():
         await rig.threads.create_thread(alice, old, thread_id="old-a")
         await rig.threads.create_thread(bob, old, thread_id="old-b")
+        await rig.studies.save(bob, ColourStudy(step="awaiting_selfie", updated_at=old))
         await rig.threads.create_thread(alice, old, thread_id="busy")
         await rig.threads.append_message(
             alice,
@@ -603,11 +605,17 @@ def test_purge_drops_idle_threads_their_files_and_stale_selfies(clean_env):
     )
 
     assert response.status_code == 200
-    assert response.json() == {"threads": 2, "files_failed": 0, "selfies": 3}
+    assert response.json() == {
+        "threads": 2,
+        "files_failed": 0,
+        "studies": 1,
+        "selfies": 3,
+    }
     assert sorted(rig.blobs.deleted_conversations) == sorted(
         [(alice, "old-a"), (bob, "old-b")]
     )
     assert [t.id for t in asyncio.run(rig.threads.list_threads(alice))] == ["busy"]
+    assert asyncio.run(rig.studies.load(bob)) is None
     assert rig.inbox.sweeps == [(NOW, timedelta(days=1))]
 
 
@@ -623,7 +631,12 @@ def test_purge_keeps_going_when_a_threads_files_fail(clean_env):
         "POST", "/internal/purge", headers={"authorization": f"Bearer {CRON}"}
     )
 
-    assert response.json() == {"threads": 0, "files_failed": 1, "selfies": 0}
+    assert response.json() == {
+        "threads": 0,
+        "files_failed": 1,
+        "studies": 0,
+        "selfies": 0,
+    }
     # the rows stay, so the next run deletes the files and then the rows
     assert [t.id for t in asyncio.run(rig.threads.list_threads(rig.key()))] == ["old-a"]
 

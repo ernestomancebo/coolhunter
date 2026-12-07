@@ -170,6 +170,7 @@ class ShopperContainer(containers.DeclarativeContainer):
         PurgeExpired,
         threads=adapters.threads,
         blobs=adapters.conversation_blobs,
+        studies=adapters.studies,
         inbox=adapters.selfie_inbox,
         clock=platform.clock,
         retention=providers.Callable(

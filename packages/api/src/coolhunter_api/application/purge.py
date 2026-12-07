@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 
 from coolhunter_api.application.ports import (
     Clock,
+    ColourStudyStore,
     ConversationBlobs,
     SelfieInbox,
     ThreadStore,
@@ -42,16 +43,19 @@ class Purged(BaseModel):
 
     threads: int
     files_failed: int
+    studies: int
     selfies: int
 
 
 class PurgeExpired:
-    """The daily sweep: threads idle past the retention, and stale uploads."""
+    """The daily sweep: threads and Colour studies idle past the retention, and
+    stale uploads."""
 
     def __init__(
         self,
         threads: ThreadStore,
         blobs: ConversationBlobs,
+        studies: ColourStudyStore,
         inbox: SelfieInbox,
         clock: Clock,
         retention: timedelta,
@@ -59,6 +63,7 @@ class PurgeExpired:
     ) -> None:
         self._threads = threads
         self._delete = DeleteThread(threads, blobs)
+        self._studies = studies
         self._inbox = inbox
         self._clock = clock
         self._retention = retention
@@ -67,7 +72,8 @@ class PurgeExpired:
     async def __call__(self) -> Purged:
         """One thread's failure never stops the sweep; a listing failure raises."""
         now = self._clock.now()
-        expired = await self._threads.expired(now - self._retention)
+        cutoff = now - self._retention
+        expired = await self._threads.expired(cutoff)
         deleted = failed = 0
         for ref in expired:
             try:
@@ -76,5 +82,8 @@ class PurgeExpired:
                 failed += 1
             else:
                 deleted += 1
+        studies = await self._studies.purge(cutoff)
         selfies = await self._inbox.sweep(now, self._selfie_max_age)
-        return Purged(threads=deleted, files_failed=failed, selfies=selfies)
+        return Purged(
+            threads=deleted, files_failed=failed, studies=studies, selfies=selfies
+        )

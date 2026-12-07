@@ -484,6 +484,25 @@ def test_colour_study_store_saves_loads_and_clears():
     assert asyncio.run(run()) == (None, (study, None), None)
 
 
+def test_colour_study_store_purges_idle_studies():
+    from datetime import timedelta
+
+    from coolhunter_api.application.ports import ColourStudy
+    from coolhunter_api.testing import InMemoryColourStudyStore
+
+    store = InMemoryColourStudyStore()
+    cutoff = START + timedelta(days=30)
+
+    async def run():
+        await store.save("a", ColourStudy(step="awaiting_selfie", updated_at=START))
+        await store.save("b", ColourStudy(step="awaiting_selfie", updated_at=cutoff))
+        return await store.purge(cutoff), await store.load("a"), await store.load("b")
+
+    purged, a, b = asyncio.run(run())
+    assert (purged, a) == (1, None)
+    assert b is not None
+
+
 def test_selfie_inbox_returns_the_bytes_and_deletes_them_first():
     from coolhunter_api.testing import FakeSelfieInbox
 
