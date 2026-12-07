@@ -156,8 +156,48 @@ def test_an_invented_budget_is_dropped_and_a_stated_one_kept():
 
     assert reply(chat, "keep it cheap").facts.budget is None
     assert reply(chat, "under 80 please").facts.budget == StatedBudget(
-        kind="max_price", max_price=Decimal(80), currency="USD"
+        kind="max_price", max_price=Decimal(80)
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "router", "currency"),
+    [
+        ("under 80 CAD", None, "CAD"),
+        ("under 80 canadian dollars", None, "CAD"),
+        ("under $80", None, None),
+        ("under 80", None, None),
+        ("under 80", "EUR", None),
+    ],
+)
+def test_a_currency_counts_only_when_the_message_names_it(text, router, currency):
+    budget = {"kind": "max_price", "max_price": 80, "currency": "CAD"}
+    read = StatedFacts(
+        budget=StatedBudget(kind="max_price", max_price=Decimal(80), currency=router)
+    )
+    chat = FakeChat(outcomes=[answer(budget=budget)])
+
+    out = reply(chat, text, Intent(kind="profile", facts=read))
+
+    assert out.facts.budget == StatedBudget(
+        kind="max_price", max_price=Decimal(80), currency=currency
+    )
+
+
+def test_a_currency_the_model_missed_is_taken_from_the_message():
+    budget = {"kind": "max_price", "max_price": 80, "currency": None}
+    chat = FakeChat(outcomes=[answer(budget=budget)])
+
+    out = reply(chat, "under 80 euros")
+
+    assert out.facts.budget == StatedBudget(
+        kind="max_price", max_price=Decimal(80), currency="EUR"
+    )
+
+
+def test_the_prompt_says_a_missing_currency_is_left_out():
+    assert "currency" in SYSTEM_PROMPT
+    assert "USD" not in SYSTEM_PROMPT
 
 
 def test_only_measurements_written_in_the_message_are_kept():
@@ -227,7 +267,7 @@ def test_the_rule_is_plain_code():
         budget=StatedBudget(kind="middle_band", currency="USD"),
     )
 
-    kept = grounded(stated, "shoes EU 42, the middle band", StatedFacts())
+    kept = grounded(stated, "shoes EU 42, the middle band in USD", StatedFacts())
 
     assert kept.sizes == (StatedSize(garment_class="footwear", value="EU 42"),)
     assert kept.budget == StatedBudget(kind="middle_band", currency="USD")

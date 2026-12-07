@@ -296,6 +296,34 @@ class BudgetPreference(BaseModel):
         return self
 
 
+class PendingBudget(BaseModel):
+    """A budget stated without a currency, kept until the user names one. Not a Fact.
+
+    The shopper asks which currency it is in; with_currency then makes the
+    BudgetPreference, which checks the ISO code.
+    """
+
+    model_config = _MODEL
+
+    kind: Literal["max_price", "middle_band"]
+    max_price: Decimal | None = Field(default=None, gt=0)
+    stated_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def _price_only_for_max_price(self) -> PendingBudget:
+        if (self.kind == "max_price") != (self.max_price is not None):
+            raise ValueError("a max_price budget needs a price; middle_band has none")
+        return self
+
+    def with_currency(self, currency: str, now: datetime) -> BudgetPreference:
+        return BudgetPreference(
+            kind=self.kind,
+            max_price=self.max_price,
+            currency=currency,
+            confirmed_at=_aware(now),
+        )
+
+
 class MatchPreference(BaseModel):
     """Whether the user usually wants the exact item or the same style."""
 
@@ -335,7 +363,12 @@ def _stamp[F: BaseModel](fact: F, now: datetime) -> F:
 
 
 class Profile(BaseModel):
-    """What the shopper knows about one user. Every operation returns a new Profile."""
+    """What the shopper knows about one user. Every operation returns a new Profile.
+
+    `pending_budget` is a budget still waiting for its currency: not a Fact, so
+    it is in no summary and leaves the Profile empty. Saving or forgetting the
+    budget drops it.
+    """
 
     model_config = _MODEL
 
@@ -344,6 +377,7 @@ class Profile(BaseModel):
     budget: BudgetPreference | None = None
     match: MatchPreference | None = None
     colour: ColourFact | None = None
+    pending_budget: PendingBudget | None = None
 
     @model_validator(mode="after")
     def _one_size_per_class(self) -> Profile:
@@ -373,7 +407,15 @@ class Profile(BaseModel):
                     stamped if s.garment_class == cls else s for s in self.sizes
                 )
             return self.model_copy(update={"sizes": sizes})
-        return self.model_copy(update={_FIELD[type(stamped)]: stamped})
+        kind = _FIELD[type(stamped)]
+        update: dict[str, object] = {kind: stamped}
+        if kind == "budget":
+            update["pending_budget"] = None
+        return self.model_copy(update=update)
+
+    def await_currency(self, pending: PendingBudget) -> Profile:
+        """Keep a budget stated without a currency until the user names one."""
+        return self.model_copy(update={"pending_budget": pending})
 
     def confirm(self, kind: FactKind, now: datetime) -> Profile:
         """The user says a Fact still holds; confirming a missing Fact changes nothing."""
@@ -388,7 +430,10 @@ class Profile(BaseModel):
         return self.model_copy(update={kind: _stamp(fact, now)})
 
     def forget(self, kind: FactKind) -> Profile:
-        return self.model_copy(update={kind: () if kind == "sizes" else None})
+        update: dict[str, object] = {kind: () if kind == "sizes" else None}
+        if kind == "budget":
+            update["pending_budget"] = None
+        return self.model_copy(update=update)
 
     def forget_size(self, garment_class: str) -> Profile:
         sizes = tuple(s for s in self.sizes if s.garment_class != garment_class)

@@ -11,6 +11,7 @@ from coolhunter_api.domain.profile import (
     ColourFact,
     MatchPreference,
     Measurements,
+    PendingBudget,
     Profile,
     Season,
     SizeFact,
@@ -149,6 +150,57 @@ def test_budget_max_price_needs_a_positive_price_and_a_currency():
 def test_budget_middle_band_has_no_price():
     b = BudgetPreference(kind="middle_band", currency="USD", confirmed_at=THEN)
     assert b.max_price is None
+
+
+# --- a budget waiting for its currency
+
+
+def _pending(price=80):
+    return PendingBudget(kind="max_price", max_price=Decimal(price), stated_at=NOW)
+
+
+def test_a_pending_budget_has_the_price_rule_and_no_currency():
+    assert _pending().max_price == Decimal(80)
+    assert PendingBudget(kind="middle_band", stated_at=NOW).max_price is None
+    for bad in (
+        {"kind": "max_price"},
+        {"kind": "max_price", "max_price": Decimal(0)},
+        {"kind": "middle_band", "max_price": Decimal(80)},
+        {"kind": "max_price", "max_price": Decimal(80), "currency": "EUR"},
+    ):
+        with pytest.raises(ValidationError):
+            PendingBudget(stated_at=NOW, **bad)
+
+
+def test_a_pending_budget_becomes_a_budget_once_its_currency_is_named():
+    budget = _pending().with_currency("cad", NOW)
+    assert budget == BudgetPreference(
+        kind="max_price", max_price=Decimal(80), currency="CAD", confirmed_at=NOW
+    )
+    with pytest.raises(ValidationError):
+        _pending().with_currency("dollars", NOW)
+
+
+def test_a_pending_budget_is_not_a_fact():
+    p = Profile().await_currency(_pending())
+    assert p.pending_budget == _pending()
+    assert p.budget is None
+    assert p.summary() == ""
+    assert p.is_empty
+
+
+def test_saving_or_forgetting_the_budget_drops_the_pending_one():
+    waiting = Profile().await_currency(_pending())
+    budget = BudgetPreference(kind="middle_band", currency="EUR", confirmed_at=NOW)
+    assert waiting.set(budget, NOW).pending_budget is None
+    assert waiting.forget("budget").pending_budget is None
+    assert waiting.forget("sizes").pending_budget == _pending()
+
+
+def test_a_profile_stored_before_pending_budgets_still_loads():
+    stored = _full().model_dump(mode="json")
+    del stored["pending_budget"]
+    assert Profile.model_validate(stored) == _full()
 
 
 def test_match_preference_is_exact_or_style():

@@ -3,6 +3,12 @@
 A `profile` message goes through the Facts agent, and whatever it decides to set,
 confirm or forget is saved. Facts stated in any other message (a search, say)
 are only offered for saving with offer_line; nothing is saved without a yes.
+
+A budget stated without a currency ("under 80") takes the currency of the budget
+already in the Profile, and the summary line says so. With no budget to take it
+from, nothing is guessed: the budget waits in the Profile as a PendingBudget and
+the reply asks ASK_CURRENCY. The next message that names a currency ("CAD",
+"euros", "€") saves it; one that only says "$" or "dollars" is asked again.
 """
 
 from __future__ import annotations
@@ -11,6 +17,7 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict
 
+from coolhunter_api.application.currency import mentions_currency, named_currency
 from coolhunter_api.application.ports import (
     Clock,
     FactsAgent,
@@ -18,41 +25,69 @@ from coolhunter_api.application.ports import (
     ProfileStore,
     StatedFacts,
 )
-from coolhunter_api.domain.profile import Profile
+from coolhunter_api.domain.profile import PendingBudget, Profile
 
 _MODEL = ConfigDict(frozen=True, extra="forbid")
 
 # Profile.summary needs a time for the Facts it words; any time will do
 _OFFERED_AT = datetime(2000, 1, 1, tzinfo=UTC)
 
+ASK_CURRENCY = "Which currency is that in — USD, CAD, EUR or another?"
+NOT_A_CURRENCY = "That could be more than one currency."
+
 
 def apply_stated(profile: Profile, facts: StatedFacts, now: datetime) -> Profile:
-    """Forget, then set, then confirm, all at `now`. Returns a new Profile."""
+    """Forget, then set, then confirm, all at `now`. Returns a new Profile.
+
+    A budget without a currency takes the known budget's; with none known it
+    waits for one as the Profile's pending_budget.
+    """
     for kind in facts.forget:
         profile = profile.forget(kind)
     for garment_class in facts.forget_sizes:
         profile = profile.forget_size(garment_class)
-    for fact in facts.facts(now, known=profile):
+    known = profile
+    for fact in facts.facts(now, known=known):
         profile = profile.set(fact, now)
+    budget = facts.budget
+    if budget is not None and budget.currency is None and known.budget is None:
+        profile = profile.await_currency(budget.pending(now))
     for kind in facts.confirm:
         profile = profile.confirm(kind, now)
     return profile
 
 
-def summary_line(profile: Profile) -> str:
-    """The Facts in one line, ending with an offer to change them."""
+def summary_line(profile: Profile, reused_currency: str | None = None) -> str:
+    """The Facts in one line, ending with an offer to change them.
+
+    `reused_currency` says the budget took its currency from the earlier one.
+    """
     summary = profile.summary()
     if not summary:
         return "I don't have any of your details yet."
-    return f"Your profile: {summary}. Change any of that?"
+    reused = (
+        ""
+        if reused_currency is None
+        else f" I kept {reused_currency} from your earlier budget."
+    )
+    return f"Your profile: {summary}.{reused} Change any of that?"
+
+
+def _pending_words(pending: PendingBudget) -> str:
+    if pending.max_price is None:
+        return "the middle price band"
+    return f"under {format(pending.max_price, 'f')}"
 
 
 def offer_line(facts: StatedFacts) -> str | None:
     """Offer to save the Facts a message stated; None when it stated none to set."""
     if not facts.sets_anything:
         return None
-    stated = apply_stated(Profile(), facts, _OFFERED_AT).summary()
-    return f"Want me to save {stated} to your profile?"
+    profile = apply_stated(Profile(), facts, _OFFERED_AT)
+    stated = [profile.summary()] if profile.summary() else []
+    if profile.pending_budget is not None:
+        stated.append(_pending_words(profile.pending_budget))
+    return f"Want me to save {', '.join(stated)} to your profile?"
 
 
 def missing_line(profile: Profile, garment_class: str | None = None) -> str | None:
@@ -66,7 +101,9 @@ def missing_line(profile: Profile, garment_class: str | None = None) -> str | No
         wanted.append(f"your {garment_class} size")
     elif garment_class is None and not profile.sizes:
         wanted.append("your size")
-    if profile.budget is None:
+    if profile.budget is None and profile.pending_budget is not None:
+        wanted.append("which currency your budget is in")
+    elif profile.budget is None:
         wanted.append("your budget")
     if profile.match is None:
         wanted.append("whether you want the exact item or the same style")
@@ -89,8 +126,17 @@ class FactsResult(BaseModel):
     changed: bool
 
 
+def _facts_of(profile: Profile) -> Profile:
+    return profile.model_copy(update={"pending_budget": None})
+
+
 class FactsTurn:
-    """One `profile` message: the Facts agent answers, its changes are saved."""
+    """One `profile` message: the Facts agent answers, its changes are saved.
+
+    While a budget waits for its currency, a message that only answers with a
+    currency (the Router read no Facts in it) is handled here without the agent.
+    `changed` is about the Facts: a budget put on hold is not shown as a change.
+    """
 
     def __init__(self, profiles: ProfileStore, agent: FactsAgent, clock: Clock) -> None:
         self._profiles = profiles
@@ -98,12 +144,55 @@ class FactsTurn:
         self._clock = clock
 
     async def __call__(self, user_key: str, text: str, intent: Intent) -> FactsResult:
+        now = self._clock.now()
         before = await self._profiles.load(user_key)
+        pending = before.pending_budget
+        if pending is not None and intent.facts.is_empty and mentions_currency(text):
+            return await self._currency_answer(user_key, before, pending, text, now)
         reply = await self._agent.reply(profile=before, text=text, intent=intent)
-        after = apply_stated(before, reply.facts, self._clock.now())
-        changed = after != before
-        if changed:
-            await self._profiles.save(user_key, after)
-        return FactsResult(
-            text=f"{reply.text} {summary_line(after)}", profile=after, changed=changed
+        after = apply_stated(before, reply.facts, now)
+        code = named_currency(text)
+        if pending is not None and after.pending_budget == pending and code is not None:
+            after = after.set(pending.with_currency(code, now), now)
+        await self._save(user_key, before, after)
+        changed = _facts_of(after) != _facts_of(before)
+        if after.pending_budget is not None and after.pending_budget != pending:
+            return FactsResult(
+                text=f"{reply.text} {ASK_CURRENCY}", profile=after, changed=changed
+            )
+        stated = reply.facts.budget
+        reused = (
+            after.budget.currency
+            if stated is not None
+            and stated.currency is None
+            and after.budget is not None
+            else None
         )
+        return FactsResult(
+            text=f"{reply.text} {summary_line(after, reused)}",
+            profile=after,
+            changed=changed,
+        )
+
+    async def _currency_answer(
+        self,
+        user_key: str,
+        before: Profile,
+        pending: PendingBudget,
+        text: str,
+        now: datetime,
+    ) -> FactsResult:
+        code = named_currency(text)
+        if code is None:
+            return FactsResult(
+                text=f"{NOT_A_CURRENCY} {ASK_CURRENCY}", profile=before, changed=False
+            )
+        after = before.set(pending.with_currency(code, now), now)
+        await self._save(user_key, before, after)
+        return FactsResult(
+            text=f"Got it, {code}. {summary_line(after)}", profile=after, changed=True
+        )
+
+    async def _save(self, user_key: str, before: Profile, after: Profile) -> None:
+        if after != before:
+            await self._profiles.save(user_key, after)

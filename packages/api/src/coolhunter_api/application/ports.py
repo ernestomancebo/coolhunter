@@ -39,6 +39,7 @@ from coolhunter_api.domain.profile import (
     FactKind,
     MatchPreference,
     Measurements,
+    PendingBudget,
     Profile,
     Season,
     SizeFact,
@@ -561,21 +562,35 @@ class StatedMeasurements(BaseModel):
 
 
 class StatedBudget(BaseModel):
-    """A budget the user stated: a max price, or the middle price band."""
+    """A budget the user stated: a max price, or the middle price band.
+
+    `currency` is None when the message named none ("under 80"): the shopper
+    reuses the Profile's budget currency, or asks and keeps a PendingBudget.
+    """
 
     model_config = _MODEL
 
     kind: Literal["max_price", "middle_band"]
     max_price: Decimal | None = None
-    currency: str
+    currency: str | None = None
 
     @model_validator(mode="after")
     def _valid(self) -> StatedBudget:
-        self.fact(_CHECKED_AT)
+        if self.currency is None:
+            self.pending(_CHECKED_AT)
+        else:
+            self.fact(_CHECKED_AT)
         return self
 
-    def fact(self, now: datetime) -> BudgetPreference:
-        return BudgetPreference(**self.model_dump(), confirmed_at=now)
+    def fact(self, now: datetime, currency: str | None = None) -> BudgetPreference:
+        """The budget in its stated currency, else in `currency`; one is needed."""
+        code = self.currency or currency
+        if code is None:
+            raise ValueError("a budget needs a currency")
+        return self.pending(now).with_currency(code, now)
+
+    def pending(self, now: datetime) -> PendingBudget:
+        return PendingBudget(kind=self.kind, max_price=self.max_price, stated_at=now)
 
 
 class StatedFacts(BaseModel):
@@ -610,13 +625,18 @@ class StatedFacts(BaseModel):
         )
 
     def facts(self, now: datetime, known: Profile | None = None) -> tuple[Fact, ...]:
-        """The Facts to set, confirmed at now; measurements merge with `known`'s."""
+        """The Facts to set, confirmed at now; measurements merge with `known`'s,
+        and a budget without a currency takes `known`'s budget currency."""
         facts: list[Fact] = [size.fact(now) for size in self.sizes]
         if self.measurements is not None:
             base = None if known is None else known.measurements
             facts.append(self.measurements.fact(now, base))
         if self.budget is not None:
-            facts.append(self.budget.fact(now))
+            # no currency stated: the known budget's, else it waits (apply_stated)
+            known_budget = None if known is None else known.budget
+            currency = None if known_budget is None else known_budget.currency
+            if self.budget.currency is not None or currency is not None:
+                facts.append(self.budget.fact(now, currency))
         if self.match is not None:
             facts.append(MatchPreference(value=self.match, confirmed_at=now))
         if self.season is not None:

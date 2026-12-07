@@ -145,19 +145,28 @@ def test_a_mixed_message_carries_its_size_and_budget():
 
     assert intent.kind == "profile"
     assert intent.facts.sizes == (StatedSize(garment_class="top", value="M"),)
-    assert intent.facts.budget == StatedBudget(
-        kind="max_price", max_price=Decimal(80), currency="USD"
-    )
+    # no currency is guessed: the shopper asks for it
+    assert intent.facts.budget == StatedBudget(kind="max_price", max_price=Decimal(80))
 
 
-def test_a_stated_currency_wins_over_the_default():
+def test_a_currency_named_in_the_message_is_kept():
     budget = {"kind": "max_price", "max_price": 50.5, "currency": "eur"}
     chat = FakeChat(outcomes=[answer(facts=facts(budget=budget))])
 
-    intent = read(chat, default_currency="GBP")
+    intent = read(chat, "under 50.5 euros")
 
     assert intent.facts.budget == StatedBudget(
         kind="max_price", max_price=Decimal("50.5"), currency="EUR"
+    )
+
+
+@pytest.mark.parametrize("text", ["under $80", "under 80", "80 dollars max"])
+def test_a_currency_the_message_does_not_name_is_dropped(text):
+    budget = {"kind": "max_price", "max_price": 80, "currency": "USD"}
+    chat = FakeChat(outcomes=[answer(facts=facts(budget=budget))])
+
+    assert read(chat, text).facts.budget == StatedBudget(
+        kind="max_price", max_price=Decimal(80)
     )
 
 
@@ -165,7 +174,12 @@ def test_the_middle_band_has_no_price():
     budget = {"kind": "middle_band", "max_price": None, "currency": None}
     chat = FakeChat(outcomes=[answer(facts=facts(budget=budget))])
 
-    assert read(chat).facts.budget == StatedBudget(kind="middle_band", currency="USD")
+    assert read(chat).facts.budget == StatedBudget(kind="middle_band")
+
+
+def test_the_prompt_guesses_no_currency():
+    assert "USD" not in SYSTEM_PROMPT
+    assert '"$"' in SYSTEM_PROMPT
 
 
 def test_every_other_fact_is_read():

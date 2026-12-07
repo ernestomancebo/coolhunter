@@ -2,8 +2,8 @@
 
     listen -> route -> colorist | facts | coming_soon | forget | help -> respond
 
-`listen` reads the thread's last assistant message and the Colour study step, then
-appends the user's message (an unknown thread raises ThreadNotFound before any model
+`listen` reads the thread's last assistant message, the Colour study step and
+whether a budget waits for its currency, then appends the user's message (an unknown thread raises ThreadNotFound before any model
 call). `route` asks the IntentReader once and picks a node with choose_route.
 `respond` appends the reply to the thread, unless "forget me" just deleted it.
 
@@ -35,6 +35,7 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from coolhunter_api.application.colour_study import ColourStudyFlow, StudyTurn
+from coolhunter_api.application.currency import mentions_currency
 from coolhunter_api.application.facts import FactsTurn, offer_line
 from coolhunter_api.application.forget_me import ForgetMe
 from coolhunter_api.application.ports import (
@@ -82,15 +83,24 @@ _FORGET_ALL = re.compile(
 )
 
 
-def choose_route(intent: Intent, step: StudyStep | None, has_image: bool) -> Route:
+def choose_route(
+    intent: Intent,
+    step: StudyStep | None,
+    has_image: bool,
+    currency_answer: bool = False,
+) -> Route:
     """Pick the node for one message.
 
     An image is a selfie only while the study awaits one; any other image is an
-    outfit photo, which is coming soon. While the study has asked a question,
-    the message answers it, unless it asks for help or to forget.
+    outfit photo, which is coming soon. A message that names a currency while a
+    budget waits for one (`currency_answer`) answers that question, whatever the
+    Router read. While the study has asked a question, the message answers it,
+    unless it asks for help or to forget.
     """
     if has_image:
         return "colorist" if step == "awaiting_selfie" else "coming_soon"
+    if currency_answer:
+        return "facts"
     if step in _ASKING and intent.kind not in ("help", "forget"):
         return "colorist"
     match intent.kind:
@@ -149,6 +159,8 @@ class TurnOutput(TypedDict):
 
 class TurnState(TurnInput, total=False):
     study_step: StudyStep | None
+    # a budget waits for its currency
+    currency_pending: bool
     last_reply: str | None
     intent: Intent | None
     route: Route | None
@@ -204,9 +216,11 @@ def build_shopper_graph() -> CompiledStateGraph[
             ),
         )
         study = await deps.studies.load(user_key)
+        profile = await deps.profiles.load(user_key)
         return {
             "last_reply": last_reply,
             "study_step": None if study is None else study.step,
+            "currency_pending": profile.pending_budget is not None,
         }
 
     async def route(state: TurnState, runtime: Ctx) -> TurnState:
@@ -220,9 +234,12 @@ def build_shopper_graph() -> CompiledStateGraph[
             intent = await runtime.context.intents.read(state["text"], context)
         except ChatFailed:
             return {"intent": None, "route": None, "reply": NOT_UNDERSTOOD}
+        currency_answer = state["currency_pending"] and mentions_currency(state["text"])
         return {
             "intent": intent,
-            "route": choose_route(intent, state["study_step"], has_image),
+            "route": choose_route(
+                intent, state["study_step"], has_image, currency_answer
+            ),
         }
 
     def after_route(state: TurnState) -> str:

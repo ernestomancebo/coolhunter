@@ -9,7 +9,7 @@ from coolhunter_api.application.colour_study import (
     ASK_TAN,
     ColourStudyFlow,
 )
-from coolhunter_api.application.facts import FactsTurn, offer_line
+from coolhunter_api.application.facts import ASK_CURRENCY, FactsTurn, offer_line
 from coolhunter_api.application.forget_me import FORGOTTEN, ForgetMe
 from coolhunter_api.application.ports import (
     ColourStudy,
@@ -166,6 +166,23 @@ def test_choose_route(kind, step, has_image, route):
     assert choose_route(Intent(kind=kind), step, has_image) == route
 
 
+@pytest.mark.parametrize(
+    ("kind", "step", "has_image", "route"),
+    [
+        ("help", None, False, "facts"),
+        ("find", None, False, "facts"),
+        ("profile", "q_tan", False, "facts"),
+        # an image is still a selfie or an outfit photo
+        ("help", "awaiting_selfie", True, "colorist"),
+        ("help", None, True, "coming_soon"),
+    ],
+)
+def test_a_currency_answer_goes_to_the_facts(kind, step, has_image, route):
+    assert (
+        choose_route(Intent(kind=kind), step, has_image, currency_answer=True) == route
+    )
+
+
 # --- every route through the graph -------------------------------------------------
 
 
@@ -208,6 +225,47 @@ def test_mixed_profile_message_saves_the_facts_and_says_the_summary():
     assert _parts(result, "data-profile") == [
         {"type": "data-profile", "data": {"summary": profile.summary()}}
     ]
+
+
+UNDER_80 = StatedFacts(budget=StatedBudget(kind="max_price", max_price=Decimal(80)))
+
+
+def test_a_budget_without_currency_is_asked_about_then_saved():
+    rig = Rig([Intent(kind="profile", facts=UNDER_80), Intent(kind="help")])
+
+    asked = rig.turn("keep it under 80")
+
+    assert asked.text.endswith(ASK_CURRENCY)
+    assert asked.parts == ()
+    assert rig.profile().budget is None
+    assert rig.profile().pending_budget is not None
+
+    saved = rig.turn("cad")
+
+    assert rig.profile().budget.currency == "CAD"
+    assert rig.profile().pending_budget is None
+    assert "under 80 CAD" in saved.text
+    assert _parts(saved, "data-profile") == [
+        {"type": "data-profile", "data": {"summary": "under 80 CAD"}}
+    ]
+    assert len(rig.agent.calls) == 1
+
+
+def test_a_bare_dollar_sign_is_asked_again():
+    rig = Rig([Intent(kind="profile", facts=UNDER_80), Intent(kind="help")])
+    rig.turn("keep it under 80")
+
+    again = rig.turn("$")
+
+    assert again.text.endswith(ASK_CURRENCY)
+    assert again.text != HELP
+    assert rig.profile().budget is None
+
+
+def test_without_a_pending_budget_a_currency_word_routes_as_read():
+    rig = Rig([Intent(kind="help")])
+
+    assert rig.turn("cad").text == HELP
 
 
 def test_profile_message_that_changes_nothing_sends_no_profile_part():

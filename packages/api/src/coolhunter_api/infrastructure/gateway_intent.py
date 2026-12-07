@@ -1,8 +1,10 @@
 """The IntentReader port: the Router's one structured-output call on AI Gateway.
 
 The model fills a strict JSON schema (`Reading`); code then checks each stated
-Fact on its own, so one impossible value drops only itself. An answer that does
-not fit the schema at all reads as `help`. The model sees no id and no profile:
+Fact on its own, so one impossible value drops only itself. A budget's currency
+counts only when the message names it (see application.currency): "under 80" or
+"under $80" leaves it None and the shopper asks. An answer that does not fit the
+schema at all reads as `help`. The model sees no id and no profile:
 only the message, quoted as data, and the IntentContext.
 """
 
@@ -14,6 +16,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from coolhunter_api.application.currency import stated_currency
 from coolhunter_api.application.ports import (
     Intent,
     IntentContext,
@@ -36,7 +39,6 @@ from coolhunter_api.infrastructure.llm_guard import (
 from coolhunter_api.platform.errors import ChatFailed
 from coolhunter_api.platform.text import drop_urls
 
-DEFAULT_CURRENCY = "USD"
 MAX_PERSONS = 20
 MAX_GARMENTS = 10
 MAX_GARMENT_CHARS = 60
@@ -59,7 +61,7 @@ Intents (kind):
 Facts: fill only what the message itself states; never guess, leave the rest empty or null.
 - sizes: as written ("M", "EU 42", "32/32"), each with its garment class.
 - measurements: in centimetres (inches times 2.54).
-- budget: max_price with the currency code only if stated (else null), or middle_band for "the middle band".
+- budget: max_price, or middle_band for "the middle band"; currency: the ISO code only if the message names the currency, else null. A bare "$" or "dollars" names none.
 - match: exact (the exact item) or style (the same style).
 - confirm: kinds the user says still hold. forget, forget_sizes: kinds or garment classes to remove.
 persons: the person numbers named, as on the numbered photo. garments: garments named, in the user's words. query: what to search for, in the user's words, or null.
@@ -159,10 +161,10 @@ def _measurements(read: _Measurements | None) -> StatedMeasurements | None:
     return StatedMeasurements(**kept) if kept else None
 
 
-def _budget(read: _Budget | None, default_currency: str) -> StatedBudget | None:
+def _budget(read: _Budget | None, text: str) -> StatedBudget | None:
     if read is None:
         return None
-    currency = (read.currency or "").strip().upper() or default_currency
+    currency = stated_currency(text, read.currency)
     price = _decimal(read.max_price) if read.max_price is not None else None
     if read.kind == "middle_band":
         price = None
@@ -172,12 +174,15 @@ def _budget(read: _Budget | None, default_currency: str) -> StatedBudget | None:
         return None
 
 
-def stated_facts(read: FactsReading, default_currency: str) -> StatedFacts:
-    """The Facts that survive the domain's own checks, each one on its own."""
+def stated_facts(read: FactsReading, text: str) -> StatedFacts:
+    """The Facts that survive the domain's own checks, each one on its own.
+
+    `text` is the message: a budget's currency must be named in it.
+    """
     return StatedFacts(
         sizes=_sizes(read.sizes),
         measurements=_measurements(read.measurements),
-        budget=_budget(read.budget, default_currency),
+        budget=_budget(read.budget, text),
         match=read.match,
         season=read.season,
         confirm=_unique(read.confirm),
@@ -186,12 +191,12 @@ def stated_facts(read: FactsReading, default_currency: str) -> StatedFacts:
     )
 
 
-def _intent(read: Reading, default_currency: str) -> Intent:
+def _intent(read: Reading, text: str) -> Intent:
     garments = (clip(drop_urls(g), MAX_GARMENT_CHARS) for g in read.garments)
     query = clip(drop_urls(read.query or ""), MAX_QUERY_CHARS) or None
     return Intent(
         kind=read.kind,
-        facts=stated_facts(read.facts, default_currency),
+        facts=stated_facts(read.facts, text),
         persons=_unique(p for p in read.persons if 1 <= p <= MAX_PERSONS),
         garments=_unique(g for g in garments if g)[:MAX_GARMENTS],
         query=query,
@@ -233,15 +238,9 @@ def _messages(text: str, context: IntentContext) -> list[BaseMessage]:
 class GatewayIntentReader:
     """Reads one message into an Intent with a single structured-output call."""
 
-    def __init__(
-        self,
-        chats: ChatSource,
-        timeout: float,
-        default_currency: str = DEFAULT_CURRENCY,
-    ) -> None:
+    def __init__(self, chats: ChatSource, timeout: float) -> None:
         self._chats = chats
         self._timeout = timeout
-        self._currency = default_currency
 
     async def read(self, text: str, context: IntentContext) -> Intent:
         return await within(self._timeout, ChatFailed, self._read(text, context))
@@ -254,4 +253,4 @@ class GatewayIntentReader:
         reading, _ = structured_answer(out, Reading)
         if reading is None:
             return Intent(kind="help")
-        return _intent(reading, self._currency)
+        return _intent(reading, text)

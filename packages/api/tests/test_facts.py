@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 from coolhunter_api.application.facts import (
+    ASK_CURRENCY,
     FactsTurn,
     apply_stated,
     missing_line,
@@ -22,6 +23,7 @@ from coolhunter_api.domain.profile import (
     BudgetPreference,
     MatchPreference,
     Measurements,
+    PendingBudget,
     Profile,
     Season,
     SizeFact,
@@ -70,6 +72,21 @@ def test_stated_facts_are_checked_against_the_profile_rules():
         StatedBudget(kind="max_price", currency="EUR")
     budget = StatedBudget(kind="max_price", max_price=80, currency="eur")
     assert budget.fact(NOW).currency == "EUR"
+    with pytest.raises(ValidationError):
+        StatedBudget(kind="max_price", max_price=80, currency="dollars")
+
+
+def test_a_stated_budget_may_leave_the_currency_out():
+    budget = StatedBudget(kind="max_price", max_price=80)
+    assert budget.currency is None
+    assert budget.pending(NOW) == PendingBudget(
+        kind="max_price", max_price=Decimal(80), stated_at=NOW
+    )
+    assert budget.fact(NOW, currency="cad").currency == "CAD"
+    with pytest.raises(ValueError):
+        budget.fact(NOW)
+    with pytest.raises(ValidationError):
+        StatedBudget(kind="max_price")
 
 
 def test_stated_facts_know_when_they_are_empty():
@@ -126,6 +143,34 @@ def test_apply_forgets_one_size():
     assert profile.budget is not None
 
 
+UNDER_80 = StatedFacts(budget=StatedBudget(kind="max_price", max_price=Decimal(80)))
+
+
+def test_a_budget_without_currency_reuses_the_profile_currency():
+    profile = apply_stated(_profile(), UNDER_80, NOW)
+    assert profile.budget == BudgetPreference(
+        kind="max_price", max_price=Decimal(80), currency="EUR", confirmed_at=NOW
+    )
+    assert profile.pending_budget is None
+
+
+def test_a_budget_without_currency_and_none_known_waits_for_it():
+    facts = UNDER_80.model_copy(update={"match": "exact"})
+    profile = apply_stated(Profile(), facts, NOW)
+    assert profile.budget is None
+    assert profile.pending_budget == PendingBudget(
+        kind="max_price", max_price=Decimal(80), stated_at=NOW
+    )
+    assert profile.match.value == "exact"
+
+
+def test_a_forgotten_budget_has_no_currency_to_reuse():
+    facts = UNDER_80.model_copy(update={"forget": ("budget",)})
+    profile = apply_stated(_profile(), facts, NOW)
+    assert profile.budget is None
+    assert profile.pending_budget is not None
+
+
 def test_apply_nothing_changes_nothing():
     assert apply_stated(_profile(), StatedFacts(), NOW) == _profile()
 
@@ -146,6 +191,13 @@ def test_summary_line_lists_the_facts_or_says_there_are_none():
     assert summary_line(Profile()) == "I don't have any of your details yet."
 
 
+def test_summary_line_says_when_the_budget_reused_the_currency():
+    assert summary_line(_profile(), reused_currency="EUR") == (
+        "Your profile: size M (top), height 170 cm, waist 72 cm, under 80 EUR. "
+        "I kept EUR from your earlier budget. Change any of that?"
+    )
+
+
 def test_offer_line_offers_only_facts_to_save():
     facts = StatedFacts(
         sizes=(StatedSize(garment_class="top", value="M"),),
@@ -157,6 +209,27 @@ def test_offer_line_offers_only_facts_to_save():
     )
     assert offer_line(StatedFacts(forget=("match",))) is None
     assert offer_line(StatedFacts()) is None
+
+
+def test_offer_line_words_a_budget_without_currency_plainly():
+    assert offer_line(UNDER_80) == "Want me to save under 80 to your profile?"
+    middle = StatedFacts(
+        sizes=(StatedSize(garment_class="top", value="M"),),
+        budget=StatedBudget(kind="middle_band"),
+    )
+    assert offer_line(middle) == (
+        "Want me to save size M (top), the middle price band to your profile?"
+    )
+
+
+def test_missing_line_asks_for_the_currency_of_a_pending_budget():
+    profile = Profile().await_currency(
+        PendingBudget(kind="max_price", max_price=Decimal(80), stated_at=NOW)
+    )
+    assert missing_line(profile, "top") == (
+        "One thing first: tell me your top size, which currency your budget is "
+        "in, and whether you want the exact item or the same style."
+    )
 
 
 @pytest.mark.parametrize(
@@ -287,3 +360,109 @@ def test_turn_lets_the_agent_failure_through():
     with pytest.raises(ChatFailed):
         asyncio.run(turn(USER, "size M", Intent(kind="profile")))
     assert profiles.saves == []
+
+
+# --- a budget without a currency
+
+
+def _waiting_profiles(profile=None):
+    profiles = InMemoryProfileStore()
+    asyncio.run(profiles.save(USER, profile or Profile()))
+    return profiles
+
+
+def test_a_budget_without_currency_asks_which_and_saves_nothing_of_it():
+    agent = ScriptedFactsAgent([FactsReply(text="Noted.", facts=UNDER_80)])
+    turn, profiles = _turn(agent)
+
+    result = asyncio.run(turn(USER, "under 80", Intent(kind="profile", facts=UNDER_80)))
+
+    assert result.text == f"Noted. {ASK_CURRENCY}"
+    assert ASK_CURRENCY == "Which currency is that in — USD, CAD, EUR or another?"
+    saved = asyncio.run(profiles.load(USER))
+    assert saved.budget is None
+    assert saved.pending_budget == PendingBudget(
+        kind="max_price", max_price=Decimal(80), stated_at=NOW
+    )
+    assert not result.changed  # no Fact changed: nothing new to show
+
+
+def test_a_budget_without_currency_reuses_the_known_one_and_says_so():
+    agent = ScriptedFactsAgent([FactsReply(text="Noted.", facts=UNDER_80)])
+    turn, profiles = _turn(agent, _waiting_profiles(_profile()))
+
+    result = asyncio.run(turn(USER, "under 80", Intent(kind="profile", facts=UNDER_80)))
+
+    assert result.changed
+    assert "I kept EUR from your earlier budget." in result.text
+    assert asyncio.run(profiles.load(USER)).budget.confirmed_at == NOW
+
+
+PENDING = Profile().await_currency(
+    PendingBudget(kind="max_price", max_price=Decimal(80), stated_at=THEN)
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "code"),
+    [("CAD", "CAD"), ("canadian dollars", "CAD"), ("euros", "EUR"), ("€", "EUR")],
+)
+def test_naming_the_currency_saves_the_pending_budget_without_the_agent(text, code):
+    agent = ScriptedFactsAgent()
+    turn, profiles = _turn(agent, _waiting_profiles(PENDING))
+
+    result = asyncio.run(turn(USER, text, Intent(kind="help")))
+
+    assert agent.calls == []
+    assert result.changed
+    saved = asyncio.run(profiles.load(USER))
+    assert saved.budget == BudgetPreference(
+        kind="max_price", max_price=Decimal(80), currency=code, confirmed_at=NOW
+    )
+    assert saved.pending_budget is None
+    assert result.text == (
+        f"Got it, {code}. Your profile: under 80 {code}. Change any of that?"
+    )
+
+
+@pytest.mark.parametrize("text", ["$", "dollars", "USD or CAD"])
+def test_an_ambiguous_currency_asks_again(text):
+    agent = ScriptedFactsAgent()
+    profiles = _waiting_profiles(PENDING)
+    turn, _ = _turn(agent, profiles)
+
+    result = asyncio.run(turn(USER, text, Intent(kind="help")))
+
+    assert agent.calls == []
+    assert not result.changed
+    assert result.text.endswith(ASK_CURRENCY)
+    assert asyncio.run(profiles.load(USER)) == PENDING
+
+
+def test_a_currency_named_alongside_other_facts_completes_the_budget_too():
+    size = StatedFacts(sizes=(StatedSize(garment_class="top", value="M"),))
+    agent = ScriptedFactsAgent([FactsReply(text="Noted.", facts=size)])
+    turn, profiles = _turn(agent, _waiting_profiles(PENDING))
+
+    asyncio.run(
+        turn(USER, "CAD, and I'm an M in tops", Intent(kind="profile", facts=size))
+    )
+
+    saved = asyncio.run(profiles.load(USER))
+    assert saved.budget.currency == "CAD"
+    assert saved.size_for("top").value == "M"
+    assert saved.pending_budget is None
+
+
+def test_a_new_budget_with_its_currency_replaces_the_pending_one():
+    stated = StatedFacts(
+        budget=StatedBudget(kind="max_price", max_price=Decimal(60), currency="GBP")
+    )
+    agent = ScriptedFactsAgent([FactsReply(text="Noted.", facts=stated)])
+    turn, profiles = _turn(agent, _waiting_profiles(PENDING))
+
+    asyncio.run(turn(USER, "under 60 GBP", Intent(kind="profile", facts=stated)))
+
+    saved = asyncio.run(profiles.load(USER))
+    assert (saved.budget.max_price, saved.budget.currency) == (Decimal(60), "GBP")
+    assert saved.pending_budget is None

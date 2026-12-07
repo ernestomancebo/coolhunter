@@ -170,6 +170,26 @@ def test_profile_store_replaces_the_profile_on_save(stores):
     assert run(stores, scenario) == second
 
 
+def test_profile_store_keeps_a_budget_waiting_for_its_currency(stores):
+    from decimal import Decimal
+
+    from coolhunter_api.domain.profile import MatchPreference, PendingBudget, Profile
+
+    profile = (
+        Profile()
+        .set(MatchPreference(value="exact", confirmed_at=START), START)
+        .await_currency(
+            PendingBudget(kind="max_price", max_price=Decimal("80.50"), stated_at=LATER)
+        )
+    )
+
+    async def scenario(profiles, _threads, _studies):
+        await profiles.save("a", profile)
+        return await profiles.load("a")
+
+    assert run(stores, scenario) == profile
+
+
 def test_thread_store_keeps_threads_per_user_newest_activity_first(stores):
     async def scenario(_profiles, threads, _studies):
         first = await threads.create_thread("a", START)
