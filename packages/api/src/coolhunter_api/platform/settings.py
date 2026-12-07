@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     dinov2_revision: str = "4685c99dabffe5affac90bd99dbffd25801ae58d"
     fashionclip_model_id: str = "patrickjohncyh/fashion-clip"
     fashionclip_revision: str = "7e3ba62ce16b379a1ab479346b66f192e76f51b7"
+    # Colour study (MediaPipe); fetched and checksummed by entrypoints.fetch_models.
+    selfie_segmenter_weights: Path = Path(
+        "weights/mediapipe/selfie_multiclass_256x256.tflite"
+    )
+    face_landmarker_weights: Path = Path("weights/mediapipe/face_landmarker.task")
 
     # VLM
     vlm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434/v1")

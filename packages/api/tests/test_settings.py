@@ -1,3 +1,4 @@
+from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
@@ -499,3 +500,21 @@ def test_shopper_secrets_never_render(shopper_env, fake):
         assert getattr(settings, field).get_secret_value() == value
         for text in rendered:
             assert value not in text
+
+
+def test_mediapipe_models_default_under_weights(clean_env):
+    settings = Settings(_env_file=None)
+    assert settings.selfie_segmenter_weights == Path(
+        "weights/mediapipe/selfie_multiclass_256x256.tflite"
+    )
+    assert settings.face_landmarker_weights == Path(
+        "weights/mediapipe/face_landmarker.task"
+    )
+
+
+def test_mediapipe_model_paths_are_read_from_the_environment(clean_env, tmp_path):
+    clean_env.setenv("COOLHUNTER_SELFIE_SEGMENTER_WEIGHTS", str(tmp_path / "s.tflite"))
+    clean_env.setenv("COOLHUNTER_FACE_LANDMARKER_WEIGHTS", str(tmp_path / "f.task"))
+    settings = Settings(_env_file=None)
+    assert settings.selfie_segmenter_weights == tmp_path / "s.tflite"
+    assert settings.face_landmarker_weights == tmp_path / "f.task"

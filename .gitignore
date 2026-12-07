@@ -16,6 +16,7 @@ wheels/
 # Local datasets, weights, and experiment outputs
 /data/
 /runs/
+/weights/
 *.pt
 
 # Beads / Dolt files (added by bd init)
