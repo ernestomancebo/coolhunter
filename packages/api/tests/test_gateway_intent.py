@@ -28,7 +28,7 @@ from pydantic import Field
 INTENTS = (
     "find",
     "pick",
-    "refine",
+    "revise",
     "correction",
     "profile",
     "colour_study",

@@ -685,7 +685,7 @@ class StatedFacts(BaseModel):
 IntentKind = Literal[
     "find",
     "pick",
-    "refine",
+    "revise",
     "correction",
     "profile",
     "colour_study",
@@ -726,8 +726,8 @@ class IntentReader(Protocol):
         ...
 
 
-class FactsReply(BaseModel):
-    """The Facts agent's answer: what to say, and the Facts to set, confirm or forget."""
+class StylistReply(BaseModel):
+    """The Stylist's answer: what to say, and the Facts to set, confirm or forget."""
 
     model_config = _MODEL
 
@@ -736,8 +736,10 @@ class FactsReply(BaseModel):
 
 
 @runtime_checkable
-class FactsAgent(Protocol):
-    async def reply(self, *, profile: Profile, text: str, intent: Intent) -> FactsReply:
+class Stylist(Protocol):
+    async def reply(
+        self, *, profile: Profile, text: str, intent: Intent
+    ) -> StylistReply:
         """Answer a profile message. Changes nothing itself. Raises ChatFailed."""
         ...
 

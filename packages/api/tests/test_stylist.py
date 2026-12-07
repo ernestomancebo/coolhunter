@@ -8,12 +8,12 @@ import httpx
 import pytest
 from coolhunter_api.application.ports import (
     MAX_REPLY_CHARS,
-    FactsAgent,
     Intent,
     StatedBudget,
     StatedFacts,
     StatedMeasurements,
     StatedSize,
+    Stylist,
 )
 from coolhunter_api.domain.profile import (
     BudgetPreference,
@@ -22,9 +22,9 @@ from coolhunter_api.domain.profile import (
     Season,
     SizeFact,
 )
-from coolhunter_api.infrastructure.facts_agent import (
+from coolhunter_api.infrastructure.stylist import (
     SYSTEM_PROMPT,
-    GatewayFactsAgent,
+    GatewayStylist,
     grounded,
 )
 from coolhunter_api.platform.errors import ChatFailed
@@ -89,7 +89,7 @@ def reply(
     intent: Intent | None = None,
     profile: Profile | None = None,
 ):
-    agent = GatewayFactsAgent(chats=lambda: chat, timeout=5)
+    agent = GatewayStylist(chats=lambda: chat, timeout=5)
     return asyncio.run(
         agent.reply(
             profile=profile or Profile(),
@@ -100,7 +100,7 @@ def reply(
 
 
 def test_the_agent_implements_the_port():
-    assert isinstance(GatewayFactsAgent(chats=FakeChat, timeout=5), FactsAgent)
+    assert isinstance(GatewayStylist(chats=FakeChat, timeout=5), Stylist)
 
 
 def test_a_stated_size_comes_back_to_save():

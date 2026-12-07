@@ -1,6 +1,6 @@
 """The Facts check: apply the Facts a message states, and say them back in one line.
 
-A `profile` message goes through the Facts agent, and whatever it decides to set,
+A `profile` message goes through the Stylist, and whatever it decides to set,
 confirm or forget is saved. Facts stated in any other message (a search, say)
 are only offered for saving with offer_line; nothing is saved without a yes.
 
@@ -20,10 +20,10 @@ from pydantic import BaseModel, ConfigDict
 from coolhunter_api.application.currency import mentions_currency, named_currency
 from coolhunter_api.application.ports import (
     Clock,
-    FactsAgent,
     Intent,
     ProfileStore,
     StatedFacts,
+    Stylist,
 )
 from coolhunter_api.domain.profile import PendingBudget, Profile
 
@@ -131,14 +131,14 @@ def _facts_of(profile: Profile) -> Profile:
 
 
 class FactsTurn:
-    """One `profile` message: the Facts agent answers, its changes are saved.
+    """One `profile` message: the Stylist answers, its changes are saved.
 
     While a budget waits for its currency, a message that only answers with a
     currency (the Router read no Facts in it) is handled here without the agent.
     `changed` is about the Facts: a budget put on hold is not shown as a change.
     """
 
-    def __init__(self, profiles: ProfileStore, agent: FactsAgent, clock: Clock) -> None:
+    def __init__(self, profiles: ProfileStore, agent: Stylist, clock: Clock) -> None:
         self._profiles = profiles
         self._agent = agent
         self._clock = clock

@@ -1,6 +1,6 @@
 """One shopper chat turn as a LangGraph graph (ADR 0003): the use cases hold the logic.
 
-    listen -> route -> colorist | facts | coming_soon | forget | help -> respond
+    listen -> route -> colorist | stylist | coming_soon | forget | help -> respond
 
 `listen` reads the conversation's last assistant message, the Colour study step
 and whether a budget waits for its currency, then appends the user's message (an
@@ -54,7 +54,7 @@ from coolhunter_api.application.ports import (
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.platform.errors import ChatFailed
 
-Route = Literal["colorist", "facts", "coming_soon", "forget", "help"]
+Route = Literal["colorist", "stylist", "coming_soon", "forget", "help"]
 DataPart = dict[str, JsonValue]
 
 HELP = (
@@ -110,19 +110,19 @@ def choose_route(
     if has_image:
         return "colorist" if step == "awaiting_selfie" else "coming_soon"
     if currency_answer:
-        return "facts"
+        return "stylist"
     if step in _ASKING and intent.kind not in ("help", "forget"):
         return "colorist"
     match intent.kind:
         case "colour_study":
             return "colorist"
         case "profile":
-            return "facts"
+            return "stylist"
         case "forget":
             return "forget"
         case "help":
             return "help"
-        case "find" | "pick" | "refine" | "correction":
+        case "find" | "pick" | "revise" | "correction":
             return "coming_soon"
 
 
@@ -279,7 +279,7 @@ def build_shopper_graph() -> CompiledStateGraph[
             parts.append(_profile_part(await deps.profiles.load(user_key)))
         return {"reply": turn.text, "parts": parts}
 
-    async def facts(state: TurnState, runtime: Ctx) -> TurnState:
+    async def stylist(state: TurnState, runtime: Ctx) -> TurnState:
         intent = state["intent"]
         assert intent is not None
         result = await runtime.context.facts(state["user_key"], state["text"], intent)
@@ -300,7 +300,7 @@ def build_shopper_graph() -> CompiledStateGraph[
         assert intent is not None
         # named facts win: forgetting one fact never wipes the account
         if intent.facts.forget or intent.facts.forget_sizes:
-            return await facts(state, runtime)
+            return await stylist(state, runtime)
         if _FORGET_ALL.search(state["text"]):
             text = await runtime.context.forget_me(state["user_key"], state["owner"])
             return {
@@ -338,7 +338,7 @@ def build_shopper_graph() -> CompiledStateGraph[
     graph.add_node("listen", listen)
     graph.add_node("route", route)
     graph.add_node("colorist", colorist)
-    graph.add_node("facts", facts)
+    graph.add_node("stylist", stylist)
     graph.add_node("coming_soon", coming_soon)
     graph.add_node("forget", forget)
     graph.add_node("help", help_)
@@ -348,9 +348,9 @@ def build_shopper_graph() -> CompiledStateGraph[
     graph.add_conditional_edges(
         "route",
         after_route,
-        ["colorist", "facts", "coming_soon", "forget", "help", "respond"],
+        ["colorist", "stylist", "coming_soon", "forget", "help", "respond"],
     )
-    for node in ("colorist", "facts", "coming_soon", "forget", "help"):
+    for node in ("colorist", "stylist", "coming_soon", "forget", "help"):
         graph.add_edge(node, "respond")
     graph.add_edge("respond", END)
     return graph.compile()

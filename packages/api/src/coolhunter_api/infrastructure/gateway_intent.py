@@ -51,7 +51,7 @@ SYSTEM_PROMPT = """You read one message sent to Coolhunter, a personal shopper c
 Intents (kind):
 - find: wants clothes found, from a photo or from words.
 - pick: chooses persons or garments of the last photo ("just the second one", "the jacket", "1 and 3").
-- refine: changes the last results: a price band, a max price, "show more".
+- revise: changes the last results: a price band, a max price, "show more".
 - correction: describes, in their own words, a garment we did not find.
 - profile: states, changes, confirms or asks about their own details: sizes, measurements, budget, exact item or same style, colour season.
 - colour_study: wants their colours or season found, or answers the colour study's questions.

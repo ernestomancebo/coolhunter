@@ -1,4 +1,5 @@
-"""The FactsAgent port: the Stylist's profile role, one structured-output call on AI Gateway.
+"""The Stylist port: the agent that keeps the Profile, one structured-output call
+on AI Gateway.
 
 The model sees the Profile as plain Facts (no id, no timestamps), the Router's
 reading of the message, and the message as data. It answers a short text and the
@@ -17,11 +18,11 @@ from pydantic import BaseModel, ConfigDict
 from coolhunter_api.application.currency import stated_currency
 from coolhunter_api.application.ports import (
     MAX_REPLY_CHARS,
-    FactsReply,
     Intent,
     StatedBudget,
     StatedFacts,
     StatedMeasurements,
+    StylistReply,
 )
 from coolhunter_api.domain.profile import FactKind, Profile
 from coolhunter_api.infrastructure.gateway_intent import (
@@ -61,7 +62,7 @@ _REPAIR = (
 
 
 class _Answer(BaseModel):
-    """The Facts agent's structured output."""
+    """The Stylist's structured output."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -246,19 +247,21 @@ def _messages(profile: Profile, text: str, intent: Intent) -> list[BaseMessage]:
     return [SystemMessage(SYSTEM_PROMPT), HumanMessage("\n".join(lines))]
 
 
-class GatewayFactsAgent:
+class GatewayStylist:
     """Answers a `profile` message and says which Facts to set, confirm or forget."""
 
     def __init__(self, chats: ChatSource, timeout: float) -> None:
         self._chats = chats
         self._timeout = timeout
 
-    async def reply(self, *, profile: Profile, text: str, intent: Intent) -> FactsReply:
+    async def reply(
+        self, *, profile: Profile, text: str, intent: Intent
+    ) -> StylistReply:
         return await within(
             self._timeout, ChatFailed, self._reply(profile, text, intent)
         )
 
-    async def _reply(self, profile: Profile, text: str, intent: Intent) -> FactsReply:
+    async def _reply(self, profile: Profile, text: str, intent: Intent) -> StylistReply:
         structured = self._chats().with_structured_output(
             _Answer, method="json_schema", strict=True, include_raw=True
         )
@@ -275,4 +278,4 @@ class GatewayFactsAgent:
             raise ValueError("the model gave no valid answer")
         stated = stated_facts(answer.facts, text)
         reply = clip(scrub(answer.text), MAX_REPLY_CHARS) or PLAIN_REPLY
-        return FactsReply(text=reply, facts=grounded(stated, text, intent.facts))
+        return StylistReply(text=reply, facts=grounded(stated, text, intent.facts))

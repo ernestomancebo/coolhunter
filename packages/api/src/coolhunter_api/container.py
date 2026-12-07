@@ -144,7 +144,7 @@ class ShopperContainer(containers.DeclarativeContainer):
     facts = providers.Singleton(
         FactsTurn,
         profiles=adapters.profiles,
-        agent=adapters.facts_agent,
+        agent=adapters.stylist,
         clock=platform.clock,
     )
     study = providers.Singleton(

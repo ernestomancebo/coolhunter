@@ -18,11 +18,11 @@ from coolhunter_api.application.ports import (
     ConversationRef,
     ConversationState,
     Described,
-    FactsReply,
     Finding,
     FoundGarment,
     Intent,
     IntentContext,
+    StylistReply,
     Vector,
     is_selfie_of,
 )
@@ -823,7 +823,7 @@ class ScriptedIntentReader:
 
 
 class FactsCall:
-    """One ScriptedFactsAgent.reply call, as it was made."""
+    """One ScriptedStylist.reply call, as it was made."""
 
     def __init__(self, profile: Profile, text: str, intent: Intent) -> None:
         self.profile = profile
@@ -831,25 +831,27 @@ class FactsCall:
         self.intent = intent
 
 
-class ScriptedFactsAgent:
+class ScriptedStylist:
     """Preset replies in order (the last one repeats), or raises `error`.
 
     With no replies it says "Got it." and saves the facts the intent stated.
     """
 
     def __init__(
-        self, replies: Sequence[FactsReply] = (), error: Exception | None = None
+        self, replies: Sequence[StylistReply] = (), error: Exception | None = None
     ) -> None:
         self._replies = list(replies)
         self._error = error
         self.calls: list[FactsCall] = []
 
-    async def reply(self, *, profile: Profile, text: str, intent: Intent) -> FactsReply:
+    async def reply(
+        self, *, profile: Profile, text: str, intent: Intent
+    ) -> StylistReply:
         self.calls.append(FactsCall(profile, text, intent))
         if self._error is not None:
             raise self._error
         if not self._replies:
-            return FactsReply(text="Got it.", facts=intent.facts)
+            return StylistReply(text="Got it.", facts=intent.facts)
         return self._replies[min(len(self.calls), len(self._replies)) - 1]
 
 

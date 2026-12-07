@@ -213,7 +213,7 @@ def test_nothing_of_the_prompt_or_key_is_logged(caplog):
 
 
 def test_the_container_factories_build_the_shopper_adapters(clean_env):
-    from coolhunter_api.application.ports import FactsAgent, IntentReader
+    from coolhunter_api.application.ports import IntentReader, Stylist
     from coolhunter_api.infrastructure import container
 
     clean_env.setenv("COOLHUNTER_AI_GATEWAY_API_KEY", KEY)
@@ -222,4 +222,4 @@ def test_the_container_factories_build_the_shopper_adapters(clean_env):
     chats = container.gateway_chats(settings)
 
     assert isinstance(container.gateway_intent_reader(settings, chats), IntentReader)
-    assert isinstance(container.gateway_facts_agent(settings, chats), FactsAgent)
+    assert isinstance(container.gateway_stylist(settings, chats), Stylist)

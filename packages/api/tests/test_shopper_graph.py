@@ -50,8 +50,8 @@ from coolhunter_api.testing import (
     InMemoryConversationBlobs,
     InMemoryConversationHistory,
     InMemoryProfileStore,
-    ScriptedFactsAgent,
     ScriptedIntentReader,
+    ScriptedStylist,
 )
 
 NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
@@ -74,7 +74,7 @@ class Rig:
         self.inbox = FakeSelfieInbox()
         self.analyser = FakeFaceAnalyser()
         self.router = ScriptedIntentReader(intents, error=router_error)
-        self.agent = ScriptedFactsAgent()
+        self.agent = ScriptedStylist()
         clock = FakeClock(NOW)
         self.deps = ShopperDeps(
             intents=self.router,
@@ -148,10 +148,10 @@ def _parts(result, kind):
     ("kind", "step", "has_image", "route"),
     [
         ("help", None, False, "help"),
-        ("profile", None, False, "facts"),
+        ("profile", None, False, "stylist"),
         ("find", None, False, "coming_soon"),
         ("pick", None, False, "coming_soon"),
-        ("refine", None, False, "coming_soon"),
+        ("revise", None, False, "coming_soon"),
         ("correction", None, False, "coming_soon"),
         ("forget", None, False, "forget"),
         ("colour_study", None, False, "colorist"),
@@ -178,15 +178,15 @@ def test_choose_route(kind, step, has_image, route):
 @pytest.mark.parametrize(
     ("kind", "step", "has_image", "route"),
     [
-        ("help", None, False, "facts"),
-        ("find", None, False, "facts"),
-        ("profile", "q_tan", False, "facts"),
+        ("help", None, False, "stylist"),
+        ("find", None, False, "stylist"),
+        ("profile", "q_tan", False, "stylist"),
         # an image is still a selfie or an outfit photo
         ("help", "awaiting_selfie", True, "colorist"),
         ("help", None, True, "coming_soon"),
     ],
 )
-def test_a_currency_answer_goes_to_the_facts(kind, step, has_image, route):
+def test_a_currency_answer_goes_to_the_stylist(kind, step, has_image, route):
     assert (
         choose_route(Intent(kind=kind), step, has_image, currency_answer=True) == route
     )
@@ -298,7 +298,7 @@ def test_mixed_find_message_is_coming_soon_with_an_offer_and_saves_nothing():
     assert result.parts == ()
 
 
-@pytest.mark.parametrize("kind", ["find", "pick", "refine", "correction"])
+@pytest.mark.parametrize("kind", ["find", "pick", "revise", "correction"])
 def test_shopping_intents_are_coming_soon(kind):
     rig = Rig([Intent(kind=kind)])
 

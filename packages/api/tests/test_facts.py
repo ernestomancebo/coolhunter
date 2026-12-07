@@ -12,12 +12,12 @@ from coolhunter_api.application.facts import (
     summary_line,
 )
 from coolhunter_api.application.ports import (
-    FactsReply,
     Intent,
     StatedBudget,
     StatedFacts,
     StatedMeasurements,
     StatedSize,
+    StylistReply,
 )
 from coolhunter_api.domain.profile import (
     BudgetPreference,
@@ -32,7 +32,7 @@ from coolhunter_api.platform.errors import ChatFailed
 from coolhunter_api.testing import (
     FakeClock,
     InMemoryProfileStore,
-    ScriptedFactsAgent,
+    ScriptedStylist,
 )
 from pydantic import ValidationError
 
@@ -296,7 +296,7 @@ def _turn(agent, profiles=None):
 
 def test_turn_saves_what_the_agent_says_and_ends_with_the_summary():
     stated = StatedFacts(sizes=(StatedSize(garment_class="top", value="M"),))
-    agent = ScriptedFactsAgent([FactsReply(text="Noted.", facts=stated)])
+    agent = ScriptedStylist([StylistReply(text="Noted.", facts=stated)])
     turn, profiles = _turn(agent)
     intent = Intent(kind="profile", facts=stated)
 
@@ -317,7 +317,7 @@ def test_turn_saves_what_the_agent_says_and_ends_with_the_summary():
 
 def test_turn_does_not_save_when_nothing_changes():
     profiles = InMemoryProfileStore()
-    agent = ScriptedFactsAgent([FactsReply(text="Here's what I have.")])
+    agent = ScriptedStylist([StylistReply(text="Here's what I have.")])
     turn, _ = _turn(agent, profiles)
 
     result = asyncio.run(
@@ -332,8 +332,8 @@ def test_turn_does_not_save_when_nothing_changes():
 def test_turn_forgets_one_fact():
     profiles = InMemoryProfileStore()
     asyncio.run(profiles.save(USER, _profile()))
-    agent = ScriptedFactsAgent(
-        [FactsReply(text="Forgotten.", facts=StatedFacts(forget=("budget",)))]
+    agent = ScriptedStylist(
+        [StylistReply(text="Forgotten.", facts=StatedFacts(forget=("budget",)))]
     )
     turn, _ = _turn(agent, profiles)
 
@@ -343,9 +343,9 @@ def test_turn_forgets_one_fact():
     assert "under 80 EUR" not in result.text
 
 
-def test_scripted_facts_agent_echoes_the_intent_facts_by_default():
+def test_scripted_stylist_echoes_the_intent_facts_by_default():
     stated = StatedFacts(match="exact")
-    turn, profiles = _turn(ScriptedFactsAgent())
+    turn, profiles = _turn(ScriptedStylist())
 
     result = asyncio.run(
         turn(USER, "exact please", Intent(kind="profile", facts=stated))
@@ -356,7 +356,7 @@ def test_scripted_facts_agent_echoes_the_intent_facts_by_default():
 
 
 def test_turn_lets_the_agent_failure_through():
-    turn, profiles = _turn(ScriptedFactsAgent(error=ChatFailed("timeout")))
+    turn, profiles = _turn(ScriptedStylist(error=ChatFailed("timeout")))
     with pytest.raises(ChatFailed):
         asyncio.run(turn(USER, "size M", Intent(kind="profile")))
     assert profiles.saves == []
@@ -372,7 +372,7 @@ def _waiting_profiles(profile=None):
 
 
 def test_a_budget_without_currency_asks_which_and_saves_nothing_of_it():
-    agent = ScriptedFactsAgent([FactsReply(text="Noted.", facts=UNDER_80)])
+    agent = ScriptedStylist([StylistReply(text="Noted.", facts=UNDER_80)])
     turn, profiles = _turn(agent)
 
     result = asyncio.run(turn(USER, "under 80", Intent(kind="profile", facts=UNDER_80)))
@@ -388,7 +388,7 @@ def test_a_budget_without_currency_asks_which_and_saves_nothing_of_it():
 
 
 def test_a_budget_without_currency_reuses_the_known_one_and_says_so():
-    agent = ScriptedFactsAgent([FactsReply(text="Noted.", facts=UNDER_80)])
+    agent = ScriptedStylist([StylistReply(text="Noted.", facts=UNDER_80)])
     turn, profiles = _turn(agent, _waiting_profiles(_profile()))
 
     result = asyncio.run(turn(USER, "under 80", Intent(kind="profile", facts=UNDER_80)))
@@ -408,7 +408,7 @@ PENDING = Profile().await_currency(
     [("CAD", "CAD"), ("canadian dollars", "CAD"), ("euros", "EUR"), ("€", "EUR")],
 )
 def test_naming_the_currency_saves_the_pending_budget_without_the_agent(text, code):
-    agent = ScriptedFactsAgent()
+    agent = ScriptedStylist()
     turn, profiles = _turn(agent, _waiting_profiles(PENDING))
 
     result = asyncio.run(turn(USER, text, Intent(kind="help")))
@@ -427,7 +427,7 @@ def test_naming_the_currency_saves_the_pending_budget_without_the_agent(text, co
 
 @pytest.mark.parametrize("text", ["$", "dollars", "USD or CAD"])
 def test_an_ambiguous_currency_asks_again(text):
-    agent = ScriptedFactsAgent()
+    agent = ScriptedStylist()
     profiles = _waiting_profiles(PENDING)
     turn, _ = _turn(agent, profiles)
 
@@ -441,7 +441,7 @@ def test_an_ambiguous_currency_asks_again(text):
 
 def test_a_currency_named_alongside_other_facts_completes_the_budget_too():
     size = StatedFacts(sizes=(StatedSize(garment_class="top", value="M"),))
-    agent = ScriptedFactsAgent([FactsReply(text="Noted.", facts=size)])
+    agent = ScriptedStylist([StylistReply(text="Noted.", facts=size)])
     turn, profiles = _turn(agent, _waiting_profiles(PENDING))
 
     asyncio.run(
@@ -458,7 +458,7 @@ def test_a_new_budget_with_its_currency_replaces_the_pending_one():
     stated = StatedFacts(
         budget=StatedBudget(kind="max_price", max_price=Decimal(60), currency="GBP")
     )
-    agent = ScriptedFactsAgent([FactsReply(text="Noted.", facts=stated)])
+    agent = ScriptedStylist([StylistReply(text="Noted.", facts=stated)])
     turn, profiles = _turn(agent, _waiting_profiles(PENDING))
 
     asyncio.run(turn(USER, "under 60 GBP", Intent(kind="profile", facts=stated)))

@@ -261,8 +261,8 @@ def _shopper_fakes():
         InMemoryConversationBlobs,
         InMemoryConversationHistory,
         InMemoryProfileStore,
-        ScriptedFactsAgent,
         ScriptedIntentReader,
+        ScriptedStylist,
     )
 
     return [
@@ -272,7 +272,7 @@ def _shopper_fakes():
         (FakeSelfieInbox, ports.SelfieInbox),
         (FakeFaceAnalyser, ports.FaceAnalyser),
         (ScriptedIntentReader, ports.IntentReader),
-        (ScriptedFactsAgent, ports.FactsAgent),
+        (ScriptedStylist, ports.Stylist),
         (InMemoryConversationBlobs, ports.ConversationBlobs),
     ]
 

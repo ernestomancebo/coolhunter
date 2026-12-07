@@ -38,8 +38,8 @@ from coolhunter_api.testing import (
     InMemoryConversationBlobs,
     InMemoryConversationHistory,
     InMemoryProfileStore,
-    ScriptedFactsAgent,
     ScriptedIntentReader,
+    ScriptedStylist,
 )
 from cryptography.hazmat.primitives.asymmetric import rsa
 
@@ -114,7 +114,7 @@ class Rig:
         self.inbox = FakeSelfieInbox()
         self.analyser = FakeFaceAnalyser()
         self.router = ScriptedIntentReader(intents)
-        self.agent = ScriptedFactsAgent()
+        self.agent = ScriptedStylist()
         c = self.container = ShopperContainer()
         c.platform.settings.override(settings(**setting_overrides))
         c.platform.clock.override(self.clock)
@@ -126,7 +126,7 @@ class Rig:
         a.selfie_inbox.override(self.inbox)
         a.face_analyser.override(self.analyser)
         a.intent_reader.override(self.router)
-        a.facts_agent.override(self.agent)
+        a.stylist.override(self.agent)
         a.clerk_verifier.override(
             ClerkVerifier(
                 issuer=ISSUER,

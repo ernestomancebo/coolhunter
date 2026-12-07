@@ -30,7 +30,6 @@ from coolhunter_api.infrastructure.conversation_store import SqliteConversationS
 from coolhunter_api.infrastructure.core_finder import CoreGarmentFinder
 from coolhunter_api.infrastructure.describer import LangChainDescriber
 from coolhunter_api.infrastructure.embedders import CoreEmbedder
-from coolhunter_api.infrastructure.facts_agent import GatewayFactsAgent
 from coolhunter_api.infrastructure.gateway_intent import GatewayIntentReader
 from coolhunter_api.infrastructure.gateway_llm import GatewayChats
 from coolhunter_api.infrastructure.keiki import KeikiClient
@@ -48,6 +47,7 @@ from coolhunter_api.infrastructure.quota import SqliteQuotaStore
 from coolhunter_api.infrastructure.redis_stores import RedisCache, RedisCropStore
 from coolhunter_api.infrastructure.refiner import NumpyRefiner
 from coolhunter_api.infrastructure.serpapi import SerpApiSearch
+from coolhunter_api.infrastructure.stylist import GatewayStylist
 from coolhunter_api.infrastructure.thumbnails import HttpThumbnailFetcher
 from coolhunter_api.infrastructure.vercel_oidc import oidc_token_source
 from coolhunter_api.platform.settings import Settings
@@ -132,8 +132,8 @@ def gateway_intent_reader(
     return GatewayIntentReader(chats=chats, timeout=settings.chat_timeout_seconds)
 
 
-def gateway_facts_agent(settings: Settings, chats: GatewayChats) -> GatewayFactsAgent:
-    return GatewayFactsAgent(chats=chats, timeout=settings.chat_timeout_seconds)
+def gateway_stylist(settings: Settings, chats: GatewayChats) -> GatewayStylist:
+    return GatewayStylist(chats=chats, timeout=settings.chat_timeout_seconds)
 
 
 def _shopping_search(key: SecretStr | None, client: httpx.AsyncClient) -> SerpApiSearch:
@@ -273,7 +273,7 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
     intent_reader = providers.Singleton(
         gateway_intent_reader, settings=settings, chats=gateway_chats
     )
-    facts_agent = providers.Singleton(
-        gateway_facts_agent, settings=settings, chats=gateway_chats
+    stylist = providers.Singleton(
+        gateway_stylist, settings=settings, chats=gateway_chats
     )
     face_analyser = providers.Singleton(_face_analyser, settings=settings)
