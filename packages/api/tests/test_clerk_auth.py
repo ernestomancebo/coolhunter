@@ -142,15 +142,30 @@ def test_a_wrong_authorized_party_is_rejected():
     rejected(verifier(Jwks(jwk(KEY, "k1"))), sign(azp="https://evil.example.com"))
 
 
-def test_a_missing_authorized_party_is_rejected_when_parties_are_set():
+def test_a_missing_authorized_party_is_rejected():
     rejected(verifier(Jwks(jwk(KEY, "k1"))), sign(azp=None))
 
 
-def test_without_parties_any_authorized_party_is_accepted():
-    v = verifier(Jwks(jwk(KEY, "k1")), authorized_parties=[])
+@pytest.mark.parametrize("azp", ["", 1, [APP]])
+def test_an_authorized_party_that_is_not_a_listed_origin_is_rejected(azp):
+    rejected(verifier(Jwks(jwk(KEY, "k1"))), sign(azp=azp))
 
-    assert verify(v, sign(azp="https://other.example.com")).sub == USER
-    assert verify(v, sign(azp=None)).authorized_party is None
+
+def test_a_listed_authorized_party_is_accepted():
+    v = verifier(Jwks(jwk(KEY, "k1")), authorized_parties=["https://a.test", APP])
+
+    assert verify(v, sign()).authorized_party == APP
+
+
+@pytest.mark.parametrize("parties", [[], (), [""], ["  "]])
+def test_a_verifier_without_authorized_parties_cannot_be_built(parties):
+    with pytest.raises(ValueError, match="authorized part"):
+        verifier(Jwks(jwk(KEY, "k1")), authorized_parties=parties)
+
+
+def test_the_authorized_parties_are_a_required_argument():
+    with pytest.raises(TypeError):
+        ClerkVerifier(issuer=ISSUER, jwks_url=JWKS_URL)  # type: ignore[call-arg]
 
 
 @pytest.mark.parametrize("missing", ["exp", "iat", "sub"])
@@ -372,6 +387,14 @@ def test_the_verifier_is_built_from_settings(clerk_env):
 
 def test_settings_without_clerk_fail_to_build_a_verifier(clerk_env):
     with pytest.raises(ClerkNotConfigured):
+        ClerkVerifier.from_settings(Settings(_env_file=None))
+
+
+def test_settings_without_authorized_parties_fail_to_build_a_verifier(clerk_env):
+    clerk_env.setenv("COOLHUNTER_CLERK_PUBLISHABLE_KEY", publishable_key())
+    clerk_env.delenv("COOLHUNTER_CLERK_AUTHORIZED_PARTIES", raising=False)
+
+    with pytest.raises(ClerkNotConfigured, match="COOLHUNTER_CLERK_AUTHORIZED_PARTIES"):
         ClerkVerifier.from_settings(Settings(_env_file=None))
 
 

@@ -95,6 +95,8 @@ def check_shopper_settings(settings: Settings) -> None:
         missing.append("COOLHUNTER_USER_KEY_SECRET")
     if settings.clerk_issuer is None or settings.clerk_jwks_url is None:
         missing.append("COOLHUNTER_CLERK_PUBLISHABLE_KEY or COOLHUNTER_CLERK_ISSUER")
+    if not settings.clerk_authorized_parties:
+        missing.append("COOLHUNTER_CLERK_AUTHORIZED_PARTIES")
     if missing:
         raise RuntimeError("the shopper needs " + "; ".join(missing))
 

@@ -217,7 +217,8 @@ def _engine(url: SecretStr | None, closers: list[Any]) -> AsyncEngine:
 
 
 def _clerk_verifier(settings: Settings, closers: list[Any]) -> ClerkVerifier:
-    """Raises ClerkNotConfigured, naming the settings, when no issuer is known."""
+    """Raises ClerkNotConfigured, naming the settings, when no issuer or no
+    authorized party is known."""
     client = httpx.Client()
 
     async def close() -> None:

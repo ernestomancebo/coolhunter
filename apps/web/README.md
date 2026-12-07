@@ -116,7 +116,7 @@ their defaults.
 | `NEXT_PUBLIC_COOLHUNTER_AUTHENTICATION_CLERK_PUBLISHABLE_KEY` | yes | yes | Clerk Marketplace integration (prefix `COOLHUNTER_AUTHENTICATION_`). The `api` derives the issuer and JWKS URL from it |
 | `COOLHUNTER_AUTHENTICATION_CLERK_SECRET_KEY` | yes | | Clerk Marketplace integration |
 | `CLERK_ENCRYPTION_KEY` | yes | | **Owner**: `openssl rand -hex 32` |
-| `COOLHUNTER_CLERK_AUTHORIZED_PARTIES` | | yes | **Owner**: the web origin(s), comma-separated, e.g. `https://<project>.vercel.app,https://<custom domain>` |
+| `COOLHUNTER_CLERK_AUTHORIZED_PARTIES` | | yes | **Owner**, required: the web origin(s), comma-separated, e.g. `https://<project>.vercel.app,https://<custom domain>`. The `api` refuses to start without it, and rejects any token whose `azp` is missing or not listed |
 | `COOLHUNTER_BLOB_STORE_ID` | yes | yes | Blob store connection (prefix `COOLHUNTER_`); reached by OIDC, no read-write token |
 | `COOLHUNTER_STORAGE_DATABASE_URL` | | yes | Neon Marketplace integration (prefix `COOLHUNTER_STORAGE_`), pooled |
 | `COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED` | | yes | Neon Marketplace integration; migrations run on it at container start |

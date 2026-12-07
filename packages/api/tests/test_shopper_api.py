@@ -646,6 +646,7 @@ def test_purge_keeps_going_when_a_threads_files_fail(clean_env):
         ({"database_url": None}, "DATABASE_URL"),
         ({"user_key_secret": None}, "COOLHUNTER_USER_KEY_SECRET"),
         ({"clerk_issuer": None}, "CLERK"),
+        ({"clerk_authorized_parties": []}, "COOLHUNTER_CLERK_AUTHORIZED_PARTIES"),
     ],
 )
 def test_startup_fails_fast_naming_a_missing_setting(clean_env, missing, named):
