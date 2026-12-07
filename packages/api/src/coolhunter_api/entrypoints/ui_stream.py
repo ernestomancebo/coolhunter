@@ -28,7 +28,7 @@ from urllib.parse import unquote, urlsplit
 
 from pydantic import JsonValue
 
-from coolhunter_api.application.ports import ThreadMessage, is_selfie_of
+from coolhunter_api.application.ports import ConversationMessage, is_selfie_of
 from coolhunter_api.entrypoints.shopper_graph import TurnResult
 from coolhunter_api.platform.errors import AppError, InvalidPhoto
 
@@ -60,9 +60,9 @@ class InvalidChatRequest(AppError):
 
 @dataclass(frozen=True, slots=True)
 class ChatRequest:
-    """One user turn: the thread (the chat's id), the message, and its selfie."""
+    """One user turn: the conversation (the chat's id), the message, and its selfie."""
 
-    thread_id: str
+    conversation_id: str
     message_id: str
     text: str
     selfie: str | None
@@ -99,7 +99,7 @@ def error_chunks(error_text: str) -> tuple[bytes, ...]:
     return (encode({"type": "error", "errorText": error_text}), DONE)
 
 
-def ui_message(message: ThreadMessage) -> dict[str, JsonValue]:
+def ui_message(message: ConversationMessage) -> dict[str, JsonValue]:
     """A stored message as an AI SDK UIMessage: {id, role, parts}."""
     parts: list[JsonValue] = []
     if message.text:
@@ -109,7 +109,7 @@ def ui_message(message: ThreadMessage) -> dict[str, JsonValue]:
 
 
 def is_chat_id(value: object) -> bool:
-    """A chat, thread or message id as the chat app makes them."""
+    """A chat, conversation or message id as the chat app makes them."""
     return isinstance(value, str) and _ID.match(value) is not None
 
 
@@ -160,7 +160,7 @@ def parse_chat_request(body: Any, owner: str) -> ChatRequest:
     """
     if not isinstance(body, Mapping):
         raise InvalidChatRequest("the body is not an object")
-    thread_id = _id(body.get("id"))
+    conversation_id = _id(body.get("id"))
     messages = body.get("messages")
     if not isinstance(messages, list):
         raise InvalidChatRequest("no messages")
@@ -200,7 +200,7 @@ def parse_chat_request(body: Any, owner: str) -> ChatRequest:
     if not text and not selfies:
         raise InvalidChatRequest("the message is empty")
     return ChatRequest(
-        thread_id=thread_id,
+        conversation_id=conversation_id,
         message_id=message_id,
         text=text,
         selfie=selfies[0] if selfies else None,

@@ -1,6 +1,6 @@
 """'Forget me': delete everything the shopper keeps about one user.
 
-That is the Profile, the Colour study, the threads, and every file the user has
+That is the Profile, the Colour study, the conversations, and every file the user has
 in Blob: the conversation files under the user's key and the selfies under the
 owner (the Clerk user id the upload path carries).
 
@@ -13,9 +13,9 @@ from __future__ import annotations
 from coolhunter_api.application.ports import (
     ColourStudyStore,
     ConversationBlobs,
+    ConversationHistory,
     ProfileStore,
     SelfieInbox,
-    ThreadStore,
 )
 
 FORGOTTEN = (
@@ -28,13 +28,13 @@ class ForgetMe:
     def __init__(
         self,
         profiles: ProfileStore,
-        threads: ThreadStore,
+        conversations: ConversationHistory,
         studies: ColourStudyStore,
         blobs: ConversationBlobs,
         inbox: SelfieInbox,
     ) -> None:
         self._profiles = profiles
-        self._threads = threads
+        self._conversations = conversations
         self._studies = studies
         self._blobs = blobs
         self._inbox = inbox
@@ -43,7 +43,7 @@ class ForgetMe:
         steps = (
             lambda: self._blobs.delete_user(user_key),
             lambda: self._inbox.delete_all(owner),
-            lambda: self._threads.forget(user_key),
+            lambda: self._conversations.forget(user_key),
             lambda: self._studies.clear(user_key),
             lambda: self._profiles.forget(user_key),
         )

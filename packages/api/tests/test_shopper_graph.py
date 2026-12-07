@@ -13,11 +13,11 @@ from coolhunter_api.application.facts import ASK_CURRENCY, FactsTurn, offer_line
 from coolhunter_api.application.forget_me import FORGOTTEN, ForgetMe
 from coolhunter_api.application.ports import (
     ColourStudy,
+    ConversationMessage,
     Intent,
     StatedBudget,
     StatedFacts,
     StatedSize,
-    ThreadMessage,
 )
 from coolhunter_api.domain.profile import (
     PALETTES,
@@ -37,15 +37,19 @@ from coolhunter_api.entrypoints.shopper_graph import (
     choose_route,
     run_turn,
 )
-from coolhunter_api.platform.errors import ChatFailed, ThreadNotFound, UpstreamError
+from coolhunter_api.platform.errors import (
+    ChatFailed,
+    ConversationNotFound,
+    UpstreamError,
+)
 from coolhunter_api.testing import (
     FakeClock,
     FakeFaceAnalyser,
     FakeSelfieInbox,
     InMemoryColourStudyStore,
     InMemoryConversationBlobs,
+    InMemoryConversationHistory,
     InMemoryProfileStore,
-    InMemoryThreadStore,
     ScriptedFactsAgent,
     ScriptedIntentReader,
 )
@@ -62,9 +66,9 @@ MIXED_FACTS = StatedFacts(
 
 
 class Rig:
-    def __init__(self, intents=(), router_error=None, studies=None, threads=None):
+    def __init__(self, intents=(), router_error=None, studies=None, conversations=None):
         self.profiles = InMemoryProfileStore()
-        self.threads = threads or InMemoryThreadStore()
+        self.conversations = conversations or InMemoryConversationHistory()
         self.studies = studies or InMemoryColourStudyStore()
         self.blobs = InMemoryConversationBlobs()
         self.inbox = FakeSelfieInbox()
@@ -79,24 +83,26 @@ class Rig:
                 self.studies, self.profiles, self.inbox, self.analyser, clock
             ),
             forget_me=ForgetMe(
-                self.profiles, self.threads, self.studies, self.blobs, self.inbox
+                self.profiles, self.conversations, self.studies, self.blobs, self.inbox
             ),
-            threads=self.threads,
+            conversations=self.conversations,
             studies=self.studies,
             profiles=self.profiles,
             inbox=self.inbox,
         )
         self.graph = build_shopper_graph()
-        self.thread_id = asyncio.run(self.threads.create_thread(USER, NOW)).id
+        self.conversation_id = asyncio.run(
+            self.conversations.create_conversation(USER, NOW)
+        ).id
 
-    def turn(self, text, selfie=None, thread_id=None) -> TurnResult:
+    def turn(self, text, selfie=None, conversation_id=None) -> TurnResult:
         return asyncio.run(
             run_turn(
                 self.graph,
                 self.deps,
                 user_key=USER,
                 owner=OWNER,
-                thread_id=thread_id or self.thread_id,
+                conversation_id=conversation_id or self.conversation_id,
                 text=text,
                 selfie=selfie,
                 now=NOW,
@@ -104,7 +110,7 @@ class Rig:
         )
 
     def messages(self):
-        return asyncio.run(self.threads.load_messages(USER, self.thread_id))
+        return asyncio.run(self.conversations.load_messages(USER, self.conversation_id))
 
     def profile(self):
         return asyncio.run(self.profiles.load(USER))
@@ -428,14 +434,14 @@ def test_forget_me_clears_every_store_and_the_blobs():
     asyncio.run(
         rig.studies.save(USER, ColourStudy(step="awaiting_selfie", updated_at=NOW))
     )
-    rig.blobs.put(USER, rig.thread_id, "boxed.png")
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
 
     result = rig.turn("forget me")
 
     assert result.text == FORGOTTEN
     assert rig.profile() == Profile()
     assert rig.study() is None
-    assert asyncio.run(rig.threads.list_threads(USER)) == ()
+    assert asyncio.run(rig.conversations.list_conversations(USER)) == ()
     assert rig.blobs.names(USER) == ()
     assert rig.blobs.deleted_users == [USER]
     assert rig.inbox.deleted_owners == [OWNER]
@@ -475,14 +481,14 @@ def test_forget_everything_wordings(text):
 )
 def test_forgetting_everything_about_one_fact_never_wipes_the_account(text):
     rig = Rig([Intent(kind="forget")])
-    rig.blobs.put(USER, rig.thread_id, "boxed.png")
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
 
     result = rig.turn(text)
 
     assert result.text == FORGET_WHAT
     assert rig.blobs.deleted_users == []
     assert rig.inbox.deleted_owners == []
-    assert len(asyncio.run(rig.threads.list_threads(USER))) == 1
+    assert len(asyncio.run(rig.conversations.list_conversations(USER))) == 1
 
 
 @pytest.mark.parametrize(
@@ -496,7 +502,7 @@ def test_named_facts_are_forgotten_and_nothing_else(text):
         ]
     )
     rig.turn(MIXED)
-    rig.blobs.put(USER, rig.thread_id, "boxed.png")
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
     assert rig.profile().budget is not None
 
     result = rig.turn(text)
@@ -506,7 +512,7 @@ def test_named_facts_are_forgotten_and_nothing_else(text):
     assert rig.profile().sizes
     assert rig.blobs.deleted_users == []
     assert rig.inbox.deleted_owners == []
-    assert len(asyncio.run(rig.threads.list_threads(USER))) == 1
+    assert len(asyncio.run(rig.conversations.list_conversations(USER))) == 1
 
 
 def test_forget_one_fact_goes_through_the_facts_turn():
@@ -521,7 +527,7 @@ def test_forget_one_fact_goes_through_the_facts_turn():
 
     assert rig.profile().match is None
     assert result.text.startswith("Got it.")
-    assert len(asyncio.run(rig.threads.list_threads(USER))) == 1
+    assert len(asyncio.run(rig.conversations.list_conversations(USER))) == 1
     assert _parts(result, "data-profile") == [
         {"type": "data-profile", "data": {"summary": ""}}
     ]
@@ -557,15 +563,15 @@ def test_store_errors_propagate():
         rig.turn("hi")
 
 
-def test_unknown_thread_raises_and_calls_nothing():
+def test_unknown_conversation_raises_and_calls_nothing():
     rig = Rig([Intent(kind="help")])
 
-    with pytest.raises(ThreadNotFound):
-        rig.turn("hi", thread_id="thread-404")
+    with pytest.raises(ConversationNotFound):
+        rig.turn("hi", conversation_id="conversation-404")
     assert rig.router.calls == []
 
 
-def test_messages_are_appended_to_the_thread_in_order():
+def test_messages_are_appended_to_the_conversation_in_order():
     rig = Rig([Intent(kind="help"), Intent(kind="find")])
 
     rig.turn("hi")
@@ -578,7 +584,7 @@ def test_messages_are_appended_to_the_thread_in_order():
         ("user", "find me a coat"),
         ("assistant", COMING_SOON),
     ]
-    assert all(isinstance(m, ThreadMessage) for m in messages)
+    assert all(isinstance(m, ConversationMessage) for m in messages)
     assert len({m.id for m in messages}) == 4
     assert all(m.created_at == NOW for m in messages)
 
@@ -592,7 +598,7 @@ def test_a_turn_stores_both_messages_under_the_ids_the_caller_gave():
             rig.deps,
             user_key=USER,
             owner=OWNER,
-            thread_id=rig.thread_id,
+            conversation_id=rig.conversation_id,
             text="what can you do?",
             now=NOW,
             user_message_id="user-msg-1",

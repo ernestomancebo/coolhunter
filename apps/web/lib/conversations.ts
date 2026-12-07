@@ -1,5 +1,5 @@
 /**
- * The thread list and each thread's history, backed by the shopper API through
+ * The conversation list and each conversation's history, backed by the shopper API through
  * this app's /api/threads routes. The API stores every turn itself (POST
  * /v1/chat), so the history adapter only loads; appends are no-ops.
  */
@@ -11,7 +11,7 @@ import type {
 import type { UIMessage } from "ai";
 import { createAssistantStream } from "assistant-stream";
 
-export type ApiThread = {
+export type ApiConversation = {
   id: string;
   title: string | null;
   status: "regular" | "archived";
@@ -35,12 +35,12 @@ async function ok(response: Response): Promise<void> {
   }
 }
 
-export function toMetadata(thread: ApiThread): RemoteThreadMetadata {
+export function toMetadata(conversation: ApiConversation): RemoteThreadMetadata {
   return {
-    remoteId: thread.id,
-    status: thread.status,
-    title: thread.title ?? undefined,
-    lastMessageAt: new Date(thread.updated_at),
+    remoteId: conversation.id,
+    status: conversation.status,
+    title: conversation.title ?? undefined,
+    lastMessageAt: new Date(conversation.updated_at),
   };
 }
 
@@ -58,21 +58,21 @@ export function titleFrom(messages: readonly ThreadMessage[]): string | undefine
   return undefined;
 }
 
-function threadUrl(id: string, suffix = ""): string {
+function conversationUrl(id: string, suffix = ""): string {
   return `/api/threads/${encodeURIComponent(id)}${suffix}`;
 }
 
 function patch(fetchImpl: Fetch, id: string, change: object): Promise<Response> {
-  return fetchImpl(threadUrl(id), {
+  return fetchImpl(conversationUrl(id), {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(change),
   });
 }
 
-export function shopperThreadList(fetchImpl: Fetch = (...args) => fetch(...args)): RemoteThreadListAdapter {
+export function shopperConversationList(fetchImpl: Fetch = (...args) => fetch(...args)): RemoteThreadListAdapter {
   const list = async () => {
-    const body = await json<{ threads: ApiThread[] }>(await fetchImpl("/api/threads"));
+    const body = await json<{ threads: ApiConversation[] }>(await fetchImpl("/api/threads"));
     return { threads: body.threads.map(toMetadata) };
   };
   return {
@@ -85,8 +85,8 @@ export function shopperThreadList(fetchImpl: Fetch = (...args) => fetch(...args)
         headers: { "content-type": "application/json" },
         body: "{}",
       });
-      const thread = await json<ApiThread>(response);
-      return { remoteId: thread.id, externalId: undefined };
+      const conversation = await json<ApiConversation>(response);
+      return { remoteId: conversation.id, externalId: undefined };
     },
     async rename(remoteId, title) {
       await ok(await patch(fetchImpl, remoteId, { title }));
@@ -98,12 +98,12 @@ export function shopperThreadList(fetchImpl: Fetch = (...args) => fetch(...args)
       await ok(await patch(fetchImpl, remoteId, { archived: false }));
     },
     async delete(remoteId) {
-      await ok(await fetchImpl(threadUrl(remoteId), { method: "DELETE" }));
+      await ok(await fetchImpl(conversationUrl(remoteId), { method: "DELETE" }));
     },
     async fetch(threadId) {
       const { threads } = await list();
       const found = threads.find((thread) => thread.remoteId === threadId);
-      if (!found) throw new Error("no such thread");
+      if (!found) throw new Error("no such conversation");
       return found;
     },
     async generateTitle(remoteId, messages) {
@@ -116,7 +116,7 @@ export function shopperThreadList(fetchImpl: Fetch = (...args) => fetch(...args)
   };
 }
 
-/** One thread's stored messages as the AI SDK runtime loads them. */
+/** One conversation's stored messages as the AI SDK runtime loads them. */
 export function shopperHistory(
   remoteId: () => string | undefined,
   fetchImpl: Fetch = (...args) => fetch(...args),
@@ -124,7 +124,7 @@ export function shopperHistory(
   const loadMessages = async (): Promise<UIMessage[]> => {
     const id = remoteId();
     if (!id) return [];
-    const response = await fetchImpl(threadUrl(id, "/messages"));
+    const response = await fetchImpl(conversationUrl(id, "/messages"));
     if (response.status === 404) return [];
     return (await json<{ messages: UIMessage[] }>(response)).messages;
   };

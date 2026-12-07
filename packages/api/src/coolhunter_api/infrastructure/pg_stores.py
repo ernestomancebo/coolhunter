@@ -1,4 +1,4 @@
-"""The shopper's stores on Postgres (Neon): profiles, chat threads and colour studies.
+"""The shopper's stores on Postgres (Neon): profiles, conversations and colour studies.
 
 Every row is keyed by the user's anonymised key (an HMAC hex string), never the
 Clerk id. Profiles, studies and message parts are JSONB written from the pydantic
@@ -37,14 +37,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 
 from coolhunter_api.application.ports import (
     ColourStudy,
-    Thread,
-    ThreadMessage,
-    ThreadRef,
-    ThreadTitle,
+    Conversation,
+    ConversationMessage,
+    ConversationRef,
+    ConversationTitle,
 )
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.infrastructure.errors import to_upstream
-from coolhunter_api.platform.errors import ThreadNotFound, UpstreamError
+from coolhunter_api.platform.errors import ConversationNotFound, UpstreamError
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ _DRIVER = "postgresql+psycopg"
 _SCHEMES = {"postgres", "postgresql", _DRIVER}
 # Neon's pooled endpoint is PgBouncer in transaction mode: no prepared statements.
 _CONNECT_ARGS = {"prepare_threshold": None}
-_TITLE: TypeAdapter[str] = TypeAdapter(ThreadTitle)
+_TITLE: TypeAdapter[str] = TypeAdapter(ConversationTitle)
 
 metadata = MetaData()
 profiles = Table(
@@ -62,19 +62,22 @@ profiles = Table(
     Column("profile", JSONB, nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
 )
-threads = Table(
+# Conversations live in the tables migration 0001 named threads and
+# thread_messages (thread_id, the threads_* indexes); the names stay in the
+# database and only the Python side says conversation.
+conversations = Table(
     "threads",
     metadata,
     Column("id", Text, primary_key=True),
     Column("user_key", Text, nullable=False),
-    # creation order, the tie-break when two threads saw activity at the same time
+    # creation order, the tie-break when two conversations saw activity at the same time
     Column("seq", BigInteger, Identity(), nullable=False, unique=True),
     Column("title", Text),
     Column("archived", Boolean, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
 )
-thread_messages = Table(
+conversation_messages = Table(
     "thread_messages",
     metadata,
     Column(
@@ -93,9 +96,18 @@ thread_messages = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
 )
 # the history list, and the purge sweep
-Index("threads_by_user", threads.c.user_key, threads.c.updated_at.desc(), threads.c.seq)
-Index("threads_by_activity", threads.c.updated_at)
-Index("thread_messages_in_order", thread_messages.c.thread_id, thread_messages.c.seq)
+Index(
+    "threads_by_user",
+    conversations.c.user_key,
+    conversations.c.updated_at.desc(),
+    conversations.c.seq,
+)
+Index("threads_by_activity", conversations.c.updated_at)
+Index(
+    "thread_messages_in_order",
+    conversation_messages.c.thread_id,
+    conversation_messages.c.seq,
+)
 
 colour_studies = Table(
     "colour_studies",
@@ -172,8 +184,8 @@ class SqlProfileStore:
             )
 
 
-def _thread(row) -> Thread:
-    return Thread(
+def _conversation(row) -> Conversation:
+    return Conversation(
         id=row.id,
         title=row.title,
         archived=row.archived,
@@ -182,19 +194,19 @@ def _thread(row) -> Thread:
     )
 
 
-_THREAD_COLUMNS = (
-    threads.c.id,
-    threads.c.title,
-    threads.c.archived,
-    threads.c.created_at,
-    threads.c.updated_at,
+_CONVERSATION_COLUMNS = (
+    conversations.c.id,
+    conversations.c.title,
+    conversations.c.archived,
+    conversations.c.created_at,
+    conversations.c.updated_at,
 )
 
 
-class SqlThreadStore:
-    """Thread ids are random UUID hex strings unless the caller picks one.
+class SqlConversationHistory:
+    """Conversation ids are random UUID hex strings unless the caller picks one.
 
-    Another user's thread reads as unknown.
+    Another user's conversation reads as unknown.
     """
 
     def __init__(self, engine: AsyncEngine) -> None:
@@ -202,129 +214,145 @@ class SqlThreadStore:
 
     @staticmethod
     async def _lock_owned(
-        connection: AsyncConnection, user_key: str, thread_id: str
-    ) -> Thread:
-        """The thread, locked for this transaction. Raises ThreadNotFound."""
+        connection: AsyncConnection, user_key: str, conversation_id: str
+    ) -> Conversation:
+        """The conversation, locked for this transaction.
+
+        Raises ConversationNotFound.
+        """
         row = (
             await connection.execute(
-                select(*_THREAD_COLUMNS)
-                .where(threads.c.id == thread_id, threads.c.user_key == user_key)
+                select(*_CONVERSATION_COLUMNS)
+                .where(
+                    conversations.c.id == conversation_id,
+                    conversations.c.user_key == user_key,
+                )
                 .with_for_update()
             )
         ).one_or_none()
         if row is None:
-            raise ThreadNotFound("no such thread")
-        return _thread(row)
+            raise ConversationNotFound("no such conversation")
+        return _conversation(row)
 
-    async def list_threads(self, user_key: str) -> tuple[Thread, ...]:
-        async with _transaction(self._engine, "thread list") as connection:
+    async def list_conversations(self, user_key: str) -> tuple[Conversation, ...]:
+        async with _transaction(self._engine, "conversation list") as connection:
             rows = (
                 await connection.execute(
-                    select(*_THREAD_COLUMNS)
-                    .where(threads.c.user_key == user_key)
-                    .order_by(threads.c.updated_at.desc(), threads.c.seq)
+                    select(*_CONVERSATION_COLUMNS)
+                    .where(conversations.c.user_key == user_key)
+                    .order_by(conversations.c.updated_at.desc(), conversations.c.seq)
                 )
             ).all()
-        return tuple(_thread(row) for row in rows)
+        return tuple(_conversation(row) for row in rows)
 
-    async def get_thread(self, user_key: str, thread_id: str) -> Thread | None:
-        async with _transaction(self._engine, "thread get") as connection:
+    async def get_conversation(
+        self, user_key: str, conversation_id: str
+    ) -> Conversation | None:
+        async with _transaction(self._engine, "conversation get") as connection:
             row = (
                 await connection.execute(
-                    select(*_THREAD_COLUMNS).where(
-                        threads.c.id == thread_id, threads.c.user_key == user_key
+                    select(*_CONVERSATION_COLUMNS).where(
+                        conversations.c.id == conversation_id,
+                        conversations.c.user_key == user_key,
                     )
                 )
             ).one_or_none()
-        return None if row is None else _thread(row)
+        return None if row is None else _conversation(row)
 
-    async def create_thread(
+    async def create_conversation(
         self,
         user_key: str,
         at: datetime,
         title: str | None = None,
-        thread_id: str | None = None,
-    ) -> Thread:
-        thread = Thread(
-            id=thread_id or uuid.uuid4().hex,
+        conversation_id: str | None = None,
+    ) -> Conversation:
+        conversation = Conversation(
+            id=conversation_id or uuid.uuid4().hex,
             title=title,
             created_at=at,
             updated_at=at,
         )
-        async with _transaction(self._engine, "thread create") as connection:
+        async with _transaction(self._engine, "conversation create") as connection:
             created = await connection.scalar(
-                insert(threads)
+                insert(conversations)
                 .values(
-                    id=thread.id,
+                    id=conversation.id,
                     user_key=user_key,
-                    title=thread.title,
-                    archived=thread.archived,
-                    created_at=thread.created_at,
-                    updated_at=thread.updated_at,
+                    title=conversation.title,
+                    archived=conversation.archived,
+                    created_at=conversation.created_at,
+                    updated_at=conversation.updated_at,
                 )
-                .on_conflict_do_nothing(index_elements=[threads.c.id])
-                .returning(threads.c.id)
+                .on_conflict_do_nothing(index_elements=[conversations.c.id])
+                .returning(conversations.c.id)
             )
             if created is None:
-                # the id is taken: the user's own thread is opened again as it is
+                # the id is taken: the user's own conversation is opened again as it is
                 row = (
                     await connection.execute(
-                        select(*_THREAD_COLUMNS).where(
-                            threads.c.id == thread.id, threads.c.user_key == user_key
+                        select(*_CONVERSATION_COLUMNS).where(
+                            conversations.c.id == conversation.id,
+                            conversations.c.user_key == user_key,
                         )
                     )
                 ).one_or_none()
                 if row is None:
-                    raise ThreadNotFound("no such thread")
-                return _thread(row)
-        return thread
+                    raise ConversationNotFound("no such conversation")
+                return _conversation(row)
+        return conversation
 
-    async def rename_thread(self, user_key: str, thread_id: str, title: str) -> None:
-        async with _transaction(self._engine, "thread rename") as connection:
-            await self._lock_owned(connection, user_key, thread_id)
+    async def rename_conversation(
+        self, user_key: str, conversation_id: str, title: str
+    ) -> None:
+        async with _transaction(self._engine, "conversation rename") as connection:
+            await self._lock_owned(connection, user_key, conversation_id)
             await connection.execute(
-                update(threads)
-                .where(threads.c.id == thread_id)
+                update(conversations)
+                .where(conversations.c.id == conversation_id)
                 .values(title=_TITLE.validate_python(title))
             )
 
-    async def set_archived(self, user_key: str, thread_id: str, archived: bool) -> None:
-        async with _transaction(self._engine, "thread archive") as connection:
-            await self._lock_owned(connection, user_key, thread_id)
+    async def set_archived(
+        self, user_key: str, conversation_id: str, archived: bool
+    ) -> None:
+        async with _transaction(self._engine, "conversation archive") as connection:
+            await self._lock_owned(connection, user_key, conversation_id)
             await connection.execute(
-                update(threads)
-                .where(threads.c.id == thread_id)
+                update(conversations)
+                .where(conversations.c.id == conversation_id)
                 .values(archived=archived)
             )
 
-    async def delete_thread(self, user_key: str, thread_id: str) -> None:
-        async with _transaction(self._engine, "thread delete") as connection:
+    async def delete_conversation(self, user_key: str, conversation_id: str) -> None:
+        async with _transaction(self._engine, "conversation delete") as connection:
             await connection.execute(
-                delete(threads).where(
-                    threads.c.id == thread_id, threads.c.user_key == user_key
+                delete(conversations).where(
+                    conversations.c.id == conversation_id,
+                    conversations.c.user_key == user_key,
                 )
             )
 
     async def load_messages(
-        self, user_key: str, thread_id: str
-    ) -> tuple[ThreadMessage, ...]:
+        self, user_key: str, conversation_id: str
+    ) -> tuple[ConversationMessage, ...]:
         async with _transaction(self._engine, "messages load") as connection:
             owned = await connection.scalar(
-                select(threads.c.id).where(
-                    threads.c.id == thread_id, threads.c.user_key == user_key
+                select(conversations.c.id).where(
+                    conversations.c.id == conversation_id,
+                    conversations.c.user_key == user_key,
                 )
             )
             if owned is None:
-                raise ThreadNotFound("no such thread")
+                raise ConversationNotFound("no such conversation")
             rows = (
                 await connection.execute(
-                    select(thread_messages)
-                    .where(thread_messages.c.thread_id == thread_id)
-                    .order_by(thread_messages.c.seq)
+                    select(conversation_messages)
+                    .where(conversation_messages.c.thread_id == conversation_id)
+                    .order_by(conversation_messages.c.seq)
                 )
             ).all()
         return tuple(
-            ThreadMessage(
+            ConversationMessage(
                 id=row.id,
                 role=row.role,
                 text=row.text,
@@ -335,7 +363,7 @@ class SqlThreadStore:
         )
 
     async def append_message(
-        self, user_key: str, thread_id: str, message: ThreadMessage
+        self, user_key: str, conversation_id: str, message: ConversationMessage
     ) -> None:
         fields = {
             "role": message.role,
@@ -344,38 +372,51 @@ class SqlThreadStore:
             "created_at": message.created_at,
         }
         async with _transaction(self._engine, "message append") as connection:
-            await self._lock_owned(connection, user_key, thread_id)
+            await self._lock_owned(connection, user_key, conversation_id)
             await connection.execute(
-                insert(thread_messages)
-                .values(thread_id=thread_id, id=message.id, user_key=user_key, **fields)
+                insert(conversation_messages)
+                .values(
+                    thread_id=conversation_id,
+                    id=message.id,
+                    user_key=user_key,
+                    **fields,
+                )
                 .on_conflict_do_update(
-                    index_elements=[thread_messages.c.thread_id, thread_messages.c.id],
+                    index_elements=[
+                        conversation_messages.c.thread_id,
+                        conversation_messages.c.id,
+                    ],
                     set_=fields,  # seq stays: a replaced message keeps its place
                 )
             )
             await connection.execute(
-                update(threads)
-                .where(threads.c.id == thread_id)
+                update(conversations)
+                .where(conversations.c.id == conversation_id)
                 .values(
-                    updated_at=func.greatest(threads.c.updated_at, message.created_at)
+                    updated_at=func.greatest(
+                        conversations.c.updated_at, message.created_at
+                    )
                 )
             )
 
-    async def expired(self, older_than: datetime) -> tuple[ThreadRef, ...]:
-        async with _transaction(self._engine, "expired threads") as connection:
+    async def expired(self, older_than: datetime) -> tuple[ConversationRef, ...]:
+        async with _transaction(self._engine, "expired conversations") as connection:
             rows = (
                 await connection.execute(
-                    select(threads.c.user_key, threads.c.id)
-                    .where(threads.c.updated_at < older_than)
-                    .order_by(threads.c.seq)
+                    select(conversations.c.user_key, conversations.c.id)
+                    .where(conversations.c.updated_at < older_than)
+                    .order_by(conversations.c.seq)
                 )
             ).all()
-        return tuple(ThreadRef(user_key=row.user_key, thread_id=row.id) for row in rows)
+        return tuple(
+            ConversationRef(user_key=row.user_key, conversation_id=row.id)
+            for row in rows
+        )
 
     async def forget(self, user_key: str) -> None:
-        async with _transaction(self._engine, "thread forget") as connection:
+        async with _transaction(self._engine, "conversation forget") as connection:
             await connection.execute(
-                delete(threads).where(threads.c.user_key == user_key)
+                delete(conversations).where(conversations.c.user_key == user_key)
             )
 
 

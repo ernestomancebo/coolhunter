@@ -259,15 +259,15 @@ def _shopper_fakes():
         FakeSelfieInbox,
         InMemoryColourStudyStore,
         InMemoryConversationBlobs,
+        InMemoryConversationHistory,
         InMemoryProfileStore,
-        InMemoryThreadStore,
         ScriptedFactsAgent,
         ScriptedIntentReader,
     )
 
     return [
         (InMemoryProfileStore, ports.ProfileStore),
-        (InMemoryThreadStore, ports.ThreadStore),
+        (InMemoryConversationHistory, ports.ConversationHistory),
         (InMemoryColourStudyStore, ports.ColourStudyStore),
         (FakeSelfieInbox, ports.SelfieInbox),
         (FakeFaceAnalyser, ports.FaceAnalyser),
@@ -301,52 +301,56 @@ def test_profile_store_returns_an_empty_profile_until_saved_and_after_forget():
 
 
 def _message(id, text="hi", role="user", at=START, parts=()):
-    from coolhunter_api.application.ports import ThreadMessage
+    from coolhunter_api.application.ports import ConversationMessage
 
-    return ThreadMessage(id=id, role=role, text=text, parts=parts, created_at=at)
+    return ConversationMessage(id=id, role=role, text=text, parts=parts, created_at=at)
 
 
-def test_thread_store_keeps_threads_per_user_newest_activity_first():
+def test_conversation_store_keeps_conversations_per_user_newest_activity_first():
     from datetime import timedelta
 
-    from coolhunter_api.testing import InMemoryThreadStore
+    from coolhunter_api.testing import InMemoryConversationHistory
 
-    store = InMemoryThreadStore()
+    store = InMemoryConversationHistory()
     later = START + timedelta(hours=1)
 
     async def run():
-        first = await store.create_thread("a", START)
-        second = await store.create_thread("a", START, title="Colours")
-        other = await store.create_thread("b", START)
+        first = await store.create_conversation("a", START)
+        second = await store.create_conversation("a", START, title="Colours")
+        other = await store.create_conversation("b", START)
         await store.append_message("a", first.id, _message("m1", at=later))
         return first, second, other
 
     first, second, other = asyncio.run(run())
-    assert (first.id, second.id, other.id) == ("thread-1", "thread-2", "thread-3")
+    assert (first.id, second.id, other.id) == (
+        "conversation-1",
+        "conversation-2",
+        "conversation-3",
+    )
     assert (first.title, first.archived, first.created_at) == (None, False, START)
-    listed = asyncio.run(store.list_threads("a"))
+    listed = asyncio.run(store.list_conversations("a"))
     assert [t.id for t in listed] == [first.id, second.id]
     assert listed[0].updated_at == later
-    assert asyncio.run(store.get_thread("a", other.id)) is None
-    assert asyncio.run(store.get_thread("b", other.id)) == other
+    assert asyncio.run(store.get_conversation("a", other.id)) is None
+    assert asyncio.run(store.get_conversation("b", other.id)) == other
 
 
-def test_thread_store_renames_archives_and_deletes():
-    from coolhunter_api.platform.errors import ThreadNotFound
-    from coolhunter_api.testing import InMemoryThreadStore
+def test_conversation_store_renames_archives_and_deletes():
+    from coolhunter_api.platform.errors import ConversationNotFound
+    from coolhunter_api.testing import InMemoryConversationHistory
 
-    store = InMemoryThreadStore()
+    store = InMemoryConversationHistory()
 
     async def run():
-        thread = await store.create_thread("a", START)
-        await store.rename_thread("a", thread.id, "  Winter coat  ")
-        await store.set_archived("a", thread.id, True)
-        renamed = await store.get_thread("a", thread.id)
-        await store.set_archived("a", thread.id, False)
-        unarchived = await store.get_thread("a", thread.id)
-        await store.delete_thread("a", thread.id)
-        await store.delete_thread("a", thread.id)
-        return renamed, unarchived, await store.get_thread("a", thread.id)
+        conversation = await store.create_conversation("a", START)
+        await store.rename_conversation("a", conversation.id, "  Winter coat  ")
+        await store.set_archived("a", conversation.id, True)
+        renamed = await store.get_conversation("a", conversation.id)
+        await store.set_archived("a", conversation.id, False)
+        unarchived = await store.get_conversation("a", conversation.id)
+        await store.delete_conversation("a", conversation.id)
+        await store.delete_conversation("a", conversation.id)
+        return renamed, unarchived, await store.get_conversation("a", conversation.id)
 
     renamed, unarchived, gone = asyncio.run(run())
     assert (renamed.title, renamed.archived, renamed.updated_at) == (
@@ -357,43 +361,45 @@ def test_thread_store_renames_archives_and_deletes():
     assert unarchived.archived is False
     assert gone is None
     for call in (
-        store.rename_thread("a", "thread-1", "x"),
-        store.set_archived("a", "thread-1", True),
-        store.load_messages("a", "thread-1"),
-        store.append_message("a", "thread-1", _message("m1")),
+        store.rename_conversation("a", "conversation-1", "x"),
+        store.set_archived("a", "conversation-1", True),
+        store.load_messages("a", "conversation-1"),
+        store.append_message("a", "conversation-1", _message("m1")),
     ):
-        with pytest.raises(ThreadNotFound):
+        with pytest.raises(ConversationNotFound):
             asyncio.run(call)
 
 
-def test_thread_store_hides_threads_of_other_users():
-    from coolhunter_api.platform.errors import ThreadNotFound
-    from coolhunter_api.testing import InMemoryThreadStore
+def test_conversation_store_hides_conversations_of_other_users():
+    from coolhunter_api.platform.errors import ConversationNotFound
+    from coolhunter_api.testing import InMemoryConversationHistory
 
-    store = InMemoryThreadStore()
-    thread = asyncio.run(store.create_thread("a", START))
-    with pytest.raises(ThreadNotFound):
-        asyncio.run(store.load_messages("b", thread.id))
-    with pytest.raises(ThreadNotFound):
-        asyncio.run(store.rename_thread("b", thread.id, "mine now"))
-    asyncio.run(store.delete_thread("b", thread.id))
-    assert asyncio.run(store.get_thread("a", thread.id)) == thread
+    store = InMemoryConversationHistory()
+    conversation = asyncio.run(store.create_conversation("a", START))
+    with pytest.raises(ConversationNotFound):
+        asyncio.run(store.load_messages("b", conversation.id))
+    with pytest.raises(ConversationNotFound):
+        asyncio.run(store.rename_conversation("b", conversation.id, "mine now"))
+    asyncio.run(store.delete_conversation("b", conversation.id))
+    assert asyncio.run(store.get_conversation("a", conversation.id)) == conversation
 
 
-def test_thread_store_appends_messages_in_order_and_replaces_by_id():
-    from coolhunter_api.testing import InMemoryThreadStore
+def test_conversation_store_appends_messages_in_order_and_replaces_by_id():
+    from coolhunter_api.testing import InMemoryConversationHistory
 
-    store = InMemoryThreadStore()
+    store = InMemoryConversationHistory()
     swatch = {"type": "data-palette", "data": {"season": "Soft Autumn"}}
 
     async def run():
-        thread = await store.create_thread("a", START)
-        await store.append_message("a", thread.id, _message("m1", "hi"))
+        conversation = await store.create_conversation("a", START)
+        await store.append_message("a", conversation.id, _message("m1", "hi"))
         await store.append_message(
-            "a", thread.id, _message("m2", "Soft Autumn", "assistant", parts=(swatch,))
+            "a",
+            conversation.id,
+            _message("m2", "Soft Autumn", "assistant", parts=(swatch,)),
         )
-        await store.append_message("a", thread.id, _message("m1", "hello"))
-        return await store.load_messages("a", thread.id)
+        await store.append_message("a", conversation.id, _message("m1", "hello"))
+        return await store.load_messages("a", conversation.id)
 
     messages = asyncio.run(run())
     assert [(m.id, m.text) for m in messages] == [
@@ -403,8 +409,8 @@ def test_thread_store_appends_messages_in_order_and_replaces_by_id():
     assert messages[1].parts == (swatch,)
 
 
-def test_thread_message_rules():
-    from coolhunter_api.application.ports import Thread
+def test_conversation_message_rules():
+    from coolhunter_api.application.ports import Conversation
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
@@ -416,27 +422,27 @@ def test_thread_message_rules():
     with pytest.raises(ValidationError):
         _message("m1", parts=({"bytes": object()},))
     with pytest.raises(ValidationError):
-        Thread(id="t", title=" ", created_at=START, updated_at=START)
+        Conversation(id="t", title=" ", created_at=START, updated_at=START)
 
 
-def test_thread_store_lists_expired_threads_and_keeps_them():
+def test_conversation_store_lists_expired_conversations_and_keeps_them():
     from datetime import timedelta
 
-    from coolhunter_api.application.ports import ThreadRef
-    from coolhunter_api.testing import InMemoryThreadStore
+    from coolhunter_api.application.ports import ConversationRef
+    from coolhunter_api.testing import InMemoryConversationHistory
 
-    store = InMemoryThreadStore()
+    store = InMemoryConversationHistory()
     cutoff = START + timedelta(days=30)
 
     async def run():
-        old = await store.create_thread("a", START)
-        busy = await store.create_thread("b", START)
+        old = await store.create_conversation("a", START)
+        busy = await store.create_conversation("b", START)
         await store.append_message("b", busy.id, _message("m1", at=cutoff))
         return old, await store.expired(cutoff)
 
     old, expired = asyncio.run(run())
-    assert expired == (ThreadRef(user_key="a", thread_id=old.id),)
-    assert asyncio.run(store.list_threads("a")) == (old,)
+    assert expired == (ConversationRef(user_key="a", conversation_id=old.id),)
+    assert asyncio.run(store.list_conversations("a")) == (old,)
 
 
 def test_selfie_inbox_sweep_records_the_call_and_returns_stale():
@@ -450,20 +456,20 @@ def test_selfie_inbox_sweep_records_the_call_and_returns_stale():
     assert inbox.sweeps == [(START, timedelta(days=1))]
 
 
-def test_thread_store_forget_drops_only_that_user():
-    from coolhunter_api.testing import InMemoryThreadStore
+def test_conversation_store_forget_drops_only_that_user():
+    from coolhunter_api.testing import InMemoryConversationHistory
 
-    store = InMemoryThreadStore()
+    store = InMemoryConversationHistory()
 
     async def run():
-        await store.create_thread("a", START)
-        kept = await store.create_thread("b", START)
+        await store.create_conversation("a", START)
+        kept = await store.create_conversation("b", START)
         await store.forget("a")
         return kept
 
     kept = asyncio.run(run())
-    assert asyncio.run(store.list_threads("a")) == ()
-    assert asyncio.run(store.list_threads("b")) == (kept,)
+    assert asyncio.run(store.list_conversations("a")) == ()
+    assert asyncio.run(store.list_conversations("b")) == (kept,)
 
 
 def test_colour_study_store_saves_loads_and_clears():

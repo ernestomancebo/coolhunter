@@ -19,7 +19,7 @@ from coolhunter_api.platform import errors
         (errors.ChatFailed, 502, "chat-failed"),
         (errors.NoFaceFound, 422, "no-face-found"),
         (errors.TooDark, 422, "too-dark"),
-        (errors.ThreadNotFound, 404, "thread-not-found"),
+        (errors.ConversationNotFound, 404, "conversation-not-found"),
         (errors.Unauthorized, 401, "unauthorized"),
     ],
 )
@@ -47,7 +47,7 @@ def test_subclass_relations():
         errors.UpstreamError,
         errors.NoFaceFound,
         errors.TooDark,
-        errors.ThreadNotFound,
+        errors.ConversationNotFound,
         errors.Unauthorized,
     ):
         assert issubclass(cls, errors.AppError)

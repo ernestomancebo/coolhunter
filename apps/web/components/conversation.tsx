@@ -90,7 +90,7 @@ function Composer() {
   );
 }
 
-export function Thread() {
+export function Conversation() {
   return (
     <ThreadPrimitive.Root className="flex h-full flex-col">
       <ThreadPrimitive.Viewport className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-6" aria-live="polite">

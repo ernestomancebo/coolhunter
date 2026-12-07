@@ -1,17 +1,17 @@
-"""The slim shopper app: the chat, its thread history, the purge and a health check.
+"""The slim shopper app: the chat, its conversations, the purge and a health check.
 
     GET    /healthz                    no sign-in, no database
     POST   /v1/chat                    one turn, streamed as the AI SDK UI message stream
-    GET    /v1/threads                 the user's threads, latest activity first
-    POST   /v1/threads                 open a thread ({id?, title?})
+    GET    /v1/threads                 the user's conversations, latest activity first
+    POST   /v1/threads                 open a conversation ({id?, title?})
     PATCH  /v1/threads/{id}            {title?, archived?}
-    DELETE /v1/threads/{id}            the thread, its messages and its files in Blob
+    DELETE /v1/threads/{id}            the conversation, its messages and Blob files
     GET    /v1/threads/{id}/messages   the history as AI SDK UIMessages
     POST   /internal/purge             the daily sweep; needs CRON_SECRET
 
 Every /v1 call carries `Authorization: Bearer <Clerk session token>`. The token's
 `sub` (the Clerk user id) is the selfie owner, and its HMAC the key every row is
-stored under. A thread of another user reads as unknown (404). Errors leave as
+stored under. A conversation of another user reads as unknown (404). Errors leave as
 problem+json; once a chat stream has begun, a failure is an `error` part instead.
 
 Each request runs with its Vercel OIDC token current (x-vercel-oidc-token), so AI
@@ -34,8 +34,8 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from coolhunter_api.application.conversation_key import user_key
-from coolhunter_api.application.ports import Clock, Thread, ThreadTitle
-from coolhunter_api.application.purge import DeleteThread, PurgeExpired
+from coolhunter_api.application.ports import Clock, Conversation, ConversationTitle
+from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
 from coolhunter_api.container import ShopperContainer
 from coolhunter_api.entrypoints.guard import (
     BodyGuard,
@@ -64,11 +64,11 @@ from coolhunter_api.infrastructure.vercel_oidc import (
     request_oidc_token,
     token_from_headers,
 )
-from coolhunter_api.platform.errors import ThreadNotFound, Unauthorized
+from coolhunter_api.platform.errors import ConversationNotFound, Unauthorized
 from coolhunter_api.platform.logging import configure_logging
 from coolhunter_api.platform.settings import Settings
 
-# A chat body is JSON text: the whole thread's messages, never image bytes.
+# A chat body is JSON text: the whole conversation's messages, never image bytes.
 MAX_BODY_BYTES = 1024 * 1024
 TURN_FAILED = "Sorry, something went wrong on my side. Please try again."
 _log = structlog.get_logger()
@@ -100,7 +100,7 @@ class Wiring:
     verifier: ClerkVerifier
     deps: ShopperDeps
     graph: Any
-    delete_thread: DeleteThread
+    delete_conversation: DeleteConversation
     purge: PurgeExpired
     clock: Clock
     user_key_secret: str
@@ -130,17 +130,17 @@ class OidcTokenScope:
             await self._app(scope, receive, send)
 
 
-class NewThread(BaseModel):
+class NewConversation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{1,200}$")
-    title: ThreadTitle | None = None
+    title: ConversationTitle | None = None
 
 
-class ThreadChange(BaseModel):
+class ConversationChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title: ThreadTitle | None = None
+    title: ConversationTitle | None = None
     archived: StrictBool | None = None
 
 
@@ -179,21 +179,21 @@ def _parse[M: BaseModel](model: type[M], body: Any) -> M:
         raise InvalidChatRequest("not a valid change") from None
 
 
-def _thread_json(thread: Thread) -> dict[str, Any]:
-    data = thread.model_dump(mode="json")
+def _conversation_json(conversation: Conversation) -> dict[str, Any]:
+    data = conversation.model_dump(mode="json")
     return {
         "id": data["id"],
         "title": data["title"],
-        "status": "archived" if thread.archived else "regular",
+        "status": "archived" if conversation.archived else "regular",
         "created_at": data["created_at"],
         "updated_at": data["updated_at"],
     }
 
 
-def _thread_id(thread_id: str) -> str:
-    if not is_chat_id(thread_id):
-        raise ThreadNotFound("no such thread")
-    return thread_id
+def _conversation_id(conversation_id: str) -> str:
+    if not is_chat_id(conversation_id):
+        raise ConversationNotFound("no such conversation")
+    return conversation_id
 
 
 async def _unauthorized(request: Request, error: Exception) -> JSONResponse:
@@ -210,7 +210,7 @@ def _build(container: ShopperContainer) -> Wiring:
         facts=container.facts(),
         study=container.study(),
         forget_me=container.forget_me(),
-        threads=adapters.threads(),
+        conversations=adapters.conversations(),
         studies=adapters.studies(),
         profiles=adapters.profiles(),
         inbox=adapters.selfie_inbox(),
@@ -222,7 +222,7 @@ def _build(container: ShopperContainer) -> Wiring:
         verifier=adapters.clerk_verifier(),
         deps=deps,
         graph=build_shopper_graph(),
-        delete_thread=container.delete_thread(),
+        delete_conversation=container.delete_conversation(),
         purge=container.purge(),
         clock=container.platform.clock(),
         user_key_secret=secret.get_secret_value(),
@@ -271,9 +271,9 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
         wiring = _wiring(request)
         turn = parse_chat_request(await _json(request), user.owner)
         deps = wiring.deps
-        # the chat's id is the thread's: the first message opens it
-        await deps.threads.create_thread(
-            user.key, wiring.clock.now(), thread_id=turn.thread_id
+        # the chat's id is the conversation's: the first message opens it
+        await deps.conversations.create_conversation(
+            user.key, wiring.clock.now(), conversation_id=turn.conversation_id
         )
         reply_id = uuid.uuid4().hex
 
@@ -285,7 +285,7 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
                     deps,
                     user_key=user.key,
                     owner=user.owner,
-                    thread_id=turn.thread_id,
+                    conversation_id=turn.conversation_id,
                     text=turn.text,
                     selfie=turn.selfie,
                     now=wiring.clock.now(),
@@ -305,44 +305,56 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
         )
 
     @app.get("/v1/threads")
-    async def list_threads(request: Request, user: CurrentUser):
-        threads = await _wiring(request).deps.threads.list_threads(user.key)
-        return {"threads": [_thread_json(t) for t in threads]}
+    async def list_conversations(request: Request, user: CurrentUser):
+        conversations = await _wiring(request).deps.conversations.list_conversations(
+            user.key
+        )
+        return {"threads": [_conversation_json(t) for t in conversations]}
 
     @app.post("/v1/threads", status_code=201)
-    async def create_thread(request: Request, user: CurrentUser):
+    async def create_conversation(request: Request, user: CurrentUser):
         wiring = _wiring(request)
-        new = _parse(NewThread, await _json(request))
-        thread = await wiring.deps.threads.create_thread(
-            user.key, wiring.clock.now(), title=new.title, thread_id=new.id
+        new = _parse(NewConversation, await _json(request))
+        conversation = await wiring.deps.conversations.create_conversation(
+            user.key, wiring.clock.now(), title=new.title, conversation_id=new.id
         )
-        return _thread_json(thread)
+        return _conversation_json(conversation)
 
-    @app.patch("/v1/threads/{thread_id}")
-    async def change_thread(thread_id: str, request: Request, user: CurrentUser):
-        threads = _wiring(request).deps.threads
-        thread_id = _thread_id(thread_id)
-        change = _parse(ThreadChange, await _json(request))
+    @app.patch("/v1/threads/{conversation_id}")
+    async def change_conversation(
+        conversation_id: str, request: Request, user: CurrentUser
+    ):
+        conversations = _wiring(request).deps.conversations
+        conversation_id = _conversation_id(conversation_id)
+        change = _parse(ConversationChange, await _json(request))
         if change.title is not None:
-            await threads.rename_thread(user.key, thread_id, change.title)
+            await conversations.rename_conversation(
+                user.key, conversation_id, change.title
+            )
         if change.archived is not None:
-            await threads.set_archived(user.key, thread_id, change.archived)
-        thread = await threads.get_thread(user.key, thread_id)
-        if thread is None:
-            raise ThreadNotFound("no such thread")
-        return _thread_json(thread)
+            await conversations.set_archived(user.key, conversation_id, change.archived)
+        conversation = await conversations.get_conversation(user.key, conversation_id)
+        if conversation is None:
+            raise ConversationNotFound("no such conversation")
+        return _conversation_json(conversation)
 
-    @app.delete("/v1/threads/{thread_id}", status_code=204)
-    async def delete_thread(thread_id: str, request: Request, user: CurrentUser):
+    @app.delete("/v1/threads/{conversation_id}", status_code=204)
+    async def delete_conversation(
+        conversation_id: str, request: Request, user: CurrentUser
+    ):
         wiring = _wiring(request)
-        if is_chat_id(thread_id):
-            await wiring.delete_thread(user.key, thread_id)
+        if is_chat_id(conversation_id):
+            await wiring.delete_conversation(user.key, conversation_id)
         return Response(status_code=204)
 
-    @app.get("/v1/threads/{thread_id}/messages")
-    async def thread_messages(thread_id: str, request: Request, user: CurrentUser):
-        threads = _wiring(request).deps.threads
-        messages = await threads.load_messages(user.key, _thread_id(thread_id))
+    @app.get("/v1/threads/{conversation_id}/messages")
+    async def conversation_messages(
+        conversation_id: str, request: Request, user: CurrentUser
+    ):
+        conversations = _wiring(request).deps.conversations
+        messages = await conversations.load_messages(
+            user.key, _conversation_id(conversation_id)
+        )
         return {"messages": [ui_message(m) for m in messages]}
 
     @app.post("/internal/purge")
@@ -356,7 +368,7 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
         if not hmac.compare_digest(given, expected):
             raise Unauthorized("not the cron secret")
         purged = await wiring.purge()
-        _log.info("purged", **purged.model_dump())
-        return purged.model_dump()
+        _log.info("purged", **purged.model_dump(by_alias=True))
+        return purged.model_dump(by_alias=True)
 
     return app

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isApiPath, isPublicPath } from "@/lib/routes";
-import { threadPath } from "@/lib/api-route";
+import { conversationPath } from "@/lib/api-route";
 
 describe("routes", () => {
   it.each(["/sign-in", "/sign-in/factor-one", "/sign-up", "/waitlist", "/api/cron/purge"])(
@@ -18,9 +18,9 @@ describe("routes", () => {
     expect(isApiPath("/apis")).toBe(false);
   });
 
-  it("builds thread paths only from usable ids", () => {
-    expect(threadPath("abc_1-2", "/messages")).toBe("/v1/threads/abc_1-2/messages");
-    expect(threadPath("../internal/purge")).toBeNull();
-    expect(threadPath("a/b")).toBeNull();
+  it("builds conversation paths only from usable ids", () => {
+    expect(conversationPath("abc_1-2", "/messages")).toBe("/v1/threads/abc_1-2/messages");
+    expect(conversationPath("../internal/purge")).toBeNull();
+    expect(conversationPath("a/b")).toBeNull();
   });
 });

@@ -24,11 +24,15 @@ NO_DATABASE = "set COOLHUNTER_TEST_DATABASE_URL to a throwaway Postgres to run t
 async def _memory_stores():
     from coolhunter_api.testing import (
         InMemoryColourStudyStore,
+        InMemoryConversationHistory,
         InMemoryProfileStore,
-        InMemoryThreadStore,
     )
 
-    yield InMemoryProfileStore(), InMemoryThreadStore(), InMemoryColourStudyStore()
+    yield (
+        InMemoryProfileStore(),
+        InMemoryConversationHistory(),
+        InMemoryColourStudyStore(),
+    )
 
 
 @pytest.fixture(scope="session")
@@ -44,8 +48,8 @@ def migrated_database():
 async def _postgres_stores(url):
     from coolhunter_api.infrastructure.pg_stores import (
         SqlColourStudyStore,
+        SqlConversationHistory,
         SqlProfileStore,
-        SqlThreadStore,
         create_engine,
     )
     from sqlalchemy import text
@@ -58,7 +62,7 @@ async def _postgres_stores(url):
             )
         yield (
             SqlProfileStore(engine),
-            SqlThreadStore(engine),
+            SqlConversationHistory(engine),
             SqlColourStudyStore(engine),
         )
     finally:
@@ -75,7 +79,7 @@ async def _postgres_stores(url):
     ]
 )
 def stores(request):
-    """A factory: `async with stores() as (profiles, threads, studies)`."""
+    """A factory: `async with stores() as (profiles, conversations, studies)`."""
     if request.param == "memory":
         return _memory_stores
     url = request.getfixturevalue("migrated_database")
@@ -91,9 +95,9 @@ def run(stores, scenario):
 
 
 def _message(id, text="hi", role="user", at=START, parts=()):
-    from coolhunter_api.application.ports import ThreadMessage
+    from coolhunter_api.application.ports import ConversationMessage
 
-    return ThreadMessage(id=id, role=role, text=text, parts=parts, created_at=at)
+    return ConversationMessage(id=id, role=role, text=text, parts=parts, created_at=at)
 
 
 # --- the contract
@@ -102,10 +106,10 @@ def _message(id, text="hi", role="user", at=START, parts=()):
 def test_the_stores_implement_their_ports(stores):
     from coolhunter_api.application import ports
 
-    async def scenario(profiles, threads, studies):
+    async def scenario(profiles, conversations, studies):
         return (
             isinstance(profiles, ports.ProfileStore),
-            isinstance(threads, ports.ThreadStore),
+            isinstance(conversations, ports.ConversationHistory),
             isinstance(studies, ports.ColourStudyStore),
         )
 
@@ -145,7 +149,7 @@ def test_profile_store_returns_an_empty_profile_until_saved_and_after_forget(sto
         .set(ColourFact(season=Season.SOFT_AUTUMN, confirmed_at=START), LATER)
     )
 
-    async def scenario(profiles, _threads, _studies):
+    async def scenario(profiles, _conversations, _studies):
         empty = await profiles.load("a")
         await profiles.save("a", profile)
         saved = await profiles.load("a"), await profiles.load("b")
@@ -162,7 +166,7 @@ def test_profile_store_replaces_the_profile_on_save(stores):
     first = Profile().set(MatchPreference(value="exact", confirmed_at=START), START)
     second = Profile().set(MatchPreference(value="style", confirmed_at=LATER), LATER)
 
-    async def scenario(profiles, _threads, _studies):
+    async def scenario(profiles, _conversations, _studies):
         await profiles.save("a", first)
         await profiles.save("a", second)
         return await profiles.load("a")
@@ -183,26 +187,26 @@ def test_profile_store_keeps_a_budget_waiting_for_its_currency(stores):
         )
     )
 
-    async def scenario(profiles, _threads, _studies):
+    async def scenario(profiles, _conversations, _studies):
         await profiles.save("a", profile)
         return await profiles.load("a")
 
     assert run(stores, scenario) == profile
 
 
-def test_thread_store_keeps_threads_per_user_newest_activity_first(stores):
-    async def scenario(_profiles, threads, _studies):
-        first = await threads.create_thread("a", START)
-        second = await threads.create_thread("a", START, title="Colours")
-        other = await threads.create_thread("b", START)
-        await threads.append_message("a", first.id, _message("m1", at=LATER))
+def test_conversation_store_keeps_conversations_per_user_newest_activity_first(stores):
+    async def scenario(_profiles, conversations, _studies):
+        first = await conversations.create_conversation("a", START)
+        second = await conversations.create_conversation("a", START, title="Colours")
+        other = await conversations.create_conversation("b", START)
+        await conversations.append_message("a", first.id, _message("m1", at=LATER))
         return (
             first,
             second,
             other,
-            await threads.list_threads("a"),
-            await threads.get_thread("a", other.id),
-            await threads.get_thread("b", other.id),
+            await conversations.list_conversations("a"),
+            await conversations.get_conversation("a", other.id),
+            await conversations.get_conversation("b", other.id),
         )
 
     first, second, other, listed, hidden, seen = run(stores, scenario)
@@ -215,39 +219,41 @@ def test_thread_store_keeps_threads_per_user_newest_activity_first(stores):
     assert seen == other
 
 
-def test_thread_store_lists_equal_activity_in_creation_order(stores):
-    async def scenario(_profiles, threads, _studies):
-        made = [await threads.create_thread("a", START) for _ in range(3)]
-        return [t.id for t in made], [t.id for t in await threads.list_threads("a")]
+def test_conversation_store_lists_equal_activity_in_creation_order(stores):
+    async def scenario(_profiles, conversations, _studies):
+        made = [await conversations.create_conversation("a", START) for _ in range(3)]
+        return [t.id for t in made], [
+            t.id for t in await conversations.list_conversations("a")
+        ]
 
     made, listed = run(stores, scenario)
     assert listed == made
 
 
-def test_thread_store_renames_archives_and_deletes(stores):
-    from coolhunter_api.platform.errors import ThreadNotFound
+def test_conversation_store_renames_archives_and_deletes(stores):
+    from coolhunter_api.platform.errors import ConversationNotFound
 
-    async def scenario(_profiles, threads, _studies):
-        thread = await threads.create_thread("a", START)
-        await threads.rename_thread("a", thread.id, "  Winter coat  ")
-        await threads.set_archived("a", thread.id, True)
-        renamed = await threads.get_thread("a", thread.id)
-        await threads.set_archived("a", thread.id, False)
-        unarchived = await threads.get_thread("a", thread.id)
-        await threads.append_message("a", thread.id, _message("m1"))
-        await threads.delete_thread("a", thread.id)
-        await threads.delete_thread("a", thread.id)
-        gone = await threads.get_thread("a", thread.id)
+    async def scenario(_profiles, conversations, _studies):
+        conversation = await conversations.create_conversation("a", START)
+        await conversations.rename_conversation("a", conversation.id, "  Winter coat  ")
+        await conversations.set_archived("a", conversation.id, True)
+        renamed = await conversations.get_conversation("a", conversation.id)
+        await conversations.set_archived("a", conversation.id, False)
+        unarchived = await conversations.get_conversation("a", conversation.id)
+        await conversations.append_message("a", conversation.id, _message("m1"))
+        await conversations.delete_conversation("a", conversation.id)
+        await conversations.delete_conversation("a", conversation.id)
+        gone = await conversations.get_conversation("a", conversation.id)
         failures = []
         for call in (
-            lambda: threads.rename_thread("a", thread.id, "x"),
-            lambda: threads.set_archived("a", thread.id, True),
-            lambda: threads.load_messages("a", thread.id),
-            lambda: threads.append_message("a", thread.id, _message("m2")),
+            lambda: conversations.rename_conversation("a", conversation.id, "x"),
+            lambda: conversations.set_archived("a", conversation.id, True),
+            lambda: conversations.load_messages("a", conversation.id),
+            lambda: conversations.append_message("a", conversation.id, _message("m2")),
         ):
             try:
                 await call()
-            except ThreadNotFound:
+            except ConversationNotFound:
                 failures.append(True)
         return renamed, unarchived, gone, failures
 
@@ -262,85 +268,93 @@ def test_thread_store_renames_archives_and_deletes(stores):
     assert failures == [True] * 4
 
 
-def test_thread_store_rejects_a_blank_title(stores):
+def test_conversation_store_rejects_a_blank_title(stores):
     from pydantic import ValidationError
 
-    async def scenario(_profiles, threads, _studies):
-        thread = await threads.create_thread("a", START)
+    async def scenario(_profiles, conversations, _studies):
+        conversation = await conversations.create_conversation("a", START)
         try:
-            await threads.rename_thread("a", thread.id, "   ")
+            await conversations.rename_conversation("a", conversation.id, "   ")
         except ValidationError:
-            return (await threads.get_thread("a", thread.id)).title
+            return (await conversations.get_conversation("a", conversation.id)).title
         return "accepted"
 
     assert run(stores, scenario) is None
 
 
-def test_thread_store_hides_threads_of_other_users(stores):
-    from coolhunter_api.platform.errors import ThreadNotFound
+def test_conversation_store_hides_conversations_of_other_users(stores):
+    from coolhunter_api.platform.errors import ConversationNotFound
 
-    async def scenario(_profiles, threads, _studies):
-        thread = await threads.create_thread("a", START)
-        await threads.append_message("a", thread.id, _message("m1"))
+    async def scenario(_profiles, conversations, _studies):
+        conversation = await conversations.create_conversation("a", START)
+        await conversations.append_message("a", conversation.id, _message("m1"))
         failures = 0
         for call in (
-            lambda: threads.load_messages("b", thread.id),
-            lambda: threads.rename_thread("b", thread.id, "mine now"),
-            lambda: threads.set_archived("b", thread.id, True),
-            lambda: threads.append_message("b", thread.id, _message("m2")),
+            lambda: conversations.load_messages("b", conversation.id),
+            lambda: conversations.rename_conversation("b", conversation.id, "mine now"),
+            lambda: conversations.set_archived("b", conversation.id, True),
+            lambda: conversations.append_message("b", conversation.id, _message("m2")),
         ):
             try:
                 await call()
-            except ThreadNotFound:
+            except ConversationNotFound:
                 failures += 1
-        await threads.delete_thread("b", thread.id)
-        await threads.forget("b")
+        await conversations.delete_conversation("b", conversation.id)
+        await conversations.forget("b")
         return (
-            thread,
+            conversation,
             failures,
-            await threads.get_thread("a", thread.id),
-            await threads.load_messages("a", thread.id),
-            await threads.list_threads("b"),
+            await conversations.get_conversation("a", conversation.id),
+            await conversations.load_messages("a", conversation.id),
+            await conversations.list_conversations("b"),
         )
 
-    thread, failures, kept, messages, theirs = run(stores, scenario)
+    conversation, failures, kept, messages, theirs = run(stores, scenario)
     assert failures == 4
-    assert kept.id == thread.id and kept.title is None
+    assert kept.id == conversation.id and kept.title is None
     assert [m.id for m in messages] == ["m1"]
     assert theirs == ()
 
 
-def test_thread_store_opens_a_thread_under_the_id_the_chat_app_chose(stores):
-    async def scenario(_profiles, threads, _studies):
-        made = await threads.create_thread("a", START, thread_id="chat-abc123")
-        again = await threads.create_thread(
-            "a", LATER, title="ignored", thread_id="chat-abc123"
+def test_conversation_store_opens_a_conversation_under_the_id_the_chat_app_chose(
+    stores,
+):
+    async def scenario(_profiles, conversations, _studies):
+        made = await conversations.create_conversation(
+            "a", START, conversation_id="chat-abc123"
         )
-        return made, again, await threads.list_threads("a")
+        again = await conversations.create_conversation(
+            "a", LATER, title="ignored", conversation_id="chat-abc123"
+        )
+        return made, again, await conversations.list_conversations("a")
 
     made, again, listed = run(stores, scenario)
     assert made.id == "chat-abc123"
     assert made.created_at == START and made.title is None
-    # opening it again is a no-op that returns the thread as it stands
+    # opening it again is a no-op that returns the conversation as it stands
     assert again == made
     assert [t.id for t in listed] == ["chat-abc123"]
 
 
-def test_thread_store_refuses_an_id_another_user_holds(stores):
-    from coolhunter_api.platform.errors import ThreadNotFound
+def test_conversation_store_refuses_an_id_another_user_holds(stores):
+    from coolhunter_api.platform.errors import ConversationNotFound
 
-    async def scenario(_profiles, threads, _studies):
-        await threads.create_thread("a", START, thread_id="chat-abc123")
+    async def scenario(_profiles, conversations, _studies):
+        await conversations.create_conversation(
+            "a", START, conversation_id="chat-abc123"
+        )
         try:
-            await threads.create_thread("b", LATER, thread_id="chat-abc123")
-        except ThreadNotFound:
+            await conversations.create_conversation(
+                "b", LATER, conversation_id="chat-abc123"
+            )
+        except ConversationNotFound:
             refused = True
         else:
             refused = False
         return (
             refused,
-            await threads.list_threads("b"),
-            await threads.get_thread("a", "chat-abc123"),
+            await conversations.list_conversations("b"),
+            await conversations.get_conversation("a", "chat-abc123"),
         )
 
     refused, theirs, kept = run(stores, scenario)
@@ -349,17 +363,21 @@ def test_thread_store_refuses_an_id_another_user_holds(stores):
     assert kept is not None and kept.created_at == START
 
 
-def test_thread_store_appends_messages_in_order_and_replaces_by_id(stores):
+def test_conversation_store_appends_messages_in_order_and_replaces_by_id(stores):
     swatch = {"type": "data-palette", "data": {"season": "Soft Autumn", "n": 1.5}}
 
-    async def scenario(_profiles, threads, _studies):
-        thread = await threads.create_thread("a", START)
-        await threads.append_message("a", thread.id, _message("m1", "hi"))
-        await threads.append_message(
-            "a", thread.id, _message("m2", "Soft Autumn", "assistant", parts=(swatch,))
+    async def scenario(_profiles, conversations, _studies):
+        conversation = await conversations.create_conversation("a", START)
+        await conversations.append_message("a", conversation.id, _message("m1", "hi"))
+        await conversations.append_message(
+            "a",
+            conversation.id,
+            _message("m2", "Soft Autumn", "assistant", parts=(swatch,)),
         )
-        await threads.append_message("a", thread.id, _message("m1", "hello"))
-        return await threads.load_messages("a", thread.id)
+        await conversations.append_message(
+            "a", conversation.id, _message("m1", "hello")
+        )
+        return await conversations.load_messages("a", conversation.id)
 
     messages = run(stores, scenario)
     assert [(m.id, m.role, m.text) for m in messages] == [
@@ -370,15 +388,15 @@ def test_thread_store_appends_messages_in_order_and_replaces_by_id(stores):
     assert messages[0].created_at == START
 
 
-def test_thread_store_keeps_message_ids_per_thread(stores):
-    async def scenario(_profiles, threads, _studies):
-        one = await threads.create_thread("a", START)
-        two = await threads.create_thread("a", START)
-        await threads.append_message("a", one.id, _message("m1", "first"))
-        await threads.append_message("a", two.id, _message("m1", "second"))
+def test_conversation_store_keeps_message_ids_per_conversation(stores):
+    async def scenario(_profiles, conversations, _studies):
+        one = await conversations.create_conversation("a", START)
+        two = await conversations.create_conversation("a", START)
+        await conversations.append_message("a", one.id, _message("m1", "first"))
+        await conversations.append_message("a", two.id, _message("m1", "second"))
         return (
-            await threads.load_messages("a", one.id),
-            await threads.load_messages("a", two.id),
+            await conversations.load_messages("a", one.id),
+            await conversations.load_messages("a", two.id),
         )
 
     one, two = run(stores, scenario)
@@ -386,56 +404,60 @@ def test_thread_store_keeps_message_ids_per_thread(stores):
     assert [m.text for m in two] == ["second"]
 
 
-def test_thread_store_never_moves_updated_at_backwards(stores):
-    async def scenario(_profiles, threads, _studies):
-        thread = await threads.create_thread("a", START)
-        await threads.append_message("a", thread.id, _message("m1", at=LATER))
-        await threads.append_message("a", thread.id, _message("m2", at=START))
-        return await threads.get_thread("a", thread.id)
+def test_conversation_store_never_moves_updated_at_backwards(stores):
+    async def scenario(_profiles, conversations, _studies):
+        conversation = await conversations.create_conversation("a", START)
+        await conversations.append_message(
+            "a", conversation.id, _message("m1", at=LATER)
+        )
+        await conversations.append_message(
+            "a", conversation.id, _message("m2", at=START)
+        )
+        return await conversations.get_conversation("a", conversation.id)
 
     assert run(stores, scenario).updated_at == LATER
 
 
-def test_thread_store_lists_expired_threads_and_deletes_none(stores):
-    from coolhunter_api.application.ports import ThreadRef
+def test_conversation_store_lists_expired_conversations_and_deletes_none(stores):
+    from coolhunter_api.application.ports import ConversationRef
 
     cutoff = START + timedelta(days=30)
 
-    async def scenario(_profiles, threads, _studies):
-        old = await threads.create_thread("a", START)
-        await threads.append_message("a", old.id, _message("m1"))
-        older = await threads.create_thread("c", START - timedelta(days=1))
-        busy = await threads.create_thread("b", START)
-        await threads.append_message("b", busy.id, _message("m1", at=cutoff))
-        expired = await threads.expired(cutoff)
+    async def scenario(_profiles, conversations, _studies):
+        old = await conversations.create_conversation("a", START)
+        await conversations.append_message("a", old.id, _message("m1"))
+        older = await conversations.create_conversation("c", START - timedelta(days=1))
+        busy = await conversations.create_conversation("b", START)
+        await conversations.append_message("b", busy.id, _message("m1", at=cutoff))
+        expired = await conversations.expired(cutoff)
         return (
             old,
             older,
             expired,
-            await threads.get_thread("a", old.id),
-            await threads.load_messages("a", old.id),
+            await conversations.get_conversation("a", old.id),
+            await conversations.load_messages("a", old.id),
         )
 
     old, older, expired, kept, messages = run(stores, scenario)
     assert expired == (
-        ThreadRef(user_key="a", thread_id=old.id),
-        ThreadRef(user_key="c", thread_id=older.id),
+        ConversationRef(user_key="a", conversation_id=old.id),
+        ConversationRef(user_key="c", conversation_id=older.id),
     )
     assert kept == old.model_copy(update={"updated_at": START})
     assert [m.id for m in messages] == ["m1"]
 
 
-def test_thread_store_forget_drops_only_that_user(stores):
-    async def scenario(_profiles, threads, _studies):
-        mine = await threads.create_thread("a", START)
-        await threads.append_message("a", mine.id, _message("m1"))
-        kept = await threads.create_thread("b", START)
-        await threads.forget("a")
+def test_conversation_store_forget_drops_only_that_user(stores):
+    async def scenario(_profiles, conversations, _studies):
+        mine = await conversations.create_conversation("a", START)
+        await conversations.append_message("a", mine.id, _message("m1"))
+        kept = await conversations.create_conversation("b", START)
+        await conversations.forget("a")
         return (
             kept,
-            await threads.list_threads("a"),
-            await threads.list_threads("b"),
-            await threads.get_thread("a", mine.id),
+            await conversations.list_conversations("a"),
+            await conversations.list_conversations("b"),
+            await conversations.get_conversation("a", mine.id),
         )
 
     kept, mine, theirs, gone = run(stores, scenario)
@@ -453,7 +475,7 @@ def test_colour_study_store_saves_loads_replaces_and_clears(stores):
         update={"answers": StudyAnswers(jewellery="gold"), "updated_at": LATER}
     )
 
-    async def scenario(_profiles, _threads, studies):
+    async def scenario(_profiles, _conversations, studies):
         before = await studies.load("a")
         await studies.save("a", study)
         loaded = await studies.load("a"), await studies.load("b")
@@ -471,7 +493,7 @@ def test_colour_study_store_purges_studies_idle_since_the_cutoff(stores):
 
     cutoff = START + timedelta(days=30)
 
-    async def scenario(_profiles, _threads, studies):
+    async def scenario(_profiles, _conversations, studies):
         await studies.save("a", ColourStudy(step="awaiting_selfie", updated_at=START))
         await studies.save(
             "b", ColourStudy(step="awaiting_selfie", updated_at=START - timedelta(1))
@@ -515,7 +537,7 @@ def test_colour_study_store_round_trips_a_readout(stores):
         updated_at=LATER,
     )
 
-    async def scenario(_profiles, _threads, studies):
+    async def scenario(_profiles, _conversations, studies):
         await studies.save("a", study)
         return await studies.load("a")
 

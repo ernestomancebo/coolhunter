@@ -7,7 +7,7 @@ export async function toShopper(request: Request, path: string): Promise<Respons
   return forward(request, { session: await clerkSession(), apiUrl: apiUrl(), path });
 }
 
-/** A thread id as the API accepts it; anything else is not found without a call. */
-export function threadPath(id: string, suffix = ""): string | null {
+/** A conversation id as the API accepts it; anything else is not found without a call. */
+export function conversationPath(id: string, suffix = ""): string | null {
   return /^[A-Za-z0-9_-]{1,200}$/.test(id) ? `/v1/threads/${id}${suffix}` : null;
 }

@@ -18,11 +18,11 @@ from coolhunter_api.application.colour_study import ASK_JEWELLERY, ASK_SELFIE
 from coolhunter_api.application.conversation_key import user_key
 from coolhunter_api.application.ports import (
     ColourStudy,
+    ConversationMessage,
     Intent,
     StatedBudget,
     StatedFacts,
     StatedSize,
-    ThreadMessage,
 )
 from coolhunter_api.container import ShopperContainer
 from coolhunter_api.entrypoints.shopper_api import create_shopper_app
@@ -36,8 +36,8 @@ from coolhunter_api.testing import (
     FakeSelfieInbox,
     InMemoryColourStudyStore,
     InMemoryConversationBlobs,
+    InMemoryConversationHistory,
     InMemoryProfileStore,
-    InMemoryThreadStore,
     ScriptedFactsAgent,
     ScriptedIntentReader,
 )
@@ -108,7 +108,7 @@ class Rig:
     def __init__(self, intents=(SIZE_M,), **setting_overrides) -> None:
         self.clock = FakeClock(NOW)
         self.profiles = InMemoryProfileStore()
-        self.threads = InMemoryThreadStore()
+        self.conversations = InMemoryConversationHistory()
         self.studies = InMemoryColourStudyStore()
         self.blobs = InMemoryConversationBlobs()
         self.inbox = FakeSelfieInbox()
@@ -120,7 +120,7 @@ class Rig:
         c.platform.clock.override(self.clock)
         a = c.adapters
         a.profiles.override(self.profiles)
-        a.threads.override(self.threads)
+        a.conversations.override(self.conversations)
         a.studies.override(self.studies)
         a.conversation_blobs.override(self.blobs)
         a.selfie_inbox.override(self.inbox)
@@ -162,8 +162,10 @@ class Rig:
     def key(self, sub=ALICE) -> str:
         return user_key(sub, SECRET)
 
-    def messages(self, thread_id="chat-1", sub=ALICE):
-        return asyncio.run(self.threads.load_messages(self.key(sub), thread_id))
+    def messages(self, conversation_id="chat-1", sub=ALICE):
+        return asyncio.run(
+            self.conversations.load_messages(self.key(sub), conversation_id)
+        )
 
 
 def chat_body(text, id="chat-1", message_id="u1", files=()):
@@ -285,21 +287,21 @@ def test_a_facts_turn_streams_the_reply_and_the_profile_card(clean_env):
     assert rig.router.calls[0][0] == "I'm a size M in tops"
 
 
-def test_the_first_chat_opens_the_thread_under_the_body_id(clean_env):
+def test_the_first_chat_opens_the_conversation_under_the_body_id(clean_env):
     rig = Rig([SIZE_M])
 
     response = rig.chat(id="chat-1", message_id="u1")
 
-    thread = asyncio.run(rig.threads.get_thread(rig.key(), "chat-1"))
-    assert thread is not None and thread.created_at == NOW
+    conversation = asyncio.run(rig.conversations.get_conversation(rig.key(), "chat-1"))
+    assert conversation is not None and conversation.created_at == NOW
     stored = rig.messages("chat-1")
     reply_id = events(response)[0]["messageId"]
     assert [(m.id, m.role) for m in stored] == [("u1", "user"), (reply_id, "assistant")]
     # rows are keyed by the HMAC of the Clerk id, never the id itself
-    assert asyncio.run(rig.threads.list_threads(ALICE)) == ()
+    assert asyncio.run(rig.conversations.list_conversations(ALICE)) == ()
 
 
-def test_the_next_chat_continues_the_same_thread(clean_env):
+def test_the_next_chat_continues_the_same_conversation(clean_env):
     rig = Rig([SIZE_M])
 
     async def scenario(client):
@@ -312,7 +314,7 @@ def test_the_next_chat_continues_the_same_thread(clean_env):
 
     assert rig.run(scenario).status_code == 200
     assert [m.id for m in rig.messages() if m.role == "user"] == ["u1", "u2"]
-    assert len(asyncio.run(rig.threads.list_threads(rig.key()))) == 1
+    assert len(asyncio.run(rig.conversations.list_conversations(rig.key()))) == 1
 
 
 def test_a_colour_study_turn_streams_the_study_step_then_takes_the_selfie(clean_env):
@@ -354,18 +356,18 @@ def test_a_selfie_of_another_user_is_refused_before_the_turn(clean_env):
     assert rig.router.calls == []
 
 
-def test_another_users_thread_id_reads_as_not_found(clean_env):
+def test_another_users_conversation_id_reads_as_not_found(clean_env):
     rig = Rig([SIZE_M])
     rig.chat(id="chat-1", sub=ALICE)
 
     response = rig.chat("hijack", id="chat-1", sub=BOB)
 
-    assert is_problem(response, 404, "thread-not-found")
+    assert is_problem(response, 404, "conversation-not-found")
     assert [m.text for m in rig.messages("chat-1") if m.role == "user"] == [
         "I'm a size M in tops"
     ]
     history = rig.call("GET", "/v1/threads/chat-1/messages", headers=bearer(BOB))
-    assert is_problem(history, 404, "thread-not-found")
+    assert is_problem(history, 404, "conversation-not-found")
 
 
 @pytest.mark.parametrize(
@@ -449,7 +451,7 @@ def test_the_requests_oidc_token_reaches_the_gateway_token_source(clean_env):
 # --- history
 
 
-def test_threads_are_created_listed_renamed_archived_and_deleted(clean_env):
+def test_conversations_are_created_listed_renamed_archived_and_deleted(clean_env):
     rig = Rig()
 
     async def scenario(client):
@@ -487,19 +489,19 @@ def test_threads_are_created_listed_renamed_archived_and_deleted(clean_env):
     assert {t["id"] for t in listed.json()["threads"]} == {"t-1", anon.json()["id"]}
     assert others.json() == {"threads": []}
     assert deleted.status_code == 204
-    assert is_problem(gone, 404, "thread-not-found")
+    assert is_problem(gone, 404, "conversation-not-found")
     assert again.status_code == 204
-    # the thread's files in Blob go with it
+    # the conversation's files in Blob go with it
     assert (rig.key(), "t-1") in rig.blobs.deleted_conversations
 
 
-def test_creating_a_thread_under_another_users_id_is_404(clean_env):
+def test_creating_a_conversation_under_another_users_id_is_404(clean_env):
     rig = Rig()
     rig.call("POST", "/v1/threads", json={"id": "t-1"}, headers=bearer(ALICE))
 
     response = rig.call("POST", "/v1/threads", json={"id": "t-1"}, headers=bearer(BOB))
 
-    assert is_problem(response, 404, "thread-not-found")
+    assert is_problem(response, 404, "conversation-not-found")
 
 
 @pytest.mark.parametrize(
@@ -510,17 +512,17 @@ def test_creating_a_thread_under_another_users_id_is_404(clean_env):
         ("GET", "/v1/threads/nope/messages", None),
     ],
 )
-def test_an_unknown_thread_is_404(clean_env, method, path, body):
+def test_an_unknown_conversation_is_404(clean_env, method, path, body):
     response = Rig().call(method, path, json=body, headers=bearer())
 
-    assert is_problem(response, 404, "thread-not-found")
+    assert is_problem(response, 404, "conversation-not-found")
 
 
 @pytest.mark.parametrize(
     "body",
     [{"title": ""}, {"title": "x" * 201}, {"archived": "maybe"}, {"colour": "red"}],
 )
-def test_a_bad_thread_change_is_422(clean_env, body):
+def test_a_bad_conversation_change_is_422(clean_env, body):
     rig = Rig()
     rig.call("POST", "/v1/threads", json={"id": "t-1"}, headers=bearer())
 
@@ -581,21 +583,23 @@ def test_purge_needs_the_cron_secret(clean_env, headers):
     assert rig.inbox.sweeps == []
 
 
-def test_purge_drops_idle_threads_their_files_old_studies_and_stale_selfies(clean_env):
+def test_purge_drops_idle_conversations_their_files_old_studies_and_stale_selfies(
+    clean_env,
+):
     rig = Rig()
     rig.inbox.stale = 3
     old = NOW - timedelta(days=31)
     alice, bob = rig.key(ALICE), rig.key(BOB)
 
     async def seed():
-        await rig.threads.create_thread(alice, old, thread_id="old-a")
-        await rig.threads.create_thread(bob, old, thread_id="old-b")
+        await rig.conversations.create_conversation(alice, old, conversation_id="old-a")
+        await rig.conversations.create_conversation(bob, old, conversation_id="old-b")
         await rig.studies.save(bob, ColourStudy(step="awaiting_selfie", updated_at=old))
-        await rig.threads.create_thread(alice, old, thread_id="busy")
-        await rig.threads.append_message(
+        await rig.conversations.create_conversation(alice, old, conversation_id="busy")
+        await rig.conversations.append_message(
             alice,
             "busy",
-            ThreadMessage(id="m", role="user", text="hi", created_at=NOW),
+            ConversationMessage(id="m", role="user", text="hi", created_at=NOW),
         )
 
     asyncio.run(seed())
@@ -614,18 +618,22 @@ def test_purge_drops_idle_threads_their_files_old_studies_and_stale_selfies(clea
     assert sorted(rig.blobs.deleted_conversations) == sorted(
         [(alice, "old-a"), (bob, "old-b")]
     )
-    assert [t.id for t in asyncio.run(rig.threads.list_threads(alice))] == ["busy"]
+    assert [t.id for t in asyncio.run(rig.conversations.list_conversations(alice))] == [
+        "busy"
+    ]
     assert asyncio.run(rig.studies.load(bob)) is None
     assert rig.inbox.sweeps == [(NOW, timedelta(days=1))]
 
 
-def test_purge_keeps_going_when_a_threads_files_fail(clean_env):
+def test_purge_keeps_going_when_a_conversations_files_fail(clean_env):
     rig = Rig()
     rig.container.adapters.conversation_blobs.override(
         InMemoryConversationBlobs(error=UpstreamError("blob down"))
     )
     old = NOW - timedelta(days=31)
-    asyncio.run(rig.threads.create_thread(rig.key(), old, thread_id="old-a"))
+    asyncio.run(
+        rig.conversations.create_conversation(rig.key(), old, conversation_id="old-a")
+    )
 
     response = rig.call(
         "POST", "/internal/purge", headers={"authorization": f"Bearer {CRON}"}
@@ -638,20 +646,24 @@ def test_purge_keeps_going_when_a_threads_files_fail(clean_env):
         "selfies": 0,
     }
     # the rows stay, so the next run deletes the files and then the rows
-    assert [t.id for t in asyncio.run(rig.threads.list_threads(rig.key()))] == ["old-a"]
+    assert [
+        t.id for t in asyncio.run(rig.conversations.list_conversations(rig.key()))
+    ] == ["old-a"]
 
 
-def test_deleting_a_thread_whose_files_fail_keeps_it(clean_env):
+def test_deleting_a_conversation_whose_files_fail_keeps_it(clean_env):
     rig = Rig()
     rig.container.adapters.conversation_blobs.override(
         InMemoryConversationBlobs(error=UpstreamError("blob down"))
     )
-    asyncio.run(rig.threads.create_thread(rig.key(), NOW, thread_id="t-1"))
+    asyncio.run(
+        rig.conversations.create_conversation(rig.key(), NOW, conversation_id="t-1")
+    )
 
     response = rig.call("DELETE", "/v1/threads/t-1", headers=bearer())
 
     assert response.status_code == 502
-    assert asyncio.run(rig.threads.get_thread(rig.key(), "t-1")) is not None
+    assert asyncio.run(rig.conversations.get_conversation(rig.key(), "t-1")) is not None
 
 
 # --- startup

@@ -10,7 +10,7 @@ import json
 from datetime import UTC, datetime
 
 import pytest
-from coolhunter_api.application.ports import ThreadMessage
+from coolhunter_api.application.ports import ConversationMessage
 from coolhunter_api.entrypoints.shopper_graph import TurnResult
 from coolhunter_api.entrypoints.ui_stream import (
     DONE,
@@ -119,7 +119,7 @@ def test_done_is_the_protocols_terminator():
 
 
 def test_a_stored_message_reads_back_as_a_ui_message_with_its_data_parts():
-    message = ThreadMessage(
+    message = ConversationMessage(
         id="reply-1",
         role="assistant",
         text="You read as a Soft Autumn.",
@@ -139,7 +139,7 @@ def test_a_stored_message_reads_back_as_a_ui_message_with_its_data_parts():
 
 
 def test_a_message_with_no_text_has_only_its_data_parts():
-    message = ThreadMessage(
+    message = ConversationMessage(
         id="m1", role="user", text="", parts=(STUDY,), created_at=NOW
     )
 
@@ -179,7 +179,7 @@ def test_the_last_user_message_is_the_turn():
     )
 
     assert parsed == ChatRequest(
-        thread_id="chat-1", message_id="u2", text="size M", selfie=None
+        conversation_id="chat-1", message_id="u2", text="size M", selfie=None
     )
 
 

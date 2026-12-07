@@ -329,26 +329,26 @@ class ProfileStore(Protocol):
         ...
 
 
-# a thread title, trimmed; an untitled thread has None
-ThreadTitle = Annotated[
+# a conversation title, trimmed; an untitled conversation has None
+ConversationTitle = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
 ]
 
 
-class Thread(BaseModel):
-    """One chat thread in the history list. `updated_at` moves with each message."""
+class Conversation(BaseModel):
+    """One conversation in the history list. `updated_at` moves with each message."""
 
     model_config = _MODEL
 
     id: str = Field(min_length=1)
-    title: ThreadTitle | None = None
+    title: ConversationTitle | None = None
     archived: bool = False
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
 
-class ThreadMessage(BaseModel):
-    """One message of a thread as the chat app shows it: text plus data parts.
+class ConversationMessage(BaseModel):
+    """One message of a conversation as the chat app shows it: text plus data parts.
 
     `parts` are the UI stream's custom data parts (palette swatch, profile card),
     as JSON objects. Never image bytes: a picture is a link to Blob at most.
@@ -363,76 +363,84 @@ class ThreadMessage(BaseModel):
     created_at: AwareDatetime
 
 
-class ThreadRef(NamedTuple):
+class ConversationRef(NamedTuple):
     user_key: str
-    thread_id: str
+    conversation_id: str
 
 
 @runtime_checkable
-class ThreadStore(Protocol):
-    """The chat app's thread history. A thread belongs to one user_key.
+class ConversationHistory(Protocol):
+    """The chat app's conversation history. A conversation belongs to one user_key.
 
-    A thread of another user reads as unknown: get_thread returns None and the
-    methods that need the thread raise ThreadNotFound.
+    A conversation of another user reads as unknown: get_conversation returns None
+    and the methods that need the conversation raise ConversationNotFound.
     """
 
-    async def list_threads(self, user_key: str) -> tuple[Thread, ...]:
-        """The user's threads, archived ones included, latest activity first."""
+    async def list_conversations(self, user_key: str) -> tuple[Conversation, ...]:
+        """The user's conversations, archived ones included, latest activity first."""
         ...
 
-    async def get_thread(self, user_key: str, thread_id: str) -> Thread | None: ...
+    async def get_conversation(
+        self, user_key: str, conversation_id: str
+    ) -> Conversation | None: ...
 
-    async def create_thread(
+    async def create_conversation(
         self,
         user_key: str,
         at: datetime,
         title: str | None = None,
-        thread_id: str | None = None,
-    ) -> Thread:
-        """Open a thread; the store picks its id unless `thread_id` is given.
+        conversation_id: str | None = None,
+    ) -> Conversation:
+        """Open a conversation; the store picks its id unless `conversation_id` is
+        given.
 
-        With a `thread_id` the user already holds, nothing changes and that thread
-        is returned. One another user holds raises ThreadNotFound.
+        With a `conversation_id` the user already holds, nothing changes and that
+        conversation is returned. One another user holds raises ConversationNotFound.
         """
         ...
 
-    async def rename_thread(self, user_key: str, thread_id: str, title: str) -> None:
-        """Raises ThreadNotFound."""
+    async def rename_conversation(
+        self, user_key: str, conversation_id: str, title: str
+    ) -> None:
+        """Raises ConversationNotFound."""
         ...
 
-    async def set_archived(self, user_key: str, thread_id: str, archived: bool) -> None:
-        """Archive or unarchive. Raises ThreadNotFound."""
+    async def set_archived(
+        self, user_key: str, conversation_id: str, archived: bool
+    ) -> None:
+        """Archive or unarchive. Raises ConversationNotFound."""
         ...
 
-    async def delete_thread(self, user_key: str, thread_id: str) -> None:
-        """Delete the thread and its messages; an unknown thread is fine."""
+    async def delete_conversation(self, user_key: str, conversation_id: str) -> None:
+        """Delete the conversation and its messages; an unknown conversation is fine."""
         ...
 
     async def load_messages(
-        self, user_key: str, thread_id: str
-    ) -> tuple[ThreadMessage, ...]:
-        """Oldest first. Raises ThreadNotFound."""
+        self, user_key: str, conversation_id: str
+    ) -> tuple[ConversationMessage, ...]:
+        """Oldest first. Raises ConversationNotFound."""
         ...
 
     async def append_message(
-        self, user_key: str, thread_id: str, message: ThreadMessage
+        self, user_key: str, conversation_id: str, message: ConversationMessage
     ) -> None:
         """Add a message, or replace the one with the same id in place.
 
-        Moves the thread's updated_at to the message's created_at when later.
-        Raises ThreadNotFound.
+        Moves the conversation's updated_at to the message's created_at when later.
+        Raises ConversationNotFound.
         """
         ...
 
-    async def expired(self, older_than: datetime) -> tuple[ThreadRef, ...]:
-        """The threads not updated since older_than, in creation order; deletes nothing.
+    async def expired(self, older_than: datetime) -> tuple[ConversationRef, ...]:
+        """The conversations not updated since older_than, in creation order; deletes
+        nothing.
 
-        The purge deletes each one's files, then the thread (delete_thread).
+        The purge deletes each one's files, then the conversation (delete_conversation).
         """
         ...
 
     async def forget(self, user_key: str) -> None:
-        """Delete every thread and message of the user."""
+        """Delete every conversation and message of the user."""
         ...
 
 

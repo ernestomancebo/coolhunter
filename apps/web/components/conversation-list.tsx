@@ -2,7 +2,7 @@
 
 import { ThreadListItemPrimitive, ThreadListPrimitive } from "@assistant-ui/react";
 
-export function ThreadList() {
+export function ConversationList() {
   return (
     <ThreadListPrimitive.Root className="flex flex-col gap-1">
       <ThreadListPrimitive.New className="mb-2 rounded-lg border border-neutral-300 px-3 py-2 text-left text-sm dark:border-neutral-700">

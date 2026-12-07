@@ -103,11 +103,11 @@ class TooDark(AppError):
     slug = "too-dark"
 
 
-class ThreadNotFound(AppError):
-    """The thread does not exist, or belongs to another user."""
+class ConversationNotFound(AppError):
+    """The conversation does not exist, or belongs to another user."""
 
     status = 404
-    slug = "thread-not-found"
+    slug = "conversation-not-found"
 
 
 class Unauthorized(AppError):

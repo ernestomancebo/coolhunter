@@ -13,6 +13,9 @@ from coolhunter_api.application.ports import (
     MAX_STORED_MESSAGES,
     AgentReply,
     ColourStudy,
+    Conversation,
+    ConversationMessage,
+    ConversationRef,
     ConversationState,
     Described,
     FactsReply,
@@ -20,9 +23,6 @@ from coolhunter_api.application.ports import (
     FoundGarment,
     Intent,
     IntentContext,
-    Thread,
-    ThreadMessage,
-    ThreadRef,
     Vector,
     is_selfie_of,
 )
@@ -41,10 +41,10 @@ from coolhunter_api.domain.photo import Box, Person, Photo
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.platform.errors import (
     AppError,
+    ConversationNotFound,
     DescriberFailed,
     InvalidPhoto,
     SearchFailed,
-    ThreadNotFound,
     ThumbnailRejected,
     UpstreamError,
 )
@@ -610,92 +610,104 @@ class InMemoryProfileStore:
         self._profiles.pop(user_key, None)
 
 
-class InMemoryThreadStore:
-    """Thread ids are thread-1, thread-2, ... across all users, unless given."""
+class InMemoryConversationHistory:
+    """Ids are conversation-1, conversation-2, ... across all users, unless given."""
 
     def __init__(self) -> None:
-        self._threads: dict[str, tuple[str, Thread]] = {}
-        self._messages: dict[str, list[ThreadMessage]] = {}
+        self._conversations: dict[str, tuple[str, Conversation]] = {}
+        self._messages: dict[str, list[ConversationMessage]] = {}
         self._counter = 0
 
-    def _owned(self, user_key: str, thread_id: str) -> Thread:
-        owner, thread = self._threads.get(thread_id, (None, None))
-        if owner != user_key or thread is None:
-            raise ThreadNotFound("no such thread")
-        return thread
+    def _owned(self, user_key: str, conversation_id: str) -> Conversation:
+        owner, conversation = self._conversations.get(conversation_id, (None, None))
+        if owner != user_key or conversation is None:
+            raise ConversationNotFound("no such conversation")
+        return conversation
 
-    def _replace(self, user_key: str, thread: Thread, **changes: Any) -> None:
-        updated = Thread.model_validate(thread.model_dump() | changes)
-        self._threads[thread.id] = (user_key, updated)
+    def _replace(
+        self, user_key: str, conversation: Conversation, **changes: Any
+    ) -> None:
+        updated = Conversation.model_validate(conversation.model_dump() | changes)
+        self._conversations[conversation.id] = (user_key, updated)
 
-    async def list_threads(self, user_key: str) -> tuple[Thread, ...]:
-        mine = [t for owner, t in self._threads.values() if owner == user_key]
+    async def list_conversations(self, user_key: str) -> tuple[Conversation, ...]:
+        mine = [t for owner, t in self._conversations.values() if owner == user_key]
         return tuple(sorted(mine, key=lambda t: t.updated_at, reverse=True))
 
-    async def get_thread(self, user_key: str, thread_id: str) -> Thread | None:
+    async def get_conversation(
+        self, user_key: str, conversation_id: str
+    ) -> Conversation | None:
         try:
-            return self._owned(user_key, thread_id)
-        except ThreadNotFound:
+            return self._owned(user_key, conversation_id)
+        except ConversationNotFound:
             return None
 
-    async def create_thread(
+    async def create_conversation(
         self,
         user_key: str,
         at: datetime,
         title: str | None = None,
-        thread_id: str | None = None,
-    ) -> Thread:
-        if thread_id is not None and thread_id in self._threads:
-            return self._owned(user_key, thread_id)
-        if thread_id is None:
+        conversation_id: str | None = None,
+    ) -> Conversation:
+        if conversation_id is not None and conversation_id in self._conversations:
+            return self._owned(user_key, conversation_id)
+        if conversation_id is None:
             self._counter += 1
-            thread_id = f"thread-{self._counter}"
-        thread = Thread(id=thread_id, title=title, created_at=at, updated_at=at)
-        self._threads[thread.id] = (user_key, thread)
-        self._messages[thread.id] = []
-        return thread
+            conversation_id = f"conversation-{self._counter}"
+        conversation = Conversation(
+            id=conversation_id, title=title, created_at=at, updated_at=at
+        )
+        self._conversations[conversation.id] = (user_key, conversation)
+        self._messages[conversation.id] = []
+        return conversation
 
-    async def rename_thread(self, user_key: str, thread_id: str, title: str) -> None:
-        self._replace(user_key, self._owned(user_key, thread_id), title=title)
+    async def rename_conversation(
+        self, user_key: str, conversation_id: str, title: str
+    ) -> None:
+        self._replace(user_key, self._owned(user_key, conversation_id), title=title)
 
-    async def set_archived(self, user_key: str, thread_id: str, archived: bool) -> None:
-        self._replace(user_key, self._owned(user_key, thread_id), archived=archived)
+    async def set_archived(
+        self, user_key: str, conversation_id: str, archived: bool
+    ) -> None:
+        self._replace(
+            user_key, self._owned(user_key, conversation_id), archived=archived
+        )
 
-    async def delete_thread(self, user_key: str, thread_id: str) -> None:
-        if await self.get_thread(user_key, thread_id) is not None:
-            del self._threads[thread_id]
-            del self._messages[thread_id]
+    async def delete_conversation(self, user_key: str, conversation_id: str) -> None:
+        if await self.get_conversation(user_key, conversation_id) is not None:
+            del self._conversations[conversation_id]
+            del self._messages[conversation_id]
 
     async def load_messages(
-        self, user_key: str, thread_id: str
-    ) -> tuple[ThreadMessage, ...]:
-        self._owned(user_key, thread_id)
-        return tuple(self._messages[thread_id])
+        self, user_key: str, conversation_id: str
+    ) -> tuple[ConversationMessage, ...]:
+        self._owned(user_key, conversation_id)
+        return tuple(self._messages[conversation_id])
 
     async def append_message(
-        self, user_key: str, thread_id: str, message: ThreadMessage
+        self, user_key: str, conversation_id: str, message: ConversationMessage
     ) -> None:
-        thread = self._owned(user_key, thread_id)
-        kept = self._messages[thread_id]
+        conversation = self._owned(user_key, conversation_id)
+        kept = self._messages[conversation_id]
         index = next((i for i, m in enumerate(kept) if m.id == message.id), None)
         if index is None:
             kept.append(message)
         else:
             kept[index] = message
-        updated_at = max(thread.updated_at, message.created_at)
-        self._replace(user_key, thread, updated_at=updated_at)
+        updated_at = max(conversation.updated_at, message.created_at)
+        self._replace(user_key, conversation, updated_at=updated_at)
 
-    async def expired(self, older_than: datetime) -> tuple[ThreadRef, ...]:
+    async def expired(self, older_than: datetime) -> tuple[ConversationRef, ...]:
         # dicts keep insertion order: creation order, as the SQL store's seq
         return tuple(
-            ThreadRef(user_key=owner, thread_id=t.id)
-            for owner, t in self._threads.values()
+            ConversationRef(user_key=owner, conversation_id=t.id)
+            for owner, t in self._conversations.values()
             if t.updated_at < older_than
         )
 
     async def forget(self, user_key: str) -> None:
-        for thread in await self.list_threads(user_key):
-            await self.delete_thread(user_key, thread.id)
+        for conversation in await self.list_conversations(user_key):
+            await self.delete_conversation(user_key, conversation.id)
 
 
 class InMemoryColourStudyStore:

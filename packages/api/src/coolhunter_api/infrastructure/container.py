@@ -40,8 +40,8 @@ from coolhunter_api.infrastructure.person_crop import PillowPersonCropper
 from coolhunter_api.infrastructure.person_describer import LangChainPersonDescriber
 from coolhunter_api.infrastructure.pg_stores import (
     SqlColourStudyStore,
+    SqlConversationHistory,
     SqlProfileStore,
-    SqlThreadStore,
     create_engine,
 )
 from coolhunter_api.infrastructure.quota import SqliteQuotaStore
@@ -253,7 +253,7 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
         _engine, url=settings.provided.database_url, closers=closers
     )
     profiles = providers.Singleton(SqlProfileStore, engine=engine)
-    threads = providers.Singleton(SqlThreadStore, engine=engine)
+    conversations = providers.Singleton(SqlConversationHistory, engine=engine)
     studies = providers.Singleton(SqlColourStudyStore, engine=engine)
 
     blob_connection = providers.Singleton(BlobConnection.from_settings, settings)

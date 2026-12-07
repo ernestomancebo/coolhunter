@@ -2,10 +2,11 @@
 
     listen -> route -> colorist | facts | coming_soon | forget | help -> respond
 
-`listen` reads the thread's last assistant message, the Colour study step and
-whether a budget waits for its currency, then appends the user's message (an unknown thread raises ThreadNotFound before any model
-call). `route` asks the IntentReader once and picks a node with choose_route.
-`respond` appends the reply to the thread, unless "forget me" just deleted it.
+`listen` reads the conversation's last assistant message, the Colour study step
+and whether a budget waits for its currency, then appends the user's message (an
+unknown conversation raises ConversationNotFound before any model call). `route`
+asks the IntentReader once and picks a node with choose_route. `respond` appends
+the reply to the conversation, unless "forget me" just deleted it.
 
 The use cases reach the nodes through the graph's runtime context (ShopperDeps),
 so one compiled graph serves every request. The graph compiles without a
@@ -41,14 +42,14 @@ from coolhunter_api.application.facts import FactsTurn, offer_line
 from coolhunter_api.application.forget_me import ForgetMe
 from coolhunter_api.application.ports import (
     ColourStudyStore,
+    ConversationHistory,
+    ConversationMessage,
     Intent,
     IntentContext,
     IntentReader,
     ProfileStore,
     SelfieInbox,
     StudyStep,
-    ThreadMessage,
-    ThreadStore,
 )
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.platform.errors import ChatFailed
@@ -133,7 +134,7 @@ class ShopperDeps:
     facts: FactsTurn
     study: ColourStudyFlow
     forget_me: ForgetMe
-    threads: ThreadStore
+    conversations: ConversationHistory
     studies: ColourStudyStore
     profiles: ProfileStore
     inbox: SelfieInbox
@@ -152,7 +153,7 @@ class TurnInput(TypedDict):
     user_key: str
     # the Clerk user id the selfie's upload path carries
     owner: str
-    thread_id: str
+    conversation_id: str
     text: str
     # the pathname of an uploaded image, in Blob
     selfie: str | None
@@ -176,7 +177,7 @@ class TurnState(TurnInput, total=False):
     route: Route | None
     reply: str
     parts: list[DataPart]
-    # "forget me" deleted the thread: the reply is not stored
+    # "forget me" deleted the conversation: the reply is not stored
     forgotten: bool
 
 
@@ -216,15 +217,15 @@ def build_shopper_graph() -> CompiledStateGraph[
 ]:
     async def listen(state: TurnState, runtime: Ctx) -> TurnState:
         deps = runtime.context
-        user_key, thread_id = state["user_key"], state["thread_id"]
-        history = await deps.threads.load_messages(user_key, thread_id)
+        user_key, conversation_id = state["user_key"], state["conversation_id"]
+        history = await deps.conversations.load_messages(user_key, conversation_id)
         last_reply = next(
             (m.text for m in reversed(history) if m.role == "assistant"), None
         )
-        await deps.threads.append_message(
+        await deps.conversations.append_message(
             user_key,
-            thread_id,
-            ThreadMessage(
+            conversation_id,
+            ConversationMessage(
                 id=state["user_message_id"],
                 role="user",
                 text=state["text"],
@@ -315,10 +316,10 @@ def build_shopper_graph() -> CompiledStateGraph[
     async def respond(state: TurnState, runtime: Ctx) -> TurnState:
         parts = state.get("parts", [])
         if not state.get("forgotten", False):
-            await runtime.context.threads.append_message(
+            await runtime.context.conversations.append_message(
                 state["user_key"],
-                state["thread_id"],
-                ThreadMessage(
+                state["conversation_id"],
+                ConversationMessage(
                     id=state["reply_message_id"],
                     role="assistant",
                     text=state["reply"],
@@ -361,19 +362,19 @@ async def run_turn(
     *,
     user_key: str,
     owner: str,
-    thread_id: str,
+    conversation_id: str,
     text: str,
     selfie: str | None = None,
     now: datetime,
     user_message_id: str | None = None,
     reply_message_id: str | None = None,
 ) -> TurnResult:
-    """Run one turn. Raises ThreadNotFound and whatever the stores raise."""
+    """Run one turn. Raises ConversationNotFound and whatever the stores raise."""
     out = await graph.ainvoke(
         TurnInput(
             user_key=user_key,
             owner=owner,
-            thread_id=thread_id,
+            conversation_id=conversation_id,
             text=text,
             selfie=selfie,
             now=now,

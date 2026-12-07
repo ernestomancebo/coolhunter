@@ -6,15 +6,15 @@ import { useAuth } from "@clerk/nextjs";
 import { uploadPresigned } from "@vercel/blob/client";
 import { type ReactNode, useMemo } from "react";
 import { SelfieAttachmentAdapter } from "@/lib/selfie-attachments";
-import { shopperHistory, shopperThreadList } from "@/lib/threads";
+import { shopperConversationList, shopperHistory } from "@/lib/conversations";
 
 /**
- * The AI SDK runtime pointed at /api/chat, inside a thread list backed by the
- * shopper API. Each thread loads its history from /api/threads/{id}/messages.
+ * The AI SDK runtime pointed at /api/chat, inside a conversation list backed by the
+ * shopper API. Each conversation loads its history from /api/threads/{id}/messages.
  */
 export function ShopperRuntime({ children }: { children: ReactNode }) {
   const { userId } = useAuth();
-  const threadList = useMemo(() => shopperThreadList(), []);
+  const conversationList = useMemo(() => shopperConversationList(), []);
   const transport = useMemo(() => new AssistantChatTransport({ api: "/api/chat" }), []);
   const attachments = useMemo(
     () => new SelfieAttachmentAdapter(() => userId, uploadPresigned),
@@ -22,8 +22,8 @@ export function ShopperRuntime({ children }: { children: ReactNode }) {
   );
 
   const runtime = useRemoteThreadListRuntime({
-    adapter: threadList,
-    runtimeHook: function ShopperThread() {
+    adapter: conversationList,
+    runtimeHook: function ShopperConversation() {
       const aui = useAui();
       const history = useMemo(
         () => shopperHistory(() => aui.threadListItem.getState().remoteId ?? undefined),

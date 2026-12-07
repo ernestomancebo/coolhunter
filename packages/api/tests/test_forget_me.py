@@ -3,15 +3,15 @@ from datetime import UTC, datetime
 
 import pytest
 from coolhunter_api.application.forget_me import FORGOTTEN, ForgetMe
-from coolhunter_api.application.ports import ColourStudy, ThreadMessage
+from coolhunter_api.application.ports import ColourStudy, ConversationMessage
 from coolhunter_api.domain.profile import MatchPreference, Profile
 from coolhunter_api.platform.errors import UpstreamError
 from coolhunter_api.testing import (
     FakeSelfieInbox,
     InMemoryColourStudyStore,
     InMemoryConversationBlobs,
+    InMemoryConversationHistory,
     InMemoryProfileStore,
-    InMemoryThreadStore,
 )
 
 NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
@@ -28,12 +28,12 @@ class FailingInbox(FakeSelfieInbox):
 class Rig:
     def __init__(self, blobs=None, inbox=None):
         self.profiles = InMemoryProfileStore()
-        self.threads = InMemoryThreadStore()
+        self.conversations = InMemoryConversationHistory()
         self.studies = InMemoryColourStudyStore()
         self.blobs = blobs or InMemoryConversationBlobs()
         self.inbox = inbox or FakeSelfieInbox()
         self.forget_me = ForgetMe(
-            self.profiles, self.threads, self.studies, self.blobs, self.inbox
+            self.profiles, self.conversations, self.studies, self.blobs, self.inbox
         )
 
     async def forget(self, user_key, owner=ME_OWNER):
@@ -45,14 +45,14 @@ class Rig:
         await self.studies.save(
             user_key, ColourStudy(step="awaiting_selfie", updated_at=NOW)
         )
-        thread = await self.threads.create_thread(user_key, NOW)
-        await self.threads.append_message(
+        conversation = await self.conversations.create_conversation(user_key, NOW)
+        await self.conversations.append_message(
             user_key,
-            thread.id,
-            ThreadMessage(id="m1", role="user", text="hi", created_at=NOW),
+            conversation.id,
+            ConversationMessage(id="m1", role="user", text="hi", created_at=NOW),
         )
-        self.blobs.put(user_key, thread.id, "boxed.png")
-        return thread
+        self.blobs.put(user_key, conversation.id, "boxed.png")
+        return conversation
 
 
 def test_forget_me_clears_every_store_for_the_user_only():
@@ -76,7 +76,9 @@ def test_forget_me_clears_every_store_for_the_user_only():
 
     assert not asyncio.run(rig.profiles.load(OTHER)).is_empty
     assert asyncio.run(rig.studies.load(OTHER)) is not None
-    assert [t.id for t in asyncio.run(rig.threads.list_threads(OTHER))] == [kept.id]
+    assert [t.id for t in asyncio.run(rig.conversations.list_conversations(OTHER))] == [
+        kept.id
+    ]
     assert rig.blobs.names(OTHER) == (f"{kept.id}/boxed.png",)
 
 
@@ -93,7 +95,7 @@ def test_a_failing_store_does_not_stop_the_others_and_the_error_surfaces():
 
     assert asyncio.run(rig.profiles.load(ME)) == Profile()
     assert asyncio.run(rig.studies.load(ME)) is None
-    assert asyncio.run(rig.threads.list_threads(ME)) == ()
+    assert asyncio.run(rig.conversations.list_conversations(ME)) == ()
     assert rig.inbox.deleted_owners == [ME_OWNER]
 
 
@@ -105,5 +107,5 @@ def test_a_failing_selfie_delete_does_not_stop_the_others_and_surfaces():
         asyncio.run(rig.forget(ME))
 
     assert asyncio.run(rig.profiles.load(ME)) == Profile()
-    assert asyncio.run(rig.threads.list_threads(ME)) == ()
+    assert asyncio.run(rig.conversations.list_conversations(ME)) == ()
     assert rig.blobs.deleted_users == [ME]
