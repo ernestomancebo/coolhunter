@@ -87,3 +87,24 @@ class ChatFailed(UpstreamError):
     """The chat model failed or ran out of time."""
 
     slug = "chat-failed"
+
+
+class NoFaceFound(AppError):
+    """The selfie shows no face the colour study can measure."""
+
+    status = 422
+    slug = "no-face-found"
+
+
+class TooDark(AppError):
+    """The selfie is too dark to read colours from."""
+
+    status = 422
+    slug = "too-dark"
+
+
+class ThreadNotFound(AppError):
+    """The thread does not exist, or belongs to another user."""
+
+    status = 404
+    slug = "thread-not-found"

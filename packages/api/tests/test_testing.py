@@ -247,3 +247,321 @@ def test_scripted_chat_agent_raises_its_error():
     with pytest.raises(ChatFailed):
         asyncio.run(agent.reply(state=None, new_text="hi", event="text", tools=None))
     assert len(agent.calls) == 1
+
+
+# --- the shopper's fakes
+
+
+def _shopper_fakes():
+    from coolhunter_api.application import ports
+    from coolhunter_api.testing import (
+        FakeFaceAnalyser,
+        FakeSelfieInbox,
+        InMemoryColourStudyStore,
+        InMemoryConversationBlobs,
+        InMemoryProfileStore,
+        InMemoryThreadStore,
+        ScriptedFactsAgent,
+        ScriptedIntentReader,
+    )
+
+    return [
+        (InMemoryProfileStore, ports.ProfileStore),
+        (InMemoryThreadStore, ports.ThreadStore),
+        (InMemoryColourStudyStore, ports.ColourStudyStore),
+        (FakeSelfieInbox, ports.SelfieInbox),
+        (FakeFaceAnalyser, ports.FaceAnalyser),
+        (ScriptedIntentReader, ports.IntentReader),
+        (ScriptedFactsAgent, ports.FactsAgent),
+        (InMemoryConversationBlobs, ports.ConversationBlobs),
+    ]
+
+
+@pytest.mark.parametrize(("make", "port"), _shopper_fakes())
+def test_every_shopper_fake_implements_its_port(make, port):
+    assert isinstance(make(), port)
+
+
+def test_profile_store_returns_an_empty_profile_until_saved_and_after_forget():
+    from coolhunter_api.domain.profile import MatchPreference, Profile
+    from coolhunter_api.testing import InMemoryProfileStore
+
+    store = InMemoryProfileStore()
+    profile = Profile().set(MatchPreference(value="exact", confirmed_at=START), START)
+
+    async def run():
+        empty = await store.load("a")
+        await store.save("a", profile)
+        saved = await store.load("a"), await store.load("b")
+        await store.forget("a")
+        return empty, saved, await store.load("a")
+
+    assert asyncio.run(run()) == (Profile(), (profile, Profile()), Profile())
+    assert store.saves == [("a", profile)]
+
+
+def _message(id, text="hi", role="user", at=START, parts=()):
+    from coolhunter_api.application.ports import ThreadMessage
+
+    return ThreadMessage(id=id, role=role, text=text, parts=parts, created_at=at)
+
+
+def test_thread_store_keeps_threads_per_user_newest_activity_first():
+    from datetime import timedelta
+
+    from coolhunter_api.testing import InMemoryThreadStore
+
+    store = InMemoryThreadStore()
+    later = START + timedelta(hours=1)
+
+    async def run():
+        first = await store.create_thread("a", START)
+        second = await store.create_thread("a", START, title="Colours")
+        other = await store.create_thread("b", START)
+        await store.append_message("a", first.id, _message("m1", at=later))
+        return first, second, other
+
+    first, second, other = asyncio.run(run())
+    assert (first.id, second.id, other.id) == ("thread-1", "thread-2", "thread-3")
+    assert (first.title, first.archived, first.created_at) == (None, False, START)
+    listed = asyncio.run(store.list_threads("a"))
+    assert [t.id for t in listed] == [first.id, second.id]
+    assert listed[0].updated_at == later
+    assert asyncio.run(store.get_thread("a", other.id)) is None
+    assert asyncio.run(store.get_thread("b", other.id)) == other
+
+
+def test_thread_store_renames_archives_and_deletes():
+    from coolhunter_api.platform.errors import ThreadNotFound
+    from coolhunter_api.testing import InMemoryThreadStore
+
+    store = InMemoryThreadStore()
+
+    async def run():
+        thread = await store.create_thread("a", START)
+        await store.rename_thread("a", thread.id, "  Winter coat  ")
+        await store.set_archived("a", thread.id, True)
+        renamed = await store.get_thread("a", thread.id)
+        await store.set_archived("a", thread.id, False)
+        unarchived = await store.get_thread("a", thread.id)
+        await store.delete_thread("a", thread.id)
+        await store.delete_thread("a", thread.id)
+        return renamed, unarchived, await store.get_thread("a", thread.id)
+
+    renamed, unarchived, gone = asyncio.run(run())
+    assert (renamed.title, renamed.archived, renamed.updated_at) == (
+        "Winter coat",
+        True,
+        START,
+    )
+    assert unarchived.archived is False
+    assert gone is None
+    for call in (
+        store.rename_thread("a", "thread-1", "x"),
+        store.set_archived("a", "thread-1", True),
+        store.load_messages("a", "thread-1"),
+        store.append_message("a", "thread-1", _message("m1")),
+    ):
+        with pytest.raises(ThreadNotFound):
+            asyncio.run(call)
+
+
+def test_thread_store_hides_threads_of_other_users():
+    from coolhunter_api.platform.errors import ThreadNotFound
+    from coolhunter_api.testing import InMemoryThreadStore
+
+    store = InMemoryThreadStore()
+    thread = asyncio.run(store.create_thread("a", START))
+    with pytest.raises(ThreadNotFound):
+        asyncio.run(store.load_messages("b", thread.id))
+    with pytest.raises(ThreadNotFound):
+        asyncio.run(store.rename_thread("b", thread.id, "mine now"))
+    asyncio.run(store.delete_thread("b", thread.id))
+    assert asyncio.run(store.get_thread("a", thread.id)) == thread
+
+
+def test_thread_store_appends_messages_in_order_and_replaces_by_id():
+    from coolhunter_api.testing import InMemoryThreadStore
+
+    store = InMemoryThreadStore()
+    swatch = {"type": "data-palette", "data": {"season": "Soft Autumn"}}
+
+    async def run():
+        thread = await store.create_thread("a", START)
+        await store.append_message("a", thread.id, _message("m1", "hi"))
+        await store.append_message(
+            "a", thread.id, _message("m2", "Soft Autumn", "assistant", parts=(swatch,))
+        )
+        await store.append_message("a", thread.id, _message("m1", "hello"))
+        return await store.load_messages("a", thread.id)
+
+    messages = asyncio.run(run())
+    assert [(m.id, m.text) for m in messages] == [
+        ("m1", "hello"),
+        ("m2", "Soft Autumn"),
+    ]
+    assert messages[1].parts == (swatch,)
+
+
+def test_thread_message_rules():
+    from coolhunter_api.application.ports import Thread
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        _message("")
+    with pytest.raises(ValidationError):
+        _message("m1", role="system")
+    with pytest.raises(ValidationError):
+        _message("m1", at=datetime(2026, 1, 1))
+    with pytest.raises(ValidationError):
+        _message("m1", parts=({"bytes": object()},))
+    with pytest.raises(ValidationError):
+        Thread(id="t", title=" ", created_at=START, updated_at=START)
+
+
+def test_thread_store_purges_idle_threads_and_names_them():
+    from datetime import timedelta
+
+    from coolhunter_api.application.ports import ThreadRef
+    from coolhunter_api.testing import InMemoryThreadStore
+
+    store = InMemoryThreadStore()
+    cutoff = START + timedelta(days=30)
+
+    async def run():
+        old = await store.create_thread("a", START)
+        busy = await store.create_thread("b", START)
+        await store.append_message("b", busy.id, _message("m1", at=cutoff))
+        removed = await store.purge(cutoff)
+        return old, busy, removed
+
+    old, busy, removed = asyncio.run(run())
+    assert removed == (ThreadRef(user_key="a", thread_id=old.id),)
+    assert asyncio.run(store.list_threads("a")) == ()
+    assert [t.id for t in asyncio.run(store.list_threads("b"))] == [busy.id]
+
+
+def test_thread_store_forget_drops_only_that_user():
+    from coolhunter_api.testing import InMemoryThreadStore
+
+    store = InMemoryThreadStore()
+
+    async def run():
+        await store.create_thread("a", START)
+        kept = await store.create_thread("b", START)
+        await store.forget("a")
+        return kept
+
+    kept = asyncio.run(run())
+    assert asyncio.run(store.list_threads("a")) == ()
+    assert asyncio.run(store.list_threads("b")) == (kept,)
+
+
+def test_colour_study_store_saves_loads_and_clears():
+    from coolhunter_api.application.ports import ColourStudy
+    from coolhunter_api.testing import InMemoryColourStudyStore
+
+    store = InMemoryColourStudyStore()
+    study = ColourStudy(step="awaiting_selfie", updated_at=START)
+
+    async def run():
+        before = await store.load("a")
+        await store.save("a", study)
+        loaded = await store.load("a"), await store.load("b")
+        await store.clear("a")
+        await store.clear("a")
+        return before, loaded, await store.load("a")
+
+    assert asyncio.run(run()) == (None, (study, None), None)
+
+
+def test_selfie_inbox_returns_the_bytes_and_deletes_them_first():
+    from coolhunter_api.testing import FakeSelfieInbox
+
+    inbox = FakeSelfieInbox(images={"selfies/u1/a.jpg": b"jpeg"})
+    assert asyncio.run(inbox.take("selfies/u1/a.jpg", "u1")) == b"jpeg"
+    assert asyncio.run(inbox.take("selfies/u1/b.jpg", "u1")) == inbox.content
+    assert inbox.takes == [("selfies/u1/a.jpg", "u1"), ("selfies/u1/b.jpg", "u1")]
+    assert inbox.deleted == ["selfies/u1/a.jpg", "selfies/u1/b.jpg"]
+
+
+def test_selfie_inbox_deletes_even_when_the_read_fails():
+    from coolhunter_api.platform.errors import InvalidPhoto
+    from coolhunter_api.testing import FakeSelfieInbox
+
+    inbox = FakeSelfieInbox(error=InvalidPhoto("not an image"))
+    with pytest.raises(InvalidPhoto):
+        asyncio.run(inbox.take("selfies/u1/a.jpg", "u1"))
+    assert inbox.deleted == ["selfies/u1/a.jpg"]
+
+
+@pytest.mark.parametrize(
+    "pathname",
+    ["selfies/u2/a.jpg", "conversations/u1/a.jpg", "selfies/u1/../u2/a.jpg", "a.jpg"],
+)
+def test_selfie_inbox_refuses_other_prefixes_and_deletes_nothing(pathname):
+    from coolhunter_api.platform.errors import InvalidPhoto
+    from coolhunter_api.testing import FakeSelfieInbox
+
+    inbox = FakeSelfieInbox()
+    with pytest.raises(InvalidPhoto):
+        asyncio.run(inbox.take(pathname, "u1"))
+    assert inbox.deleted == []
+
+
+def test_face_analyser_returns_its_samples_or_raises():
+    from coolhunter_api.platform.errors import NoFaceFound
+    from coolhunter_api.testing import FakeFaceAnalyser
+
+    analyser = FakeFaceAnalyser()
+    samples = asyncio.run(analyser.analyse(b"img"))
+    assert samples.balanced_by is None
+    assert analyser.calls == [b"img"]
+    failing = FakeFaceAnalyser(error=NoFaceFound("none"))
+    with pytest.raises(NoFaceFound):
+        asyncio.run(failing.analyse(b"img"))
+    assert failing.calls == [b"img"]
+
+
+def test_scripted_intent_reader_reads_in_order_and_records_calls():
+    from coolhunter_api.application.ports import Intent, IntentContext
+    from coolhunter_api.testing import ScriptedIntentReader
+
+    first, second = Intent(kind="colour_analysis"), Intent(kind="help")
+    reader = ScriptedIntentReader([first, second])
+    context = IntentContext(study_step="awaiting_selfie", has_image=True)
+
+    async def run():
+        return [await reader.read(t, context) for t in ("a", "b", "c")]
+
+    assert asyncio.run(run()) == [first, second, second]
+    assert reader.calls == [("a", context), ("b", context), ("c", context)]
+    assert asyncio.run(ScriptedIntentReader().read("x", IntentContext())).kind == "help"
+
+
+def test_intent_rules():
+    from coolhunter_api.application.ports import Intent
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        Intent(kind="shop")
+    intent = Intent(kind="pick", persons=(2,), garments=("the jacket",))
+    assert intent.facts.is_empty
+    assert intent.query is None
+
+
+def test_conversation_blobs_delete_one_conversation_or_all_of_a_user():
+    from coolhunter_api.testing import InMemoryConversationBlobs
+
+    blobs = InMemoryConversationBlobs()
+    blobs.put("a", "t1", "boxed.png")
+    blobs.put("a", "t2", "crop-1.png")
+    blobs.put("b", "t1", "boxed.png")
+
+    asyncio.run(blobs.delete_conversation("a", "t1"))
+    assert blobs.names("a") == ("t2/crop-1.png",)
+    asyncio.run(blobs.delete_user("a"))
+    assert blobs.names("a") == ()
+    assert blobs.names("b") == ("t1/boxed.png",)
+    assert blobs.deleted_conversations == [("a", "t1")]
+    assert blobs.deleted_users == ["a"]
