@@ -396,7 +396,7 @@ def test_thread_store_never_moves_updated_at_backwards(stores):
     assert run(stores, scenario).updated_at == LATER
 
 
-def test_thread_store_purges_idle_threads_and_names_them(stores):
+def test_thread_store_lists_expired_threads_and_deletes_none(stores):
     from coolhunter_api.application.ports import ThreadRef
 
     cutoff = START + timedelta(days=30)
@@ -407,25 +407,22 @@ def test_thread_store_purges_idle_threads_and_names_them(stores):
         older = await threads.create_thread("c", START - timedelta(days=1))
         busy = await threads.create_thread("b", START)
         await threads.append_message("b", busy.id, _message("m1", at=cutoff))
-        removed = await threads.purge(cutoff)
+        expired = await threads.expired(cutoff)
         return (
             old,
             older,
-            busy,
-            removed,
-            await threads.list_threads("a"),
+            expired,
             await threads.get_thread("a", old.id),
-            await threads.list_threads("b"),
+            await threads.load_messages("a", old.id),
         )
 
-    old, older, busy, removed, mine, gone, theirs = run(stores, scenario)
-    assert removed == (
+    old, older, expired, kept, messages = run(stores, scenario)
+    assert expired == (
         ThreadRef(user_key="a", thread_id=old.id),
         ThreadRef(user_key="c", thread_id=older.id),
     )
-    assert mine == ()
-    assert gone is None
-    assert [t.id for t in theirs] == [busy.id]
+    assert kept == old.model_copy(update={"updated_at": START})
+    assert [m.id for m in messages] == ["m1"]
 
 
 def test_thread_store_forget_drops_only_that_user(stores):

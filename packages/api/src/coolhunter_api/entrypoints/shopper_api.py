@@ -24,8 +24,7 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import Annotated, Any, Protocol
+from typing import Annotated, Any
 
 import structlog
 from fastapi import Depends, FastAPI, Request
@@ -35,12 +34,8 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from coolhunter_api.application.conversation_key import user_key
-from coolhunter_api.application.ports import (
-    Clock,
-    ConversationBlobs,
-    Thread,
-    ThreadTitle,
-)
+from coolhunter_api.application.ports import Clock, Thread, ThreadTitle
+from coolhunter_api.application.purge import DeleteThread, PurgeExpired
 from coolhunter_api.container import ShopperContainer
 from coolhunter_api.entrypoints.guard import (
     BodyGuard,
@@ -79,10 +74,6 @@ TURN_FAILED = "Sorry, something went wrong on my side. Please try again."
 _log = structlog.get_logger()
 
 
-class SweepingInbox(Protocol):
-    async def sweep(self, now: datetime) -> int: ...
-
-
 def check_shopper_settings(settings: Settings) -> None:
     """Refuse to start without what every request needs, naming the variables."""
     missing = []
@@ -109,8 +100,8 @@ class Wiring:
     verifier: ClerkVerifier
     deps: ShopperDeps
     graph: Any
-    blobs: ConversationBlobs
-    inbox: SweepingInbox
+    delete_thread: DeleteThread
+    purge: PurgeExpired
     clock: Clock
     user_key_secret: str
 
@@ -231,8 +222,8 @@ def _build(container: ShopperContainer) -> Wiring:
         verifier=adapters.clerk_verifier(),
         deps=deps,
         graph=build_shopper_graph(),
-        blobs=adapters.conversation_blobs(),
-        inbox=adapters.selfie_inbox(),
+        delete_thread=container.delete_thread(),
+        purge=container.purge(),
         clock=container.platform.clock(),
         user_key_secret=secret.get_secret_value(),
     )
@@ -345,9 +336,7 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
     async def delete_thread(thread_id: str, request: Request, user: CurrentUser):
         wiring = _wiring(request)
         if is_chat_id(thread_id):
-            # files first: if Blob fails, the thread stays and the delete can be retried
-            await wiring.blobs.delete_conversation(user.key, thread_id)
-            await wiring.deps.threads.delete_thread(user.key, thread_id)
+            await wiring.delete_thread(user.key, thread_id)
         return Response(status_code=204)
 
     @app.get("/v1/threads/{thread_id}/messages")
@@ -366,18 +355,8 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
         expected = f"Bearer {secret.get_secret_value()}".encode()
         if not hmac.compare_digest(given, expected):
             raise Unauthorized("not the cron secret")
-        now = wiring.clock.now()
-        retention = timedelta(days=wiring.settings.conversation_retention_days)
-        purged = await wiring.deps.threads.purge(now - retention)
-        failed = 0
-        for ref in purged:
-            try:
-                await wiring.blobs.delete_conversation(ref.user_key, ref.thread_id)
-            except Exception as error:  # noqa: BLE001 - one thread's files never stop the sweep
-                failed += 1
-                _log.warning("purge_files_failed", error_type=type(error).__name__)
-        selfies = await wiring.inbox.sweep(now)
-        _log.info("purged", threads=len(purged), files_failed=failed, selfies=selfies)
-        return {"threads": len(purged), "files_failed": failed, "selfies": selfies}
+        purged = await wiring.purge()
+        _log.info("purged", **purged.model_dump())
+        return purged.model_dump()
 
     return app

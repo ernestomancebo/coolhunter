@@ -1,5 +1,5 @@
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import (
     TYPE_CHECKING,
@@ -424,9 +424,11 @@ class ThreadStore(Protocol):
         """
         ...
 
-    async def purge(self, older_than: datetime) -> tuple[ThreadRef, ...]:
-        """Delete threads not updated since older_than; return which, so their
-        blobs can go too."""
+    async def expired(self, older_than: datetime) -> tuple[ThreadRef, ...]:
+        """The threads not updated since older_than, in creation order; deletes nothing.
+
+        The purge deletes each one's files, then the thread (delete_thread).
+        """
         ...
 
     async def forget(self, user_key: str) -> None:
@@ -512,6 +514,13 @@ class SelfieInbox(Protocol):
         For a photo that arrives when no Colour study awaits a selfie. A
         pathname that is not is_selfie_of(owner) deletes nothing and raises
         nothing. Raises UpstreamError.
+        """
+        ...
+
+    async def sweep(self, now: datetime, max_age: timedelta) -> int:
+        """Delete every upload older than max_age at now; return how many.
+
+        Catches the photos a failed request left behind. Raises UpstreamError.
         """
         ...
 

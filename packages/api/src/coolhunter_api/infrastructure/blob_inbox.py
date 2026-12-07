@@ -13,12 +13,12 @@ from typing import Any
 from vercel import blob
 
 from coolhunter_api.application.ports import is_selfie_of, selfie_prefix
+from coolhunter_api.application.purge import SELFIE_MAX_AGE
 from coolhunter_api.infrastructure.blob_store import BlobConnection
 from coolhunter_api.platform.errors import InvalidPhoto, PhotoTooLarge
 from coolhunter_api.platform.settings import Settings
 
 SELFIES = "selfies/"
-SELFIE_MAX_AGE = timedelta(days=1)
 
 
 class BlobSelfieInbox:

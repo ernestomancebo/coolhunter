@@ -419,7 +419,7 @@ def test_thread_message_rules():
         Thread(id="t", title=" ", created_at=START, updated_at=START)
 
 
-def test_thread_store_purges_idle_threads_and_names_them():
+def test_thread_store_lists_expired_threads_and_keeps_them():
     from datetime import timedelta
 
     from coolhunter_api.application.ports import ThreadRef
@@ -432,13 +432,22 @@ def test_thread_store_purges_idle_threads_and_names_them():
         old = await store.create_thread("a", START)
         busy = await store.create_thread("b", START)
         await store.append_message("b", busy.id, _message("m1", at=cutoff))
-        removed = await store.purge(cutoff)
-        return old, busy, removed
+        return old, await store.expired(cutoff)
 
-    old, busy, removed = asyncio.run(run())
-    assert removed == (ThreadRef(user_key="a", thread_id=old.id),)
-    assert asyncio.run(store.list_threads("a")) == ()
-    assert [t.id for t in asyncio.run(store.list_threads("b"))] == [busy.id]
+    old, expired = asyncio.run(run())
+    assert expired == (ThreadRef(user_key="a", thread_id=old.id),)
+    assert asyncio.run(store.list_threads("a")) == (old,)
+
+
+def test_selfie_inbox_sweep_records_the_call_and_returns_stale():
+    from datetime import timedelta
+
+    from coolhunter_api.testing import FakeSelfieInbox
+
+    inbox = FakeSelfieInbox()
+    inbox.stale = 2
+    assert asyncio.run(inbox.sweep(START, timedelta(days=1))) == 2
+    assert inbox.sweeps == [(START, timedelta(days=1))]
 
 
 def test_thread_store_forget_drops_only_that_user():

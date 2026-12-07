@@ -89,17 +89,6 @@ def _jwks_client() -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(handle))
 
 
-class SweepingInbox(FakeSelfieInbox):
-    def __init__(self, stale: int = 0) -> None:
-        super().__init__()
-        self.stale = stale
-        self.sweeps: list[datetime] = []
-
-    async def sweep(self, now: datetime) -> int:
-        self.sweeps.append(now)
-        return self.stale
-
-
 def settings(**overrides) -> Settings:
     values = {
         "database_url": DATABASE_URL,
@@ -121,7 +110,7 @@ class Rig:
         self.threads = InMemoryThreadStore()
         self.studies = InMemoryColourStudyStore()
         self.blobs = InMemoryConversationBlobs()
-        self.inbox = SweepingInbox()
+        self.inbox = FakeSelfieInbox()
         self.analyser = FakeFaceAnalyser()
         self.router = ScriptedIntentReader(intents)
         self.agent = ScriptedFactsAgent()
@@ -619,7 +608,7 @@ def test_purge_drops_idle_threads_their_files_and_stale_selfies(clean_env):
         [(alice, "old-a"), (bob, "old-b")]
     )
     assert [t.id for t in asyncio.run(rig.threads.list_threads(alice))] == ["busy"]
-    assert rig.inbox.sweeps == [NOW]
+    assert rig.inbox.sweeps == [(NOW, timedelta(days=1))]
 
 
 def test_purge_keeps_going_when_a_threads_files_fail(clean_env):
@@ -634,7 +623,22 @@ def test_purge_keeps_going_when_a_threads_files_fail(clean_env):
         "POST", "/internal/purge", headers={"authorization": f"Bearer {CRON}"}
     )
 
-    assert response.json() == {"threads": 1, "files_failed": 1, "selfies": 0}
+    assert response.json() == {"threads": 0, "files_failed": 1, "selfies": 0}
+    # the rows stay, so the next run deletes the files and then the rows
+    assert [t.id for t in asyncio.run(rig.threads.list_threads(rig.key()))] == ["old-a"]
+
+
+def test_deleting_a_thread_whose_files_fail_keeps_it(clean_env):
+    rig = Rig()
+    rig.container.adapters.conversation_blobs.override(
+        InMemoryConversationBlobs(error=UpstreamError("blob down"))
+    )
+    asyncio.run(rig.threads.create_thread(rig.key(), NOW, thread_id="t-1"))
+
+    response = rig.call("DELETE", "/v1/threads/t-1", headers=bearer())
+
+    assert response.status_code == 502
+    assert asyncio.run(rig.threads.get_thread(rig.key(), "t-1")) is not None
 
 
 # --- startup

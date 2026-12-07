@@ -361,19 +361,16 @@ class SqlThreadStore:
                 )
             )
 
-    async def purge(self, older_than: datetime) -> tuple[ThreadRef, ...]:
-        async with _transaction(self._engine, "thread purge") as connection:
+    async def expired(self, older_than: datetime) -> tuple[ThreadRef, ...]:
+        async with _transaction(self._engine, "expired threads") as connection:
             rows = (
                 await connection.execute(
-                    delete(threads)
+                    select(threads.c.user_key, threads.c.id)
                     .where(threads.c.updated_at < older_than)
-                    .returning(threads.c.user_key, threads.c.id, threads.c.seq)
+                    .order_by(threads.c.seq)
                 )
             ).all()
-        return tuple(
-            ThreadRef(user_key=row.user_key, thread_id=row.id)
-            for row in sorted(rows, key=lambda row: row.seq)
-        )
+        return tuple(ThreadRef(user_key=row.user_key, thread_id=row.id) for row in rows)
 
     async def forget(self, user_key: str) -> None:
         async with _transaction(self._engine, "thread forget") as connection:

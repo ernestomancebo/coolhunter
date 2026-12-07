@@ -685,15 +685,13 @@ class InMemoryThreadStore:
         updated_at = max(thread.updated_at, message.created_at)
         self._replace(user_key, thread, updated_at=updated_at)
 
-    async def purge(self, older_than: datetime) -> tuple[ThreadRef, ...]:
-        stale = [
+    async def expired(self, older_than: datetime) -> tuple[ThreadRef, ...]:
+        # dicts keep insertion order: creation order, as the SQL store's seq
+        return tuple(
             ThreadRef(user_key=owner, thread_id=t.id)
             for owner, t in self._threads.values()
             if t.updated_at < older_than
-        ]
-        for ref in stale:
-            await self.delete_thread(ref.user_key, ref.thread_id)
-        return tuple(stale)
+        )
 
     async def forget(self, user_key: str) -> None:
         for thread in await self.list_threads(user_key):
@@ -734,6 +732,9 @@ class FakeSelfieInbox:
         self.deleted: list[str] = []
         self.deleted_owners: list[str] = []
         self.discards: list[tuple[str, str]] = []
+        # what sweep reports as deleted
+        self.stale = 0
+        self.sweeps: list[tuple[datetime, timedelta]] = []
 
     async def take(self, pathname: str, owner: str) -> bytes:
         self.takes.append((pathname, owner))
@@ -753,6 +754,10 @@ class FakeSelfieInbox:
 
     async def delete_all(self, owner: str) -> None:
         self.deleted_owners.append(owner)
+
+    async def sweep(self, now: datetime, max_age: timedelta) -> int:
+        self.sweeps.append((now, max_age))
+        return self.stale
 
 
 # a selfie in daylight with white paper; measures as a warm, medium study

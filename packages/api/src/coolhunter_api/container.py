@@ -6,6 +6,7 @@ reaches none of the matching pipeline's adapters.
 """
 
 from collections.abc import Sequence
+from datetime import timedelta
 
 from dependency_injector import containers, providers
 
@@ -22,6 +23,7 @@ from coolhunter_api.application.ports import (
     GarmentFinder,
     ShoppingSearch,
 )
+from coolhunter_api.application.purge import DeleteThread, PurgeExpired
 from coolhunter_api.application.refine_listings import RefineListings
 from coolhunter_api.application.search_budget import SearchBudget
 from coolhunter_api.application.search_listings import SearchListings
@@ -160,4 +162,17 @@ class ShopperContainer(containers.DeclarativeContainer):
         studies=adapters.studies,
         blobs=adapters.conversation_blobs,
         inbox=adapters.selfie_inbox,
+    )
+    delete_thread = providers.Singleton(
+        DeleteThread, threads=adapters.threads, blobs=adapters.conversation_blobs
+    )
+    purge = providers.Singleton(
+        PurgeExpired,
+        threads=adapters.threads,
+        blobs=adapters.conversation_blobs,
+        inbox=adapters.selfie_inbox,
+        clock=platform.clock,
+        retention=providers.Callable(
+            timedelta, days=platform.settings.provided.conversation_retention_days
+        ),
     )
