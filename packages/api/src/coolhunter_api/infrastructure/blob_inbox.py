@@ -1,8 +1,9 @@
-"""Selfies the chat app uploaded to the private Blob store: read once, then deleted.
+"""Photos the chat app uploaded to the private Blob store: read once, then deleted.
 
 The front end uploads to `selfies/{owner}/{name}` (owner = the Clerk user id), so
 only that prefix is ever read. The read stops at the upload cap, and the blob is
-deleted whatever happens once a read was tried. A daily sweep deletes any selfie
+deleted whatever happens once a read was tried. A photo no Colour study awaits
+is deleted unread. A daily sweep deletes any selfie
 a failed request left behind, and "forget me" deletes all of an owner's.
 """
 
@@ -59,6 +60,12 @@ class BlobSelfieInbox:
         if total == 0:
             raise InvalidPhoto("the selfie is empty")
         return b"".join(chunks)
+
+    async def discard(self, pathname: str, owner: str) -> None:
+        if not is_selfie_of(pathname, owner):
+            return
+        async with self._blob.session("discard the photo"):
+            await self._blob.delete([pathname])
 
     async def delete_all(self, owner: str) -> None:
         if not owner or "/" in owner or owner in (".", ".."):

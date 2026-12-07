@@ -220,6 +220,7 @@ def _build(container: ShopperContainer) -> Wiring:
         threads=adapters.threads(),
         studies=adapters.studies(),
         profiles=adapters.profiles(),
+        inbox=adapters.selfie_inbox(),
     )
     secret = settings.user_key_secret
     assert secret is not None

@@ -84,6 +84,7 @@ class Rig:
             threads=self.threads,
             studies=self.studies,
             profiles=self.profiles,
+            inbox=self.inbox,
         )
         self.graph = build_shopper_graph()
         self.thread_id = asyncio.run(self.threads.create_thread(USER, NOW)).id
@@ -336,10 +337,23 @@ def test_image_with_no_study_awaiting_a_selfie_is_an_outfit_photo(step):
     result = rig.turn("", selfie=SELFIE)
 
     assert result.text == OUTFIT_PHOTO_SOON
+    # deleted at once, never read
+    assert rig.inbox.discards == [(SELFIE, OWNER)]
+    assert rig.inbox.deleted == [SELFIE]
     assert rig.inbox.takes == []
-    assert rig.inbox.deleted == []
     assert rig.analyser.calls == []
     assert rig.study() == before
+
+
+def test_an_image_the_router_could_not_read_is_deleted_unread():
+    rig = Rig(router_error=ChatFailed("timeout"))
+
+    result = rig.turn("", selfie=SELFIE)
+
+    assert result.text == NOT_UNDERSTOOD
+    assert rig.inbox.discards == [(SELFIE, OWNER)]
+    assert rig.inbox.takes == []
+    assert rig.analyser.calls == []
 
 
 def test_a_study_answer_goes_to_the_study_whatever_the_router_read():

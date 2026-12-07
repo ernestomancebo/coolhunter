@@ -209,6 +209,48 @@ def test_the_sweep_needs_an_aware_time(blob_server):
         asyncio.run(inbox(blob_server).sweep(blob_server.now.replace(tzinfo=None)))
 
 
+def test_discard_deletes_the_selfie_without_reading_it(blob_server):
+    blob_server.put(SELFIE, b"jpeg")
+
+    asyncio.run(inbox(blob_server).discard(SELFIE, OWNER))
+
+    assert blob_server.deleted == [SELFIE]
+    assert blob_server.blobs == {}
+    # no download from the store's delivery host
+    assert not [
+        r
+        for r in blob_server.requests
+        if r.url.host.endswith(".private.blob.vercel-storage.com")
+    ]
+
+
+@pytest.mark.parametrize(
+    "pathname",
+    [
+        f"selfies/user_someoneelse/{SELFIE.rsplit('/', 1)[1]}",
+        f"selfies/{OWNER}/nested/name",
+        f"conversations/{OWNER}/c1/crop.png",
+    ],
+)
+def test_discard_leaves_a_path_outside_the_owners_selfies_alone(blob_server, pathname):
+    blob_server.put(pathname, b"jpeg")
+
+    asyncio.run(inbox(blob_server).discard(pathname, OWNER))
+
+    assert blob_server.requests == []
+    assert pathname in blob_server.blobs
+
+
+def test_a_failed_discard_is_an_upstream_error_that_leaks_nothing(blob_server):
+    blob_server.put(SELFIE, b"jpeg")
+    blob_server.delete_error = 503
+
+    with pytest.raises(UpstreamError) as raised:
+        asyncio.run(inbox(blob_server).discard(SELFIE, OWNER))
+
+    _assert_leaks_nothing(raised.value, blob_server)
+
+
 def test_delete_all_deletes_every_selfie_of_the_owner_only(blob_server):
     blob_server.page_limit = 2
     mine = [f"selfies/{OWNER}/{n}.jpg" for n in range(5)]

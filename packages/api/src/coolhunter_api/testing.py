@@ -733,6 +733,7 @@ class FakeSelfieInbox:
         self.takes: list[tuple[str, str]] = []
         self.deleted: list[str] = []
         self.deleted_owners: list[str] = []
+        self.discards: list[tuple[str, str]] = []
 
     async def take(self, pathname: str, owner: str) -> bytes:
         self.takes.append((pathname, owner))
@@ -743,6 +744,11 @@ class FakeSelfieInbox:
                 raise self._error
             return self._images.get(pathname, self.content)
         finally:
+            self.deleted.append(pathname)
+
+    async def discard(self, pathname: str, owner: str) -> None:
+        self.discards.append((pathname, owner))
+        if is_selfie_of(pathname, owner):
             self.deleted.append(pathname)
 
     async def delete_all(self, owner: str) -> None:

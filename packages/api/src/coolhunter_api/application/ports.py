@@ -492,7 +492,7 @@ def is_selfie_of(pathname: str, owner: str) -> bool:
 
 @runtime_checkable
 class SelfieInbox(Protocol):
-    """Hands over one uploaded selfie and deletes it."""
+    """The user's uploaded photos: each is read once at most, then deleted."""
 
     async def take(self, pathname: str, owner: str) -> bytes:
         """Read the selfie at pathname, delete it, and return its bytes.
@@ -503,6 +503,15 @@ class SelfieInbox(Protocol):
         that is not is_selfie_of(owner) raises InvalidPhoto and deletes
         nothing. Raises InvalidPhoto (missing, not an image), PhotoTooLarge,
         UpstreamError.
+        """
+        ...
+
+    async def discard(self, pathname: str, owner: str) -> None:
+        """Delete the upload at pathname without reading it; gone already is fine.
+
+        For a photo that arrives when no Colour study awaits a selfie. A
+        pathname that is not is_selfie_of(owner) deletes nothing and raises
+        nothing. Raises UpstreamError.
         """
         ...
 

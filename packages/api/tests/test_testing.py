@@ -518,6 +518,17 @@ def test_selfie_inbox_delete_all_records_the_owner():
     assert inbox.takes == []
 
 
+def test_selfie_inbox_discards_unread_and_only_the_owners():
+    from coolhunter_api.testing import FakeSelfieInbox
+
+    inbox = FakeSelfieInbox()
+    asyncio.run(inbox.discard("selfies/u1/a.jpg", "u1"))
+    asyncio.run(inbox.discard("selfies/u2/a.jpg", "u1"))
+    assert inbox.discards == [("selfies/u1/a.jpg", "u1"), ("selfies/u2/a.jpg", "u1")]
+    assert inbox.deleted == ["selfies/u1/a.jpg"]
+    assert inbox.takes == []
+
+
 def test_face_analyser_returns_its_samples_or_raises():
     from coolhunter_api.platform.errors import NoFaceFound
     from coolhunter_api.testing import FakeFaceAnalyser

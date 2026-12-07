@@ -10,7 +10,8 @@ call). `route` asks the IntentReader once and picks a node with choose_route.
 The use cases reach the nodes through the graph's runtime context (ShopperDeps),
 so one compiled graph serves every request. The graph compiles without a
 checkpointer: everything that lasts lives in our stores. An uploaded image is a
-pathname, never bytes; only the Colorist reads it, through the SelfieInbox.
+pathname, never bytes; only the Colorist reads it, through the SelfieInbox. Any
+other image (no study awaits a selfie, or the Router failed) is deleted unread.
 
 The reply carries data parts for the chat app, each shaped as an AI SDK UI data
 part, {"type": "data-<name>", "data": {...}}:
@@ -44,6 +45,7 @@ from coolhunter_api.application.ports import (
     IntentContext,
     IntentReader,
     ProfileStore,
+    SelfieInbox,
     StudyStep,
     ThreadMessage,
     ThreadStore,
@@ -127,6 +129,7 @@ class ShopperDeps:
     threads: ThreadStore
     studies: ColourStudyStore
     profiles: ProfileStore
+    inbox: SelfieInbox
 
 
 class TurnResult(BaseModel):
@@ -195,6 +198,12 @@ def _study_parts(turn: StudyTurn) -> list[DataPart]:
     return parts
 
 
+async def _discard(state: TurnState, runtime: Ctx) -> None:
+    selfie = state["selfie"]
+    if selfie is not None:
+        await runtime.context.inbox.discard(selfie, state["owner"])
+
+
 def build_shopper_graph() -> CompiledStateGraph[
     TurnState, ShopperDeps, TurnInput, TurnOutput
 ]:
@@ -233,6 +242,8 @@ def build_shopper_graph() -> CompiledStateGraph[
         try:
             intent = await runtime.context.intents.read(state["text"], context)
         except ChatFailed:
+            if has_image:
+                await _discard(state, runtime)
             return {"intent": None, "route": None, "reply": NOT_UNDERSTOOD}
         currency_answer = state["currency_pending"] and mentions_currency(state["text"])
         return {
@@ -267,8 +278,10 @@ def build_shopper_graph() -> CompiledStateGraph[
         parts = [_profile_part(result.profile)] if result.changed else []
         return {"reply": result.text, "parts": parts}
 
-    async def coming_soon(state: TurnState) -> TurnState:
+    async def coming_soon(state: TurnState, runtime: Ctx) -> TurnState:
         if state["selfie"] is not None:
+            # no study awaits it: deleted at once, never read (ADR 0008)
+            await _discard(state, runtime)
             return {"reply": OUTFIT_PHOTO_SOON}
         intent = state["intent"]
         offer = None if intent is None else offer_line(intent.facts)
