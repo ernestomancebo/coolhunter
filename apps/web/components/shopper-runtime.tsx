@@ -2,7 +2,10 @@
 
 import { AssistantChatTransport, useChatRuntime } from "@assistant-ui/ai-sdk";
 import { AssistantRuntimeProvider, useAui, useRemoteThreadListRuntime } from "@assistant-ui/react";
+import { useAuth } from "@clerk/nextjs";
+import { uploadPresigned } from "@vercel/blob/client";
 import { type ReactNode, useMemo } from "react";
+import { SelfieAttachmentAdapter } from "@/lib/selfie-attachments";
 import { shopperHistory, shopperThreadList } from "@/lib/threads";
 
 /**
@@ -10,8 +13,13 @@ import { shopperHistory, shopperThreadList } from "@/lib/threads";
  * shopper API. Each thread loads its history from /api/threads/{id}/messages.
  */
 export function ShopperRuntime({ children }: { children: ReactNode }) {
+  const { userId } = useAuth();
   const threadList = useMemo(() => shopperThreadList(), []);
   const transport = useMemo(() => new AssistantChatTransport({ api: "/api/chat" }), []);
+  const attachments = useMemo(
+    () => new SelfieAttachmentAdapter(() => userId, uploadPresigned),
+    [userId],
+  );
 
   const runtime = useRemoteThreadListRuntime({
     adapter: threadList,
@@ -21,7 +29,7 @@ export function ShopperRuntime({ children }: { children: ReactNode }) {
         () => shopperHistory(() => aui.threadListItem.getState().remoteId ?? undefined),
         [aui],
       );
-      return useChatRuntime({ transport, adapters: { history } });
+      return useChatRuntime({ transport, adapters: { attachments, history } });
     },
   });
 
