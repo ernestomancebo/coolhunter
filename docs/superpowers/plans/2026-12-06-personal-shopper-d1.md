@@ -64,10 +64,11 @@ browser ──Clerk session──▶ apps/web (Next.js + assistant-ui)
 
   Check the exact part names against the AI SDK stream-protocol docs when building it. The front end uses `useChatRuntime` with a transport to `/api/chat`.
 - **Blob layout** (one private store):
-  - `selfies/{user_key}/{uuid}`: deleted at once after analysis.
+  - `selfies/{clerk_user_id}/{uuid}`: deleted at once after analysis. The front end uploads here and can't compute the HMAC, so the prefix is the Clerk user id; the backend checks it against the token's owner and maps the owner to `user_key`.
   - `conversations/{user_key}/{conversation_id}/…`: for D2 crops and boxed photos; deleted with the conversation.
 
   D1 creates the prefix rules and the delete-with-conversation hook, so D2 only adds writers.
+- **Injected names:** Blob is reached by OIDC, with the store id in `COOLHUNTER_BLOB_STORE_ID`. The Neon integration uses a custom prefix, so its URLs arrive as `COOLHUNTER_STORAGE_DATABASE_URL` and `COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED`.
 - **Colour study:** runs only on the container's CPU:
   - MediaPipe selfie multiclass segmenter (hair, face skin) and face landmarker (iris points 468–477);
   - white balance from the white paper, falling back to gray-world;
