@@ -1,0 +1,89 @@
+"""The API's error hierarchy. Stdlib only: domain and application import this module."""
+
+
+class AppError(Exception):
+    """Base class for every error the API raises on purpose."""
+
+    status = 500
+    slug = "internal-error"
+
+    def __init__(self, detail: str = "") -> None:
+        super().__init__(detail)
+        self.detail = detail
+
+    @property
+    def title(self) -> str:
+        return self.slug.replace("-", " ").capitalize()
+
+
+class DomainRuleViolation(AppError):
+    """A business rule was broken."""
+
+    status = 422
+    slug = "domain-rule-violation"
+
+
+class InvalidPhoto(AppError):
+    """The upload is not a usable photo."""
+
+    status = 422
+    slug = "invalid-photo"
+
+
+class PhotoTooLarge(AppError):
+    """The upload exceeds the size limits."""
+
+    status = 413
+    slug = "photo-too-large"
+
+
+class CropExpired(AppError):
+    """The crop is no longer held."""
+
+    status = 410
+    slug = "crop-expired"
+
+
+class CropFragmentary(AppError):
+    """The crop shows too little of the garment to describe reliably."""
+
+    status = 422
+    slug = "crop-fragmentary"
+
+
+class SearchCapExhausted(AppError):
+    """No search can run within the monthly cap."""
+
+    status = 503
+    slug = "search-cap-exhausted"
+
+
+class UpstreamError(AppError):
+    """An outside service failed."""
+
+    status = 502
+    slug = "upstream-error"
+
+
+class DescriberFailed(UpstreamError):
+    """The description service failed."""
+
+    slug = "describer-failed"
+
+
+class SearchFailed(UpstreamError):
+    """The search service failed."""
+
+    slug = "search-failed"
+
+
+class ThumbnailRejected(UpstreamError):
+    """A listing thumbnail was refused (host, size or content)."""
+
+    slug = "thumbnail-rejected"
+
+
+class ChatFailed(UpstreamError):
+    """The chat model failed or ran out of time."""
+
+    slug = "chat-failed"

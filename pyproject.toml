@@ -26,6 +26,7 @@ dependencies = [
 members = ["packages/*"]
 
 [tool.uv.sources]
+coolhunter-api = { workspace = true }
 coolhunter-core = { workspace = true }
 
 [project.scripts]
@@ -37,7 +38,10 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "coolhunter-api",
     "faker",
+    "fakeredis",
+    "import-linter",
     "pre-commit>=4.7.0",
     "pytest",
     "ruff>=0.17.6",
@@ -46,5 +50,12 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "packages/core/tests"]
+testpaths = ["tests", "packages/core/tests", "packages/api/tests"]
 addopts = "--import-mode=importlib"
+markers = ["integration: needs a real Redis, set COOLHUNTER_TEST_REDIS_URL"]
+# langsmith (pulled in by langchain_core and langgraph) still calls
+# asyncio.iscoroutinefunction at import time; deprecated on 3.14, removed in 3.16.
+# Silenced only for that call site so any other deprecation still shows.
+filterwarnings = [
+    "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:langsmith\\._internal\\._beta_decorator",
+]

@@ -1,0 +1,55 @@
+{
+  "search_metadata": {
+    "id": "fixture-0001",
+    "status": "Success",
+    "json_endpoint": "https://serpapi.test/searches/fixture-0001.json",
+    "created_at": "2026-01-01 00:00:00 UTC",
+    "total_time_taken": 1.2
+  },
+  "search_parameters": {
+    "engine": "google_shopping",
+    "q": "blue denim jacket",
+    "gl": "us",
+    "hl": "en"
+  },
+  "shopping_results": [
+    {
+      "position": 1,
+      "title": "Classic Blue Denim Jacket",
+      "product_link": "https://shop.example.com/products/denim-jacket",
+      "link": "https://shop.example.com/redirect/denim-jacket",
+      "source": "Example Outfitters",
+      "price": "$49.99",
+      "extracted_price": 49.99,
+      "rating": 4.5,
+      "reviews": 128,
+      "thumbnail": "https://img.example.com/thumbs/denim-jacket.jpg",
+      "serpapi_thumbnail": "https://serpapi.test/thumbnails/denim-jacket.jpg"
+    },
+    {
+      "position": 2,
+      "title": "Vintage Wash Trucker Jacket",
+      "link": "https://shop.example.com/products/trucker",
+      "source": "Thread Barn",
+      "rating": 4.0,
+      "reviews": 12,
+      "thumbnail": "https://img.example.com/thumbs/trucker.jpg"
+    },
+    {
+      "position": 3,
+      "title": "Oversized Indigo Jean Jacket",
+      "product_link": "https://shop.example.com/products/indigo",
+      "source": "Loom & Co",
+      "price": "€59.00",
+      "extracted_price": 59.0,
+      "serpapi_thumbnail": "https://serpapi.test/thumbnails/indigo.jpg"
+    },
+    {
+      "position": 4,
+      "title": "Mystery Jacket With No Link",
+      "source": "Nowhere Store",
+      "price": "$10.00",
+      "extracted_price": 10.0
+    }
+  ]
+}

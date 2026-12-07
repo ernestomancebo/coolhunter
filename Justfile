@@ -1,5 +1,6 @@
 set positional-arguments
 
+mod api
 mod dataset
 
 # Show the available workflows
@@ -118,6 +119,10 @@ outfit-score *args:
 attribute-labels *args:
     uv run --locked python ml/experiments/attributes/attribute_labels.py --root ml/datasets/fashion-product-images-full --out ml/datasets/attribute-labels/labels.jsonl --report ml/experiments/attributes/results/label-stats.md "$@"
 
-# Run the tests (the root tests and the core package tests) with pytest
+# Run the tests (the root tests and the core and api package tests) with pytest
 test *args:
     uv run --locked pytest "$@"
+
+# Check the api layer rules with import-linter
+lint-imports:
+    uv run --locked lint-imports --config packages/api/pyproject.toml

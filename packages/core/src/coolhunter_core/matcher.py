@@ -6,23 +6,14 @@ its own class only, like production. A garment that cannot be searched is still 
 
 from pathlib import Path
 
-import numpy as np
 from PIL import Image
 
-from coolhunter_core import association, fusion, person_first
+from coolhunter_core import fusion, person_first
 from coolhunter_core.catalog import cached_catalog
+from coolhunter_core.garments import OutfitFinder, group_paired, mask_box
 from coolhunter_core.index import rows_by_class, search
-from coolhunter_core.people import DEFAULT_WEIGHTS, person_masks
+from coolhunter_core.people import DEFAULT_WEIGHTS
 from coolhunter_core.segmentation import best_per_slot, crop, segmenter_queries
-
-
-def mask_box(mask):
-    """[x1, y1, x2, y2] of the mask's pixels, or None for an empty mask."""
-    rows = np.flatnonzero(mask.any(axis=1))
-    if rows.size == 0:
-        return None
-    cols = np.flatnonzero(mask.any(axis=0))
-    return [int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1]
 
 
 class SingleRetriever:
@@ -247,16 +238,15 @@ class OutfitMatcher:
         """
         with Image.open(photo_path) as handle:
             image = handle.convert("RGB")
-        people = person_masks(self.person_model, photo_path, self.conf)
-        entries, notes = person_first.segment_photo(
-            self.strategy,
+        found = OutfitFinder(
             self.matcher.segmenter,
-            photo_path,
-            people,
-            proximity=self.proximity,
-        )
-        groups = self.group_paired(entries)
-        shown = [group[0] for group in groups]
+            self.person_model,
+            self.conf,
+            self.proximity,
+            self.strategy,
+            self.matcher.style,
+        ).find(photo_path)
+        shown = found["garments"]
         garments = self.matcher.retrieve(
             image,
             [
@@ -270,35 +260,29 @@ class OutfitMatcher:
             "people": [
                 {
                     "person": {
-                        "index": n,
-                        "box": [float(v) for v in p["box"]],
-                        "score": p["conf"],
+                        "index": p["index"],
+                        "box": p["box"],
+                        "score": p["score"],
                     },
                     "garments": [],
                 }
-                for n, p in enumerate(people)
+                for p in found["people"]
             ],
             "unassigned": [],
-            "notes": (
-                [] if people else ["no person detected: every garment is unassigned"]
-            )
-            + notes,
+            "notes": found["notes"],
         }
-        for garment, group in zip(garments, groups, strict=True):
-            entry = group[0]
+        for garment, entry in zip(garments, shown, strict=True):
             garment["id"] = entry["id"]
-            if entry["split_from"] is not None:
+            if "split_from" in entry:
                 garment["split_from"] = entry["split_from"]
-            garment["association"] = {
-                key: entry[key] for key in ("status", "person", "share", "reason")
-            }
-            garment["region"] = association.REGION_GROUP[garment["class"]]
-            if entry["status"] == "assigned" and entry["class"] in association.PAIRED:
-                garment["instances"] = len(group)
-                garment["instance_boxes"] = [mask_box(e["mask"]) for e in group]
+            garment["association"] = entry["association"]
+            garment["region"] = entry["region"]
+            if "instances" in entry:
+                garment["instances"] = entry["instances"]
+                garment["instance_boxes"] = entry["instance_boxes"]
             target = (
-                out["people"][entry["person"]]["garments"]
-                if entry["status"] == "assigned"
+                out["people"][entry["association"]["person"]]["garments"]
+                if entry["association"]["status"] == "assigned"
                 else out["unassigned"]
             )
             target.append(garment)
@@ -306,18 +290,5 @@ class OutfitMatcher:
 
     @staticmethod
     def group_paired(entries):
-        """Lists of entries, one per item shown: assigned instances of a paired class held by one person are grouped
-        (most confident first, the group sits where its first instance was); every other entry is a group of one."""
-        groups, slots = [], {}
-        for entry in entries:
-            if entry["status"] == "assigned" and entry["class"] in association.PAIRED:
-                slot = (entry["person"], entry["class"])
-                if slot not in slots:
-                    slots[slot] = []
-                    groups.append(slots[slot])
-                slots[slot].append(entry)
-            else:
-                groups.append([entry])
-        for group in groups:
-            group.sort(key=lambda e: -e["score"])
-        return groups
+        """See `garments.group_paired`."""
+        return group_paired(entries)

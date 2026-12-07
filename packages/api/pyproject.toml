@@ -1,0 +1,142 @@
+[project]
+name = "coolhunter-api"
+version = "0.1.0"
+description = "HTTP API for coolhunter-vision"
+requires-python = ">=3.14"
+dependencies = [
+    "pydantic",
+    "pydantic-settings",
+    "dependency-injector",
+    "structlog",
+    "coolhunter-core",
+    "httpx>=0.29.0",
+    "tenacity>=9.2.1",
+    "redis>=8.2.0",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "aiosqlite>=0.22.1",
+    "langchain-openai>=1.8.7",
+    "langgraph>=1.2.25",
+    "fastapi>=0.165.2",
+    "uvicorn>=0.55.0",
+    "python-multipart>=0.0.34",
+    "numpy>=2.5.5",
+    "pillow>=12.2.0",
+    "openai>=3.65.0",
+    "langchain-core>=1.9.1",
+    "pi-heif>=1.4.0",
+    "gunicorn>=27.0.1",
+    "uvicorn-worker>=0.4.0",
+]
+
+[project.scripts]
+coolhunter-api = "coolhunter_api.entrypoints.cli:main"
+
+[project.optional-dependencies]
+testing = [
+    "faker",
+    "fakeredis>=2.41.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.importlinter]
+root_packages = ["coolhunter_api", "coolhunter_core"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers point inward"
+type = "layers"
+containers = ["coolhunter_api"]
+layers = ["entrypoints", "container", "infrastructure", "application", "domain"]
+
+[[tool.importlinter.contracts]]
+name = "Domain and application import no framework"
+type = "forbidden"
+# Dynamic imports (importlib, __import__) cannot be linted; review them by hand.
+source_modules = ["coolhunter_api.domain", "coolhunter_api.application"]
+forbidden_modules = [
+    "langgraph",
+    "langchain",
+    "langchain_core",
+    "langchain_openai",
+    "langchain_community",
+    "PIL",
+    "cv2",
+    "ultralytics",
+    "faiss",
+    "transformers",
+    "open_clip",
+    "timm",
+    "fastapi",
+    "starlette",
+    "redis",
+    "torch",
+    "numpy",
+    "sqlalchemy",
+    "aiosqlite",
+    "pydantic_settings",
+    "structlog",
+    "dependency_injector",
+    "tenacity",
+    "httpx",
+    "faker",
+    "coolhunter_core",
+    "coolhunter_api.container",
+]
+
+[[tool.importlinter.contracts]]
+name = "Domain and application use platform only for errors"
+type = "forbidden"
+source_modules = ["coolhunter_api.domain", "coolhunter_api.application"]
+forbidden_modules = ["coolhunter_api.platform"]
+ignore_imports = [
+    "coolhunter_api.application.** -> coolhunter_api.platform.errors",
+]
+
+[[tool.importlinter.contracts]]
+name = "Platform depends on no layer"
+type = "forbidden"
+source_modules = ["coolhunter_api.platform"]
+forbidden_modules = [
+    "coolhunter_api.container",
+    "coolhunter_api.entrypoints",
+    "coolhunter_api.infrastructure",
+    "coolhunter_api.application",
+    "coolhunter_api.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "The API never loads the catalog index"
+type = "forbidden"
+source_modules = ["coolhunter_api"]
+forbidden_modules = [
+    "coolhunter_core.index",
+    "coolhunter_core.catalog",
+    "coolhunter_core.matcher",
+]
+
+# Any new root-level module (main.py, __main__.py) must live inside `entrypoints`
+# or be added to the source_modules below, or this contract will not see it.
+[[tool.importlinter.contracts]]
+name = "Production code never imports the fakes"
+type = "forbidden"
+source_modules = [
+    "coolhunter_api.container",
+    "coolhunter_api.entrypoints",
+    "coolhunter_api.infrastructure",
+    "coolhunter_api.application",
+    "coolhunter_api.domain",
+    "coolhunter_api.platform",
+]
+forbidden_modules = ["coolhunter_api.testing", "faker"]
+
+[[tool.importlinter.contracts]]
+name = "The fakes never import faker"
+type = "forbidden"
+source_modules = ["coolhunter_api.testing"]
+forbidden_modules = ["faker"]
+
+[tool.uv.sources]
+coolhunter-core = { workspace = true }

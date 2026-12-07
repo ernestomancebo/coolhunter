@@ -5,6 +5,9 @@ from PIL import Image
 
 # Snapshot of patrickjohncyh/fashion-clip the evaluation was run with.
 FASHIONCLIP_REVISION = "7e3ba62ce16b379a1ab479346b66f192e76f51b7"
+# Snapshot of timm/vit_base_patch14_dinov2.lvd142m the evaluation was run with.
+DINOV2_REVISION = "4685c99dabffe5affac90bd99dbffd25801ae58d"
+_DINOV2_REPO = "timm/vit_base_patch14_dinov2.lvd142m"
 NAMES = ("fashionclip", "dinov2", "openclip")
 
 
@@ -69,12 +72,17 @@ def _load_fashionclip(device):
     return encode
 
 
-def _load_dinov2(device):
+def _load_dinov2(device, revision=DINOV2_REVISION):
     import timm
     import torch
 
+    # timm splits "repo@revision" in hf_hub_id (timm.models._hub.hf_split) and
+    # downloads that snapshot from the hub.
     model = timm.create_model(
-        "vit_base_patch14_dinov2.lvd142m", pretrained=True, num_classes=0
+        "vit_base_patch14_dinov2.lvd142m",
+        pretrained=True,
+        num_classes=0,
+        pretrained_cfg_overlay={"hf_hub_id": f"{_DINOV2_REPO}@{revision}"},
     )
     model = model.to(device).eval()
     transform = timm.data.create_transform(
@@ -115,8 +123,15 @@ _LOADERS = {
 }
 
 
-def load_embedder(name, device="mps"):
-    """Load one of the evaluated embedders; falls back to cpu when mps is unavailable."""
+def load_embedder(name, device="mps", revision=None):
+    """Load one of the evaluated embedders; falls back to cpu when mps is unavailable.
+
+    `revision` pins the dinov2 weights snapshot (default `DINOV2_REVISION`); other
+    embedders ignore it.
+    """
     if name not in _LOADERS:
         raise ValueError(f"unknown embedder {name!r}; expected one of {NAMES}")
-    return Embedder(name, _LOADERS[name](_resolve_device(device)))
+    device = _resolve_device(device)
+    if name == "dinov2" and revision is not None:
+        return Embedder(name, _LOADERS[name](device, revision=revision))
+    return Embedder(name, _LOADERS[name](device))

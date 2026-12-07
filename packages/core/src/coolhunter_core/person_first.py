@@ -105,10 +105,13 @@ def person_first_entries(
     segmenter, photo, people, conf=0.25, proximity=True, id_prefix=""
 ):
     """(entries, notes) of the person-first strategy, see the module docstring."""
-    with Image.open(photo) as handle:
-        image = ImageOps.exif_transpose(handle).convert(
-            "RGB"
-        )  # upright, as the detectors read it
+    if isinstance(photo, Image.Image):
+        image = ImageOps.exif_transpose(photo).convert("RGB")
+    else:
+        with Image.open(photo) as handle:
+            image = ImageOps.exif_transpose(handle).convert(
+                "RGB"
+            )  # upright, as the detectors read it
     shape = (image.height, image.width)
     for person in people:
         if person["mask"].shape != shape:

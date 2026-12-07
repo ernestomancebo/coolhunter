@@ -1,0 +1,124 @@
+"""Composition root: wires the use cases to their ports and settings."""
+
+from collections.abc import Sequence
+
+from dependency_injector import containers, providers
+
+from coolhunter_api.application.describe_garment import DescribeGarment
+from coolhunter_api.application.describe_people import DescribePeople
+from coolhunter_api.application.find_garments import FindGarments
+from coolhunter_api.application.match_outfit import MatchOutfit
+from coolhunter_api.application.ports import (
+    Describer,
+    Embedder,
+    GarmentFinder,
+    ShoppingSearch,
+)
+from coolhunter_api.application.refine_listings import RefineListings
+from coolhunter_api.application.search_budget import SearchBudget
+from coolhunter_api.application.search_listings import SearchListings
+from coolhunter_api.domain.match import Versions
+from coolhunter_api.infrastructure.container import AdaptersContainer
+from coolhunter_api.platform.container import PlatformContainer
+
+
+def _versions(
+    finder: GarmentFinder,
+    describer: Describer,
+    shopping_search: ShoppingSearch,
+    embedders: Sequence[Embedder],
+) -> Versions:
+    return Versions(
+        segmenter=finder.version,
+        embedders=tuple((e.name, e.revision) for e in embedders),
+        vlm_model=describer.model_id,
+        search_engine=shopping_search.engine,
+    )
+
+
+def _when_enabled(enabled: bool, use_case: DescribePeople) -> DescribePeople | None:
+    return use_case if enabled else None
+
+
+class ApplicationContainer(containers.DeclarativeContainer):
+    platform = providers.Container(PlatformContainer)
+    adapters = providers.Container(AdaptersContainer, settings=platform.settings)
+
+    _settings = platform.settings.provided
+
+    versions = providers.Callable(
+        _versions,
+        finder=adapters.finder,
+        describer=adapters.describer,
+        shopping_search=adapters.shopping_search,
+        embedders=adapters.embedders,
+    )
+
+    find_garments = providers.Factory(
+        FindGarments,
+        finder=adapters.finder,
+        crops=adapters.crop_store,
+        crop_ttl_seconds=_settings.crop_ttl_seconds,
+    )
+    describe_garment = providers.Factory(
+        DescribeGarment,
+        describer=adapters.describer,
+        cache=adapters.cache,
+        crops=adapters.crop_store,
+        max_chars=_settings.description_max_chars,
+        ttl_seconds=_settings.cache_ttl_seconds,
+        use_class_hint=_settings.describe_with_class_hint,
+        model_id=adapters.describer.provided.model_id,
+    )
+    describe_people = providers.Factory(
+        DescribePeople,
+        describer=adapters.person_describer,
+        cropper=adapters.person_cropper,
+        cache=adapters.cache,
+        max_chars=_settings.description_max_chars,
+        ttl_seconds=_settings.cache_ttl_seconds,
+        model_id=adapters.person_describer.provided.model_id,
+    )
+    search_listings = providers.Factory(
+        SearchListings,
+        search=adapters.shopping_search,
+        cache=adapters.cache,
+        gl=_settings.search_gl,
+        hl=_settings.search_hl,
+        ttl_seconds=_settings.cache_ttl_seconds,
+        quota=adapters.quota_store,
+        clock=platform.clock,
+        monthly_cap=_settings.monthly_search_cap,
+    )
+    refine_listings = providers.Factory(
+        RefineListings,
+        fetcher=adapters.thumbnail_fetcher,
+        embedders=adapters.embedders,
+        refiner=adapters.refiner,
+        cache=adapters.cache,
+        crops=adapters.crop_store,
+        top_n=_settings.refine_top_n,
+        ttl_seconds=_settings.cache_ttl_seconds,
+        fetch_deadline_seconds=_settings.refine_fetch_deadline_seconds,
+    )
+    search_budget = providers.Factory(
+        SearchBudget,
+        search=search_listings,
+        quota=adapters.quota_store,
+        clock=platform.clock,
+        monthly_cap=_settings.monthly_search_cap,
+    )
+    match_outfit = providers.Factory(
+        MatchOutfit,
+        find=find_garments,
+        describe=describe_garment,
+        search=search_listings,
+        refine=refine_listings,
+        budget=search_budget,
+        max_garments=_settings.max_garments_per_photo,
+        max_concurrency=_settings.max_concurrency,
+        versions=versions,
+        describe_people=providers.Callable(
+            _when_enabled, _settings.person_describer_enabled, describe_people
+        ),
+    )

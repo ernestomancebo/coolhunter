@@ -1,0 +1,146 @@
+"""Runtime settings, read from COOLHUNTER_* environment variables."""
+
+import ipaddress
+import re
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import (
+    AfterValidator,
+    AnyHttpUrl,
+    Field,
+    IPvAnyAddress,
+    RedisDsn,
+    SecretStr,
+    field_validator,
+)
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def _bare_hostname(value: str) -> str:
+    host = value.lower()
+    if len(host) > 253 or not all(_LABEL.match(label) for label in host.split(".")):
+        raise ValueError(f"{value!r} is not a bare hostname")
+    return host
+
+
+Hostname = Annotated[str, AfterValidator(_bare_hostname)]
+Locale = Annotated[str, Field(pattern=r"^[a-z]{2}$")]
+
+
+_QUOTES = ('"', "'")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="COOLHUNTER_",
+        env_file=None,
+        extra="forbid",
+        hide_input_in_errors=True,  # a rejected key must never be echoed back
+    )
+
+    # Models. Embedder defaults are copied from coolhunter_core.embedders
+    # (platform must not import core); both revisions are pinned snapshots.
+    segmenter_weights: Path = Path("weights/segmenter.pt")
+    person_weights: Path = Path("yolo11n-seg.pt")
+    dinov2_model_id: str = "vit_base_patch14_dinov2.lvd142m"
+    dinov2_revision: str = "4685c99dabffe5affac90bd99dbffd25801ae58d"
+    fashionclip_model_id: str = "patrickjohncyh/fashion-clip"
+    fashionclip_revision: str = "7e3ba62ce16b379a1ab479346b66f192e76f51b7"
+
+    # VLM
+    vlm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434/v1")
+    vlm_model: str = "gemma3:12b"
+    vlm_api_key: SecretStr | None = None
+    description_max_chars: int = Field(60, ge=1, le=200)
+    vlm_timeout_seconds: float = Field(120, gt=0)
+
+    # Search
+    serpapi_key: SecretStr | None = None
+    search_gl: Locale = "us"
+    search_hl: Locale = "en"
+
+    # Caps and refinement
+    max_garments_per_photo: int = Field(6, ge=1)
+    monthly_search_cap: int = Field(250, ge=0)
+    refine_top_n: int = Field(5, ge=1)
+    max_concurrency: int = Field(4, ge=1, le=32)
+    refine_fetch_deadline_seconds: float = Field(30, gt=0)
+
+    # TTLs
+    crop_ttl_seconds: int = Field(900, ge=1, le=3600)
+    cache_ttl_seconds: int = Field(7200, ge=1)
+
+    # Redis
+    redis_url: RedisDsn = RedisDsn("redis://127.0.0.1:6379/0")
+
+    # Quota and description
+    quota_db_path: Path = Path("data/quota.db")
+    # Chat memory (ADR 0007): text only, deleted after the retention period.
+    conversation_db_path: Path = Path("data/conversations.db")
+    conversation_retention_days: int = Field(30, ge=1)
+    describe_with_class_hint: bool = False
+    # Describe each person once from their person crop (ADR 0006): needs a loopback VLM.
+    person_describer_enabled: bool = False
+
+    # Thumbnails
+    thumbnail_hosts: tuple[Hostname, ...] = (
+        "encrypted-tbn0.gstatic.com",
+        "encrypted-tbn1.gstatic.com",
+        "encrypted-tbn2.gstatic.com",
+        "encrypted-tbn3.gstatic.com",
+        "serpapi.com",
+    )
+    thumbnail_max_bytes: int = Field(2_000_000, gt=0)
+    thumbnail_timeout_seconds: float = Field(5, gt=0)
+
+    # Uploads
+    upload_max_bytes: int = Field(10 * 1024 * 1024, gt=0)
+    upload_max_pixels: int = Field(40_000_000, gt=0)
+
+    # Keiki
+    keiki_enabled: bool = False
+    keiki_signing_secret: SecretStr | None = None
+    keiki_conversation_id: str | None = None
+    keiki_pairing: bool = False
+    keiki_hosts: tuple[Hostname, ...] = ("onkeiki.com",)
+    keiki_turn_timeout_seconds: float = Field(480, gt=0)
+
+    # Chat (ADR 0007): text only. A loopback endpoint may run without a key.
+    chat_enabled: bool = False
+    chat_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434/v1")
+    chat_model: str = Field("llama3.2", min_length=1)
+    chat_api_key: SecretStr | None = None
+    chat_timeout_seconds: float = Field(45, gt=0)
+    chat_max_tool_calls: int = Field(6, ge=1)
+
+    # Service
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    host: IPvAnyAddress = IPvAnyAddress("127.0.0.1")
+    port: int = Field(8000, ge=1, le=65535)
+
+    @field_validator(
+        "serpapi_key", "vlm_api_key", "keiki_signing_secret", "chat_api_key"
+    )
+    @classmethod
+    def _key_is_clean(cls, value: SecretStr | None) -> SecretStr | None:
+        """A key pasted with its quotes or a trailing newline never authenticates."""
+        if value is None:
+            return None
+        raw = value.get_secret_value()
+        if raw.startswith(_QUOTES) or raw.endswith(_QUOTES) or raw != raw.strip():
+            raise ValueError("must not be wrapped in quotes or whitespace")
+        return value
+
+
+def is_loopback_url(url: AnyHttpUrl) -> bool:
+    """True when the URL's host is this machine: localhost or a loopback address."""
+    host = (url.host or "").strip("[]").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False

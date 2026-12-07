@@ -1,0 +1,17 @@
+set positional-arguments
+set dotenv-load
+
+# Local runs use the trained segmenter from runs/; override in .env
+export COOLHUNTER_SEGMENTER_WEIGHTS := env("COOLHUNTER_SEGMENTER_WEIGHTS", "runs/final/segmenter-12cls-960-epoch75.pt")
+
+# Run the bare uvicorn server on 127.0.0.1 (port defaults to COOLHUNTER_PORT, else 8000)
+serve port=env("COOLHUNTER_PORT", "8000"):
+    uv run --locked uvicorn coolhunter_api.entrypoints.main:app --host 127.0.0.1 --port {{port}}
+
+# Open a throwaway public HTTPS address for the API (Cloudflare quick tunnel; the address changes each run)
+tunnel port="8000":
+    cloudflared tunnel --no-autoupdate --url http://127.0.0.1:{{port}}
+
+# Dev server: hot reload plus a debugpy listener (attach your IDE to the debug port; reload restarts are followed)
+dev port=env("COOLHUNTER_PORT", "8000") debug_port="5678":
+    uv run --locked --with debugpy python -m debugpy --listen 127.0.0.1:{{debug_port}} -m uvicorn coolhunter_api.entrypoints.main:app --host 127.0.0.1 --port {{port}} --reload --reload-dir packages/api/src --reload-dir packages/core/src

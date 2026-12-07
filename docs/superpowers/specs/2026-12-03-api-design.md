@@ -1,6 +1,6 @@
 # API service and shared core package: design
 
-Bead: coolhunter-vision-z9a. Similarity search only, no generation step. Status: draft for the owner's approval.
+Bead: coolhunter-vision-z9a. Status: phase 1 (core package) done. Phase 2 (the API) is superseded by `2026-12-04-api-design.md`; read this file for phase 1 and the Docker and process decisions that still stand.
 
 ## Intent
 
@@ -89,7 +89,7 @@ pass unchanged in count.
   `strategy`: `whole` default or `person-first`); `GET /healthz` (process up); `GET /readyz` (models and catalog
   loaded); `GET /catalog/{path}` static product images from a mounted directory; `GET /` the test page.
 - **Response** (pydantic): `photo` is not echoed (no file names); `people[]` with `person {index, box, score}` and
-  `garments[]` (class, score, box, mask polygon, region, association {status, share, reason}, `items[]` {product_id,
+  `garments[]` (class, score, box, mask polygon, region, association {status, share, reason}, `matches[]` (see GLOSSARY.md: Garment, Product, Match; not "items") {product_id,
   class, score, image_url}); `unassigned[]`; `notes[]`; `versions` {segmenter id, embedder ids and revisions, catalog
   id}. The schema must not reveal how a garment was assigned beyond the association block. Garment ids inside a
   response are `<index>-s<k>` style and never contain the person index.
@@ -122,7 +122,7 @@ pass unchanged in count.
 - **CLI client**: `coolhunter-api match photo.jpg [--url ...] [--k 5] [--no-people]` posts the photo and prints the JSON
   (httpx). Separate from the existing `coolhunter-vision` training CLI.
 - **Test web page**: one static HTML file served at `/`; pick a photo, call `/v1/match`, draw boxes and mask outlines
-  over the local photo, list matched items with their catalog images. No external URLs, no build step.
+  over the local photo, list the matches with their catalog images. No external URLs, no build step.
 
 ### Constraints
 

@@ -1,0 +1,3 @@
+# The pipeline lives in a shared core package in a uv workspace
+
+The pipeline code (segmentation, person masks, association, retrieval, matcher) lived in `ml/experiments/*` as flat modules joined by `sys.path` edits, and the new API needed it. We moved it into `packages/core` (`coolhunter_core`) in a uv workspace that the experiments, the training project and the API all depend on, instead of copying the relevant modules into `api/` or adding extras to the single root package. One implementation serves both, and the API image installs only core and api, not the training dependencies; the cost is a workspace layout and a dependency on core from every consumer.

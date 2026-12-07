@@ -30,6 +30,7 @@ CATALOG = [
 ]
 SHAPE = (200, 200)
 GOLDEN = Path(__file__).with_name("outfit_golden_whole.json")
+GOLDEN_PERSON_FIRST = Path(__file__).with_name("outfit_golden_person_first.json")
 
 
 class OutfitMatcherTest(unittest.TestCase):
@@ -291,6 +292,22 @@ class OutfitMatcherTest(unittest.TestCase):
         self.assertEqual([g["class"] for g in right], ["top", "pants"])
         self.assertEqual(left[0]["association"]["person"], 0)
         self.assertEqual(right[0]["association"]["person"], 1)
+
+    def test_person_first_output_is_unchanged(self):
+        responses = [
+            [(0, 0.9, (40, 100, 10, 90))],
+            [(0, 0.8, (40, 100, 10, 90)), (1, 0.7, (120, 190, 20, 80))],
+        ]
+        segmenter = CropSegmenter(responses, SHAPE)
+        matcher = core_matcher.Matcher.single(
+            segmenter, self.embedder, self.index, self.rows
+        )
+        masks = rect_masks(SHAPE, [(0, 200, 0, 100), (0, 200, 100, 200)])
+        outfit = core_matcher.OutfitMatcher(
+            matcher, FakePersonModel(self.people, SHAPE, masks), strategy="person_first"
+        )
+        out = self.normalised(outfit.match(self.photo, k=2))
+        self.assertEqual(out, json.loads(GOLDEN_PERSON_FIRST.read_text()))
 
     def test_person_first_with_nobody_falls_back_and_notes_it(self):
         segmenter = CropSegmenter([[(0, 0.9, (40, 100, 10, 90))]], SHAPE)

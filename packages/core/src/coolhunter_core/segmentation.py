@@ -133,7 +133,8 @@ def segmenter_queries(model, photos, conf=0.25):
     """Queries from a loaded ultralytics segmentation model; per photo, highest score first."""
     out = []
     for photo in photos:
-        out.extend(source_queries(model, str(photo), conf, photo))
+        source = photo if isinstance(photo, Image.Image) else str(photo)
+        out.extend(source_queries(model, source, conf, photo))
     return out
 
 
