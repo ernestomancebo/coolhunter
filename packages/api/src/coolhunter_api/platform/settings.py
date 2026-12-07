@@ -189,6 +189,9 @@ class Settings(BaseSettings):
         ),
     )
     user_key_secret: SecretStr | None = None
+    # Where the Alembic scripts live. Unset means packages/api/migrations, beside
+    # src/; the image installs into site-packages and sets this to its own copy.
+    migrations_dir: Path | None = None
     # Public; the Clerk Marketplace integration injects it for the web app.
     clerk_publishable_key: str | None = Field(
         None,

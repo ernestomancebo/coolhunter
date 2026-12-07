@@ -19,7 +19,8 @@ from coolhunter_api.platform.settings import Settings
 
 logger = logging.getLogger(__name__)
 
-# packages/api/migrations, next to src/; the image copies it alongside the code.
+# packages/api/migrations, next to src/, when running from the checkout. An
+# installed package (the image) points COOLHUNTER_MIGRATIONS_DIR at its own copy.
 MIGRATIONS = Path(__file__).resolve().parents[3] / "migrations"
 # Any fixed bigint works, as long as nothing else in the database uses it.
 LOCK_KEY = 0x636F6F6C68756E74  # "coolhunt"
@@ -54,7 +55,8 @@ def upgrade(url: str, script_location: Path = MIGRATIONS) -> None:
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO)
-    url = Settings().database_url_unpooled
+    settings = Settings()
+    url = settings.database_url_unpooled
     if url is None:
         print(
             "migrate: set COOLHUNTER_DATABASE_URL_UNPOOLED "
@@ -62,7 +64,7 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
-    upgrade(url.get_secret_value())
+    upgrade(url.get_secret_value(), settings.migrations_dir or MIGRATIONS)
     logger.info("database schema is up to date")
     return 0
 

@@ -59,10 +59,34 @@ def test_main_migrates_the_unpooled_url(clean_env, monkeypatch):
         "COOLHUNTER_DATABASE_URL_UNPOOLED", "postgresql://u:p@direct.example/db"
     )
     seen = []
-    monkeypatch.setattr(migrate, "upgrade", lambda url: seen.append(url))
+    monkeypatch.setattr(
+        migrate,
+        "upgrade",
+        lambda url, script_location: seen.append((url, script_location)),
+    )
 
     assert migrate.main() == 0
-    assert seen == ["postgresql://u:p@direct.example/db"]
+    assert seen == [("postgresql://u:p@direct.example/db", migrate.MIGRATIONS)]
+
+
+def test_main_reads_the_migrations_from_the_configured_directory(
+    clean_env, monkeypatch, tmp_path
+):
+    # The image installs the package into site-packages, away from packages/api,
+    # so it copies the migrations elsewhere and points COOLHUNTER_MIGRATIONS_DIR there.
+    from coolhunter_api.entrypoints import migrate
+
+    clean_env.setenv(
+        "COOLHUNTER_DATABASE_URL_UNPOOLED", "postgresql://u:p@direct.example/db"
+    )
+    clean_env.setenv("COOLHUNTER_MIGRATIONS_DIR", str(tmp_path))
+    seen = []
+    monkeypatch.setattr(
+        migrate, "upgrade", lambda url, script_location: seen.append(script_location)
+    )
+
+    assert migrate.main() == 0
+    assert seen == [tmp_path]
 
 
 def test_main_refuses_without_an_unpooled_url(clean_env, monkeypatch, capsys):
