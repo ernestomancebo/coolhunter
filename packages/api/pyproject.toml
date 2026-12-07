@@ -88,6 +88,7 @@ forbidden_modules = [
     "tenacity",
     "httpx",
     "vercel",
+    "jwt",
     "faker",
     "coolhunter_core",
     "coolhunter_api.container",

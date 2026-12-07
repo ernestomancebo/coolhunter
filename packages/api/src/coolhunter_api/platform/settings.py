@@ -4,6 +4,8 @@ A few settings also read the bare name Vercel injects (DATABASE_URL, PORT, ...);
 the COOLHUNTER_ name wins when both are set.
 """
 
+import base64
+import binascii
 import ipaddress
 import re
 from pathlib import Path
@@ -21,6 +23,7 @@ from pydantic import (
     TypeAdapter,
     ValidationError,
     field_validator,
+    model_validator,
 )
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
@@ -49,6 +52,30 @@ def _env(name: str, *also: str) -> AliasChoices:
     The field's own name stays accepted for keyword construction (validate_by_name).
     """
     return AliasChoices(f"COOLHUNTER_{name}", *also, name)
+
+
+_CLERK_KEY = re.compile(r"^pk_(test|live)_([A-Za-z0-9+/_-]+=*)$")
+JWKS_PATH = "/.well-known/jwks.json"
+
+
+def clerk_frontend_api(publishable_key: str) -> str:
+    """The Frontend API host a Clerk publishable key names.
+
+    The key is pk_test_ or pk_live_ followed by the base64 of "<host>$".
+    """
+    match = _CLERK_KEY.match(publishable_key)
+    if match is None:
+        raise ValueError("not a Clerk publishable key")
+    encoded = match.group(2).rstrip("=")
+    try:
+        decoded = base64.b64decode(
+            encoded + "=" * (-len(encoded) % 4), altchars=b"-_", validate=False
+        ).decode("ascii")
+    except binascii.Error, UnicodeDecodeError:
+        raise ValueError("not a Clerk publishable key") from None
+    if not decoded.endswith("$"):
+        raise ValueError("not a Clerk publishable key")
+    return _bare_hostname(decoded.removesuffix("$"))
 
 
 # The Vercel project's Neon integration injects its URLs under this custom prefix.
@@ -162,6 +189,15 @@ class Settings(BaseSettings):
         ),
     )
     user_key_secret: SecretStr | None = None
+    # Public; the Clerk Marketplace integration injects it for the web app.
+    clerk_publishable_key: str | None = Field(
+        None,
+        validation_alias=_env(
+            "CLERK_PUBLISHABLE_KEY",
+            "NEXT_PUBLIC_COOLHUNTER_AUTHENTICATION_CLERK_PUBLISHABLE_KEY",
+        ),
+    )
+    # Derived from the publishable key (issuer) and the issuer (JWKS) when unset.
     clerk_issuer: AnyHttpUrl | None = None
     clerk_jwks_url: AnyHttpUrl | None = None
     # A comma-separated list in the environment; a JSON list is accepted too.
@@ -177,6 +213,23 @@ class Settings(BaseSettings):
     )
     shopper_model: str = Field("openai/gpt-4.1-mini", min_length=1)
     cron_secret: SecretStr | None = Field(None, validation_alias=_env("CRON_SECRET"))
+
+    @field_validator("clerk_publishable_key")
+    @classmethod
+    def _is_publishable_key(cls, value: str | None) -> str | None:
+        if value is not None:
+            clerk_frontend_api(value)
+        return value
+
+    @model_validator(mode="after")
+    def _derive_clerk_urls(self) -> Settings:
+        if self.clerk_issuer is None and self.clerk_publishable_key is not None:
+            host = clerk_frontend_api(self.clerk_publishable_key)
+            self.clerk_issuer = AnyHttpUrl(f"https://{host}")
+        if self.clerk_jwks_url is None and self.clerk_issuer is not None:
+            issuer = str(self.clerk_issuer).rstrip("/")
+            self.clerk_jwks_url = AnyHttpUrl(f"{issuer}{JWKS_PATH}")
+        return self
 
     @field_validator("clerk_authorized_parties", mode="before")
     @classmethod

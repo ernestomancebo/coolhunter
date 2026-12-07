@@ -108,3 +108,10 @@ class ThreadNotFound(AppError):
 
     status = 404
     slug = "thread-not-found"
+
+
+class Unauthorized(AppError):
+    """The request carries no valid session token."""
+
+    status = 401
+    slug = "unauthorized"

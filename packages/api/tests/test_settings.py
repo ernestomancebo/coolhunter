@@ -246,7 +246,13 @@ DATABASE_FIELDS = ["database_url", "database_url_unpooled"]
 @pytest.fixture
 def shopper_env(clean_env):
     """clean_env, plus the bare names Vercel injects, so the host can't leak in."""
-    for name in [*VERCEL_ALIASES.values(), "PORT", "BLOB_STORE_ID"]:
+    for name in [
+        *VERCEL_ALIASES.values(),
+        "PORT",
+        "BLOB_STORE_ID",
+        "CLERK_PUBLISHABLE_KEY",
+        "NEXT_PUBLIC_COOLHUNTER_AUTHENTICATION_CLERK_PUBLISHABLE_KEY",
+    ]:
         clean_env.delenv(name, raising=False)
     return clean_env
 

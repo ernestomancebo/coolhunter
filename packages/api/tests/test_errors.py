@@ -20,6 +20,7 @@ from coolhunter_api.platform import errors
         (errors.NoFaceFound, 422, "no-face-found"),
         (errors.TooDark, 422, "too-dark"),
         (errors.ThreadNotFound, 404, "thread-not-found"),
+        (errors.Unauthorized, 401, "unauthorized"),
     ],
 )
 def test_status_and_slug(cls, status, slug):
@@ -47,6 +48,7 @@ def test_subclass_relations():
         errors.NoFaceFound,
         errors.TooDark,
         errors.ThreadNotFound,
+        errors.Unauthorized,
     ):
         assert issubclass(cls, errors.AppError)
 
