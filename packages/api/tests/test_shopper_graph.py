@@ -1,0 +1,452 @@
+import asyncio
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import pytest
+from coolhunter_api.application.colour_study import (
+    ASK_JEWELLERY,
+    ASK_SELFIE,
+    ASK_TAN,
+    ColourStudyFlow,
+)
+from coolhunter_api.application.facts import FactsTurn, offer_line
+from coolhunter_api.application.forget_me import FORGOTTEN, ForgetMe
+from coolhunter_api.application.ports import (
+    ColourStudy,
+    Intent,
+    StatedBudget,
+    StatedFacts,
+    StatedSize,
+    ThreadMessage,
+)
+from coolhunter_api.domain.profile import (
+    PALETTES,
+    ColourFact,
+    MatchPreference,
+    Profile,
+)
+from coolhunter_api.entrypoints.shopper_graph import (
+    COMING_SOON,
+    FORGET_WHAT,
+    HELP,
+    NOT_UNDERSTOOD,
+    OUTFIT_PHOTO_SOON,
+    ShopperDeps,
+    TurnResult,
+    build_shopper_graph,
+    choose_route,
+    run_turn,
+)
+from coolhunter_api.platform.errors import ChatFailed, ThreadNotFound, UpstreamError
+from coolhunter_api.testing import (
+    FakeClock,
+    FakeFaceAnalyser,
+    FakeSelfieInbox,
+    InMemoryColourStudyStore,
+    InMemoryConversationBlobs,
+    InMemoryProfileStore,
+    InMemoryThreadStore,
+    ScriptedFactsAgent,
+    ScriptedIntentReader,
+)
+
+NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
+USER = "user-key-1"
+OWNER = "user_2abc"
+SELFIE = f"selfies/{OWNER}/0b7c.jpg"
+MIXED = "I'm a size M in tops, keep it under 80"
+MIXED_FACTS = StatedFacts(
+    sizes=(StatedSize(garment_class="top", value="M"),),
+    budget=StatedBudget(kind="max_price", max_price=Decimal(80), currency="EUR"),
+)
+
+
+class Rig:
+    def __init__(self, intents=(), router_error=None, studies=None, threads=None):
+        self.profiles = InMemoryProfileStore()
+        self.threads = threads or InMemoryThreadStore()
+        self.studies = studies or InMemoryColourStudyStore()
+        self.blobs = InMemoryConversationBlobs()
+        self.inbox = FakeSelfieInbox()
+        self.analyser = FakeFaceAnalyser()
+        self.router = ScriptedIntentReader(intents, error=router_error)
+        self.agent = ScriptedFactsAgent()
+        clock = FakeClock(NOW)
+        self.deps = ShopperDeps(
+            intents=self.router,
+            facts=FactsTurn(self.profiles, self.agent, clock),
+            study=ColourStudyFlow(
+                self.studies, self.profiles, self.inbox, self.analyser, clock
+            ),
+            forget_me=ForgetMe(self.profiles, self.threads, self.studies, self.blobs),
+            threads=self.threads,
+            studies=self.studies,
+            profiles=self.profiles,
+        )
+        self.graph = build_shopper_graph()
+        self.thread_id = asyncio.run(self.threads.create_thread(USER, NOW)).id
+
+    def turn(self, text, selfie=None, thread_id=None) -> TurnResult:
+        return asyncio.run(
+            run_turn(
+                self.graph,
+                self.deps,
+                user_key=USER,
+                owner=OWNER,
+                thread_id=thread_id or self.thread_id,
+                text=text,
+                selfie=selfie,
+                now=NOW,
+            )
+        )
+
+    def messages(self):
+        return asyncio.run(self.threads.load_messages(USER, self.thread_id))
+
+    def profile(self):
+        return asyncio.run(self.profiles.load(USER))
+
+    def study(self):
+        return asyncio.run(self.studies.load(USER))
+
+    def put_study(self, step):
+        asyncio.run(
+            self.deps.study.start(USER)
+            if step == "awaiting_selfie"
+            else self._advance(step)
+        )
+
+    async def _advance(self, step):
+        await self.deps.study.start(USER)
+        await self.deps.study.selfie(USER, SELFIE, OWNER)
+        if step in ("q_tan", "playback"):
+            await self.deps.study.answer(USER, "gold")
+        if step == "playback":
+            await self.deps.study.answer(USER, "tan")
+        self.inbox.takes.clear()
+        self.inbox.deleted.clear()
+        self.analyser.calls.clear()
+
+
+def _parts(result, kind):
+    return [p for p in result.parts if p["type"] == kind]
+
+
+# --- routing, as a pure rule ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kind", "step", "has_image", "route"),
+    [
+        ("help", None, False, "help"),
+        ("profile", None, False, "facts"),
+        ("find", None, False, "coming_soon"),
+        ("pick", None, False, "coming_soon"),
+        ("refine", None, False, "coming_soon"),
+        ("correction", None, False, "coming_soon"),
+        ("forget", None, False, "forget"),
+        ("colour_analysis", None, False, "colorist"),
+        # an image is a selfie only while the study awaits one
+        ("find", "awaiting_selfie", True, "colorist"),
+        ("colour_analysis", None, True, "coming_soon"),
+        ("colour_analysis", "q_tan", True, "coming_soon"),
+        # an answer to a study question goes to the study, whatever the router read
+        ("profile", "q_jewellery", False, "colorist"),
+        ("find", "q_tan", False, "colorist"),
+        ("pick", "playback", False, "colorist"),
+        # but help and forget still mean help and forget
+        ("help", "q_tan", False, "help"),
+        ("forget", "playback", False, "forget"),
+        # awaiting a selfie, text is routed as usual
+        ("find", "awaiting_selfie", False, "coming_soon"),
+        ("colour_analysis", "awaiting_selfie", False, "colorist"),
+    ],
+)
+def test_choose_route(kind, step, has_image, route):
+    assert choose_route(Intent(kind=kind), step, has_image) == route
+
+
+# --- every route through the graph -------------------------------------------------
+
+
+def test_help_lists_what_works_today():
+    rig = Rig([Intent(kind="help")])
+
+    result = rig.turn("what can you do?")
+
+    assert result.text == HELP
+    for words in ("size", "budget", "exact", "colour", "forget me"):
+        assert words in HELP.lower()
+    assert result.parts == ()
+
+
+def test_router_sees_the_study_step_the_image_and_the_last_reply():
+    rig = Rig([Intent(kind="help")])
+    rig.turn("hi")
+    rig.put_study("q_tan")
+
+    rig.turn("hello again")
+
+    first, second = rig.router.calls
+    assert first[1].study_step is None
+    assert first[1].last_reply is None
+    assert first[1].has_image is False
+    assert second[0] == "hello again"
+    assert second[1].study_step == "q_tan"
+    assert second[1].last_reply == HELP
+
+
+def test_mixed_profile_message_saves_the_facts_and_says_the_summary():
+    rig = Rig([Intent(kind="profile", facts=MIXED_FACTS)])
+
+    result = rig.turn(MIXED)
+
+    profile = rig.profile()
+    assert profile.size_for("top").value == "M"
+    assert profile.budget.max_price == Decimal(80)
+    assert profile.summary() in result.text
+    assert _parts(result, "data-profile") == [
+        {"type": "data-profile", "data": {"summary": profile.summary()}}
+    ]
+
+
+def test_profile_message_that_changes_nothing_sends_no_profile_part():
+    rig = Rig([Intent(kind="profile")])
+
+    result = rig.turn("what do you know about me?")
+
+    assert "I don't have any of your details yet." in result.text
+    assert result.parts == ()
+
+
+def test_mixed_find_message_is_coming_soon_with_an_offer_and_saves_nothing():
+    rig = Rig([Intent(kind="find", facts=MIXED_FACTS)])
+
+    result = rig.turn(MIXED)
+
+    assert result.text == f"{COMING_SOON} {offer_line(MIXED_FACTS)}"
+    assert rig.profile() == Profile()
+    assert rig.profiles.saves == []
+    assert rig.agent.calls == []
+    assert result.parts == ()
+
+
+@pytest.mark.parametrize("kind", ["find", "pick", "refine", "correction"])
+def test_shopping_intents_are_coming_soon(kind):
+    rig = Rig([Intent(kind=kind)])
+
+    assert rig.turn("show me jackets").text == COMING_SOON
+
+
+def test_colour_analysis_starts_the_study():
+    rig = Rig([Intent(kind="colour_analysis")])
+
+    result = rig.turn("what are my colours?")
+
+    assert result.text == ASK_SELFIE
+    assert rig.study().step == "awaiting_selfie"
+    assert _parts(result, "data-study") == [
+        {"type": "data-study", "data": {"step": "awaiting_selfie"}}
+    ]
+
+
+def test_image_while_awaiting_a_selfie_is_the_selfie():
+    rig = Rig([Intent(kind="find")])
+    rig.put_study("awaiting_selfie")
+
+    result = rig.turn("", selfie=SELFIE)
+
+    assert ASK_JEWELLERY in result.text
+    assert rig.study().step == "q_jewellery"
+    assert rig.inbox.takes == [(SELFIE, OWNER)]
+    assert rig.inbox.deleted == [SELFIE]
+    assert rig.router.calls[0][1].has_image is True
+    assert _parts(result, "data-study") == [
+        {"type": "data-study", "data": {"step": "q_jewellery"}}
+    ]
+
+
+@pytest.mark.parametrize("step", [None, "q_jewellery", "playback"])
+def test_image_with_no_study_awaiting_a_selfie_is_an_outfit_photo(step):
+    rig = Rig([Intent(kind="colour_analysis")])
+    if step is not None:
+        rig.put_study(step)
+    before = rig.study()
+
+    result = rig.turn("", selfie=SELFIE)
+
+    assert result.text == OUTFIT_PHOTO_SOON
+    assert rig.inbox.takes == []
+    assert rig.inbox.deleted == []
+    assert rig.analyser.calls == []
+    assert rig.study() == before
+
+
+def test_a_study_answer_goes_to_the_study_whatever_the_router_read():
+    rig = Rig([Intent(kind="profile")])
+    rig.put_study("q_jewellery")
+
+    result = rig.turn("gold")
+
+    assert result.text == ASK_TAN
+    assert rig.study().step == "q_tan"
+    assert rig.agent.calls == []
+
+
+def test_cancel_during_the_study_drops_it():
+    rig = Rig([Intent(kind="colour_analysis")])
+    rig.put_study("q_tan")
+
+    result = rig.turn("cancel")
+
+    assert rig.study() is None
+    assert _parts(result, "data-study") == [
+        {"type": "data-study", "data": {"step": None}}
+    ]
+
+
+def test_full_colour_study_across_turns_saves_the_season():
+    rig = Rig([Intent(kind="colour_analysis")])
+
+    rig.turn("find my colours")
+    rig.turn("", selfie=SELFIE)
+    rig.turn("gold")
+    playback = rig.turn("I tan")
+    confirmed = rig.turn("yes")
+
+    season = _parts(playback, "data-palette")[0]["data"]["season"]
+    assert _parts(playback, "data-palette") == [
+        {
+            "type": "data-palette",
+            "data": {
+                "season": season,
+                "colours": list(PALETTES[season]),
+                "confirmed": False,
+            },
+        }
+    ]
+    assert _parts(confirmed, "data-palette") == [
+        {
+            "type": "data-palette",
+            "data": {
+                "season": season,
+                "colours": list(PALETTES[season]),
+                "confirmed": True,
+            },
+        }
+    ]
+    assert _parts(confirmed, "data-study") == [
+        {"type": "data-study", "data": {"step": "confirmed"}}
+    ]
+    profile = rig.profile()
+    assert profile.colour == ColourFact(season=season, confirmed_at=NOW)
+    assert _parts(confirmed, "data-profile") == [
+        {"type": "data-profile", "data": {"summary": profile.summary()}}
+    ]
+    assert rig.study() is None
+    # the stored assistant message keeps its parts, for history
+    assert rig.messages()[-1].parts == confirmed.parts
+
+
+def test_forget_me_clears_every_store_and_the_blobs():
+    rig = Rig([Intent(kind="profile", facts=MIXED_FACTS), Intent(kind="forget")])
+    rig.turn(MIXED)
+    asyncio.run(
+        rig.studies.save(USER, ColourStudy(step="awaiting_selfie", updated_at=NOW))
+    )
+    rig.blobs.put(USER, rig.thread_id, "boxed.png")
+
+    result = rig.turn("forget me")
+
+    assert result.text == FORGOTTEN
+    assert rig.profile() == Profile()
+    assert rig.study() is None
+    assert asyncio.run(rig.threads.list_threads(USER)) == ()
+    assert rig.blobs.names(USER) == ()
+    assert rig.blobs.deleted_users == [USER]
+    assert _parts(result, "data-profile") == [
+        {"type": "data-profile", "data": {"summary": ""}}
+    ]
+
+
+@pytest.mark.parametrize(
+    "text", ["Forget me", "please delete my data", "forget everything"]
+)
+def test_forget_everything_wordings(text):
+    rig = Rig([Intent(kind="forget")])
+
+    assert rig.turn(text).text == FORGOTTEN
+
+
+def test_forget_one_fact_goes_through_the_facts_turn():
+    rig = Rig([Intent(kind="forget", facts=StatedFacts(forget=("match",)))])
+    asyncio.run(
+        rig.profiles.save(
+            USER, Profile().set(MatchPreference(value="style", confirmed_at=NOW), NOW)
+        )
+    )
+
+    result = rig.turn("forget whether I like exact or style")
+
+    assert rig.profile().match is None
+    assert result.text.startswith("Got it.")
+    assert len(asyncio.run(rig.threads.list_threads(USER))) == 1
+    assert _parts(result, "data-profile") == [
+        {"type": "data-profile", "data": {"summary": ""}}
+    ]
+
+
+def test_forget_with_nothing_named_asks_what():
+    rig = Rig([Intent(kind="forget")])
+
+    result = rig.turn("forget it")
+
+    assert result.text == FORGET_WHAT
+    assert rig.agent.calls == []
+    assert rig.blobs.deleted_users == []
+
+
+def test_router_failure_is_a_friendly_reply():
+    rig = Rig(router_error=ChatFailed("timeout"))
+
+    result = rig.turn("hello")
+
+    assert result == TurnResult(text=NOT_UNDERSTOOD, parts=())
+    assert [m.text for m in rig.messages()] == ["hello", NOT_UNDERSTOOD]
+
+
+def test_store_errors_propagate():
+    class BrokenStudies(InMemoryColourStudyStore):
+        async def load(self, user_key):
+            raise UpstreamError("db down")
+
+    rig = Rig([Intent(kind="help")], studies=BrokenStudies())
+
+    with pytest.raises(UpstreamError):
+        rig.turn("hi")
+
+
+def test_unknown_thread_raises_and_calls_nothing():
+    rig = Rig([Intent(kind="help")])
+
+    with pytest.raises(ThreadNotFound):
+        rig.turn("hi", thread_id="thread-404")
+    assert rig.router.calls == []
+
+
+def test_messages_are_appended_to_the_thread_in_order():
+    rig = Rig([Intent(kind="help"), Intent(kind="find")])
+
+    rig.turn("hi")
+    rig.turn("find me a coat")
+
+    messages = rig.messages()
+    assert [(m.role, m.text) for m in messages] == [
+        ("user", "hi"),
+        ("assistant", HELP),
+        ("user", "find me a coat"),
+        ("assistant", COMING_SOON),
+    ]
+    assert all(isinstance(m, ThreadMessage) for m in messages)
+    assert len({m.id for m in messages}) == 4
+    assert all(m.created_at == NOW for m in messages)
