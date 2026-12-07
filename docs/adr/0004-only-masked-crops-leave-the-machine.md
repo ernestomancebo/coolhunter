@@ -7,3 +7,7 @@ Narrowed by ADR 0005: this governs what our service sends to the vision-language
 Narrowed by ADR 0006: a person crop, which is not masked, may be sent only to a describer on this machine.
 
 Narrowed by ADR 0007: Descriptions and Listing text, but never an image, may go to a hosted chat model when the conversation is on.
+
+Narrowed by [ADR 0008](0008-selfie-passes-through-private-blob.md): the colour study's selfie may sit in our private Blob store for seconds, and never goes to a model.
+
+Narrowed by [ADR 0010](0010-person-crops-in-blob-and-hosted-vision.md), which supersedes ADR 0006: a person crop may go to a hosted vision model with zero data retention.

@@ -29,7 +29,7 @@ The cutout of a garment that is embedded and searched.
 _Avoid_: Piece (for the cutout), patch
 
 **Person crop**:
-The part of a photo inside one person's box, with its real background, used to describe all of that person's garments in one go. It shows a face, so it never leaves this machine.
+The part of a photo inside one person's box, with its real background, used to describe all of that person's garments in one go. It shows a face, so where it may go is limited by a recorded decision.
 _Avoid_: Person cutout, person image
 
 **Outfit**:
@@ -99,3 +99,33 @@ _Avoid_: Tier, bracket, budget (that is what the person says)
 **Correction**:
 A person's own words describing a garment we did not find, used as the text of a new search for it.
 _Avoid_: Fix, override, feedback
+
+### The shopper
+
+**Profile**:
+What the shopper knows about one user and keeps until the user changes or deletes it: sizes, measurements, budget, whether they want the exact item or the same style, and their season and palette.
+_Avoid_: Account, user data, memory (that is the conversation's)
+
+**Fact**:
+One item of a profile, such as a size for one class or a budget, with when the user last confirmed it.
+_Avoid_: Preference, setting, attribute
+
+**Colour study**:
+Working out a user's season from one selfie and a few questions, then asking the user to confirm it.
+_Avoid_: Colour analysis (only in the user's words), skin test
+
+**Season**:
+One of 12 seasonal colour types, such as Soft Autumn, that sums up a user's colouring.
+_Avoid_: Colour type, tone
+
+**Palette**:
+The named colours that suit a season. It ranks results; it never hides one.
+_Avoid_: Colours, swatch (that is how it is shown)
+
+**Focus**:
+What the shopper is looking at in a conversation right now: the people and garments of the last photo, the ones the user has chosen, and a question waiting for the user's pick. Narrowing and refining work on it.
+_Avoid_: Context, selection, state
+
+**Boxed photo**:
+A copy of a photo with a numbered box around each person, numbered left to right, shown to the user so both sides mean the same person by "person 2".
+_Avoid_: Annotated image, overlay
