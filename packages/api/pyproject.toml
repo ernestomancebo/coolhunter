@@ -67,6 +67,7 @@ forbidden_modules = [
     "langchain_community",
     "PIL",
     "cv2",
+    "mediapipe",
     "ultralytics",
     "faiss",
     "transformers",
