@@ -1,20 +1,28 @@
-"""Runtime settings, read from COOLHUNTER_* environment variables."""
+"""Runtime settings, read from COOLHUNTER_* environment variables.
+
+A few settings also read the bare name Vercel injects (DATABASE_URL, PORT, ...);
+the COOLHUNTER_ name wins when both are set.
+"""
 
 import ipaddress
 import re
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
+    AliasChoices,
     AnyHttpUrl,
     Field,
     IPvAnyAddress,
+    PostgresDsn,
     RedisDsn,
     SecretStr,
+    TypeAdapter,
+    ValidationError,
     field_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 
@@ -31,6 +39,16 @@ Locale = Annotated[str, Field(pattern=r"^[a-z]{2}$")]
 
 
 _QUOTES = ('"', "'")
+_POSTGRES_DSN: TypeAdapter[PostgresDsn] = TypeAdapter(PostgresDsn)
+
+
+def _env(name: str) -> AliasChoices:
+    """Read COOLHUNTER_<name> first, then the bare <name> Vercel injects.
+
+    A validation_alias bypasses env_prefix, so the prefixed name is listed here.
+    The field's own name stays accepted for keyword construction (validate_by_name).
+    """
+    return AliasChoices(f"COOLHUNTER_{name}", name)
 
 
 class Settings(BaseSettings):
@@ -39,6 +57,8 @@ class Settings(BaseSettings):
         env_file=None,
         extra="forbid",
         hide_input_in_errors=True,  # a rejected key must never be echoed back
+        validate_by_name=True,
+        validate_by_alias=True,
     )
 
     # Models. Embedder defaults are copied from coolhunter_core.embedders
@@ -119,10 +139,48 @@ class Settings(BaseSettings):
     # Service
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     host: IPvAnyAddress = IPvAnyAddress("127.0.0.1")
-    port: int = Field(8000, ge=1, le=65535)
+    port: int = Field(8000, ge=1, le=65535, validation_alias=_env("PORT"))
+
+    # Shopper (ADR 0009). Postgres DSNs carry a password, so they are secrets.
+    database_url: SecretStr | None = Field(None, validation_alias=_env("DATABASE_URL"))
+    database_url_unpooled: SecretStr | None = Field(
+        None, validation_alias=_env("DATABASE_URL_UNPOOLED")
+    )
+    user_key_secret: SecretStr | None = None
+    clerk_issuer: AnyHttpUrl | None = None
+    clerk_jwks_url: AnyHttpUrl | None = None
+    # A comma-separated list in the environment; a JSON list is accepted too.
+    clerk_authorized_parties: Annotated[list[str], NoDecode] = []
+    blob_read_write_token: SecretStr | None = Field(
+        None, validation_alias=_env("BLOB_READ_WRITE_TOKEN")
+    )
+    gateway_base_url: AnyHttpUrl = AnyHttpUrl("https://ai-gateway.vercel.sh/v1")
+    gateway_api_key: SecretStr | None = Field(
+        None, validation_alias=_env("AI_GATEWAY_API_KEY")
+    )
+    shopper_model: str = Field("openai/gpt-4.1-mini", min_length=1)
+    cron_secret: SecretStr | None = Field(None, validation_alias=_env("CRON_SECRET"))
+
+    @field_validator("clerk_authorized_parties", mode="before")
+    @classmethod
+    def _split_parties(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        if value.lstrip().startswith("["):
+            return TypeAdapter(list[str]).validate_json(value)
+        return [party.strip() for party in value.split(",") if party.strip()]
 
     @field_validator(
-        "serpapi_key", "vlm_api_key", "keiki_signing_secret", "chat_api_key"
+        "serpapi_key",
+        "vlm_api_key",
+        "keiki_signing_secret",
+        "chat_api_key",
+        "database_url",
+        "database_url_unpooled",
+        "user_key_secret",
+        "blob_read_write_token",
+        "gateway_api_key",
+        "cron_secret",
     )
     @classmethod
     def _key_is_clean(cls, value: SecretStr | None) -> SecretStr | None:
@@ -132,6 +190,19 @@ class Settings(BaseSettings):
         raw = value.get_secret_value()
         if raw.startswith(_QUOTES) or raw.endswith(_QUOTES) or raw != raw.strip():
             raise ValueError("must not be wrapped in quotes or whitespace")
+        return value
+
+    @field_validator("database_url", "database_url_unpooled")
+    @classmethod
+    def _is_postgres_dsn(cls, value: SecretStr | None) -> SecretStr | None:
+        """Neon gives postgres:// or postgresql:// URLs with sslmode in the query."""
+        if value is None:
+            return None
+        try:
+            _POSTGRES_DSN.validate_python(value.get_secret_value())
+        except ValidationError:
+            # Raised fresh so the DSN, password included, is never echoed back.
+            raise ValueError("must be a postgres:// or postgresql:// URL") from None
         return value
 
 

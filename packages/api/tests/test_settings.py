@@ -220,3 +220,231 @@ def test_chat_settings_are_read_from_the_environment(clean_env):
 def test_chat_limits_are_validated(clean_env, field, value):
     with pytest.raises(ValidationError):
         Settings(_env_file=None, **{field: value})
+
+
+# Shopper settings (D1). Vercel injects some names without our prefix.
+
+VERCEL_ALIASES = {
+    "database_url": "DATABASE_URL",
+    "database_url_unpooled": "DATABASE_URL_UNPOOLED",
+    "blob_read_write_token": "BLOB_READ_WRITE_TOKEN",
+    "gateway_api_key": "AI_GATEWAY_API_KEY",
+    "cron_secret": "CRON_SECRET",
+}
+SHOPPER_SECRETS = [
+    "database_url",
+    "database_url_unpooled",
+    "user_key_secret",
+    "blob_read_write_token",
+    "gateway_api_key",
+    "cron_secret",
+]
+DATABASE_FIELDS = ["database_url", "database_url_unpooled"]
+
+
+@pytest.fixture
+def shopper_env(clean_env):
+    """clean_env, plus the bare names Vercel injects, so the host can't leak in."""
+    for name in [*VERCEL_ALIASES.values(), "PORT"]:
+        clean_env.delenv(name, raising=False)
+    return clean_env
+
+
+def _neon_url(fake, host=None):
+    password = fake.password(length=16, special_chars=False)
+    host = host or fake.hostname()
+    return f"postgresql://{fake.user_name()}:{password}@{host}/neondb?sslmode=require"
+
+
+def _secret_value(fake, field):
+    return _neon_url(fake) if field in DATABASE_FIELDS else fake.sha256()
+
+
+def test_shopper_settings_defaults(shopper_env):
+    settings = Settings(_env_file=None)
+    for field in SHOPPER_SECRETS:
+        assert getattr(settings, field) is None
+    assert settings.clerk_issuer is None
+    assert settings.clerk_jwks_url is None
+    assert settings.clerk_authorized_parties == []
+    assert str(settings.gateway_base_url) == "https://ai-gateway.vercel.sh/v1"
+    assert settings.shopper_model
+
+
+@pytest.mark.parametrize(("field", "bare"), list(VERCEL_ALIASES.items()))
+def test_each_bare_vercel_name_is_read(shopper_env, fake, field, bare):
+    value = _secret_value(fake, field)
+    shopper_env.setenv(bare, value)
+    assert getattr(Settings(_env_file=None), field).get_secret_value() == value
+
+
+@pytest.mark.parametrize(("field", "bare"), list(VERCEL_ALIASES.items()))
+def test_each_prefixed_name_is_read(shopper_env, fake, field, bare):
+    value = _secret_value(fake, field)
+    shopper_env.setenv(f"COOLHUNTER_{bare}", value)
+    assert getattr(Settings(_env_file=None), field).get_secret_value() == value
+
+
+@pytest.mark.parametrize(("field", "bare"), list(VERCEL_ALIASES.items()))
+def test_the_prefixed_name_beats_the_bare_one(shopper_env, fake, field, bare):
+    prefixed, plain = _secret_value(fake, field), _secret_value(fake, field)
+    shopper_env.setenv(f"COOLHUNTER_{bare}", prefixed)
+    shopper_env.setenv(bare, plain)
+    assert getattr(Settings(_env_file=None), field).get_secret_value() == prefixed
+
+
+def test_the_bare_port_is_read(shopper_env):
+    shopper_env.setenv("PORT", "3001")
+    assert Settings(_env_file=None).port == 3001
+
+
+def test_the_prefixed_port_beats_the_bare_one(shopper_env):
+    shopper_env.setenv("COOLHUNTER_PORT", "9001")
+    shopper_env.setenv("PORT", "3001")
+    assert Settings(_env_file=None).port == 9001
+
+
+def test_an_out_of_range_bare_port_is_rejected(shopper_env):
+    shopper_env.setenv("PORT", "70000")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize(
+    "field", [*VERCEL_ALIASES, "user_key_secret", "port", "shopper_model"]
+)
+def test_aliased_and_new_fields_can_be_set_by_name(shopper_env, field):
+    assert field in Settings.model_fields
+    value = (
+        3001
+        if field == "port"
+        else "postgres://u:p@h/db"
+        if field in DATABASE_FIELDS
+        else "abc123"
+    )
+    assert Settings(_env_file=None, **{field: value}).model_fields_set == {field}
+
+
+def test_unprefixed_names_without_an_alias_are_ignored(shopper_env, fake):
+    shopper_env.setenv("USER_KEY_SECRET", fake.sha256())
+    shopper_env.setenv("SHOPPER_MODEL", "other/model")
+    settings = Settings(_env_file=None)
+    assert settings.user_key_secret is None
+    assert settings.shopper_model != "other/model"
+
+
+def test_clerk_and_gateway_settings_are_read_from_the_environment(shopper_env, fake):
+    issuer = f"https://{fake.domain_word()}.clerk.accounts.dev"
+    shopper_env.setenv("COOLHUNTER_CLERK_ISSUER", issuer)
+    shopper_env.setenv("COOLHUNTER_CLERK_JWKS_URL", f"{issuer}/.well-known/jwks.json")
+    shopper_env.setenv("COOLHUNTER_GATEWAY_BASE_URL", "https://gateway.example.com/v1")
+    shopper_env.setenv("COOLHUNTER_SHOPPER_MODEL", "openai/gpt-4o-mini")
+    settings = Settings(_env_file=None)
+    assert str(settings.clerk_issuer).rstrip("/") == issuer
+    assert str(settings.clerk_jwks_url).endswith("/.well-known/jwks.json")
+    assert settings.gateway_base_url.host == "gateway.example.com"
+    assert settings.shopper_model == "openai/gpt-4o-mini"
+
+
+@pytest.mark.parametrize(
+    ("raw", "parties"),
+    [
+        ("https://a.example.com", ["https://a.example.com"]),
+        (
+            "https://a.example.com,http://localhost:3000",
+            ["https://a.example.com", "http://localhost:3000"],
+        ),
+        (
+            " https://a.example.com , http://localhost:3000 ,",
+            ["https://a.example.com", "http://localhost:3000"],
+        ),
+        ("", []),
+    ],
+)
+def test_authorized_parties_are_parsed_from_a_comma_string(shopper_env, raw, parties):
+    shopper_env.setenv("COOLHUNTER_CLERK_AUTHORIZED_PARTIES", raw)
+    assert Settings(_env_file=None).clerk_authorized_parties == parties
+
+
+def test_authorized_parties_also_accept_a_json_list(shopper_env):
+    shopper_env.setenv(
+        "COOLHUNTER_CLERK_AUTHORIZED_PARTIES", '["https://a.example.com"]'
+    )
+    assert Settings(_env_file=None).clerk_authorized_parties == [
+        "https://a.example.com"
+    ]
+
+
+def test_authorized_parties_accept_a_list_by_name(shopper_env):
+    settings = Settings(
+        _env_file=None, clerk_authorized_parties=["https://a.example.com"]
+    )
+    assert settings.clerk_authorized_parties == ["https://a.example.com"]
+
+
+@pytest.mark.parametrize(
+    "field", ["clerk_issuer", "clerk_jwks_url", "gateway_base_url"]
+)
+def test_shopper_urls_must_be_http(shopper_env, field):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, **{field: "not a url"})
+
+
+def test_shopper_model_must_not_be_empty(shopper_env):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, shopper_model="")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "postgres://u:p@ep-x.neon.tech/neondb?sslmode=require",
+        "postgresql://u:p@ep-x-pooler.neon.tech/neondb?sslmode=require&channel_binding=require",
+    ],
+)
+@pytest.mark.parametrize("field", DATABASE_FIELDS)
+def test_neon_database_urls_are_accepted(shopper_env, field, value):
+    assert (
+        getattr(Settings(_env_file=None, **{field: value}), field).get_secret_value()
+        == value
+    )
+
+
+@pytest.mark.parametrize("value", ["mysql://u:p@h/db", "not a url", "redis://h:6379/0"])
+@pytest.mark.parametrize("field", DATABASE_FIELDS)
+def test_a_non_postgres_database_url_is_rejected_without_echoing_it(
+    shopper_env, field, value
+):
+    with pytest.raises(ValidationError) as caught:
+        Settings(_env_file=None, **{field: value})
+    assert value not in str(caught.value)
+
+
+@pytest.mark.parametrize("field", SHOPPER_SECRETS)
+@pytest.mark.parametrize("wrap", ['"{}"', "'{}'", " {}", "{}\n", '"{}'])
+def test_a_wrapped_shopper_secret_is_rejected_without_echoing_it(
+    shopper_env, fake, field, wrap
+):
+    value = _secret_value(fake, field)
+    with pytest.raises(ValidationError) as caught:
+        Settings(_env_file=None, **{field: wrap.format(value)})
+    text = str(caught.value)
+    assert "must not be wrapped in quotes or whitespace" in text
+    assert value not in text
+
+
+def test_shopper_secrets_never_render(shopper_env, fake):
+    values = {field: _secret_value(fake, field) for field in SHOPPER_SECRETS}
+    for field, value in values.items():
+        shopper_env.setenv(f"COOLHUNTER_{field.upper()}", value)
+    settings = Settings(_env_file=None)
+    rendered = (
+        repr(settings),
+        str(settings),
+        str(settings.model_dump()),
+        settings.model_dump_json(),
+    )
+    for field, value in values.items():
+        assert getattr(settings, field).get_secret_value() == value
+        for text in rendered:
+            assert value not in text
