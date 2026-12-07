@@ -1,7 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { issueSignedToken } from "@vercel/blob";
 import { type HandleUploadPresignedBody, handleUploadPresigned } from "@vercel/blob/client";
-import { blobStoreId } from "@/lib/env";
+import { blobStoreId, blobWebhookPublicKey } from "@/lib/env";
 import { problem } from "@/lib/problem";
 import {
   isTokenRequest,
@@ -31,7 +31,7 @@ export async function POST(request: Request): Promise<Response> {
     const result = await handleUploadPresigned({
       body: body as HandleUploadPresignedBody,
       request,
-      webhookPublicKey: process.env.BLOB_WEBHOOK_PUBLIC_KEY || NO_CALLBACKS_KEY,
+      webhookPublicKey: blobWebhookPublicKey() ?? NO_CALLBACKS_KEY,
       getSignedToken,
     });
     return Response.json(result, { headers: { "cache-control": "no-store" } });

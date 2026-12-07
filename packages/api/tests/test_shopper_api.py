@@ -316,7 +316,7 @@ def test_the_next_chat_continues_the_same_thread(clean_env):
 
 
 def test_a_colour_study_turn_streams_the_study_step_then_takes_the_selfie(clean_env):
-    rig = Rig([Intent(kind="colour_analysis")])
+    rig = Rig([Intent(kind="colour_study")])
     file = {"type": "file", "mediaType": "image/jpeg", "url": SELFIE}
 
     async def scenario(client):
@@ -344,7 +344,7 @@ def test_a_colour_study_turn_streams_the_study_step_then_takes_the_selfie(clean_
 
 
 def test_a_selfie_of_another_user_is_refused_before_the_turn(clean_env):
-    rig = Rig([Intent(kind="colour_analysis")])
+    rig = Rig([Intent(kind="colour_study")])
     file = {"type": "file", "mediaType": "image/jpeg", "url": f"selfies/{BOB}/x.jpg"}
 
     response = rig.chat(None, files=[file])

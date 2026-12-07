@@ -27,3 +27,8 @@ export function blobStoreId(env: NodeJS.ProcessEnv = process.env): string | unde
 export function cronSecret(env: NodeJS.ProcessEnv = process.env): string | undefined {
   return env.CRON_SECRET || undefined;
 }
+
+/** Unset in practice: the selfie route asks for no upload-completed callback. */
+export function blobWebhookPublicKey(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return env.BLOB_WEBHOOK_PUBLIC_KEY || undefined;
+}

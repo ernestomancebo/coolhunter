@@ -54,7 +54,7 @@ Intents (kind):
 - refine: changes the last results: a price band, a max price, "show more".
 - correction: describes, in their own words, a garment we did not find.
 - profile: states, changes, confirms or asks about their own details: sizes, measurements, budget, exact item or same style, colour season.
-- colour_analysis: wants their colours or season found, or answers the colour study's questions.
+- colour_study: wants their colours or season found, or answers the colour study's questions.
 - forget: asks to delete everything we keep about them.
 - help: greetings, questions about the app, anything else or unclear.
 

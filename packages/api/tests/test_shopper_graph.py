@@ -148,11 +148,11 @@ def _parts(result, kind):
         ("refine", None, False, "coming_soon"),
         ("correction", None, False, "coming_soon"),
         ("forget", None, False, "forget"),
-        ("colour_analysis", None, False, "colorist"),
+        ("colour_study", None, False, "colorist"),
         # an image is a selfie only while the study awaits one
         ("find", "awaiting_selfie", True, "colorist"),
-        ("colour_analysis", None, True, "coming_soon"),
-        ("colour_analysis", "q_tan", True, "coming_soon"),
+        ("colour_study", None, True, "coming_soon"),
+        ("colour_study", "q_tan", True, "coming_soon"),
         # an answer to a study question goes to the study, whatever the router read
         ("profile", "q_jewellery", False, "colorist"),
         ("find", "q_tan", False, "colorist"),
@@ -162,7 +162,7 @@ def _parts(result, kind):
         ("forget", "playback", False, "forget"),
         # awaiting a selfie, text is routed as usual
         ("find", "awaiting_selfie", False, "coming_soon"),
-        ("colour_analysis", "awaiting_selfie", False, "colorist"),
+        ("colour_study", "awaiting_selfie", False, "colorist"),
     ],
 )
 def test_choose_route(kind, step, has_image, route):
@@ -299,8 +299,8 @@ def test_shopping_intents_are_coming_soon(kind):
     assert rig.turn("show me jackets").text == COMING_SOON
 
 
-def test_colour_analysis_starts_the_study():
-    rig = Rig([Intent(kind="colour_analysis")])
+def test_colour_study_starts_the_study():
+    rig = Rig([Intent(kind="colour_study")])
 
     result = rig.turn("what are my colours?")
 
@@ -329,7 +329,7 @@ def test_image_while_awaiting_a_selfie_is_the_selfie():
 
 @pytest.mark.parametrize("step", [None, "q_jewellery", "playback"])
 def test_image_with_no_study_awaiting_a_selfie_is_an_outfit_photo(step):
-    rig = Rig([Intent(kind="colour_analysis")])
+    rig = Rig([Intent(kind="colour_study")])
     if step is not None:
         rig.put_study(step)
     before = rig.study()
@@ -368,7 +368,7 @@ def test_a_study_answer_goes_to_the_study_whatever_the_router_read():
 
 
 def test_cancel_during_the_study_drops_it():
-    rig = Rig([Intent(kind="colour_analysis")])
+    rig = Rig([Intent(kind="colour_study")])
     rig.put_study("q_tan")
 
     result = rig.turn("cancel")
@@ -380,7 +380,7 @@ def test_cancel_during_the_study_drops_it():
 
 
 def test_full_colour_study_across_turns_saves_the_season():
-    rig = Rig([Intent(kind="colour_analysis")])
+    rig = Rig([Intent(kind="colour_study")])
 
     rig.turn("find my colours")
     rig.turn("", selfie=SELFIE)

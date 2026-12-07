@@ -575,7 +575,7 @@ def test_scripted_intent_reader_reads_in_order_and_records_calls():
     from coolhunter_api.application.ports import Intent, IntentContext
     from coolhunter_api.testing import ScriptedIntentReader
 
-    first, second = Intent(kind="colour_analysis"), Intent(kind="help")
+    first, second = Intent(kind="colour_study"), Intent(kind="help")
     reader = ScriptedIntentReader([first, second])
     context = IntentContext(study_step="awaiting_selfie", has_image=True)
 

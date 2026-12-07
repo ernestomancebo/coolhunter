@@ -31,7 +31,7 @@ INTENTS = (
     "refine",
     "correction",
     "profile",
-    "colour_analysis",
+    "colour_study",
     "forget",
     "help",
 )

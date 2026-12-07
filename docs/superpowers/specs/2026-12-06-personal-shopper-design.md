@@ -64,7 +64,7 @@ Colour analysis, also considered:
 
 ### Router (agent routing architecture)
 
-The entry point is a Router agent (a LangGraph supervisor node): one model call per message with structured output: intent, any facts stated in the message (sizes, budget, colour, exact or style), the persons and garments the user names ("person 2", "the jacket", "1 and 3"), and a free-text query when present. It routes to one top-level agent. Intents: `find` (a photo to shop from, or search from words), `pick` (which persons or garments of a photo: "just the second one", "the jacket", "1 and 3"), `refine` (budget band, max price, "show more"), `correction` (describes a garment that was not found), `profile` (states or changes a fact), `colour_analysis`, `forget`, `help`.
+The entry point is a Router agent (a LangGraph supervisor node): one model call per message with structured output: intent, any facts stated in the message (sizes, budget, colour, exact or style), the persons and garments the user names ("person 2", "the jacket", "1 and 3"), and a free-text query when present. It routes to one top-level agent. Intents: `find` (a photo to shop from, or search from words), `pick` (which persons or garments of a photo: "just the second one", "the jacket", "1 and 3"), `refine` (budget band, max price, "show more"), `correction` (describes a garment that was not found), `profile` (states or changes a fact), `colour_study`, `forget`, `help`.
 
 Photos (call): a photo is a selfie only when the shopper is waiting for one (a pending "awaiting selfie" state set by the Stylist); otherwise it is an outfit photo and routes to the Finder.
 

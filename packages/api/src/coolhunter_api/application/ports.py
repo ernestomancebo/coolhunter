@@ -680,7 +680,7 @@ IntentKind = Literal[
     "refine",
     "correction",
     "profile",
-    "colour_analysis",
+    "colour_study",
     "forget",
     "help",
 ]

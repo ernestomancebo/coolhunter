@@ -113,7 +113,7 @@ def choose_route(
     if step in _ASKING and intent.kind not in ("help", "forget"):
         return "colorist"
     match intent.kind:
-        case "colour_analysis":
+        case "colour_study":
             return "colorist"
         case "profile":
             return "facts"

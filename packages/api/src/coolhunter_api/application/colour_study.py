@@ -173,9 +173,12 @@ class ColourStudyFlow:
         return StudyTurn(text=CANCELLED, step=None)
 
     async def selfie(self, user_key: str, pathname: str, owner: str) -> StudyTurn:
-        """Measure the uploaded selfie; at any step, a new selfie restarts the questions.
+        """Measure the uploaded selfie and ask the first question.
 
-        The inbox deletes the selfie whatever happens. A photo it cannot read
+        The shopper graph routes a photo here only while the study is at
+        awaiting_selfie; any other photo is deleted unread. Called directly at
+        a later step, a selfie restarts the study from the questions. The
+        inbox deletes the selfie whatever happens. A photo it cannot read
         asks for a retake; an outside failure (UpstreamError) propagates.
         """
         try:
