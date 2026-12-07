@@ -1,17 +1,19 @@
-# Deliverable 1: Personal shopper chat service (Router, Facts, Colorist) on Vercel
+# Deliverable 1: Personal shopper chat service (Router, Stylist, Colorist) on Vercel
+
+Terms follow `GLOSSARY.md`. Items marked *As built (2026-12-07)* record where the code ended up differing from this plan.
 
 ## Context
 The personal shopper design (`docs/superpowers/specs/2026-12-06-personal-shopper-design.md`) is large, so we split it up. Deliverable 1 ships the first part:
-- **Agents:** an intent Router, a Facts agent (the user profile) and the Colorist (seasonal colour study), all behind LangGraph.
+- **Agents:** an intent Router, the Stylist (keeps the user profile; this plan first called it the Facts agent) and the Colorist (colour study), all behind LangGraph.
 - **Backend:** packed in Docker and deployed to Vercel Container Runtime.
 - **Front end:** an assistant-ui chat app.
 - **Integrations:** Neon Postgres and Vercel Blob.
 - **Auth:** Clerk, with a waitlist that decides who gets in.
 
-Find, outfit and refine intents answer "coming soon". Keiki and the photo-matching pipeline stay as they are, local only.
+Find, outfit and refine intents answer "coming soon". *As built (2026-12-07):* the intents are find, pick, revise and correction; an outfit photo is deleted unread at once. Keiki and the photo-matching pipeline stay as they are, local only.
 
 Owner decisions (this session):
-- **Users:** multi-user via Clerk. Every row is keyed by the Clerk user id.
+- **Users:** multi-user via Clerk. Every row is keyed by the Clerk user id. *As built (2026-12-07):* by an HMAC of it (ADR 0009).
 - **Selfie:** goes through a private Blob for seconds. It is read, analysed, and deleted right away, with a 1-day TTL sweep as a safety net.
 - **Front end:** in this repo at `apps/web`, one Vercel project with two services.
 - **Model:** a small, fast model through AI Gateway. The model id is a setting.
@@ -33,10 +35,10 @@ More decisions (latest round):
 | Selfie | Never stored, processed only "on this machine" | Passes through a private Blob for seconds, analysed in our container, deleted at once plus a 1-day sweep; never sent to a model |
 | Crops | Expire after 15 min (Redis); never leave the machine | Kept in Blob for the life of the conversation; may go to a hosted vision model with zero data retention (supersedes ADR 0006) |
 | Persons in a photo | "garments numbered by person" | YOLO person boxes drawn and numbered on the photo, left to right. The boxed image goes to Blob and is shown to the user, so the user and the agent refer to the same person ("person 2") |
-| Narrowing | Not covered | The Router keeps a *focus* in conversation memory: the stored Matcher breakdown, the chosen persons and garments, and a pending pick. "From the four people, just the second one" narrows the stored breakdown without re-running the Matcher. Refine re-searches with the focus and filters |
+| Narrowing | Not covered | The Router keeps a *focus* in conversation memory: the stored Matcher breakdown, the chosen persons and garments, and a pending pick. "From the four people, just the second one" narrows the stored breakdown without re-running the Matcher. A revision re-searches with the focus and filters |
 | Streaming / UI protocol | Not covered | The AI SDK UI message stream from FastAPI; custom data parts for the palette swatch, the boxed photo and product cards |
-| Delivery | One design | Split into deliverables. D1 = Router, Facts (Stylist's profile work), Colorist, deployed. D2+ = Matcher, Finder, Refiner and the Shopify catalog (`yma`) |
-| Agent naming | Stylist does profile changes plus Colorist | Keep it. In D1 the "Facts agent" *is* the Stylist's profile role; name it once in `GLOSSARY.md` |
+| Delivery | One design | Split into deliverables. D1 = Router, Stylist, Colorist, deployed. D2+ = Matcher, Finder, Reviser and the Shopify catalog (`yma`) |
+| Agent naming | Stylist does profile changes plus Colorist | Keep it. In D1 the "Facts agent" *is* the Stylist's profile role; name it once in `GLOSSARY.md`. *As built (2026-12-07):* the code says Stylist (`Stylist` port, `infrastructure/stylist.py`); "Facts agent" is retired |
 
 ## Architecture
 ```
@@ -45,17 +47,17 @@ browser ──Clerk session──▶ apps/web (Next.js + assistant-ui)
                               ▼  (Vercel services binding API_URL)
                          api container (FastAPI, slim "shopper" app)
                               │ verifies Clerk JWT (JWKS) on every /v1 call
-                              ├─ LangGraph: router → facts | colorist | coming_soon | forget | help
-                              ├─ Neon Postgres (profiles, threads/messages, colour-study state)
-                              ├─ Vercel Blob (private, selfies/{user}/…: read once, delete)
-                              └─ AI Gateway (OpenAI-compatible, zero data retention) for Router/Facts
+                              ├─ LangGraph: router → stylist | colorist | coming_soon | forget | help
+                              ├─ Neon Postgres (profiles, conversations/messages, colour-study state)
+                              ├─ Vercel Blob (private, selfies/{clerk_user_id}/…: read once, delete)
+                              └─ AI Gateway (OpenAI-compatible, zero data retention) for Router/Stylist
 ```
 - **Auth path:** the browser only talks to Next.js, so the Blob token and backend URL stay server-side and there is no CORS.
 - **Backend checks:** the backend still verifies every token itself:
   - an RS256 signature;
   - `iss`;
   - `exp` / `nbf`;
-  - `azp` against an allow-list.
+  - `azp` against an allow-list. *As built (2026-12-07):* required: the API will not start without `COOLHUNTER_CLERK_AUTHORIZED_PARTIES`, and refuses a token whose `azp` is missing or not listed.
 - **Row keys:** `user_key = HMAC(clerk_user_id, COOLHUNTER_USER_KEY_SECRET)`, reusing `application/conversation_key.py`. The model never sees any id.
 - **State:** lives in Postgres. The graph has no checkpointer.
 - **Streaming:** `entrypoints/ui_stream.py` (new) writes the AI SDK UI message stream as SSE:
@@ -75,6 +77,7 @@ browser ──Clerk session──▶ apps/web (Next.js + assistant-ui)
   - CIELAB measurements;
   - table-driven rules to one of 12 seasons;
   - two questions (jewellery, tan);
+  - *As built (2026-12-07):* when no hair shows, the hair colour is read from the eyebrows and the playback says so; the study fails only if neither shows;
   - playback and confirmation, then season and palette saved to the profile.
 
 ## Step −1: squash and branch (first action after approval)
@@ -131,8 +134,8 @@ browser ──Clerk session──▶ apps/web (Next.js + assistant-ui)
    - `RegionSamples` → `white_balance` → `srgb_to_lab` → `measure` → `ColourReadout(undertone, lightness, chroma, contrast)` → `season_from(readout, answers)`.
    - Tests: one table row per season, a Lab reference value, and the gray-world fallback.
 5. **Ports, use cases and fakes.**
-   - `application/ports.py` gains `ProfileStore`, `ThreadStore`, `ColourStudyStore`, `SelfieInbox` (take, then delete), `FaceAnalyser`, `IntentReader`, `FactsAgent`.
-   - `application/facts.py`: applies stated facts and does set, confirm, forget and summary.
+   - `application/ports.py` gains `ProfileStore`, `ThreadStore`, `ColourStudyStore`, `SelfieInbox` (take, then delete), `FaceAnalyser`, `IntentReader`, `FactsAgent`. *As built (2026-12-07):* `ThreadStore` is `ConversationHistory` and `FactsAgent` is `Stylist`; the Postgres tables keep the names `threads` and `thread_messages`.
+   - `application/facts.py`: applies stated facts and does set, confirm, forget and summary. *As built (2026-12-07):* a budget's currency is never defaulted: an earlier budget's currency is reused (and the reply says so); with none, the budget waits and the user is asked "USD, CAD, EUR or another?"; a bare "$" is asked again.
    - `application/colour_study.py`: a state machine `awaiting_selfie → q_jewellery → q_tan → playback → confirmed` that stores only the readout numbers.
    - In-memory fakes go in `coolhunter_api/testing.py`.
 6. **Postgres adapters** (`infrastructure/pg_stores.py`).
@@ -147,7 +150,7 @@ browser ──Clerk session──▶ apps/web (Next.js + assistant-ui)
    - Tests use synthetic numpy images, plus one opt-in test with your consented fixture.
 8. **AI Gateway adapters.**
    - `infrastructure/gateway_intent.py`: `with_structured_output`.
-   - `infrastructure/facts_agent.py`: reuses the guardrails from `infrastructure/chat_agent.py` (timeout, tool-call cap, URL/amount scrubbing, JSON repair), pulled into shared helpers.
+   - `infrastructure/facts_agent.py` (*As built (2026-12-07):* `infrastructure/stylist.py`, `GatewayStylist`): reuses the guardrails from `infrastructure/chat_agent.py` (timeout, tool-call cap, URL/amount scrubbing, JSON repair), pulled into shared helpers.
    - Zero data retention is set per request. Check the exact field in the Gateway docs.
    - Tests use a fake chat model, as `test_chat_agent.py` already does.
 9. **Blob and Clerk adapters.**
@@ -156,12 +159,12 @@ browser ──Clerk session──▶ apps/web (Next.js + assistant-ui)
    - `infrastructure/clerk_auth.py`: a cached `PyJWKClient`.
    - Tests use a test RSA key and JWKS through `httpx.MockTransport`, covering expired, wrong issuer, wrong `azp` and bad signature tokens. A test fails if the delete is skipped.
 10. **Shopper graph** (`entrypoints/shopper_graph.py`, per ADR 0003).
-    - Routes: `router → {facts, colorist, coming_soon, forget, help}`.
-    - An image counts as a selfie only while the study is `awaiting_selfie`.
-    - Tests: every route; mixed messages ("size M, under 80"); "forget me" clears all three stores.
+    - Routes: `router → {facts, colorist, coming_soon, forget, help}`. *As built (2026-12-07):* `facts` is `stylist`, and the `refine` intent is `revise`.
+    - An image counts as a selfie only while the study is `awaiting_selfie`. *As built (2026-12-07):* any other image, or any image when the Router fails, is deleted unread at once.
+    - Tests: every route; mixed messages ("size M, under 80"); "forget me" clears all three stores. *As built (2026-12-07):* "forget me" deletes the profile, conversations, colour study, conversation files and selfies; only a plain whole-account ask wipes the account, and "forget everything about my budget" forgets one fact.
 11. **Slim HTTP app.**
     - New files: `entrypoints/shopper_api.py`, `entrypoints/shopper_main.py`, and a slim `ShopperContainer` in `container.py` with adapters in `infrastructure/container.py`, so the layers contract stays as it is. It never touches Redis, SerpAPI, YOLO or Keiki.
-    - Routes: `POST /v1/chat` (streamed through `entrypoints/ui_stream.py`; tests parse the SSE parts), the thread and message routes for assistant-ui history, `POST /internal/purge` (needs `CRON_SECRET`), and `GET /healthz`.
+    - Routes: `POST /v1/chat` (streamed through `entrypoints/ui_stream.py`; tests parse the SSE parts), the conversation and message routes for assistant-ui history (their paths stay `/v1/threads…`, assistant-ui's word), `POST /internal/purge` (needs `CRON_SECRET`), and `GET /healthz`.
     - Reuse `uploads.decode_photo`.
     - Tests: ASGITransport with signed test JWTs; 401 without a token; nothing in the slim app resolves the Redis or finder providers.
 12. **Image** (`packages/api/shopper.Dockerfile`).
@@ -172,9 +175,9 @@ browser ──Clerk session──▶ apps/web (Next.js + assistant-ui)
     - Packages: Next.js, `@assistant-ui/react`, `@assistant-ui/react-ai-sdk`, `ai`, `@clerk/nextjs`, `@vercel/blob`.
     - `clerkMiddleware` protects everything except sign-in and the waitlist.
     - Proxies: `app/api/chat` (streaming) and `app/api/threads/**`.
-    - `app/api/selfie`: `handleUpload` for private images, max 10 MB, path `selfies/{userId}/{uuid}`. A custom attachment adapter sends that pathname.
+    - `app/api/selfie`: `handleUpload` for private images, max 10 MB, path `selfies/{userId}/{uuid}`. A custom attachment adapter sends that pathname. *As built (2026-12-07):* `handleUpload` needs a read-write token and the store is OIDC-only, so the route uses `handleUploadPresigned` with an `issueSignedToken` scoped to `selfies/{clerk_user_id}/{uuid}`: put only, images up to 10 MB, valid about 5 minutes, `ttlDays: 1` (ADR 0008).
     - History: a remote thread list plus `ThreadHistoryAdapter` backed by our API.
-    - Cron route `app/api/cron/sweep`: deletes selfie blobs older than a day and calls purge.
+    - Cron route `app/api/cron/sweep`: deletes selfie blobs older than a day and calls purge. *As built (2026-12-07):* the route is `app/api/cron/purge` and only forwards to the API's `POST /internal/purge`; the API sweeps day-old selfies, purges conversations idle 30 days (files first, then rows; a failure is retried next run) and deletes abandoned colour studies.
     - UI parts: a palette swatch data part and a profile summary card.
     - Tests: vitest for token forwarding and the adapter.
 14. **`vercel.json`.**
@@ -184,10 +187,10 @@ browser ──Clerk session──▶ apps/web (Next.js + assistant-ui)
 ## Provisioning (outward-facing, so I confirm each step with you before doing it)
 1. Create the Vercel project from the repo and link it.
 2. Connect Neon through the Marketplace. Confirm the pooled and unpooled URLs are injected, and make a dev branch for tests.
-3. Create a private Blob store and confirm `BLOB_READ_WRITE_TOKEN` is injected.
+3. Create a private Blob store and confirm `BLOB_READ_WRITE_TOKEN` is injected. *As built (2026-12-07):* the store is reached by OIDC with `COOLHUNTER_BLOB_STORE_ID`; no read-write token.
 4. Add Clerk through the Marketplace. Turn on waitlist mode and restricted sign-up. Note the issuer and JWKS URL, and set the authorised parties to the app's domains.
 5. Set up AI Gateway: an API key or OIDC, the model id, a budget, and a check that zero data retention is available for that provider.
-6. Set the env vars, `COOLHUNTER_USER_KEY_SECRET`, `COOLHUNTER_CLERK_*`, `COOLHUNTER_SHOPPER_MODEL` and `CRON_SECRET`. Secrets are generated locally and never printed.
+6. Set the env vars, `COOLHUNTER_USER_KEY_SECRET`, `COOLHUNTER_CLERK_*`, `COOLHUNTER_SHOPPER_MODEL` and `CRON_SECRET`. Secrets are generated locally and never printed. *As built (2026-12-07):* the owner also sets `PORT=8000` (api), `CLERK_ENCRYPTION_KEY` (web) and `COOLHUNTER_CLERK_AUTHORIZED_PARTIES` (api, required). The canonical list is the "Deploying" section of `apps/web/README.md`.
 
 Leave Vercel Authentication off on production, because Clerk handles who gets in. Previews can keep standard protection.
 
@@ -208,6 +211,6 @@ Leave Vercel Authentication off on production, because Clerk handles who gets in
    - "find a jacket" gets "coming soon";
    - do a colour study: selfie with white paper, two questions, confirm; season and palette are in the profile;
    - check that `vercel blob list selfies/` is empty;
-   - "forget me" removes every row for that user;
+   - "forget me" removes every row, conversation file and selfie for that user;
    - a call to the API without a token gets 401.
 4. Deploy a preview and repeat step 3. Then promote to production, with your go.
