@@ -445,12 +445,68 @@ def test_forget_me_clears_every_store_and_the_blobs():
 
 
 @pytest.mark.parametrize(
-    "text", ["Forget me", "please delete my data", "forget everything"]
+    "text",
+    [
+        "Forget me",
+        "please delete my data",
+        "forget everything",
+        "Forget everything about me, please.",
+        "forget all about me",
+        "delete my account",
+        "Delete all my data!",
+    ],
 )
 def test_forget_everything_wordings(text):
     rig = Rig([Intent(kind="forget")])
 
     assert rig.turn(text).text == FORGOTTEN
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "forget everything about my budget",
+        "Forget everything regarding my sizes",
+        "forget everything you know about my budget",
+        "delete everything about my measurements",
+        "forget all my sizes",
+        "forget everything about me except my budget",
+    ],
+)
+def test_forgetting_everything_about_one_fact_never_wipes_the_account(text):
+    rig = Rig([Intent(kind="forget")])
+    rig.blobs.put(USER, rig.thread_id, "boxed.png")
+
+    result = rig.turn(text)
+
+    assert result.text == FORGET_WHAT
+    assert rig.blobs.deleted_users == []
+    assert rig.inbox.deleted_owners == []
+    assert len(asyncio.run(rig.threads.list_threads(USER))) == 1
+
+
+@pytest.mark.parametrize(
+    "text", ["forget everything about my budget", "forget me... well, my budget"]
+)
+def test_named_facts_are_forgotten_and_nothing_else(text):
+    rig = Rig(
+        [
+            Intent(kind="profile", facts=MIXED_FACTS),
+            Intent(kind="forget", facts=StatedFacts(forget=("budget",))),
+        ]
+    )
+    rig.turn(MIXED)
+    rig.blobs.put(USER, rig.thread_id, "boxed.png")
+    assert rig.profile().budget is not None
+
+    result = rig.turn(text)
+
+    assert result.text.startswith("Got it.")
+    assert rig.profile().budget is None
+    assert rig.profile().sizes
+    assert rig.blobs.deleted_users == []
+    assert rig.inbox.deleted_owners == []
+    assert len(asyncio.run(rig.threads.list_threads(USER))) == 1
 
 
 def test_forget_one_fact_goes_through_the_facts_turn():

@@ -78,9 +78,16 @@ NOT_UNDERSTOOD = "Sorry, I couldn't understand that. Could you try again?"
 
 # steps where the study has asked a question, so a text message answers it
 _ASKING: frozenset[StudyStep] = frozenset({"q_jewellery", "q_tan", "playback"})
+# Only a plain ask to be forgotten wipes the account: "forget me", "forget
+# everything (about me)", "delete my data/account". Not when the ask goes on to
+# narrow it ("forget everything about my budget", "... except my sizes").
 _FORGET_ALL = re.compile(
-    r"\bforget (me|everything|all about me)\b"
-    r"|\bdelete (everything|all my data|my (data|account))\b",
+    r"\b(?:"
+    r"forget\s+(?:me|(?:everything|all)\s+about\s+me|everything)"
+    r"|delete\s+(?:everything(?:\s+about\s+me)?|(?:all\s+)?my\s+(?:data|account))"
+    r")\b"
+    r"(?!\s+(?:(?:that\s+)?you\s+know\s+)?"
+    r"(?:about|regarding|concerning|on|of|for|in|from|except|but|apart|other)\b)",
     re.IGNORECASE,
 )
 
@@ -290,6 +297,9 @@ def build_shopper_graph() -> CompiledStateGraph[
     async def forget(state: TurnState, runtime: Ctx) -> TurnState:
         intent = state["intent"]
         assert intent is not None
+        # named facts win: forgetting one fact never wipes the account
+        if intent.facts.forget or intent.facts.forget_sizes:
+            return await facts(state, runtime)
         if _FORGET_ALL.search(state["text"]):
             text = await runtime.context.forget_me(state["user_key"], state["owner"])
             return {
@@ -297,8 +307,6 @@ def build_shopper_graph() -> CompiledStateGraph[
                 "parts": [_profile_part(Profile())],
                 "forgotten": True,
             }
-        if intent.facts.forget or intent.facts.forget_sizes:
-            return await facts(state, runtime)
         return {"reply": FORGET_WHAT}
 
     async def help_(state: TurnState) -> TurnState:
