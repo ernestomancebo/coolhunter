@@ -5,7 +5,7 @@ const API = "http://api.test";
 
 function api() {
   const fetchImpl = vi.fn(async () =>
-    Response.json({ threads: 2, files_failed: 0, selfies: 1 }),
+    Response.json({ conversations: 2, files_failed: 0, selfies: 1 }),
   ) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
   return fetchImpl;
 }
@@ -37,7 +37,7 @@ describe("cron purge", () => {
     const fetchImpl = api();
     const response = await purge(cron("Bearer s3cret"), { secret: "s3cret", apiUrl: API, fetchImpl });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ threads: 2, files_failed: 0, selfies: 1 });
+    expect(await response.json()).toEqual({ conversations: 2, files_failed: 0, selfies: 1 });
     const [url, init] = fetchImpl.mock.calls[0]! as [string, RequestInit];
     expect(url).toBe("http://api.test/internal/purge");
     expect(init.method).toBe("POST");

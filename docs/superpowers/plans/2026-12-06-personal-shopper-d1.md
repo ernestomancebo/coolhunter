@@ -134,7 +134,7 @@ browser ──Clerk session──▶ apps/web (Next.js + assistant-ui)
    - `RegionSamples` → `white_balance` → `srgb_to_lab` → `measure` → `ColourReadout(undertone, lightness, chroma, contrast)` → `season_from(readout, answers)`.
    - Tests: one table row per season, a Lab reference value, and the gray-world fallback.
 5. **Ports, use cases and fakes.**
-   - `application/ports.py` gains `ProfileStore`, `ThreadStore`, `ColourStudyStore`, `SelfieInbox` (take, then delete), `FaceAnalyser`, `IntentReader`, `FactsAgent`. *As built (2026-12-07):* `ThreadStore` is `ConversationHistory` and `FactsAgent` is `Stylist`; the Postgres tables keep the names `threads` and `thread_messages`.
+   - `application/ports.py` gains `ProfileStore`, `ThreadStore`, `ColourStudyStore`, `SelfieInbox` (take, then delete), `FaceAnalyser`, `IntentReader`, `FactsAgent`. *As built (2026-12-07):* `ThreadStore` is `ConversationHistory` and `FactsAgent` is `Stylist`; the Postgres tables are `conversations` and `conversation_messages`.
    - `application/facts.py`: applies stated facts and does set, confirm, forget and summary. *As built (2026-12-07):* a budget's currency is never defaulted: an earlier budget's currency is reused (and the reply says so); with none, the budget waits and the user is asked "USD, CAD, EUR or another?"; a bare "$" is asked again.
    - `application/colour_study.py`: a state machine `awaiting_selfie → q_jewellery → q_tan → playback → confirmed` that stores only the readout numbers.
    - In-memory fakes go in `coolhunter_api/testing.py`.
@@ -164,7 +164,7 @@ browser ──Clerk session──▶ apps/web (Next.js + assistant-ui)
     - Tests: every route; mixed messages ("size M, under 80"); "forget me" clears all three stores. *As built (2026-12-07):* "forget me" deletes the profile, conversations, colour study, conversation files and selfies; only a plain whole-account ask wipes the account, and "forget everything about my budget" forgets one fact.
 11. **Slim HTTP app.**
     - New files: `entrypoints/shopper_api.py`, `entrypoints/shopper_main.py`, and a slim `ShopperContainer` in `container.py` with adapters in `infrastructure/container.py`, so the layers contract stays as it is. It never touches Redis, SerpAPI, YOLO or Keiki.
-    - Routes: `POST /v1/chat` (streamed through `entrypoints/ui_stream.py`; tests parse the SSE parts), the conversation and message routes for assistant-ui history (their paths stay `/v1/threads…`, assistant-ui's word), `POST /internal/purge` (needs `CRON_SECRET`), and `GET /healthz`.
+    - Routes: `POST /v1/chat` (streamed through `entrypoints/ui_stream.py`; tests parse the SSE parts), the conversation and message routes for assistant-ui history (`/v1/conversations…`, on one `APIRouter`), `POST /internal/purge` (needs `CRON_SECRET`), and `GET /healthz`.
     - Reuse `uploads.decode_photo`.
     - Tests: ASGITransport with signed test JWTs; 401 without a token; nothing in the slim app resolves the Redis or finder providers.
 12. **Image** (`packages/api/shopper.Dockerfile`).
@@ -174,7 +174,7 @@ browser ──Clerk session──▶ apps/web (Next.js + assistant-ui)
 13. **Front end** (`apps/web`).
     - Packages: Next.js, `@assistant-ui/react`, `@assistant-ui/react-ai-sdk`, `ai`, `@clerk/nextjs`, `@vercel/blob`.
     - `clerkMiddleware` protects everything except sign-in and the waitlist.
-    - Proxies: `app/api/chat` (streaming) and `app/api/threads/**`.
+    - Proxies: `app/api/chat` (streaming) and `app/api/conversations/**`.
     - `app/api/selfie`: `handleUpload` for private images, max 10 MB, path `selfies/{userId}/{uuid}`. A custom attachment adapter sends that pathname. *As built (2026-12-07):* `handleUpload` needs a read-write token and the store is OIDC-only, so the route uses `handleUploadPresigned` with an `issueSignedToken` scoped to `selfies/{clerk_user_id}/{uuid}`: put only, images up to 10 MB, valid about 5 minutes, `ttlDays: 1` (ADR 0008).
     - History: a remote thread list plus `ThreadHistoryAdapter` backed by our API.
     - Cron route `app/api/cron/sweep`: deletes selfie blobs older than a day and calls purge. *As built (2026-12-07):* the route is `app/api/cron/purge` and only forwards to the API's `POST /internal/purge`; the API sweeps day-old selfies, purges conversations idle 30 days (files first, then rows; a failure is retried next run) and deletes abandoned colour studies.

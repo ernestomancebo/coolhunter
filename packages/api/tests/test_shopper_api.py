@@ -230,11 +230,11 @@ def test_healthz_answers_without_a_token_or_the_database(clean_env):
     ("method", "path"),
     [
         ("POST", "/v1/chat"),
-        ("GET", "/v1/threads"),
-        ("POST", "/v1/threads"),
-        ("PATCH", "/v1/threads/chat-1"),
-        ("DELETE", "/v1/threads/chat-1"),
-        ("GET", "/v1/threads/chat-1/messages"),
+        ("GET", "/v1/conversations"),
+        ("POST", "/v1/conversations"),
+        ("PATCH", "/v1/conversations/chat-1"),
+        ("DELETE", "/v1/conversations/chat-1"),
+        ("GET", "/v1/conversations/chat-1/messages"),
     ],
 )
 def test_every_v1_route_needs_a_valid_clerk_session(clean_env, headers, method, path):
@@ -366,7 +366,7 @@ def test_another_users_conversation_id_reads_as_not_found(clean_env):
     assert [m.text for m in rig.messages("chat-1") if m.role == "user"] == [
         "I'm a size M in tops"
     ]
-    history = rig.call("GET", "/v1/threads/chat-1/messages", headers=bearer(BOB))
+    history = rig.call("GET", "/v1/conversations/chat-1/messages", headers=bearer(BOB))
     assert is_problem(history, 404, "conversation-not-found")
 
 
@@ -456,19 +456,19 @@ def test_conversations_are_created_listed_renamed_archived_and_deleted(clean_env
 
     async def scenario(client):
         h = bearer()
-        made = await client.post("/v1/threads", json={"id": "t-1"}, headers=h)
-        anon = await client.post("/v1/threads", headers=h)
+        made = await client.post("/v1/conversations", json={"id": "t-1"}, headers=h)
+        anon = await client.post("/v1/conversations", headers=h)
         renamed = await client.patch(
-            "/v1/threads/t-1", json={"title": "My colours"}, headers=h
+            "/v1/conversations/t-1", json={"title": "My colours"}, headers=h
         )
         archived = await client.patch(
-            "/v1/threads/t-1", json={"archived": True}, headers=h
+            "/v1/conversations/t-1", json={"archived": True}, headers=h
         )
-        listed = await client.get("/v1/threads", headers=h)
-        others = await client.get("/v1/threads", headers=bearer(BOB))
-        deleted = await client.delete("/v1/threads/t-1", headers=h)
-        gone = await client.get("/v1/threads/t-1/messages", headers=h)
-        again = await client.delete("/v1/threads/t-1", headers=h)
+        listed = await client.get("/v1/conversations", headers=h)
+        others = await client.get("/v1/conversations", headers=bearer(BOB))
+        deleted = await client.delete("/v1/conversations/t-1", headers=h)
+        gone = await client.get("/v1/conversations/t-1/messages", headers=h)
+        again = await client.delete("/v1/conversations/t-1", headers=h)
         return made, anon, renamed, archived, listed, others, deleted, gone, again
 
     made, anon, renamed, archived, listed, others, deleted, gone, again = rig.run(
@@ -486,8 +486,11 @@ def test_conversations_are_created_listed_renamed_archived_and_deleted(clean_env
     assert anon.status_code == 201 and anon.json()["id"]
     assert renamed.status_code == 200 and renamed.json()["title"] == "My colours"
     assert archived.json()["status"] == "archived"
-    assert {t["id"] for t in listed.json()["threads"]} == {"t-1", anon.json()["id"]}
-    assert others.json() == {"threads": []}
+    assert {t["id"] for t in listed.json()["conversations"]} == {
+        "t-1",
+        anon.json()["id"],
+    }
+    assert others.json() == {"conversations": []}
     assert deleted.status_code == 204
     assert is_problem(gone, 404, "conversation-not-found")
     assert again.status_code == 204
@@ -497,9 +500,11 @@ def test_conversations_are_created_listed_renamed_archived_and_deleted(clean_env
 
 def test_creating_a_conversation_under_another_users_id_is_404(clean_env):
     rig = Rig()
-    rig.call("POST", "/v1/threads", json={"id": "t-1"}, headers=bearer(ALICE))
+    rig.call("POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer(ALICE))
 
-    response = rig.call("POST", "/v1/threads", json={"id": "t-1"}, headers=bearer(BOB))
+    response = rig.call(
+        "POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer(BOB)
+    )
 
     assert is_problem(response, 404, "conversation-not-found")
 
@@ -507,9 +512,9 @@ def test_creating_a_conversation_under_another_users_id_is_404(clean_env):
 @pytest.mark.parametrize(
     ("method", "path", "body"),
     [
-        ("PATCH", "/v1/threads/nope", {"title": "x"}),
-        ("PATCH", "/v1/threads/nope", {"archived": True}),
-        ("GET", "/v1/threads/nope/messages", None),
+        ("PATCH", "/v1/conversations/nope", {"title": "x"}),
+        ("PATCH", "/v1/conversations/nope", {"archived": True}),
+        ("GET", "/v1/conversations/nope/messages", None),
     ],
 )
 def test_an_unknown_conversation_is_404(clean_env, method, path, body):
@@ -524,9 +529,9 @@ def test_an_unknown_conversation_is_404(clean_env, method, path, body):
 )
 def test_a_bad_conversation_change_is_422(clean_env, body):
     rig = Rig()
-    rig.call("POST", "/v1/threads", json={"id": "t-1"}, headers=bearer())
+    rig.call("POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer())
 
-    response = rig.call("PATCH", "/v1/threads/t-1", json=body, headers=bearer())
+    response = rig.call("PATCH", "/v1/conversations/t-1", json=body, headers=bearer())
 
     assert is_problem(response, 422, "invalid-request")
 
@@ -535,7 +540,7 @@ def test_history_returns_ui_messages_with_their_data_parts(clean_env):
     rig = Rig([SIZE_M])
     streamed = rig.chat("I'm a size M in tops", message_id="u1")
 
-    response = rig.call("GET", "/v1/threads/chat-1/messages", headers=bearer())
+    response = rig.call("GET", "/v1/conversations/chat-1/messages", headers=bearer())
 
     assert response.status_code == 200
     user, reply = response.json()["messages"]
@@ -610,7 +615,7 @@ def test_purge_drops_idle_conversations_their_files_old_studies_and_stale_selfie
 
     assert response.status_code == 200
     assert response.json() == {
-        "threads": 2,
+        "conversations": 2,
         "files_failed": 0,
         "studies": 1,
         "selfies": 3,
@@ -640,7 +645,7 @@ def test_purge_keeps_going_when_a_conversations_files_fail(clean_env):
     )
 
     assert response.json() == {
-        "threads": 0,
+        "conversations": 0,
         "files_failed": 1,
         "studies": 0,
         "selfies": 0,
@@ -660,7 +665,7 @@ def test_deleting_a_conversation_whose_files_fail_keeps_it(clean_env):
         rig.conversations.create_conversation(rig.key(), NOW, conversation_id="t-1")
     )
 
-    response = rig.call("DELETE", "/v1/threads/t-1", headers=bearer())
+    response = rig.call("DELETE", "/v1/conversations/t-1", headers=bearer())
 
     assert response.status_code == 502
     assert asyncio.run(rig.conversations.get_conversation(rig.key(), "t-1")) is not None

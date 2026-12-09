@@ -10,7 +10,7 @@ import { shopperConversationList, shopperHistory } from "@/lib/conversations";
 
 /**
  * The AI SDK runtime pointed at /api/chat, inside a conversation list backed by the
- * shopper API. Each conversation loads its history from /api/threads/{id}/messages.
+ * shopper API. Each conversation loads its history from /api/conversations/{id}/messages.
  */
 export function ShopperRuntime({ children }: { children: ReactNode }) {
   const { userId } = useAuth();

@@ -1,6 +1,6 @@
 /**
  * The conversation list and each conversation's history, backed by the shopper API through
- * this app's /api/threads routes. The API stores every turn itself (POST
+ * this app's /api/conversations routes. The API stores every turn itself (POST
  * /v1/chat), so the history adapter only loads; appends are no-ops.
  */
 import type {
@@ -59,7 +59,7 @@ export function titleFrom(messages: readonly ThreadMessage[]): string | undefine
 }
 
 function conversationUrl(id: string, suffix = ""): string {
-  return `/api/threads/${encodeURIComponent(id)}${suffix}`;
+  return `/api/conversations/${encodeURIComponent(id)}${suffix}`;
 }
 
 function patch(fetchImpl: Fetch, id: string, change: object): Promise<Response> {
@@ -72,15 +72,16 @@ function patch(fetchImpl: Fetch, id: string, change: object): Promise<Response> 
 
 export function shopperConversationList(fetchImpl: Fetch = (...args) => fetch(...args)): RemoteThreadListAdapter {
   const list = async () => {
-    const body = await json<{ threads: ApiConversation[] }>(await fetchImpl("/api/threads"));
-    return { threads: body.threads.map(toMetadata) };
+    const body = await json<{ conversations: ApiConversation[] }>(await fetchImpl("/api/conversations"));
+    // assistant-ui's adapter names the list `threads`
+    return { threads: body.conversations.map(toMetadata) };
   };
   return {
     storeKey: "coolhunter-shopper",
     list,
     async initialize() {
       // the API picks the id; the chat then posts under it
-      const response = await fetchImpl("/api/threads", {
+      const response = await fetchImpl("/api/conversations", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: "{}",

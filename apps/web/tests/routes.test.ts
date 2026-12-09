@@ -8,7 +8,7 @@ describe("routes", () => {
     (path) => expect(isPublicPath(path)).toBe(true),
   );
 
-  it.each(["/", "/api/chat", "/api/threads", "/api/selfie", "/api/cron", "/sign-inx", "/waitlisted"])(
+  it.each(["/", "/api/chat", "/api/conversations", "/api/selfie", "/api/cron", "/sign-inx", "/waitlisted"])(
     "%s needs a session",
     (path) => expect(isPublicPath(path)).toBe(false),
   );
@@ -19,7 +19,7 @@ describe("routes", () => {
   });
 
   it("builds conversation paths only from usable ids", () => {
-    expect(conversationPath("abc_1-2", "/messages")).toBe("/v1/threads/abc_1-2/messages");
+    expect(conversationPath("abc_1-2", "/messages")).toBe("/v1/conversations/abc_1-2/messages");
     expect(conversationPath("../internal/purge")).toBeNull();
     expect(conversationPath("a/b")).toBeNull();
   });

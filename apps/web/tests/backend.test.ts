@@ -18,10 +18,10 @@ const sent = (init: RequestInit) => new Headers(init.headers);
 describe("forward", () => {
   it("answers 401 without a session and never calls the API", async () => {
     const { calls, fetchImpl } = recorder();
-    const response = await forward(new Request("http://web.test/api/threads"), {
+    const response = await forward(new Request("http://web.test/api/conversations"), {
       session: { userId: null, getToken: async () => null },
       apiUrl: API,
-      path: "/v1/threads",
+      path: "/v1/conversations",
       fetchImpl,
     });
     expect(response.status).toBe(401);
@@ -31,10 +31,10 @@ describe("forward", () => {
 
   it("answers 401 when the session has no token", async () => {
     const { calls, fetchImpl } = recorder();
-    const response = await forward(new Request("http://web.test/api/threads"), {
+    const response = await forward(new Request("http://web.test/api/conversations"), {
       session: { userId: "user_1", getToken: async () => null },
       apiUrl: API,
-      path: "/v1/threads",
+      path: "/v1/conversations",
       fetchImpl,
     });
     expect(response.status).toBe(401);
@@ -67,18 +67,18 @@ describe("forward", () => {
   it("passes the Vercel OIDC token through when the request has one", async () => {
     const { calls, fetchImpl } = recorder();
     await forward(
-      new Request("http://web.test/api/threads", { headers: { "x-vercel-oidc-token": "oidc-1" } }),
-      { session: signedIn, apiUrl: API, path: "/v1/threads", fetchImpl },
+      new Request("http://web.test/api/conversations", { headers: { "x-vercel-oidc-token": "oidc-1" } }),
+      { session: signedIn, apiUrl: API, path: "/v1/conversations", fetchImpl },
     );
     expect(sent(calls[0]!.init).get("x-vercel-oidc-token")).toBe("oidc-1");
   });
 
   it("sends no OIDC header when the request has none", async () => {
     const { calls, fetchImpl } = recorder();
-    await forward(new Request("http://web.test/api/threads"), {
+    await forward(new Request("http://web.test/api/conversations"), {
       session: signedIn,
       apiUrl: API,
-      path: "/v1/threads",
+      path: "/v1/conversations",
       fetchImpl,
     });
     expect(sent(calls[0]!.init).has("x-vercel-oidc-token")).toBe(false);
@@ -129,10 +129,10 @@ describe("forward", () => {
           headers: { "content-type": "application/problem+json" },
         }),
     );
-    const response = await forward(new Request("http://web.test/api/threads/x/messages"), {
+    const response = await forward(new Request("http://web.test/api/conversations/x/messages"), {
       session: signedIn,
       apiUrl: API,
-      path: "/v1/threads/x/messages",
+      path: "/v1/conversations/x/messages",
       fetchImpl,
     });
     expect(response.status).toBe(404);
@@ -142,10 +142,10 @@ describe("forward", () => {
 
   it("answers a delete's 204 with no body", async () => {
     const { calls, fetchImpl } = recorder(() => new Response(null, { status: 204 }));
-    const response = await forward(new Request("http://web.test/api/threads/t1", { method: "DELETE" }), {
+    const response = await forward(new Request("http://web.test/api/conversations/t1", { method: "DELETE" }), {
       session: signedIn,
       apiUrl: API,
-      path: "/v1/threads/t1",
+      path: "/v1/conversations/t1",
       fetchImpl,
     });
     expect(response.status).toBe(204);
@@ -157,10 +157,10 @@ describe("forward", () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError("fetch failed");
     }) as unknown as typeof fetch;
-    const response = await forward(new Request("http://web.test/api/threads"), {
+    const response = await forward(new Request("http://web.test/api/conversations"), {
       session: signedIn,
       apiUrl: API,
-      path: "/v1/threads",
+      path: "/v1/conversations",
       fetchImpl,
     });
     expect(response.status).toBe(502);

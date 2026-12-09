@@ -1,15 +1,15 @@
 """The slim shopper app: the chat, its conversations, the purge and a health check.
 
-    GET    /healthz                    no sign-in, no database
-    POST   /v1/chat                    one turn, streamed as the AI SDK UI message stream
-    GET    /v1/threads                 the user's conversations, latest activity first
-    POST   /v1/threads                 open a conversation ({id?, title?})
-    PATCH  /v1/threads/{id}            {title?, archived?}
-    DELETE /v1/threads/{id}            the conversation, its messages and Blob files
-    GET    /v1/threads/{id}/messages   the history as AI SDK UIMessages
-    POST   /internal/purge             the daily sweep; needs CRON_SECRET
+    GET    /healthz                          no sign-in, no database
+    POST   /v1/chat                          one turn, streamed as the AI SDK UI message stream
+    GET    /v1/conversations                 the user's conversations, latest activity first
+    POST   /v1/conversations                 open a conversation ({id?, title?})
+    PATCH  /v1/conversations/{id}            {title?, archived?}
+    DELETE /v1/conversations/{id}            the conversation, its messages and Blob files
+    GET    /v1/conversations/{id}/messages   the history as AI SDK UIMessages
+    POST   /internal/purge                   the daily sweep; needs CRON_SECRET
 
-Every /v1 call carries `Authorization: Bearer <Clerk session token>`. The token's
+The /v1 routes live on one APIRouter (`v1_router`). Every /v1 call carries `Authorization: Bearer <Clerk session token>`. The token's
 `sub` (the Clerk user id) is the selfie owner, and its HMAC the key every row is
 stored under. A conversation of another user reads as unknown (404). Errors leave as
 problem+json; once a chat stream has begun, a failure is an `error` part instead.
@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any
 
 import structlog
-from fastapi import Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from starlette.exceptions import HTTPException
@@ -229,44 +229,11 @@ def _build(container: ShopperContainer) -> Wiring:
     )
 
 
-def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
-    """Build the app. Without a container each lifespan builds a fresh one."""
+def v1_router() -> APIRouter:
+    """The signed-in routes: the chat turn and the user's conversations."""
+    router = APIRouter(prefix="/v1")
 
-    @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        own = container if container is not None else ShopperContainer()
-        settings = own.platform.settings()
-        configure_logging(settings.log_level)
-        check_shopper_settings(settings)
-        closers = own.adapters.closers()
-        try:
-            app.state.wiring = _build(own)
-        except BaseException:
-            with suppress(Exception):
-                await close_all(closers)
-            raise
-        try:
-            yield
-        finally:
-            await close_all(closers)
-
-    app = FastAPI(
-        title="coolhunter-shopper",
-        lifespan=lifespan,
-        docs_url=None,
-        redoc_url=None,
-        openapi_url=None,
-    )
-    register_problem_handlers(app)
-    app.add_exception_handler(Unauthorized, _unauthorized)
-    app.add_middleware(OidcTokenScope)
-    app.add_middleware(BodyGuard, max_body=lambda scope: MAX_BODY_BYTES)
-
-    @app.get("/healthz")
-    async def healthz() -> dict[str, str]:
-        return {"status": "ok"}
-
-    @app.post("/v1/chat")
+    @router.post("/chat")
     async def chat(request: Request, user: CurrentUser):
         wiring = _wiring(request)
         turn = parse_chat_request(await _json(request), user.owner)
@@ -304,14 +271,14 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
             stream(), media_type=MEDIA_TYPE, headers=dict(STREAM_HEADERS)
         )
 
-    @app.get("/v1/threads")
+    @router.get("/conversations")
     async def list_conversations(request: Request, user: CurrentUser):
         conversations = await _wiring(request).deps.conversations.list_conversations(
             user.key
         )
-        return {"threads": [_conversation_json(t) for t in conversations]}
+        return {"conversations": [_conversation_json(c) for c in conversations]}
 
-    @app.post("/v1/threads", status_code=201)
+    @router.post("/conversations", status_code=201)
     async def create_conversation(request: Request, user: CurrentUser):
         wiring = _wiring(request)
         new = _parse(NewConversation, await _json(request))
@@ -320,7 +287,7 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
         )
         return _conversation_json(conversation)
 
-    @app.patch("/v1/threads/{conversation_id}")
+    @router.patch("/conversations/{conversation_id}")
     async def change_conversation(
         conversation_id: str, request: Request, user: CurrentUser
     ):
@@ -338,7 +305,7 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
             raise ConversationNotFound("no such conversation")
         return _conversation_json(conversation)
 
-    @app.delete("/v1/threads/{conversation_id}", status_code=204)
+    @router.delete("/conversations/{conversation_id}", status_code=204)
     async def delete_conversation(
         conversation_id: str, request: Request, user: CurrentUser
     ):
@@ -347,7 +314,7 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
             await wiring.delete_conversation(user.key, conversation_id)
         return Response(status_code=204)
 
-    @app.get("/v1/threads/{conversation_id}/messages")
+    @router.get("/conversations/{conversation_id}/messages")
     async def conversation_messages(
         conversation_id: str, request: Request, user: CurrentUser
     ):
@@ -356,6 +323,48 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
             user.key, _conversation_id(conversation_id)
         )
         return {"messages": [ui_message(m) for m in messages]}
+
+    return router
+
+
+def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
+    """Build the app. Without a container each lifespan builds a fresh one."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        own = container if container is not None else ShopperContainer()
+        settings = own.platform.settings()
+        configure_logging(settings.log_level)
+        check_shopper_settings(settings)
+        closers = own.adapters.closers()
+        try:
+            app.state.wiring = _build(own)
+        except BaseException:
+            with suppress(Exception):
+                await close_all(closers)
+            raise
+        try:
+            yield
+        finally:
+            await close_all(closers)
+
+    app = FastAPI(
+        title="coolhunter-shopper",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    register_problem_handlers(app)
+    app.add_exception_handler(Unauthorized, _unauthorized)
+    app.add_middleware(OidcTokenScope)
+    app.add_middleware(BodyGuard, max_body=lambda scope: MAX_BODY_BYTES)
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    app.include_router(v1_router())
 
     @app.post("/internal/purge")
     async def purge(request: Request):

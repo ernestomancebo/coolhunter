@@ -27,11 +27,11 @@ describe("conversations", () => {
     });
   });
 
-  it("lists through /api/threads and opens a conversation the API names", async () => {
+  it("lists through /api/conversations and opens a conversation the API names", async () => {
     const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) =>
       init?.method === "POST"
         ? Response.json({ ...CONVERSATION, id: "new1" }, { status: 201 })
-        : Response.json({ threads: [CONVERSATION] }),
+        : Response.json({ conversations: [CONVERSATION] }),
     ) as unknown as typeof fetch;
     const adapter = shopperConversationList(fetchImpl);
     expect((await adapter.list()).threads.map((t) => t.remoteId)).toEqual(["t1"]);
@@ -62,7 +62,7 @@ describe("conversations", () => {
         { parentId: "m1", message: messages[1] },
       ],
     });
-    expect(fetchImpl).toHaveBeenCalledWith("/api/threads/t1/messages");
+    expect(fetchImpl).toHaveBeenCalledWith("/api/conversations/t1/messages");
   });
 
   it("loads nothing for a conversation not yet opened", async () => {

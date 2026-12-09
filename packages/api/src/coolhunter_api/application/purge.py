@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from coolhunter_api.application.ports import (
     Clock,
@@ -44,8 +44,7 @@ class Purged(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    # "threads" on the wire: the cron route passes this body on as it is
-    conversations: int = Field(serialization_alias="threads")
+    conversations: int
     files_failed: int
     studies: int
     selfies: int
