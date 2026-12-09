@@ -5,19 +5,20 @@ locks and DDL don't belong on Neon's PgBouncer pooler), under a
 pg_advisory_lock so containers starting together migrate one at a time.
 """
 
-import logging
 import sys
 from pathlib import Path
 
+import structlog
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.pool import NullPool
 
 from coolhunter_api.infrastructure.pg_stores import psycopg_url
+from coolhunter_api.platform.logging import configure_logging
 from coolhunter_api.platform.settings import Settings
 
-logger = logging.getLogger(__name__)
+_log = structlog.get_logger()
 
 # packages/api/migrations, next to src/, when running from the checkout. An
 # installed package (the image) points COOLHUNTER_MIGRATIONS_DIR at its own copy.
@@ -54,18 +55,22 @@ def upgrade(url: str, script_location: Path = MIGRATIONS) -> None:
 
 
 def main() -> int:
-    logging.basicConfig(level=logging.INFO)
     settings = Settings()
+    # a one-shot command: its log goes to stderr, its exit code says how it went
+    configure_logging(settings.log_level, sys.stderr)
     url = settings.database_url_unpooled
     if url is None:
-        print(
-            "migrate: set COOLHUNTER_DATABASE_URL_UNPOOLED "
-            "(or COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED, DATABASE_URL_UNPOOLED)",
-            file=sys.stderr,
+        _log.error(
+            "migrate_missing_database_url",
+            set_one_of=[
+                "COOLHUNTER_DATABASE_URL_UNPOOLED",
+                "COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED",
+                "DATABASE_URL_UNPOOLED",
+            ],
         )
         return 2
     upgrade(url.get_secret_value(), settings.migrations_dir or MIGRATIONS)
-    logger.info("database schema is up to date")
+    _log.info("database_schema_up_to_date")
     return 0
 
 

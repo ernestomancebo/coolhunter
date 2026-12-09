@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+import structlog.testing
 
 
 def _sql(call):
@@ -80,6 +81,7 @@ def test_main_reads_the_migrations_from_the_configured_directory(
         "COOLHUNTER_DATABASE_URL_UNPOOLED", "postgresql://u:p@direct.example/db"
     )
     clean_env.setenv("COOLHUNTER_MIGRATIONS_DIR", str(tmp_path))
+    monkeypatch.setattr(migrate, "configure_logging", lambda *args: None)
     seen = []
     monkeypatch.setattr(
         migrate, "upgrade", lambda url, script_location: seen.append(script_location)
@@ -89,17 +91,20 @@ def test_main_reads_the_migrations_from_the_configured_directory(
     assert seen == [tmp_path]
 
 
-def test_main_refuses_without_an_unpooled_url(clean_env, monkeypatch, capsys):
+def test_main_refuses_without_an_unpooled_url(clean_env, monkeypatch):
     from coolhunter_api.entrypoints import migrate
 
     for name in ("DATABASE_URL", "DATABASE_URL_UNPOOLED"):
         clean_env.delenv(name, raising=False)
     clean_env.setenv("COOLHUNTER_DATABASE_URL", "postgresql://u:p@pooler.example/db")
     monkeypatch.setattr(migrate, "upgrade", MagicMock())
+    monkeypatch.setattr(migrate, "configure_logging", lambda *args: None)
 
-    assert migrate.main() == 2
+    with structlog.testing.capture_logs() as logs:
+        assert migrate.main() == 2
     migrate.upgrade.assert_not_called()
-    assert "DATABASE_URL_UNPOOLED" in capsys.readouterr().err
+    assert logs[0]["event"] == "migrate_missing_database_url"
+    assert "DATABASE_URL_UNPOOLED" in logs[0]["set_one_of"]
 
 
 def test_the_migrations_have_one_head():
