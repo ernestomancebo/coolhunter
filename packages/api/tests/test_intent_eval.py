@@ -151,6 +151,42 @@ def test_the_script_prints_a_report_per_model_and_site(monkeypatch, capsys):
     assert "expected" in out and "got" in out
 
 
+def test_the_report_says_why_calls_failed(monkeypatch, capsys):
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", "test-key")
+    http = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(404))
+    )
+    code = intent_eval.main(["--model", "m-bad", "--site", "currency"], http=http)
+    out = capsys.readouterr().out
+    currency = sum(r.site == "currency" for r in rows())
+    assert code == 0
+    assert f"failures: HTTPStatusError status 404 x{currency}" in out
+
+
+def test_the_report_counts_each_kind_of_failure_apart():
+    sample = rows()[:3]
+    results = [intent_eval.Result(row, None, error=True) for row in sample]
+    events = [
+        {
+            "event": "decision_model_failed",
+            "error_type": "TimeoutError",
+            "status": None,
+        },
+        {
+            "event": "decision_model_failed",
+            "error_type": "HTTPStatusError",
+            "status": 404,
+        },
+        {
+            "event": "decision_model_failed",
+            "error_type": "TimeoutError",
+            "status": None,
+        },
+    ]
+    out = intent_eval.report("m", results, events)
+    assert "failures: HTTPStatusError status 404 x1, TimeoutError x2" in out
+
+
 def test_the_script_exits_2_without_a_gateway_credential(monkeypatch, capsys):
     for name in (
         "AI_GATEWAY_API_KEY",

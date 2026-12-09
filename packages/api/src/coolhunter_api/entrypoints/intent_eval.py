@@ -2,9 +2,11 @@
 
 Runs every row of evals/intent_phrasings.jsonl through a GatewayIntentClassifier
 built for one model alone (no fallback), and prints per model and per site the
-accuracy, the rows it got wrong, p50/p95 latency and the total cost. Latency and
-cost come from the adapter's `decision_answered` log events. A call that fails
-counts as wrong. Needs AI_GATEWAY_API_KEY (or a Vercel OIDC token); exits 2 without.
+accuracy, the rows it got wrong, p50/p95 latency, the total cost and why calls
+failed. Latency and cost come from the adapter's `decision_answered` log events;
+the failures, counted by error type and HTTP status (a 404 is a bad model slug, a
+TimeoutError a slow model), from its `decision_model_failed` events. A call that
+fails counts as wrong. Needs AI_GATEWAY_API_KEY (or a Vercel OIDC token); exits 2 without.
 
     --model M   a model to score (repeatable; default: the configured decision models)
     --site S    only the rows of one site
@@ -15,7 +17,7 @@ import asyncio
 import json
 import math
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -124,6 +126,20 @@ def _ms(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.0f}ms"
 
 
+def _failures(events: Sequence[dict[str, Any]]) -> str:
+    """The failed calls counted by error type and HTTP status; "none" if none failed."""
+    counts = Counter(
+        (str(e.get("error_type")), e.get("status"))
+        for e in events
+        if e.get("event") == "decision_model_failed"
+    )
+    kinds = sorted(
+        (kind if status is None else f"{kind} status {status}", count)
+        for (kind, status), count in counts.items()
+    )
+    return ", ".join(f"{kind} x{count}" for kind, count in kinds) or "none"
+
+
 def report(
     model: str, results: Sequence[Result], events: Sequence[dict[str, Any]]
 ) -> str:
@@ -138,6 +154,7 @@ def report(
         f"accuracy {overall.correct}/{overall.total} = {overall.accuracy:.1%}",
         latency,
         f"total cost {cost:.6f}",
+        f"failures: {_failures(events)}",
     ]
     by_site: dict[str, list[Result]] = defaultdict(list)
     for result in results:
