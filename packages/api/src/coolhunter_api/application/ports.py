@@ -744,8 +744,13 @@ class IntentClassifier(Protocol):
         """
         ...
 
-    async def confirm(self, question: str, reply: str) -> bool | None:
+    async def confirm(
+        self, question: str, reply: str, *, instructions: str | None = None
+    ) -> bool | None:
         """True for a clear yes to the question, False for a clear no, None otherwise.
+
+        `instructions` is what to ask the reply when "does it answer yes?" is not
+        it (whether it names a currency, say); None asks for a yes.
 
         Raises ClassifierFailed.
         """

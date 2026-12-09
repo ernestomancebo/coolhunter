@@ -35,6 +35,8 @@ _MODEL = ConfigDict(frozen=True, extra="forbid")
 _OFFERED_AT = datetime(2000, 1, 1, tzinfo=UTC)
 
 ASK_CURRENCY = "Which currency is that in — USD, CAD, EUR or another?"
+# what the IntentClassifier asks of a reply to ASK_CURRENCY: not a yes/no question
+CURRENCY_ANSWER = "Does the user's reply name or point to a currency for the budget?"
 NOT_A_CURRENCY = "That could be more than one currency."
 # the fixed lines, and the words every wording of each must keep
 PHRASES: tuple[Phrase, ...] = (

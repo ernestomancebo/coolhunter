@@ -50,7 +50,12 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from coolhunter_api.application.colour_study import ColourStudyFlow, StudyTurn
-from coolhunter_api.application.facts import ASK_CURRENCY, FactsTurn, offer_line
+from coolhunter_api.application.facts import (
+    ASK_CURRENCY,
+    CURRENCY_ANSWER,
+    FactsTurn,
+    offer_line,
+)
 from coolhunter_api.application.forget_me import (
     CONFIRM_FORGET,
     NOTHING_DELETED,
@@ -307,7 +312,9 @@ def build_shopper_graph() -> CompiledStateGraph[
             if has_image or not state["currency_pending"]:
                 return False
             try:
-                result = await deps.classifier.confirm(ASK_CURRENCY, state["text"])
+                result = await deps.classifier.confirm(
+                    ASK_CURRENCY, state["text"], instructions=CURRENCY_ANSWER
+                )
             except ClassifierFailed:
                 # the gateway adapter logged why; the reply reads as not an answer
                 return False

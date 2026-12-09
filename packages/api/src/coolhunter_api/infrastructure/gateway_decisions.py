@@ -143,14 +143,16 @@ class GatewayIntentClassifier:
             return None
         return chosen if chosen in intents else None
 
-    async def confirm(self, question: str, reply: str) -> bool | None:
+    async def confirm(
+        self, question: str, reply: str, *, instructions: str | None = None
+    ) -> bool | None:
         return await self._ask(
             question,
             reply,
             {
                 "type": "predicate",
                 "name": "yes",
-                "instructions": PREDICATE_INSTRUCTIONS,
+                "instructions": instructions or PREDICATE_INSTRUCTIONS,
             },
             _confirmed,
         )

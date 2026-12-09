@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 from coolhunter_api.application import colour_study
-from coolhunter_api.application.facts import ASK_CURRENCY
+from coolhunter_api.application.facts import ASK_CURRENCY, CURRENCY_ANSWER
 from coolhunter_api.application.forget_me import CONFIRM_FORGET
 from coolhunter_api.application.ports import ClassifierFailed
 from coolhunter_api.domain.profile import Season
@@ -90,6 +90,15 @@ def test_a_run_scores_each_row_against_the_classifier():
     score = intent_eval.score(results)
     assert score.total == len(sample)
     assert score.correct == sum(r.expected == "gold" for r in sample)
+
+
+def test_each_confirm_row_is_asked_with_its_site_instructions():
+    sample = [r for r in rows() if r.site in ("currency", "forget")]
+    classifier = ScriptedClassifier(confirms=[True])
+    asyncio.run(intent_eval.run_rows(sample, classifier))
+    asked = {(call[1], call[3]) for call in classifier.calls}
+    assert asked == {(ASK_CURRENCY, CURRENCY_ANSWER), (CONFIRM_FORGET, None)}
+    assert intent_eval.INSTRUCTIONS == {"currency": CURRENCY_ANSWER}
 
 
 def test_a_failed_call_is_a_wrong_row_not_a_crash():

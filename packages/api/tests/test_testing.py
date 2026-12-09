@@ -635,13 +635,14 @@ def test_scripted_classifier_answers_in_order_and_records_calls():
             await scripted.choose("q", "r3", intents),
             await scripted.confirm("q", "r"),
             await scripted.confirm("q", "r2"),
-            await scripted.confirm("q", "r3"),
+            await scripted.confirm("q", "r3", instructions="named?"),
         ]
 
     assert isinstance(scripted, IntentClassifier)
     assert asyncio.run(run()) == ["a", None, None, True, False, False]
     assert scripted.calls[0] == ("choose", "q", "r", {"a": "first"})
-    assert scripted.calls[3] == ("confirm", "q", "r")
+    assert scripted.calls[3] == ("confirm", "q", "r", None)
+    assert scripted.calls[5] == ("confirm", "q", "r3", "named?")
 
 
 def test_scripted_classifier_with_nothing_preset_answers_none():

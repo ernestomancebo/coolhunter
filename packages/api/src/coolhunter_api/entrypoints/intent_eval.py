@@ -26,6 +26,7 @@ import structlog
 from pydantic import BaseModel, ConfigDict
 from structlog.testing import capture_logs
 
+from coolhunter_api.application.facts import CURRENCY_ANSWER
 from coolhunter_api.application.ports import IntentClassifier
 from coolhunter_api.infrastructure.gateway_decisions import GatewayIntentClassifier
 from coolhunter_api.infrastructure.gateway_llm import GatewayNotConfigured
@@ -34,6 +35,8 @@ from coolhunter_api.platform.settings import Settings
 
 PHRASINGS = Path(__file__).resolve().parents[3] / "evals" / "intent_phrasings.jsonl"
 CONCURRENCY = 8
+# the instructions a confirm site asks with, as its call site does; others ask for a yes
+INSTRUCTIONS = {"currency": CURRENCY_ANSWER}
 _log = structlog.get_logger()
 
 
@@ -86,7 +89,11 @@ async def run_rows(
                 if row.intents:
                     got = await classifier.choose(row.question, row.reply, row.intents)
                 else:
-                    got = await classifier.confirm(row.question, row.reply)
+                    got = await classifier.confirm(
+                        row.question,
+                        row.reply,
+                        instructions=INSTRUCTIONS.get(row.site),
+                    )
             except Exception:  # noqa: BLE001 - a failed call is a wrong row, not a crash
                 return Result(row, None, error=True)
             return Result(row, got)

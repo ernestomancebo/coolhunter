@@ -10,7 +10,12 @@ from coolhunter_api.application.colour_study import (
     NOT_CAUGHT,
     ColourStudyFlow,
 )
-from coolhunter_api.application.facts import ASK_CURRENCY, FactsTurn, offer_line
+from coolhunter_api.application.facts import (
+    ASK_CURRENCY,
+    CURRENCY_ANSWER,
+    FactsTurn,
+    offer_line,
+)
 from coolhunter_api.application.forget_me import (
     CONFIRM_FORGET,
     FORGOTTEN,
@@ -310,7 +315,7 @@ def test_a_budget_without_currency_is_asked_about_then_saved():
 
     saved = rig.turn("cad")
 
-    assert rig.classifier.calls == [("confirm", ASK_CURRENCY, "cad")]
+    assert rig.classifier.calls == [("confirm", ASK_CURRENCY, "cad", CURRENCY_ANSWER)]
 
     assert rig.profile().budget.currency == "CAD"
     assert rig.profile().pending_budget is None
@@ -625,7 +630,7 @@ def test_yes_to_the_confirmation_deletes_everything():
     result = rig.turn("yes", now=NOW + timedelta(minutes=9))
 
     assert result.text == FORGOTTEN
-    assert ("confirm", CONFIRM_FORGET, "yes") in rig.classifier.calls
+    assert ("confirm", CONFIRM_FORGET, "yes", None) in rig.classifier.calls
     assert rig.profile() == Profile()
     assert rig.study() is None
     assert asyncio.run(rig.conversations.list_conversations(USER)) == ()

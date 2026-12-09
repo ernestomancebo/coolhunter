@@ -186,6 +186,17 @@ def test_confirm_posts_one_predicate_question():
     assert wire.body()["providerOptions"] == {"gateway": {"zeroDataRetention": True}}
 
 
+def test_confirm_sends_the_instructions_it_is_given():
+    wire = Wire(ok(predicate(0.9)))
+    asked = "Does the user's reply name or point to a currency for the budget?"
+
+    result = asyncio.run(classifier(wire).confirm(QUESTION, REPLY, instructions=asked))
+
+    assert result is True
+    (question,) = wire.body()["questions"]
+    assert question == {"type": "predicate", "name": "yes", "instructions": asked}
+
+
 @pytest.mark.parametrize(
     ("probability", "expected"),
     [(0.9, True), (0.8, True), (0.1, False), (0.2, False), (0.5, None)],

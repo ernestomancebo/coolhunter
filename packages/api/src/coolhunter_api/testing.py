@@ -845,8 +845,10 @@ class ScriptedClassifier:
             raise self._error
         return _nth(self._choices, self._count("choose"))
 
-    async def confirm(self, question: str, reply: str) -> bool | None:
-        self.calls.append(("confirm", question, reply))
+    async def confirm(
+        self, question: str, reply: str, *, instructions: str | None = None
+    ) -> bool | None:
+        self.calls.append(("confirm", question, reply, instructions))
         if self._error is not None:
             raise self._error
         return _nth(self._confirms, self._count("confirm"))
