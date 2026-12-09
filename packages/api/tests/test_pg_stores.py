@@ -58,7 +58,9 @@ async def _postgres_stores(url):
     try:
         async with engine.begin() as connection:
             await connection.execute(
-                text("TRUNCATE profiles, threads, thread_messages, colour_studies")
+                text(
+                    "TRUNCATE profiles, conversations, conversation_messages, colour_studies"
+                )
             )
         yield (
             SqlProfileStore(engine),

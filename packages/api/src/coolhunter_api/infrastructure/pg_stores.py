@@ -6,13 +6,13 @@ models and validated back on load. The tables come from the Alembic migrations
 (packages/api/migrations), never from create_all.
 """
 
-import logging
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
 
 import psycopg
+import structlog
 from pydantic import TypeAdapter
 from sqlalchemy import (
     BigInteger,
@@ -46,7 +46,7 @@ from coolhunter_api.domain.profile import Profile
 from coolhunter_api.infrastructure.errors import to_upstream
 from coolhunter_api.platform.errors import ConversationNotFound, UpstreamError
 
-logger = logging.getLogger(__name__)
+_log = structlog.get_logger()
 
 _DRIVER = "postgresql+psycopg"
 _SCHEMES = {"postgres", "postgresql", _DRIVER}
@@ -62,11 +62,8 @@ profiles = Table(
     Column("profile", JSONB, nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
 )
-# Conversations live in the tables migration 0001 named threads and
-# thread_messages (thread_id, the threads_* indexes); the names stay in the
-# database and only the Python side says conversation.
 conversations = Table(
-    "threads",
+    "conversations",
     metadata,
     Column("id", Text, primary_key=True),
     Column("user_key", Text, nullable=False),
@@ -78,12 +75,12 @@ conversations = Table(
     Column("updated_at", DateTime(timezone=True), nullable=False),
 )
 conversation_messages = Table(
-    "thread_messages",
+    "conversation_messages",
     metadata,
     Column(
-        "thread_id",
+        "conversation_id",
         Text,
-        ForeignKey("threads.id", ondelete="CASCADE"),
+        ForeignKey("conversations.id", ondelete="CASCADE"),
         primary_key=True,
     ),
     Column("id", Text, primary_key=True),
@@ -97,15 +94,15 @@ conversation_messages = Table(
 )
 # the history list, and the purge sweep
 Index(
-    "threads_by_user",
+    "conversations_by_user",
     conversations.c.user_key,
     conversations.c.updated_at.desc(),
     conversations.c.seq,
 )
-Index("threads_by_activity", conversations.c.updated_at)
+Index("conversations_by_activity", conversations.c.updated_at)
 Index(
-    "thread_messages_in_order",
-    conversation_messages.c.thread_id,
+    "conversation_messages_in_order",
+    conversation_messages.c.conversation_id,
     conversation_messages.c.seq,
 )
 
@@ -150,7 +147,9 @@ async def _transaction(
         async with engine.begin() as connection:
             yield connection
     except (SQLAlchemyError, psycopg.Error, OSError) as error:
-        logger.warning("shopper store %s failed: %s", what, type(error).__name__)
+        _log.warning(
+            "shopper_store_failed", store_call=what, error_type=type(error).__name__
+        )
         raise to_upstream(error, UpstreamError) from None
 
 
@@ -347,7 +346,7 @@ class SqlConversationHistory:
             rows = (
                 await connection.execute(
                     select(conversation_messages)
-                    .where(conversation_messages.c.thread_id == conversation_id)
+                    .where(conversation_messages.c.conversation_id == conversation_id)
                     .order_by(conversation_messages.c.seq)
                 )
             ).all()
@@ -376,14 +375,14 @@ class SqlConversationHistory:
             await connection.execute(
                 insert(conversation_messages)
                 .values(
-                    thread_id=conversation_id,
+                    conversation_id=conversation_id,
                     id=message.id,
                     user_key=user_key,
                     **fields,
                 )
                 .on_conflict_do_update(
                     index_elements=[
-                        conversation_messages.c.thread_id,
+                        conversation_messages.c.conversation_id,
                         conversation_messages.c.id,
                     ],
                     set_=fields,  # seq stays: a replaced message keeps its place
