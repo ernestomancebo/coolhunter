@@ -362,6 +362,22 @@ def test_the_shopper_container_builds_the_classifier(clean_env):
     assert isinstance(adapters.intent_classifier(), GatewayIntentClassifier)
 
 
+def test_the_shopper_container_closes_the_classifier_client_on_shutdown(clean_env):
+    from coolhunter_api.entrypoints.lifespan import close_all
+    from coolhunter_api.infrastructure.container import ShopperAdaptersContainer
+
+    clean_env.setenv("COOLHUNTER_AI_GATEWAY_API_KEY", KEY)
+    adapters = ShopperAdaptersContainer(settings=Settings(_env_file=None))
+    built = adapters.intent_classifier()
+    closers = adapters.closers()
+    assert len(closers) == 1
+
+    asyncio.run(close_all(closers))
+
+    assert built._http.is_closed
+    assert closers == []
+
+
 def test_a_predicate_without_a_probability_falls_back():
     wire = Wire(ok({"type": "predicate", "name": "yes"}), ok(predicate(0.9)))
 

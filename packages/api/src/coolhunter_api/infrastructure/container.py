@@ -236,9 +236,13 @@ def _shopper_chats(settings: Settings) -> GatewayChats:
     return GatewayChats.from_settings(settings, token_source=oidc_token_source())
 
 
-def _intent_classifier(settings: Settings) -> GatewayIntentClassifier:
+def _intent_classifier(
+    settings: Settings, closers: list[Any]
+) -> GatewayIntentClassifier:
+    client = httpx.AsyncClient()
+    closers.append(client.aclose)
     return GatewayIntentClassifier.from_settings(
-        settings, token_source=oidc_token_source()
+        settings, token_source=oidc_token_source(), http=client
     )
 
 
@@ -280,7 +284,9 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
     intent_reader = providers.Singleton(
         gateway_intent_reader, settings=settings, chats=gateway_chats
     )
-    intent_classifier = providers.Singleton(_intent_classifier, settings=settings)
+    intent_classifier = providers.Singleton(
+        _intent_classifier, settings=settings, closers=closers
+    )
     stylist = providers.Singleton(
         gateway_stylist, settings=settings, chats=gateway_chats
     )
