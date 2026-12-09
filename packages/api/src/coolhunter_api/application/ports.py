@@ -1,9 +1,26 @@
 from collections.abc import Mapping, Sequence
-from datetime import datetime
-from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Literal,
+    NamedTuple,
+    Protocol,
+    runtime_checkable,
+)
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StringConstraints,
+    model_validator,
+)
 
+from coolhunter_api.domain.colour import ColourReadout, RegionSamples, StudyAnswers
 from coolhunter_api.domain.conversation import (
     Budget,
     ChatMessage,
@@ -15,6 +32,19 @@ from coolhunter_api.domain.garment import Garment, PersonGarment
 from coolhunter_api.domain.listing import Listing
 from coolhunter_api.domain.match import Match
 from coolhunter_api.domain.photo import Box, Person, Photo
+from coolhunter_api.domain.profile import (
+    BudgetPreference,
+    ColourFact,
+    Fact,
+    FactKind,
+    MatchPreference,
+    Measurements,
+    PendingBudget,
+    Profile,
+    Season,
+    SizeFact,
+    SizeValue,
+)
 
 if TYPE_CHECKING:
     from coolhunter_api.application.chat_tools import ChatTools
@@ -272,4 +302,456 @@ class CropStore(Protocol):
 class Clock(Protocol):
     def now(self) -> datetime:
         """Return the current timezone-aware time."""
+        ...
+
+
+# --- the shopper ---------------------------------------------------------------
+#
+# Every shopper store is keyed by the user's anonymised key (an HMAC of the Clerk
+# user id, see conversation_key.py), never the raw id. Every store method raises
+# UpstreamError when the store fails.
+
+
+@runtime_checkable
+class ProfileStore(Protocol):
+    """The Profile of each user. No expiry: it lives until the user changes it."""
+
+    async def load(self, user_key: str) -> Profile:
+        """The stored Profile, or an empty Profile for an unknown user."""
+        ...
+
+    async def save(self, user_key: str, profile: Profile) -> None:
+        """Replace the user's Profile with this one."""
+        ...
+
+    async def forget(self, user_key: str) -> None:
+        """Delete the user's Profile; nothing stored is fine."""
+        ...
+
+
+# a conversation title, trimmed; an untitled conversation has None
+ConversationTitle = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+
+
+class Conversation(BaseModel):
+    """One conversation in the history list. `updated_at` moves with each message."""
+
+    model_config = _MODEL
+
+    id: str = Field(min_length=1)
+    title: ConversationTitle | None = None
+    archived: bool = False
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+
+
+class ConversationMessage(BaseModel):
+    """One message of a conversation as the chat app shows it: text plus data parts.
+
+    `parts` are the UI stream's custom data parts (palette swatch, profile card),
+    as JSON objects. Never image bytes: a picture is a link to Blob at most.
+    """
+
+    model_config = _MODEL
+
+    id: str = Field(min_length=1)
+    role: Literal["user", "assistant"]
+    text: str = ""
+    parts: tuple[dict[str, JsonValue], ...] = ()
+    created_at: AwareDatetime
+
+
+class ConversationRef(NamedTuple):
+    user_key: str
+    conversation_id: str
+
+
+@runtime_checkable
+class ConversationHistory(Protocol):
+    """The chat app's conversation history. A conversation belongs to one user_key.
+
+    A conversation of another user reads as unknown: get_conversation returns None
+    and the methods that need the conversation raise ConversationNotFound.
+    """
+
+    async def list_conversations(self, user_key: str) -> tuple[Conversation, ...]:
+        """The user's conversations, archived ones included, latest activity first."""
+        ...
+
+    async def get_conversation(
+        self, user_key: str, conversation_id: str
+    ) -> Conversation | None: ...
+
+    async def create_conversation(
+        self,
+        user_key: str,
+        at: datetime,
+        title: str | None = None,
+        conversation_id: str | None = None,
+    ) -> Conversation:
+        """Open a conversation; the store picks its id unless `conversation_id` is
+        given.
+
+        With a `conversation_id` the user already holds, nothing changes and that
+        conversation is returned. One another user holds raises ConversationNotFound.
+        """
+        ...
+
+    async def rename_conversation(
+        self, user_key: str, conversation_id: str, title: str
+    ) -> None:
+        """Raises ConversationNotFound."""
+        ...
+
+    async def set_archived(
+        self, user_key: str, conversation_id: str, archived: bool
+    ) -> None:
+        """Archive or unarchive. Raises ConversationNotFound."""
+        ...
+
+    async def delete_conversation(self, user_key: str, conversation_id: str) -> None:
+        """Delete the conversation and its messages; an unknown conversation is fine."""
+        ...
+
+    async def load_messages(
+        self, user_key: str, conversation_id: str
+    ) -> tuple[ConversationMessage, ...]:
+        """Oldest first. Raises ConversationNotFound."""
+        ...
+
+    async def append_message(
+        self, user_key: str, conversation_id: str, message: ConversationMessage
+    ) -> None:
+        """Add a message, or replace the one with the same id in place.
+
+        Moves the conversation's updated_at to the message's created_at when later.
+        Raises ConversationNotFound.
+        """
+        ...
+
+    async def expired(self, older_than: datetime) -> tuple[ConversationRef, ...]:
+        """The conversations not updated since older_than, in creation order; deletes
+        nothing.
+
+        The purge deletes each one's files, then the conversation (delete_conversation).
+        """
+        ...
+
+    async def forget(self, user_key: str) -> None:
+        """Delete every conversation and message of the user."""
+        ...
+
+
+# Where a Colour study stands. "confirmed" is only ever a turn's outcome: once
+# the user confirms, the season goes to the Profile and the study is cleared.
+StudyStep = Literal["awaiting_selfie", "q_jewellery", "q_tan", "playback", "confirmed"]
+
+
+class ColourStudy(BaseModel):
+    """A Colour study in progress: the readout numbers and answers, never the image."""
+
+    model_config = _MODEL
+
+    step: StudyStep
+    readout: ColourReadout | None = None
+    answers: StudyAnswers = StudyAnswers()
+    season: Season | None = None
+    updated_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def _fits_the_step(self) -> ColourStudy:
+        if self.step == "confirmed":
+            raise ValueError("a confirmed study is cleared, not stored")
+        if (self.readout is None) != (self.step == "awaiting_selfie"):
+            raise ValueError("a study holds a readout exactly after the selfie")
+        if (self.season is None) == (self.step == "playback"):
+            raise ValueError("a study holds a season only at playback")
+        return self
+
+
+@runtime_checkable
+class ColourStudyStore(Protocol):
+    """At most one Colour study per user."""
+
+    async def load(self, user_key: str) -> ColourStudy | None: ...
+
+    async def save(self, user_key: str, study: ColourStudy) -> None: ...
+
+    async def clear(self, user_key: str) -> None:
+        """Drop the study; nothing stored is fine."""
+        ...
+
+    async def purge(self, older_than: datetime) -> int:
+        """Delete the studies not updated since older_than; return how many."""
+        ...
+
+
+def selfie_prefix(owner: str) -> str:
+    """Where the chat app uploads an owner's selfies."""
+    return f"selfies/{owner}/"
+
+
+def is_selfie_of(pathname: str, owner: str) -> bool:
+    """True for exactly selfies/{owner}/{name}, with no further path in name."""
+    if not owner or "/" in owner or owner in (".", ".."):
+        return False
+    prefix = selfie_prefix(owner)
+    if not pathname.startswith(prefix):
+        return False
+    name = pathname.removeprefix(prefix)
+    return bool(name) and "/" not in name and name not in (".", "..")
+
+
+@runtime_checkable
+class SelfieInbox(Protocol):
+    """The user's uploaded photos: each is read once at most, then deleted."""
+
+    async def take(self, pathname: str, owner: str) -> bytes:
+        """Read the selfie at pathname, delete it, and return its bytes.
+
+        `owner` is the id the upload path carries (the Clerk user id in D1).
+        The blob is deleted before this returns or raises, whatever happens
+        after a read was attempted, so the caller never has to. A pathname
+        that is not is_selfie_of(owner) raises InvalidPhoto and deletes
+        nothing. Raises InvalidPhoto (missing, not an image), PhotoTooLarge,
+        UpstreamError.
+        """
+        ...
+
+    async def discard(self, pathname: str, owner: str) -> None:
+        """Delete the upload at pathname without reading it; gone already is fine.
+
+        For a photo that arrives when no Colour study awaits a selfie. A
+        pathname that is not is_selfie_of(owner) deletes nothing and raises
+        nothing. Raises UpstreamError.
+        """
+        ...
+
+    async def sweep(self, now: datetime, max_age: timedelta) -> int:
+        """Delete every upload older than max_age at now; return how many.
+
+        Catches the photos a failed request left behind. Raises UpstreamError.
+        """
+        ...
+
+    async def delete_all(self, owner: str) -> None:
+        """Delete every selfie under the owner's prefix; none is fine.
+
+        An owner that is not one path segment raises ValueError and deletes
+        nothing. Raises UpstreamError.
+        """
+        ...
+
+
+@runtime_checkable
+class FaceAnalyser(Protocol):
+    async def analyse(self, image: bytes) -> RegionSamples:
+        """Mean colours of skin, hair, iris, the image and the white paper if found.
+
+        Raises NoFaceFound, TooDark, InvalidPhoto (not a decodable image).
+        """
+        ...
+
+
+# stated Facts are checked by building the Fact they become, at a fixed time
+_CHECKED_AT = datetime(2000, 1, 1, tzinfo=UTC)
+
+
+class StatedSize(BaseModel):
+    """A size the user stated, before it is saved as a SizeFact."""
+
+    model_config = _MODEL
+
+    garment_class: str
+    value: SizeValue
+
+    @model_validator(mode="after")
+    def _valid(self) -> StatedSize:
+        self.fact(_CHECKED_AT)
+        return self
+
+    def fact(self, now: datetime) -> SizeFact:
+        return SizeFact(**self.model_dump(), confirmed_at=now)
+
+
+class StatedMeasurements(BaseModel):
+    """Measurements the user stated, in centimetres; merged into the known ones."""
+
+    model_config = _MODEL
+
+    height_cm: Decimal | None = None
+    chest_cm: Decimal | None = None
+    waist_cm: Decimal | None = None
+    hips_cm: Decimal | None = None
+    inseam_cm: Decimal | None = None
+
+    @model_validator(mode="after")
+    def _valid(self) -> StatedMeasurements:
+        self.fact(_CHECKED_AT)
+        return self
+
+    def fact(self, now: datetime, known: Measurements | None = None) -> Measurements:
+        """These measurements over the known ones (stated values win)."""
+        base = {} if known is None else known.model_dump(exclude={"confirmed_at"})
+        stated = self.model_dump(exclude_none=True)
+        return Measurements(**(base | stated), confirmed_at=now)
+
+
+class StatedBudget(BaseModel):
+    """A budget the user stated: a max price, or the middle price band.
+
+    `currency` is None when the message named none ("under 80"): the shopper
+    reuses the Profile's budget currency, or asks and keeps a PendingBudget.
+    """
+
+    model_config = _MODEL
+
+    kind: Literal["max_price", "middle_band"]
+    max_price: Decimal | None = None
+    currency: str | None = None
+
+    @model_validator(mode="after")
+    def _valid(self) -> StatedBudget:
+        if self.currency is None:
+            self.pending(_CHECKED_AT)
+        else:
+            self.fact(_CHECKED_AT)
+        return self
+
+    def fact(self, now: datetime, currency: str | None = None) -> BudgetPreference:
+        """The budget in its stated currency, else in `currency`; one is needed."""
+        code = self.currency or currency
+        if code is None:
+            raise ValueError("a budget needs a currency")
+        return self.pending(now).with_currency(code, now)
+
+    def pending(self, now: datetime) -> PendingBudget:
+        return PendingBudget(kind=self.kind, max_price=self.max_price, stated_at=now)
+
+
+class StatedFacts(BaseModel):
+    """Facts a message states: what to set, to confirm as still true, or to forget."""
+
+    model_config = _MODEL
+
+    sizes: tuple[StatedSize, ...] = ()
+    measurements: StatedMeasurements | None = None
+    budget: StatedBudget | None = None
+    match: Literal["exact", "style"] | None = None
+    season: Season | None = None
+    confirm: tuple[FactKind, ...] = ()
+    forget: tuple[FactKind, ...] = ()
+    # garment classes whose size to forget
+    forget_sizes: tuple[str, ...] = ()
+
+    @property
+    def sets_anything(self) -> bool:
+        return bool(
+            self.sizes
+            or self.measurements is not None
+            or self.budget is not None
+            or self.match is not None
+            or self.season is not None
+        )
+
+    @property
+    def is_empty(self) -> bool:
+        return not (
+            self.sets_anything or self.confirm or self.forget or self.forget_sizes
+        )
+
+    def facts(self, now: datetime, known: Profile | None = None) -> tuple[Fact, ...]:
+        """The Facts to set, confirmed at now; measurements merge with `known`'s,
+        and a budget without a currency takes `known`'s budget currency."""
+        facts: list[Fact] = [size.fact(now) for size in self.sizes]
+        if self.measurements is not None:
+            base = None if known is None else known.measurements
+            facts.append(self.measurements.fact(now, base))
+        if self.budget is not None:
+            # no currency stated: the known budget's, else it waits (apply_stated)
+            known_budget = None if known is None else known.budget
+            currency = None if known_budget is None else known_budget.currency
+            if self.budget.currency is not None or currency is not None:
+                facts.append(self.budget.fact(now, currency))
+        if self.match is not None:
+            facts.append(MatchPreference(value=self.match, confirmed_at=now))
+        if self.season is not None:
+            facts.append(ColourFact(season=self.season, confirmed_at=now))
+        return tuple(facts)
+
+
+IntentKind = Literal[
+    "find",
+    "pick",
+    "revise",
+    "correction",
+    "profile",
+    "colour_study",
+    "forget",
+    "help",
+]
+
+
+class IntentContext(BaseModel):
+    """What the Router may know besides the message itself. No ids, no profile."""
+
+    model_config = _MODEL
+
+    study_step: StudyStep | None = None
+    has_image: bool = False
+    # the shopper's last message, so a bare "yes" can be read against it
+    last_reply: str | None = None
+
+
+class Intent(BaseModel):
+    """The Router's reading of one message."""
+
+    model_config = _MODEL
+
+    kind: IntentKind
+    facts: StatedFacts = StatedFacts()
+    # people the user names, 1-based as on the Boxed photo ("person 2")
+    persons: tuple[int, ...] = ()
+    # garments in the user's words ("the jacket")
+    garments: tuple[str, ...] = ()
+    query: str | None = None
+
+
+@runtime_checkable
+class IntentReader(Protocol):
+    async def read(self, text: str, context: IntentContext) -> Intent:
+        """One model call with structured output. Raises ChatFailed."""
+        ...
+
+
+class StylistReply(BaseModel):
+    """The Stylist's answer: what to say, and the Facts to set, confirm or forget."""
+
+    model_config = _MODEL
+
+    text: str = Field(min_length=1, max_length=MAX_REPLY_CHARS)
+    facts: StatedFacts = StatedFacts()
+
+
+@runtime_checkable
+class Stylist(Protocol):
+    async def reply(
+        self, *, profile: Profile, text: str, intent: Intent
+    ) -> StylistReply:
+        """Answer a profile message. Changes nothing itself. Raises ChatFailed."""
+        ...
+
+
+@runtime_checkable
+class ConversationBlobs(Protocol):
+    """Files kept for a conversation (Boxed photos, crops) under the user's prefix."""
+
+    async def delete_conversation(self, user_key: str, conversation_id: str) -> None:
+        """Delete every file of one conversation; none is fine."""
+        ...
+
+    async def delete_user(self, user_key: str) -> None:
+        """Delete every conversation file of the user; none is fine."""
         ...

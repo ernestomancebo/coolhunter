@@ -1,0 +1,406 @@
+"""One shopper chat turn as a LangGraph graph (ADR 0003): the use cases hold the logic.
+
+    listen -> route -> colorist | stylist | coming_soon | forget | help -> respond
+
+`listen` reads the conversation's last assistant message, the Colour study step
+and whether a budget waits for its currency, then appends the user's message (an
+unknown conversation raises ConversationNotFound before any model call). `route`
+asks the IntentReader once and picks a node with choose_route. `respond` appends
+the reply to the conversation, unless "forget me" just deleted it.
+
+The use cases reach the nodes through the graph's runtime context (ShopperDeps),
+so one compiled graph serves every request. The graph compiles without a
+checkpointer: everything that lasts lives in our stores. An uploaded image is a
+pathname, never bytes; only the Colorist reads it, through the SelfieInbox. Any
+other image (no study awaits a selfie, or the Router failed) is deleted unread.
+
+The reply carries data parts for the chat app, each shaped as an AI SDK UI data
+part, {"type": "data-<name>", "data": {...}}:
+
+- data-study   {"step": StudyStep | None}: after every Colorist turn; None means
+  no study is going on (cancelled, or never started).
+- data-palette {"season", "colours", "confirmed"}: at playback (confirmed false)
+  and once the user confirms (confirmed true).
+- data-profile {"summary"}: after the Profile changed (Facts saved or forgotten,
+  a season confirmed, "forget me"); "" for an empty Profile.
+
+The graph's fixed lines (PHRASES) are said through the Phrasebook in ShopperDeps.
+"""
+
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.runtime import Runtime
+from pydantic import BaseModel, ConfigDict, JsonValue
+
+from coolhunter_api.application.colour_study import ColourStudyFlow, StudyTurn
+from coolhunter_api.application.currency import mentions_currency
+from coolhunter_api.application.facts import FactsTurn, offer_line
+from coolhunter_api.application.forget_me import ForgetMe
+from coolhunter_api.application.phrasebook import AS_WRITTEN, Phrase, Phrasebook
+from coolhunter_api.application.ports import (
+    ColourStudyStore,
+    ConversationHistory,
+    ConversationMessage,
+    Intent,
+    IntentContext,
+    IntentReader,
+    ProfileStore,
+    SelfieInbox,
+    StudyStep,
+)
+from coolhunter_api.domain.profile import Profile
+from coolhunter_api.platform.errors import ChatFailed
+
+Route = Literal["colorist", "stylist", "coming_soon", "forget", "help"]
+DataPart = dict[str, JsonValue]
+
+HELP = (
+    "Here's what I can do today: keep your sizes, your budget, and whether you "
+    "want the exact item or the same style; find your colours with a colour "
+    'study from one selfie; and forget one detail, or say "forget me" to '
+    "delete everything. Shopping for clothes comes next."
+)
+COMING_SOON = (
+    "Searching for clothes arrives in the next update. For now I can keep your "
+    "sizes, budget and exact-or-style preference, and find your colours."
+)
+OUTFIT_PHOTO_SOON = (
+    "Shopping from an outfit photo arrives in the next update. If that was a "
+    "selfie for your colours, ask me to find your colours first and send it then."
+)
+FORGET_WHAT = (
+    "What should I forget: your sizes, measurements, budget, exact-or-style "
+    'preference or colours? Or say "forget me" to delete everything.'
+)
+NOT_UNDERSTOOD = "Sorry, I couldn't understand that. Could you try again?"
+# the fixed lines, and the words every wording of each must keep
+PHRASES: tuple[Phrase, ...] = (
+    Phrase(
+        HELP,
+        ("sizes", "budget", "exact", "style", "colours", "selfie", "forget me"),
+    ),
+    Phrase(COMING_SOON, ("next update", "sizes", "budget", "colours")),
+    Phrase(OUTFIT_PHOTO_SOON, ("outfit photo", "next update", "find your colours")),
+    Phrase(
+        FORGET_WHAT,
+        ("sizes", "measurements", "budget", "exact", "style", "colours", "forget me"),
+    ),
+    Phrase(NOT_UNDERSTOOD, ("try again",)),
+)
+
+# steps where the study has asked a question, so a text message answers it
+_ASKING: frozenset[StudyStep] = frozenset({"q_jewellery", "q_tan", "playback"})
+# Only a plain ask to be forgotten wipes the account: "forget me", "forget
+# everything (about me)", "delete my data/account". Not when the ask goes on to
+# narrow it ("forget everything about my budget", "... except my sizes").
+_FORGET_ALL = re.compile(
+    r"\b(?:"
+    r"forget\s+(?:me|(?:everything|all)\s+about\s+me|everything)"
+    r"|delete\s+(?:everything(?:\s+about\s+me)?|(?:all\s+)?my\s+(?:data|account))"
+    r")\b"
+    r"(?!\s+(?:(?:that\s+)?you\s+know\s+)?"
+    r"(?:about|regarding|concerning|on|of|for|in|from|except|but|apart|other)\b)",
+    re.IGNORECASE,
+)
+
+
+def choose_route(
+    intent: Intent,
+    step: StudyStep | None,
+    has_image: bool,
+    currency_answer: bool = False,
+) -> Route:
+    """Pick the node for one message.
+
+    An image is a selfie only while the study awaits one; any other image is an
+    outfit photo, which is coming soon. A message that names a currency while a
+    budget waits for one (`currency_answer`) answers that question, whatever the
+    Router read. While the study has asked a question, the message answers it,
+    unless it asks for help or to forget.
+    """
+    if has_image:
+        return "colorist" if step == "awaiting_selfie" else "coming_soon"
+    if currency_answer:
+        return "stylist"
+    if step in _ASKING and intent.kind not in ("help", "forget"):
+        return "colorist"
+    match intent.kind:
+        case "colour_study":
+            return "colorist"
+        case "profile":
+            return "stylist"
+        case "forget":
+            return "forget"
+        case "help":
+            return "help"
+        case "find" | "pick" | "revise" | "correction":
+            return "coming_soon"
+
+
+@dataclass(frozen=True, slots=True)
+class ShopperDeps:
+    """The use cases and stores a turn runs on: the graph's runtime context."""
+
+    intents: IntentReader
+    facts: FactsTurn
+    study: ColourStudyFlow
+    forget_me: ForgetMe
+    conversations: ConversationHistory
+    studies: ColourStudyStore
+    profiles: ProfileStore
+    inbox: SelfieInbox
+    phrases: Phrasebook = AS_WRITTEN
+
+
+class TurnResult(BaseModel):
+    """What the shopper answers: text, and the data parts for the chat app."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    text: str
+    parts: tuple[DataPart, ...] = ()
+
+
+class TurnInput(TypedDict):
+    user_key: str
+    # the Clerk user id the selfie's upload path carries
+    owner: str
+    conversation_id: str
+    text: str
+    # the pathname of an uploaded image, in Blob
+    selfie: str | None
+    now: datetime
+    user_message_id: str
+    # the id the reply is stored under, which the chat app streams it with
+    reply_message_id: str
+
+
+class TurnOutput(TypedDict):
+    reply: str
+    parts: list[DataPart]
+
+
+class TurnState(TurnInput, total=False):
+    study_step: StudyStep | None
+    # a budget waits for its currency
+    currency_pending: bool
+    last_reply: str | None
+    intent: Intent | None
+    route: Route | None
+    reply: str
+    parts: list[DataPart]
+    # "forget me" deleted the conversation: the reply is not stored
+    forgotten: bool
+
+
+Ctx = Runtime[ShopperDeps]
+
+
+def _part(name: str, **data: JsonValue) -> DataPart:
+    return {"type": f"data-{name}", "data": data}
+
+
+def _profile_part(profile: Profile) -> DataPart:
+    return _part("profile", summary=profile.summary())
+
+
+def _study_parts(turn: StudyTurn) -> list[DataPart]:
+    parts = [_part("study", step=turn.step)]
+    if turn.season is not None:
+        parts.append(
+            _part(
+                "palette",
+                season=str(turn.season),
+                colours=list(turn.palette),
+                confirmed=turn.step == "confirmed",
+            )
+        )
+    return parts
+
+
+async def _discard(state: TurnState, runtime: Ctx) -> None:
+    selfie = state["selfie"]
+    if selfie is not None:
+        await runtime.context.inbox.discard(selfie, state["owner"])
+
+
+def build_shopper_graph() -> CompiledStateGraph[
+    TurnState, ShopperDeps, TurnInput, TurnOutput
+]:
+    async def listen(state: TurnState, runtime: Ctx) -> TurnState:
+        deps = runtime.context
+        user_key, conversation_id = state["user_key"], state["conversation_id"]
+        history = await deps.conversations.load_messages(user_key, conversation_id)
+        last_reply = next(
+            (m.text for m in reversed(history) if m.role == "assistant"), None
+        )
+        await deps.conversations.append_message(
+            user_key,
+            conversation_id,
+            ConversationMessage(
+                id=state["user_message_id"],
+                role="user",
+                text=state["text"],
+                created_at=state["now"],
+            ),
+        )
+        study = await deps.studies.load(user_key)
+        profile = await deps.profiles.load(user_key)
+        return {
+            "last_reply": last_reply,
+            "study_step": None if study is None else study.step,
+            "currency_pending": profile.pending_budget is not None,
+        }
+
+    async def route(state: TurnState, runtime: Ctx) -> TurnState:
+        has_image = state["selfie"] is not None
+        context = IntentContext(
+            study_step=state["study_step"],
+            has_image=has_image,
+            last_reply=state["last_reply"],
+        )
+        try:
+            intent = await runtime.context.intents.read(state["text"], context)
+        except ChatFailed:
+            if has_image:
+                await _discard(state, runtime)
+            reply = runtime.context.phrases.say(NOT_UNDERSTOOD)
+            return {"intent": None, "route": None, "reply": reply}
+        currency_answer = state["currency_pending"] and mentions_currency(state["text"])
+        return {
+            "intent": intent,
+            "route": choose_route(
+                intent, state["study_step"], has_image, currency_answer
+            ),
+        }
+
+    def after_route(state: TurnState) -> str:
+        return state["route"] or "respond"
+
+    async def colorist(state: TurnState, runtime: Ctx) -> TurnState:
+        deps = runtime.context
+        user_key, step = state["user_key"], state["study_step"]
+        selfie = state["selfie"]
+        if selfie is not None:
+            turn = await deps.study.selfie(user_key, selfie, state["owner"])
+        elif step is None:
+            turn = await deps.study.start(user_key)
+        else:
+            turn = await deps.study.answer(user_key, state["text"])
+        parts = _study_parts(turn)
+        if turn.step == "confirmed":
+            parts.append(_profile_part(await deps.profiles.load(user_key)))
+        return {"reply": turn.text, "parts": parts}
+
+    async def stylist(state: TurnState, runtime: Ctx) -> TurnState:
+        intent = state["intent"]
+        assert intent is not None
+        result = await runtime.context.facts(state["user_key"], state["text"], intent)
+        parts = [_profile_part(result.profile)] if result.changed else []
+        return {"reply": result.text, "parts": parts}
+
+    async def coming_soon(state: TurnState, runtime: Ctx) -> TurnState:
+        if state["selfie"] is not None:
+            # no study awaits it: deleted at once, never read (ADR 0008)
+            await _discard(state, runtime)
+            return {"reply": runtime.context.phrases.say(OUTFIT_PHOTO_SOON)}
+        intent = state["intent"]
+        offer = None if intent is None else offer_line(intent.facts)
+        soon = runtime.context.phrases.say(COMING_SOON)
+        return {"reply": soon if offer is None else f"{soon} {offer}"}
+
+    async def forget(state: TurnState, runtime: Ctx) -> TurnState:
+        intent = state["intent"]
+        assert intent is not None
+        # named facts win: forgetting one fact never wipes the account
+        if intent.facts.forget or intent.facts.forget_sizes:
+            return await stylist(state, runtime)
+        if _FORGET_ALL.search(state["text"]):
+            text = await runtime.context.forget_me(state["user_key"], state["owner"])
+            return {
+                "reply": runtime.context.phrases.say(text),
+                "parts": [_profile_part(Profile())],
+                "forgotten": True,
+            }
+        return {"reply": runtime.context.phrases.say(FORGET_WHAT)}
+
+    async def help_(state: TurnState, runtime: Ctx) -> TurnState:
+        return {"reply": runtime.context.phrases.say(HELP)}
+
+    async def respond(state: TurnState, runtime: Ctx) -> TurnState:
+        parts = state.get("parts", [])
+        if not state.get("forgotten", False):
+            await runtime.context.conversations.append_message(
+                state["user_key"],
+                state["conversation_id"],
+                ConversationMessage(
+                    id=state["reply_message_id"],
+                    role="assistant",
+                    text=state["reply"],
+                    parts=tuple(parts),
+                    created_at=state["now"],
+                ),
+            )
+        return {"parts": parts}
+
+    graph = StateGraph(
+        TurnState,
+        context_schema=ShopperDeps,
+        input_schema=TurnInput,
+        output_schema=TurnOutput,
+    )
+    graph.add_node("listen", listen)
+    graph.add_node("route", route)
+    graph.add_node("colorist", colorist)
+    graph.add_node("stylist", stylist)
+    graph.add_node("coming_soon", coming_soon)
+    graph.add_node("forget", forget)
+    graph.add_node("help", help_)
+    graph.add_node("respond", respond)
+    graph.add_edge(START, "listen")
+    graph.add_edge("listen", "route")
+    graph.add_conditional_edges(
+        "route",
+        after_route,
+        ["colorist", "stylist", "coming_soon", "forget", "help", "respond"],
+    )
+    for node in ("colorist", "stylist", "coming_soon", "forget", "help"):
+        graph.add_edge(node, "respond")
+    graph.add_edge("respond", END)
+    return graph.compile()
+
+
+async def run_turn(
+    graph: CompiledStateGraph[TurnState, ShopperDeps, TurnInput, TurnOutput],
+    deps: ShopperDeps,
+    *,
+    user_key: str,
+    owner: str,
+    conversation_id: str,
+    text: str,
+    selfie: str | None = None,
+    now: datetime,
+    user_message_id: str | None = None,
+    reply_message_id: str | None = None,
+) -> TurnResult:
+    """Run one turn. Raises ConversationNotFound and whatever the stores raise."""
+    out = await graph.ainvoke(
+        TurnInput(
+            user_key=user_key,
+            owner=owner,
+            conversation_id=conversation_id,
+            text=text,
+            selfie=selfie,
+            now=now,
+            user_message_id=user_message_id or uuid.uuid4().hex,
+            reply_message_id=reply_message_id or uuid.uuid4().hex,
+        ),
+        context=deps,
+    )
+    return TurnResult(text=out["reply"], parts=tuple(out["parts"]))

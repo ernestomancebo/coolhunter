@@ -1,0 +1,79 @@
+import type { ThreadMessage } from "@assistant-ui/react";
+import { describe, expect, it, vi } from "vitest";
+import { shopperConversationList, shopperHistory, titleFrom, toMetadata } from "@/lib/conversations";
+
+const CONVERSATION = {
+  id: "t1",
+  title: null,
+  status: "regular" as const,
+  created_at: "2026-12-01T10:00:00Z",
+  updated_at: "2026-12-02T10:00:00Z",
+};
+
+const user = (text: string) =>
+  ({ role: "user", content: [{ type: "text", text }] }) as unknown as ThreadMessage;
+
+describe("conversations", () => {
+  it("maps the API's conversation to assistant-ui metadata", () => {
+    expect(toMetadata(CONVERSATION)).toEqual({
+      remoteId: "t1",
+      status: "regular",
+      title: undefined,
+      lastMessageAt: new Date("2026-12-02T10:00:00Z"),
+    });
+    expect(toMetadata({ ...CONVERSATION, title: "Sizes", status: "archived" })).toMatchObject({
+      title: "Sizes",
+      status: "archived",
+    });
+  });
+
+  it("lists through /api/conversations and opens a conversation the API names", async () => {
+    const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) =>
+      init?.method === "POST"
+        ? Response.json({ ...CONVERSATION, id: "new1" }, { status: 201 })
+        : Response.json({ conversations: [CONVERSATION] }),
+    ) as unknown as typeof fetch;
+    const adapter = shopperConversationList(fetchImpl);
+    expect((await adapter.list()).threads.map((t) => t.remoteId)).toEqual(["t1"]);
+    expect(await adapter.initialize("__LOCALID_x")).toEqual({ remoteId: "new1", externalId: undefined });
+  });
+
+  it("titles a conversation from the user's first words", () => {
+    expect(titleFrom([user("  size M,\n budget under 80 ")])).toBe("size M, budget under 80");
+    expect(titleFrom([user("x".repeat(100))])!.length).toBeLessThanOrEqual(60);
+    expect(titleFrom([])).toBeUndefined();
+  });
+
+  it("loads a conversation's messages as a linear history", async () => {
+    const messages = [
+      { id: "m1", role: "user", parts: [{ type: "text", text: "hi" }] },
+      { id: "m2", role: "assistant", parts: [{ type: "data-profile", data: { summary: "" } }] },
+    ];
+    const fetchImpl = vi.fn(async () => Response.json({ messages })) as unknown as typeof fetch;
+    const history = shopperHistory(() => "t1", fetchImpl).withFormat!({
+      format: "ai-sdk/v6",
+      encode: () => ({}),
+      decode: () => ({ parentId: null, message: {} }),
+      getId: () => "",
+    });
+    expect(await history.load()).toEqual({
+      messages: [
+        { parentId: null, message: messages[0] },
+        { parentId: "m1", message: messages[1] },
+      ],
+    });
+    expect(fetchImpl).toHaveBeenCalledWith("/api/conversations/t1/messages");
+  });
+
+  it("loads nothing for a conversation not yet opened", async () => {
+    const fetchImpl = vi.fn() as unknown as typeof fetch;
+    const history = shopperHistory(() => undefined, fetchImpl).withFormat!({
+      format: "ai-sdk/v6",
+      encode: () => ({}),
+      decode: () => ({ parentId: null, message: {} }),
+      getId: () => "",
+    });
+    expect(await history.load()).toEqual({ messages: [] });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});

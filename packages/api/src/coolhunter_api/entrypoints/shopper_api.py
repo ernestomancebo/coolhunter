@@ -1,0 +1,387 @@
+"""The slim shopper app: the chat, its conversations, the purge and a health check.
+
+    GET    /healthz                          no sign-in, no database
+    POST   /v1/chat                          one turn, streamed as the AI SDK UI message stream
+    GET    /v1/conversations                 the user's conversations, latest activity first
+    POST   /v1/conversations                 open a conversation ({id?, title?})
+    PATCH  /v1/conversations/{id}            {title?, archived?}
+    DELETE /v1/conversations/{id}            the conversation, its messages and Blob files
+    GET    /v1/conversations/{id}/messages   the history as AI SDK UIMessages
+    POST   /internal/purge                   the daily sweep; needs CRON_SECRET
+
+The /v1 routes live on one APIRouter (`v1_router`). Every /v1 call carries `Authorization: Bearer <Clerk session token>`. The token's
+`sub` (the Clerk user id) is the selfie owner, and its HMAC the key every row is
+stored under. A conversation of another user reads as unknown (404). Errors leave as
+problem+json; once a chat stream has begun, a failure is an `error` part instead.
+
+Each request runs with its Vercel OIDC token current (x-vercel-oidc-token), so AI
+Gateway and Blob authenticate as this deployment. Startup makes no network call:
+the database, Clerk's JWKS and the MediaPipe models are reached on first use.
+"""
+
+import hmac
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
+from typing import Annotated, Any
+
+import structlog
+from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
+from starlette.exceptions import HTTPException
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from coolhunter_api.application.conversation_key import user_key
+from coolhunter_api.application.phrasebook import Phrase
+from coolhunter_api.application.ports import Clock, Conversation, ConversationTitle
+from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
+from coolhunter_api.container import ShopperContainer
+from coolhunter_api.entrypoints.guard import (
+    BodyGuard,
+    problem,
+    register_problem_handlers,
+)
+from coolhunter_api.entrypoints.lifespan import close_all
+from coolhunter_api.entrypoints.shopper_graph import (
+    ShopperDeps,
+    build_shopper_graph,
+    run_turn,
+)
+from coolhunter_api.entrypoints.ui_stream import (
+    MEDIA_TYPE,
+    STREAM_HEADERS,
+    InvalidChatRequest,
+    error_chunks,
+    is_chat_id,
+    parse_chat_request,
+    start_chunk,
+    turn_chunks,
+    ui_message,
+)
+from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
+from coolhunter_api.infrastructure.vercel_oidc import (
+    request_oidc_token,
+    token_from_headers,
+)
+from coolhunter_api.platform.errors import ConversationNotFound, Unauthorized
+from coolhunter_api.platform.logging import configure_logging
+from coolhunter_api.platform.settings import Settings
+
+# A chat body is JSON text: the whole conversation's messages, never image bytes.
+MAX_BODY_BYTES = 1024 * 1024
+TURN_FAILED = "Sorry, something went wrong on my side. Please try again."
+# the fixed lines, and the words every wording of each must keep
+PHRASES: tuple[Phrase, ...] = (Phrase(TURN_FAILED, ("try again",)),)
+_log = structlog.get_logger()
+
+
+def check_shopper_settings(settings: Settings) -> None:
+    """Refuse to start without what every request needs, naming the variables."""
+    missing = []
+    if settings.database_url is None:
+        missing.append(
+            "COOLHUNTER_DATABASE_URL (or DATABASE_URL, COOLHUNTER_STORAGE_DATABASE_URL)"
+        )
+    secret = settings.user_key_secret
+    if secret is None or not secret.get_secret_value():
+        missing.append("COOLHUNTER_USER_KEY_SECRET")
+    if settings.clerk_issuer is None or settings.clerk_jwks_url is None:
+        missing.append("COOLHUNTER_CLERK_PUBLISHABLE_KEY or COOLHUNTER_CLERK_ISSUER")
+    if not settings.clerk_authorized_parties:
+        missing.append("COOLHUNTER_CLERK_AUTHORIZED_PARTIES")
+    if missing:
+        raise RuntimeError("the shopper needs " + "; ".join(missing))
+
+
+@dataclass(frozen=True, slots=True)
+class Wiring:
+    """What the routes use, built once per app lifespan."""
+
+    settings: Settings
+    verifier: ClerkVerifier
+    deps: ShopperDeps
+    graph: Any
+    delete_conversation: DeleteConversation
+    purge: PurgeExpired
+    clock: Clock
+    user_key_secret: str
+
+
+@dataclass(frozen=True, slots=True)
+class SignedIn:
+    owner: str  # the Clerk user id: the selfie upload prefix
+    key: str  # its HMAC: what rows and files are stored under
+
+
+class OidcTokenScope:
+    """Makes each request's Vercel OIDC token current while the request runs."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        headers = {
+            name.decode("latin-1"): value.decode("latin-1")
+            for name, value in scope["headers"]
+        }
+        with request_oidc_token(token_from_headers(headers)):
+            await self._app(scope, receive, send)
+
+
+class NewConversation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{1,200}$")
+    title: ConversationTitle | None = None
+
+
+class ConversationChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: ConversationTitle | None = None
+    archived: StrictBool | None = None
+
+
+def _wiring(request: Request) -> Wiring:
+    return request.app.state.wiring  # type: ignore[no-any-return]
+
+
+async def signed_in(request: Request) -> SignedIn:
+    """The Clerk user behind `Authorization: Bearer <token>`. Raises Unauthorized."""
+    scheme, _, credentials = request.headers.get("authorization", "").partition(" ")
+    credentials = credentials.strip()
+    if scheme.lower() != "bearer" or not credentials:
+        raise Unauthorized("no session token")
+    wiring = _wiring(request)
+    user = await wiring.verifier.verify(credentials)
+    return SignedIn(owner=user.sub, key=user_key(user.sub, wiring.user_key_secret))
+
+
+CurrentUser = Annotated[SignedIn, Depends(signed_in)]
+
+
+async def _json(request: Request) -> Any:
+    raw = await request.body()
+    if not raw.strip():
+        return {}
+    try:
+        return await request.json()
+    except ValueError:
+        raise InvalidChatRequest("the body is not JSON") from None
+
+
+def _parse[M: BaseModel](model: type[M], body: Any) -> M:
+    try:
+        return model.model_validate(body)
+    except ValidationError:
+        raise InvalidChatRequest("not a valid change") from None
+
+
+def _conversation_json(conversation: Conversation) -> dict[str, Any]:
+    data = conversation.model_dump(mode="json")
+    return {
+        "id": data["id"],
+        "title": data["title"],
+        "status": "archived" if conversation.archived else "regular",
+        "created_at": data["created_at"],
+        "updated_at": data["updated_at"],
+    }
+
+
+def _conversation_id(conversation_id: str) -> str:
+    if not is_chat_id(conversation_id):
+        raise ConversationNotFound("no such conversation")
+    return conversation_id
+
+
+async def _unauthorized(request: Request, error: Exception) -> JSONResponse:
+    return problem(
+        "unauthorized", "Unauthorized", 401, headers={"www-authenticate": "Bearer"}
+    )
+
+
+def _build(container: ShopperContainer) -> Wiring:
+    settings = container.platform.settings()
+    adapters = container.adapters
+    deps = ShopperDeps(
+        intents=adapters.intent_reader(),
+        facts=container.facts(),
+        study=container.study(),
+        forget_me=container.forget_me(),
+        conversations=adapters.conversations(),
+        studies=adapters.studies(),
+        profiles=adapters.profiles(),
+        inbox=adapters.selfie_inbox(),
+        phrases=container.phrases(),
+    )
+    secret = settings.user_key_secret
+    assert secret is not None
+    return Wiring(
+        settings=settings,
+        verifier=adapters.clerk_verifier(),
+        deps=deps,
+        graph=build_shopper_graph(),
+        delete_conversation=container.delete_conversation(),
+        purge=container.purge(),
+        clock=container.platform.clock(),
+        user_key_secret=secret.get_secret_value(),
+    )
+
+
+def v1_router() -> APIRouter:
+    """The signed-in routes: the chat turn and the user's conversations."""
+    router = APIRouter(prefix="/v1")
+
+    @router.post("/chat")
+    async def chat(request: Request, user: CurrentUser):
+        wiring = _wiring(request)
+        turn = parse_chat_request(await _json(request), user.owner)
+        deps = wiring.deps
+        # the chat's id is the conversation's: the first message opens it
+        await deps.conversations.create_conversation(
+            user.key, wiring.clock.now(), conversation_id=turn.conversation_id
+        )
+        reply_id = uuid.uuid4().hex
+
+        async def stream() -> AsyncIterator[bytes]:
+            yield start_chunk(reply_id)
+            try:
+                result = await run_turn(
+                    wiring.graph,
+                    deps,
+                    user_key=user.key,
+                    owner=user.owner,
+                    conversation_id=turn.conversation_id,
+                    text=turn.text,
+                    selfie=turn.selfie,
+                    now=wiring.clock.now(),
+                    user_message_id=turn.message_id,
+                    reply_message_id=reply_id,
+                )
+            except Exception as error:  # noqa: BLE001 - the stream has begun: say so in it
+                _log.warning("shopper_turn_failed", error_type=type(error).__name__)
+                for chunk in error_chunks(deps.phrases.say(TURN_FAILED)):
+                    yield chunk
+                return
+            for chunk in turn_chunks(result):
+                yield chunk
+
+        return StreamingResponse(
+            stream(), media_type=MEDIA_TYPE, headers=dict(STREAM_HEADERS)
+        )
+
+    @router.get("/conversations")
+    async def list_conversations(request: Request, user: CurrentUser):
+        conversations = await _wiring(request).deps.conversations.list_conversations(
+            user.key
+        )
+        return {"conversations": [_conversation_json(c) for c in conversations]}
+
+    @router.post("/conversations", status_code=201)
+    async def create_conversation(request: Request, user: CurrentUser):
+        wiring = _wiring(request)
+        new = _parse(NewConversation, await _json(request))
+        conversation = await wiring.deps.conversations.create_conversation(
+            user.key, wiring.clock.now(), title=new.title, conversation_id=new.id
+        )
+        return _conversation_json(conversation)
+
+    @router.patch("/conversations/{conversation_id}")
+    async def change_conversation(
+        conversation_id: str, request: Request, user: CurrentUser
+    ):
+        conversations = _wiring(request).deps.conversations
+        conversation_id = _conversation_id(conversation_id)
+        change = _parse(ConversationChange, await _json(request))
+        if change.title is not None:
+            await conversations.rename_conversation(
+                user.key, conversation_id, change.title
+            )
+        if change.archived is not None:
+            await conversations.set_archived(user.key, conversation_id, change.archived)
+        conversation = await conversations.get_conversation(user.key, conversation_id)
+        if conversation is None:
+            raise ConversationNotFound("no such conversation")
+        return _conversation_json(conversation)
+
+    @router.delete("/conversations/{conversation_id}", status_code=204)
+    async def delete_conversation(
+        conversation_id: str, request: Request, user: CurrentUser
+    ):
+        wiring = _wiring(request)
+        if is_chat_id(conversation_id):
+            await wiring.delete_conversation(user.key, conversation_id)
+        return Response(status_code=204)
+
+    @router.get("/conversations/{conversation_id}/messages")
+    async def conversation_messages(
+        conversation_id: str, request: Request, user: CurrentUser
+    ):
+        conversations = _wiring(request).deps.conversations
+        messages = await conversations.load_messages(
+            user.key, _conversation_id(conversation_id)
+        )
+        return {"messages": [ui_message(m) for m in messages]}
+
+    return router
+
+
+def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
+    """Build the app. Without a container each lifespan builds a fresh one."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        own = container if container is not None else ShopperContainer()
+        settings = own.platform.settings()
+        configure_logging(settings.log_level)
+        check_shopper_settings(settings)
+        closers = own.adapters.closers()
+        try:
+            app.state.wiring = _build(own)
+        except BaseException:
+            with suppress(Exception):
+                await close_all(closers)
+            raise
+        try:
+            yield
+        finally:
+            await close_all(closers)
+
+    app = FastAPI(
+        title="coolhunter-shopper",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    register_problem_handlers(app)
+    app.add_exception_handler(Unauthorized, _unauthorized)
+    app.add_middleware(OidcTokenScope)
+    app.add_middleware(BodyGuard, max_body=lambda scope: MAX_BODY_BYTES)
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    app.include_router(v1_router())
+
+    @app.post("/internal/purge")
+    async def purge(request: Request):
+        wiring = _wiring(request)
+        secret = wiring.settings.cron_secret
+        if secret is None or not secret.get_secret_value():
+            raise HTTPException(404)
+        given = request.headers.get("authorization", "").encode()
+        expected = f"Bearer {secret.get_secret_value()}".encode()
+        if not hmac.compare_digest(given, expected):
+            raise Unauthorized("not the cron secret")
+        purged = await wiring.purge()
+        _log.info("purged", **purged.model_dump(by_alias=True))
+        return purged.model_dump(by_alias=True)
+
+    return app

@@ -1,0 +1,225 @@
+import asyncio
+import json
+import logging
+
+import httpx
+import pytest
+from coolhunter_api.infrastructure.gateway_llm import (
+    MAX_TOKENS,
+    OIDC_TOKEN_ENV,
+    ZERO_DATA_RETENTION,
+    GatewayChats,
+    GatewayNotConfigured,
+)
+from coolhunter_api.platform.settings import Settings
+
+URL = "https://ai-gateway.vercel.sh/v1"
+MODEL = "openai/gpt-4.1-mini"
+KEY = "gw-test-key-123"
+TOKEN = "oidc.header.payload"
+
+
+def completion(content: str = "hello") -> dict:
+    return {
+        "id": "chatcmpl-1",
+        "object": "chat.completion",
+        "created": 0,
+        "model": MODEL,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": content},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+    }
+
+
+class Wire:
+    """An httpx transport that records each request and answers one completion."""
+
+    def __init__(self, content: str = "hello") -> None:
+        self.requests: list[httpx.Request] = []
+        self.content = content
+
+    def client(self) -> httpx.AsyncClient:
+        def handle(request: httpx.Request) -> httpx.Response:
+            self.requests.append(request)
+            return httpx.Response(200, json=completion(self.content))
+
+        return httpx.AsyncClient(transport=httpx.MockTransport(handle))
+
+    def body(self, n: int = -1) -> dict:
+        return json.loads(self.requests[n].content)
+
+
+def chats(wire: Wire | None = None, **kwargs) -> GatewayChats:
+    kwargs.setdefault("api_key", KEY)
+    return GatewayChats(
+        base_url=URL,
+        model=MODEL,
+        timeout=kwargs.pop("timeout", 7),
+        http_async_client=wire.client() if wire else None,
+        **kwargs,
+    )
+
+
+def test_the_model_points_at_the_gateway_with_the_settings_model():
+    chat = chats()()
+
+    assert chat.openai_api_base == URL
+    assert chat.model_name == MODEL
+    assert chat.openai_api_key.get_secret_value() == KEY
+    assert chat.max_tokens == MAX_TOKENS
+    assert chat.temperature == 0
+    assert chat.max_retries == 0
+    assert chat.request_timeout == 7
+
+
+def test_every_request_asks_for_zero_data_retention():
+    assert ZERO_DATA_RETENTION == {
+        "providerOptions": {"gateway": {"zeroDataRetention": True}}
+    }
+    wire = Wire()
+    chat = chats(wire)()
+
+    asyncio.run(chat.ainvoke("hi"))
+    asyncio.run(chat.ainvoke("again"))
+
+    assert len(wire.requests) == 2
+    for n in range(2):
+        assert wire.body(n)["providerOptions"] == {
+            "gateway": {"zeroDataRetention": True}
+        }
+
+
+def test_the_request_goes_to_chat_completions_with_a_bearer_key():
+    wire = Wire()
+
+    asyncio.run(chats(wire)().ainvoke("hi"))
+
+    (request,) = wire.requests
+    assert str(request.url) == f"{URL}/chat/completions"
+    assert request.headers["authorization"] == f"Bearer {KEY}"
+    assert wire.body()["model"] == MODEL
+    assert wire.body()["max_completion_tokens"] == MAX_TOKENS
+
+
+def test_without_a_key_the_oidc_token_authenticates():
+    wire = Wire()
+    gateway = chats(wire, api_key=None, environ={OIDC_TOKEN_ENV: TOKEN})
+
+    asyncio.run(gateway().ainvoke("hi"))
+
+    assert wire.requests[0].headers["authorization"] == f"Bearer {TOKEN}"
+
+
+def test_inside_a_request_its_oidc_token_authenticates():
+    from coolhunter_api.infrastructure.vercel_oidc import request_oidc_token
+
+    wire = Wire()
+    gateway = chats(wire, api_key=None, environ={OIDC_TOKEN_ENV: TOKEN})
+
+    with request_oidc_token("request-token"):
+        asyncio.run(gateway().ainvoke("hi"))
+
+    assert wire.requests[0].headers["authorization"] == "Bearer request-token"
+
+
+def test_the_api_key_wins_over_the_oidc_token():
+    wire = Wire()
+    gateway = chats(wire, environ={OIDC_TOKEN_ENV: TOKEN})
+
+    asyncio.run(gateway().ainvoke("hi"))
+
+    assert wire.requests[0].headers["authorization"] == f"Bearer {KEY}"
+
+
+def test_a_rotated_oidc_token_is_used_on_the_next_call():
+    tokens = iter(["first-token", "first-token", "second-token"])
+    gateway = chats(api_key=None, token_source=lambda: next(tokens))
+
+    one, same, rotated = gateway(), gateway(), gateway()
+
+    assert one is same
+    assert rotated is not one
+    assert rotated.openai_api_key.get_secret_value() == "second-token"
+
+
+def test_no_key_and_no_token_fails_at_build_time_with_a_clear_error():
+    with pytest.raises(GatewayNotConfigured) as raised:
+        chats(api_key=None, environ={})
+
+    assert "AI_GATEWAY_API_KEY" in str(raised.value)
+    assert OIDC_TOKEN_ENV in str(raised.value)
+
+
+def test_a_token_source_that_runs_dry_fails_at_call_time():
+    gateway = chats(api_key=None, token_source=lambda: None)
+
+    with pytest.raises(GatewayNotConfigured):
+        gateway()
+
+
+def test_a_blank_oidc_token_counts_as_missing():
+    with pytest.raises(GatewayNotConfigured):
+        chats(api_key=None, environ={OIDC_TOKEN_ENV: "  \n"})
+
+
+def test_the_error_never_carries_a_credential():
+    gateway = chats(api_key=None, token_source=lambda: None)
+
+    with pytest.raises(GatewayNotConfigured) as raised:
+        gateway()
+
+    assert KEY not in str(raised.value) and TOKEN not in str(raised.value)
+
+
+def test_built_from_settings(clean_env):
+    clean_env.delenv("AI_GATEWAY_API_KEY", raising=False)
+    clean_env.setenv("COOLHUNTER_AI_GATEWAY_API_KEY", KEY)
+    clean_env.setenv("COOLHUNTER_SHOPPER_MODEL", "openai/gpt-4.1-nano")
+    clean_env.setenv("COOLHUNTER_CHAT_TIMEOUT_SECONDS", "12")
+    settings = Settings(_env_file=None)
+
+    chat = GatewayChats.from_settings(settings)()
+
+    assert chat.openai_api_base == URL
+    assert chat.model_name == "openai/gpt-4.1-nano"
+    assert chat.openai_api_key.get_secret_value() == KEY
+    assert chat.request_timeout == 12
+    assert chat.extra_body == ZERO_DATA_RETENTION
+
+
+def test_from_settings_without_any_credential_fails(clean_env):
+    clean_env.delenv("AI_GATEWAY_API_KEY", raising=False)
+    clean_env.delenv(OIDC_TOKEN_ENV, raising=False)
+
+    with pytest.raises(GatewayNotConfigured):
+        GatewayChats.from_settings(Settings(_env_file=None))
+
+
+def test_nothing_of_the_prompt_or_key_is_logged(caplog):
+    wire = Wire()
+    secret_prompt = "my chest is 101 cm and I live at Elm street"
+
+    with caplog.at_level(logging.DEBUG):
+        asyncio.run(chats(wire)().ainvoke(secret_prompt))
+
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "101 cm" not in logged
+    assert KEY not in logged
+
+
+def test_the_container_factories_build_the_shopper_adapters(clean_env):
+    from coolhunter_api.application.ports import IntentReader, Stylist
+    from coolhunter_api.infrastructure import container
+
+    clean_env.setenv("COOLHUNTER_AI_GATEWAY_API_KEY", KEY)
+    settings = Settings(_env_file=None)
+
+    chats = container.gateway_chats(settings)
+
+    assert isinstance(container.gateway_intent_reader(settings, chats), IntentReader)
+    assert isinstance(container.gateway_stylist(settings, chats), Stylist)

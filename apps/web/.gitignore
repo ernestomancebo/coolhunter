@@ -1,0 +1,16 @@
+# dependencies
+/node_modules
+
+# Next.js build output
+/.next/
+/out/
+next-env.d.ts
+*.tsbuildinfo
+
+# local env files (secrets never committed)
+.env
+.env*.local
+.vercel
+
+# test output
+/coverage

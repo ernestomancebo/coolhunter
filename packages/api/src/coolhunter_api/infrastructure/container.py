@@ -2,7 +2,13 @@
 
 Resolving a provider never loads a model or touches the network: the YOLO weights and the
 embedders load on first use (startup does not warm them), and the Redis and httpx
-clients connect lazily.
+clients connect lazily. The same holds for the shopper's adapters: the Postgres engine
+connects on first use, Clerk's JWKS is fetched on the first token, and the MediaPipe
+models load on the first selfie.
+
+AdaptersContainer serves the photo-matching app; ShopperAdaptersContainer serves the
+slim shopper app and holds nothing of the matching pipeline (no Redis, SerpAPI, YOLO,
+embedders, quota or Keiki).
 """
 
 from typing import Any
@@ -11,21 +17,39 @@ import httpx
 from dependency_injector import containers, providers
 from pydantic import SecretStr
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncEngine
 
+from coolhunter_api.infrastructure.blob_inbox import BlobSelfieInbox
+from coolhunter_api.infrastructure.blob_store import (
+    BlobConnection,
+    BlobConversationBlobs,
+)
 from coolhunter_api.infrastructure.chat_agent import LangGraphChatAgent
+from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
 from coolhunter_api.infrastructure.conversation_store import SqliteConversationStore
 from coolhunter_api.infrastructure.core_finder import CoreGarmentFinder
 from coolhunter_api.infrastructure.describer import LangChainDescriber
 from coolhunter_api.infrastructure.embedders import CoreEmbedder
+from coolhunter_api.infrastructure.gateway_intent import GatewayIntentReader
+from coolhunter_api.infrastructure.gateway_llm import GatewayChats
 from coolhunter_api.infrastructure.keiki import KeikiClient
 from coolhunter_api.infrastructure.lazy_yolo import LazyYolo
+from coolhunter_api.infrastructure.mediapipe_face import MediaPipeFaceAnalyser
 from coolhunter_api.infrastructure.person_crop import PillowPersonCropper
 from coolhunter_api.infrastructure.person_describer import LangChainPersonDescriber
+from coolhunter_api.infrastructure.pg_stores import (
+    SqlColourStudyStore,
+    SqlConversationHistory,
+    SqlProfileStore,
+    create_engine,
+)
 from coolhunter_api.infrastructure.quota import SqliteQuotaStore
 from coolhunter_api.infrastructure.redis_stores import RedisCache, RedisCropStore
 from coolhunter_api.infrastructure.refiner import NumpyRefiner
 from coolhunter_api.infrastructure.serpapi import SerpApiSearch
+from coolhunter_api.infrastructure.stylist import GatewayStylist
 from coolhunter_api.infrastructure.thumbnails import HttpThumbnailFetcher
+from coolhunter_api.infrastructure.vercel_oidc import oidc_token_source
 from coolhunter_api.platform.settings import Settings
 
 _SEARCH_TIMEOUT_SECONDS = 10.0
@@ -92,6 +116,24 @@ def _chat_agent(settings: Settings) -> LangGraphChatAgent:
         timeout=settings.chat_timeout_seconds,
         max_tool_calls=settings.chat_max_tool_calls,
     )
+
+
+def gateway_chats(settings: Settings) -> GatewayChats:
+    """The shopper's chat models on AI Gateway, zero data retention on every request.
+
+    Raises GatewayNotConfigured with neither AI_GATEWAY_API_KEY nor VERCEL_OIDC_TOKEN.
+    """
+    return GatewayChats.from_settings(settings)
+
+
+def gateway_intent_reader(
+    settings: Settings, chats: GatewayChats
+) -> GatewayIntentReader:
+    return GatewayIntentReader(chats=chats, timeout=settings.chat_timeout_seconds)
+
+
+def gateway_stylist(settings: Settings, chats: GatewayChats) -> GatewayStylist:
+    return GatewayStylist(chats=chats, timeout=settings.chat_timeout_seconds)
 
 
 def _shopping_search(key: SecretStr | None, client: httpx.AsyncClient) -> SerpApiSearch:
@@ -161,3 +203,77 @@ class AdaptersContainer(containers.DeclarativeContainer):
     conversation_store = providers.Singleton(
         SqliteConversationStore, path=settings.provided.conversation_db_path
     )
+
+
+# --- the shopper
+
+
+def _engine(url: SecretStr | None, closers: list[Any]) -> AsyncEngine:
+    if url is None:
+        raise RuntimeError("COOLHUNTER_DATABASE_URL (or DATABASE_URL) is not set")
+    engine = create_engine(url.get_secret_value())
+    closers.append(engine.dispose)
+    return engine
+
+
+def _clerk_verifier(settings: Settings, closers: list[Any]) -> ClerkVerifier:
+    """Raises ClerkNotConfigured, naming the settings, when no issuer or no
+    authorized party is known."""
+    client = httpx.Client()
+
+    async def close() -> None:
+        client.close()
+
+    verifier = ClerkVerifier.from_settings(settings, http_client=client)
+    closers.append(close)
+    return verifier
+
+
+def _shopper_chats(settings: Settings) -> GatewayChats:
+    # An explicit token source: the OIDC token arrives with each request, so
+    # startup must not require VERCEL_OIDC_TOKEN.
+    return GatewayChats.from_settings(settings, token_source=oidc_token_source())
+
+
+def _face_analyser(settings: Settings) -> MediaPipeFaceAnalyser:
+    return MediaPipeFaceAnalyser.from_paths(
+        settings.selfie_segmenter_weights,
+        settings.face_landmarker_weights,
+        settings.upload_max_pixels,
+    )
+
+
+class ShopperAdaptersContainer(containers.DeclarativeContainer):
+    settings = providers.Dependency(instance_of=Settings)
+
+    # Async close callables of what was built, drained on shutdown (see lifespan).
+    closers = providers.Singleton(list)
+
+    engine = providers.Singleton(
+        _engine, url=settings.provided.database_url, closers=closers
+    )
+    profiles = providers.Singleton(SqlProfileStore, engine=engine)
+    conversations = providers.Singleton(SqlConversationHistory, engine=engine)
+    studies = providers.Singleton(SqlColourStudyStore, engine=engine)
+
+    blob_connection = providers.Singleton(BlobConnection.from_settings, settings)
+    selfie_inbox = providers.Singleton(
+        BlobSelfieInbox,
+        connection=blob_connection,
+        max_bytes=settings.provided.upload_max_bytes,
+    )
+    conversation_blobs = providers.Singleton(
+        BlobConversationBlobs, connection=blob_connection
+    )
+
+    clerk_verifier = providers.Singleton(
+        _clerk_verifier, settings=settings, closers=closers
+    )
+    gateway_chats = providers.Singleton(_shopper_chats, settings=settings)
+    intent_reader = providers.Singleton(
+        gateway_intent_reader, settings=settings, chats=gateway_chats
+    )
+    stylist = providers.Singleton(
+        gateway_stylist, settings=settings, chats=gateway_chats
+    )
+    face_analyser = providers.Singleton(_face_analyser, settings=settings)

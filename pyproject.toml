@@ -22,6 +22,15 @@ dependencies = [
     "vastai>=1.12.0",
 ]
 
+[tool.uv]
+# mediapipe's Tasks vision API needs neither of these. opencv-contrib-python would
+# install a second cv2 over the opencv-python that coolhunter-core already brings,
+# and sounddevice (audio tasks only) needs PortAudio in the image.
+override-dependencies = [
+    "opencv-contrib-python; sys_platform == 'never'",
+    "sounddevice; sys_platform == 'never'",
+]
+
 [tool.uv.workspace]
 members = ["packages/*"]
 

@@ -87,3 +87,31 @@ class ChatFailed(UpstreamError):
     """The chat model failed or ran out of time."""
 
     slug = "chat-failed"
+
+
+class NoFaceFound(AppError):
+    """The selfie shows no face the colour study can measure."""
+
+    status = 422
+    slug = "no-face-found"
+
+
+class TooDark(AppError):
+    """The selfie is too dark to read colours from."""
+
+    status = 422
+    slug = "too-dark"
+
+
+class ConversationNotFound(AppError):
+    """The conversation does not exist, or belongs to another user."""
+
+    status = 404
+    slug = "conversation-not-found"
+
+
+class Unauthorized(AppError):
+    """The request carries no valid session token."""
+
+    status = 401
+    slug = "unauthorized"

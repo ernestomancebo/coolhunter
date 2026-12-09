@@ -10,8 +10,13 @@ body is cut off once over the limit. Anything that escapes the inner app becomes
 from collections.abc import Callable, Mapping
 
 import structlog
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from coolhunter_api.platform.errors import AppError
 
 # Room for multipart framing (boundaries, part headers) around the photo itself.
 FRAMING_SLACK = 64 * 1024
@@ -24,6 +29,38 @@ def problem(
 ) -> JSONResponse:
     body = {"type": slug, "title": title, "status": status, "detail": ""}
     return JSONResponse(body, status_code=status, media_type=_PROBLEM, headers=headers)
+
+
+_HTTP_SLUGS = {
+    400: ("invalid-request", "Invalid request"),
+    404: ("not-found", "Not found"),
+    405: ("method-not-allowed", "Method not allowed"),
+}
+
+
+async def _app_error(request: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, AppError)
+    return problem(error.slug, error.title, error.status)
+
+
+async def _invalid_request(request: Request, error: Exception) -> JSONResponse:
+    return problem("invalid-request", "Invalid request", 422)
+
+
+async def _http_error(request: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, HTTPException)
+    slug, title = _HTTP_SLUGS.get(error.status_code, ("http-error", "HTTP error"))
+    return problem(slug, title, error.status_code, error.headers)
+
+
+def register_problem_handlers(app: FastAPI) -> None:
+    """AppError, request validation and HTTP errors leave as problem+json.
+
+    The detail stays empty: an error's text may carry descriptions or URLs.
+    """
+    app.add_exception_handler(AppError, _app_error)
+    app.add_exception_handler(RequestValidationError, _invalid_request)
+    app.add_exception_handler(HTTPException, _http_error)
 
 
 class _TooLarge(Exception):

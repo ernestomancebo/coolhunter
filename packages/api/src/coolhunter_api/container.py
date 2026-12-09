@@ -1,24 +1,38 @@
-"""Composition root: wires the use cases to their ports and settings."""
+"""Composition roots: wire the use cases to their ports and settings.
+
+ApplicationContainer serves the photo-matching app (entrypoints.main);
+ShopperContainer serves the slim shopper app (entrypoints.shopper_main) and
+reaches none of the matching pipeline's adapters.
+"""
 
 from collections.abc import Sequence
+from datetime import timedelta
 
 from dependency_injector import containers, providers
 
+from coolhunter_api.application.colour_study import ColourStudyFlow
 from coolhunter_api.application.describe_garment import DescribeGarment
 from coolhunter_api.application.describe_people import DescribePeople
+from coolhunter_api.application.facts import FactsTurn
 from coolhunter_api.application.find_garments import FindGarments
+from coolhunter_api.application.forget_me import ForgetMe
 from coolhunter_api.application.match_outfit import MatchOutfit
+from coolhunter_api.application.phrasebook import Phrasebook
 from coolhunter_api.application.ports import (
     Describer,
     Embedder,
     GarmentFinder,
     ShoppingSearch,
 )
+from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
 from coolhunter_api.application.refine_listings import RefineListings
 from coolhunter_api.application.search_budget import SearchBudget
 from coolhunter_api.application.search_listings import SearchListings
 from coolhunter_api.domain.match import Versions
-from coolhunter_api.infrastructure.container import AdaptersContainer
+from coolhunter_api.infrastructure.container import (
+    AdaptersContainer,
+    ShopperAdaptersContainer,
+)
 from coolhunter_api.platform.container import PlatformContainer
 
 
@@ -120,5 +134,53 @@ class ApplicationContainer(containers.DeclarativeContainer):
         versions=versions,
         describe_people=providers.Callable(
             _when_enabled, _settings.person_describer_enabled, describe_people
+        ),
+    )
+
+
+class ShopperContainer(containers.DeclarativeContainer):
+    platform = providers.Container(PlatformContainer)
+    adapters = providers.Container(ShopperAdaptersContainer, settings=platform.settings)
+
+    # the reviewed phrasings of the fixed lines, read once
+    phrases = providers.Singleton(Phrasebook.load)
+    facts = providers.Singleton(
+        FactsTurn,
+        profiles=adapters.profiles,
+        agent=adapters.stylist,
+        clock=platform.clock,
+        phrases=phrases,
+    )
+    study = providers.Singleton(
+        ColourStudyFlow,
+        studies=adapters.studies,
+        profiles=adapters.profiles,
+        inbox=adapters.selfie_inbox,
+        analyser=adapters.face_analyser,
+        clock=platform.clock,
+        phrases=phrases,
+    )
+    forget_me = providers.Singleton(
+        ForgetMe,
+        profiles=adapters.profiles,
+        conversations=adapters.conversations,
+        studies=adapters.studies,
+        blobs=adapters.conversation_blobs,
+        inbox=adapters.selfie_inbox,
+    )
+    delete_conversation = providers.Singleton(
+        DeleteConversation,
+        conversations=adapters.conversations,
+        blobs=adapters.conversation_blobs,
+    )
+    purge = providers.Singleton(
+        PurgeExpired,
+        conversations=adapters.conversations,
+        blobs=adapters.conversation_blobs,
+        studies=adapters.studies,
+        inbox=adapters.selfie_inbox,
+        clock=platform.clock,
+        retention=providers.Callable(
+            timedelta, days=platform.settings.provided.conversation_retention_days
         ),
     )

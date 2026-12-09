@@ -1,0 +1,490 @@
+"""The shopper's Profile: the Facts it keeps about one user until they change them.
+
+Every Fact records when the user last confirmed it. Nothing here reads the clock:
+callers pass `now`, and every timestamp must carry a timezone.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+from decimal import Decimal
+from enum import StrEnum
+from types import MappingProxyType
+from typing import Annotated, Literal
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from coolhunter_api.domain.garment import CLASS_NAMES
+
+_MODEL = ConfigDict(frozen=True, extra="forbid")
+
+FactKind = Literal["sizes", "measurements", "budget", "match", "colour"]
+FACT_KINDS: tuple[FactKind, ...] = (
+    "sizes",
+    "measurements",
+    "budget",
+    "match",
+    "colour",
+)
+
+# (call) how long a Fact holds before the shopper asks whether it still does;
+# None means never stale. Callers may pass their own windows to Profile.stale.
+STALENESS: Mapping[FactKind, timedelta | None] = MappingProxyType(
+    {
+        "sizes": timedelta(days=365),
+        "measurements": timedelta(days=365),
+        "budget": timedelta(days=90),
+        "match": timedelta(days=180),
+        "colour": None,
+    }
+)
+
+
+class Season(StrEnum):
+    LIGHT_SPRING = "Light Spring"
+    WARM_SPRING = "Warm Spring"
+    BRIGHT_SPRING = "Bright Spring"
+    LIGHT_SUMMER = "Light Summer"
+    COOL_SUMMER = "Cool Summer"
+    SOFT_SUMMER = "Soft Summer"
+    SOFT_AUTUMN = "Soft Autumn"
+    WARM_AUTUMN = "Warm Autumn"
+    DEEP_AUTUMN = "Deep Autumn"
+    DEEP_WINTER = "Deep Winter"
+    COOL_WINTER = "Cool Winter"
+    BRIGHT_WINTER = "Bright Winter"
+
+
+# (call) plain colour words a shop search understands, best first
+PALETTES: Mapping[Season, tuple[str, ...]] = MappingProxyType(
+    {
+        Season.LIGHT_SPRING: (
+            "peach",
+            "light coral",
+            "warm pink",
+            "butter yellow",
+            "light aqua",
+            "mint",
+            "ivory",
+            "camel",
+            "periwinkle",
+            "light warm gray",
+        ),
+        Season.WARM_SPRING: (
+            "coral",
+            "golden yellow",
+            "apricot",
+            "tomato red",
+            "warm green",
+            "turquoise",
+            "camel",
+            "ivory",
+            "light brown",
+            "peach",
+        ),
+        Season.BRIGHT_SPRING: (
+            "bright coral",
+            "poppy red",
+            "hot pink",
+            "bright turquoise",
+            "kelly green",
+            "emerald",
+            "sunflower yellow",
+            "royal blue",
+            "navy",
+            "warm white",
+        ),
+        Season.LIGHT_SUMMER: (
+            "powder blue",
+            "lavender",
+            "soft pink",
+            "rose",
+            "mint",
+            "periwinkle",
+            "dusty aqua",
+            "light gray",
+            "light navy",
+            "soft white",
+        ),
+        Season.COOL_SUMMER: (
+            "blue gray",
+            "sky blue",
+            "soft navy",
+            "teal",
+            "raspberry",
+            "cool pink",
+            "lavender",
+            "plum",
+            "charcoal",
+            "soft white",
+        ),
+        Season.SOFT_SUMMER: (
+            "dusty rose",
+            "mauve",
+            "sage",
+            "soft teal",
+            "gray blue",
+            "slate",
+            "soft plum",
+            "taupe",
+            "cocoa",
+            "soft white",
+        ),
+        Season.SOFT_AUTUMN: (
+            "olive",
+            "camel",
+            "rust",
+            "warm teal",
+            "sage",
+            "khaki",
+            "terracotta",
+            "salmon",
+            "soft gold",
+            "mushroom",
+            "cream",
+        ),
+        Season.WARM_AUTUMN: (
+            "rust",
+            "mustard",
+            "pumpkin",
+            "olive",
+            "teal",
+            "terracotta",
+            "camel",
+            "chocolate brown",
+            "forest green",
+            "cream",
+        ),
+        Season.DEEP_AUTUMN: (
+            "chocolate brown",
+            "burgundy",
+            "forest green",
+            "deep teal",
+            "rust",
+            "mustard",
+            "aubergine",
+            "olive",
+            "tomato red",
+            "cream",
+        ),
+        Season.DEEP_WINTER: (
+            "black",
+            "pure white",
+            "burgundy",
+            "ruby red",
+            "emerald",
+            "navy",
+            "royal blue",
+            "deep purple",
+            "charcoal",
+            "icy pink",
+        ),
+        Season.COOL_WINTER: (
+            "black",
+            "pure white",
+            "true red",
+            "fuchsia",
+            "magenta",
+            "royal blue",
+            "icy blue",
+            "emerald",
+            "charcoal",
+            "icy pink",
+        ),
+        Season.BRIGHT_WINTER: (
+            "black",
+            "pure white",
+            "hot pink",
+            "true red",
+            "electric blue",
+            "cobalt",
+            "emerald",
+            "lemon yellow",
+            "royal purple",
+            "icy gray",
+        ),
+    }
+)
+
+
+def _aware(now: datetime) -> datetime:
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must carry a timezone")
+    return now
+
+
+SizeValue = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)
+]
+
+
+class SizeFact(BaseModel):
+    """A size for one garment class, in the user's own words ("M", "EU 42", "32/32")."""
+
+    model_config = _MODEL
+
+    garment_class: str
+    value: SizeValue
+    confirmed_at: AwareDatetime
+
+    @field_validator("garment_class")
+    @classmethod
+    def _class_is_ours(cls, value: str) -> str:
+        if value not in CLASS_NAMES:
+            raise ValueError("garment_class must be one of the 12 classes")
+        return value
+
+
+class Measurements(BaseModel):
+    """Body measurements in centimetres; at least one, each in a plausible adult range."""
+
+    model_config = _MODEL
+
+    height_cm: Decimal | None = Field(default=None, ge=100, le=250)
+    chest_cm: Decimal | None = Field(default=None, ge=50, le=200)
+    waist_cm: Decimal | None = Field(default=None, ge=40, le=200)
+    hips_cm: Decimal | None = Field(default=None, ge=50, le=200)
+    inseam_cm: Decimal | None = Field(default=None, ge=40, le=120)
+    confirmed_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def _at_least_one(self) -> Measurements:
+        if not self.named():
+            raise ValueError("give at least one measurement")
+        return self
+
+    def named(self) -> tuple[tuple[str, Decimal], ...]:
+        """The measurements given, as (plain name, centimetres), in a fixed order."""
+        values = (
+            ("height", self.height_cm),
+            ("chest", self.chest_cm),
+            ("waist", self.waist_cm),
+            ("hips", self.hips_cm),
+            ("inseam", self.inseam_cm),
+        )
+        return tuple((name, v) for name, v in values if v is not None)
+
+
+class BudgetPreference(BaseModel):
+    """Either a max price, or "middle band" (the middle Price band of the results)."""
+
+    model_config = _MODEL
+
+    kind: Literal["max_price", "middle_band"]
+    max_price: Decimal | None = Field(default=None, gt=0)
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    confirmed_at: AwareDatetime
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _upper(cls, value: object) -> object:
+        return value.strip().upper() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def _price_only_for_max_price(self) -> BudgetPreference:
+        if (self.kind == "max_price") != (self.max_price is not None):
+            raise ValueError("a max_price budget needs a price; middle_band has none")
+        return self
+
+
+class PendingBudget(BaseModel):
+    """A budget stated without a currency, kept until the user names one. Not a Fact.
+
+    The shopper asks which currency it is in; with_currency then makes the
+    BudgetPreference, which checks the ISO code.
+    """
+
+    model_config = _MODEL
+
+    kind: Literal["max_price", "middle_band"]
+    max_price: Decimal | None = Field(default=None, gt=0)
+    stated_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def _price_only_for_max_price(self) -> PendingBudget:
+        if (self.kind == "max_price") != (self.max_price is not None):
+            raise ValueError("a max_price budget needs a price; middle_band has none")
+        return self
+
+    def with_currency(self, currency: str, now: datetime) -> BudgetPreference:
+        return BudgetPreference(
+            kind=self.kind,
+            max_price=self.max_price,
+            currency=currency,
+            confirmed_at=_aware(now),
+        )
+
+
+class MatchPreference(BaseModel):
+    """Whether the user usually wants the exact item or the same style."""
+
+    model_config = _MODEL
+
+    value: Literal["exact", "style"]
+    confirmed_at: AwareDatetime
+
+
+class ColourFact(BaseModel):
+    """The confirmed Season; its Palette follows from it."""
+
+    model_config = _MODEL
+
+    season: Season
+    confirmed_at: AwareDatetime
+
+    @property
+    def palette(self) -> tuple[str, ...]:
+        return PALETTES[self.season]
+
+
+Fact = SizeFact | Measurements | BudgetPreference | MatchPreference | ColourFact
+
+_FIELD: Mapping[type, FactKind] = MappingProxyType(
+    {
+        Measurements: "measurements",
+        BudgetPreference: "budget",
+        MatchPreference: "match",
+        ColourFact: "colour",
+    }
+)
+
+
+def _stamp[F: BaseModel](fact: F, now: datetime) -> F:
+    return fact.model_copy(update={"confirmed_at": now})
+
+
+class Profile(BaseModel):
+    """What the shopper knows about one user. Every operation returns a new Profile.
+
+    `pending_budget` is a budget still waiting for its currency: not a Fact, so
+    it is in no summary and leaves the Profile empty. Saving or forgetting the
+    budget drops it.
+    """
+
+    model_config = _MODEL
+
+    sizes: tuple[SizeFact, ...] = ()
+    measurements: Measurements | None = None
+    budget: BudgetPreference | None = None
+    match: MatchPreference | None = None
+    colour: ColourFact | None = None
+    pending_budget: PendingBudget | None = None
+
+    @model_validator(mode="after")
+    def _one_size_per_class(self) -> Profile:
+        classes = [s.garment_class for s in self.sizes]
+        if len(set(classes)) != len(classes):
+            raise ValueError("a profile holds one size per garment class")
+        return self
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.sizes and all(
+            getattr(self, kind) is None for kind in FACT_KINDS if kind != "sizes"
+        )
+
+    def size_for(self, garment_class: str) -> SizeFact | None:
+        return next((s for s in self.sizes if s.garment_class == garment_class), None)
+
+    def set(self, fact: Fact, now: datetime) -> Profile:
+        """Save a Fact as confirmed at `now`; a size replaces only its own class."""
+        stamped = _stamp(fact, _aware(now))
+        if isinstance(stamped, SizeFact):
+            cls = stamped.garment_class
+            if self.size_for(cls) is None:
+                sizes = (*self.sizes, stamped)
+            else:
+                sizes = tuple(
+                    stamped if s.garment_class == cls else s for s in self.sizes
+                )
+            return self.model_copy(update={"sizes": sizes})
+        kind = _FIELD[type(stamped)]
+        update: dict[str, object] = {kind: stamped}
+        if kind == "budget":
+            update["pending_budget"] = None
+        return self.model_copy(update=update)
+
+    def await_currency(self, pending: PendingBudget) -> Profile:
+        """Keep a budget stated without a currency until the user names one."""
+        return self.model_copy(update={"pending_budget": pending})
+
+    def confirm(self, kind: FactKind, now: datetime) -> Profile:
+        """The user says a Fact still holds; confirming a missing Fact changes nothing."""
+        now = _aware(now)
+        if kind == "sizes":
+            return self.model_copy(
+                update={"sizes": tuple(_stamp(s, now) for s in self.sizes)}
+            )
+        fact = getattr(self, kind)
+        if fact is None:
+            return self
+        return self.model_copy(update={kind: _stamp(fact, now)})
+
+    def forget(self, kind: FactKind) -> Profile:
+        update: dict[str, object] = {kind: () if kind == "sizes" else None}
+        if kind == "budget":
+            update["pending_budget"] = None
+        return self.model_copy(update=update)
+
+    def forget_size(self, garment_class: str) -> Profile:
+        sizes = tuple(s for s in self.sizes if s.garment_class != garment_class)
+        return self.model_copy(update={"sizes": sizes})
+
+    def stale(
+        self,
+        now: datetime,
+        windows: Mapping[FactKind, timedelta | None] = STALENESS,
+    ) -> tuple[FactKind, ...]:
+        """The kinds older than their window, in FACT_KINDS order.
+
+        A Fact exactly at its window still holds. A kind whose window is None, or
+        missing from `windows`, is never stale. One old size makes "sizes" stale.
+        """
+        now = _aware(now)
+        stale: list[FactKind] = []
+        for kind in FACT_KINDS:
+            window = windows.get(kind)
+            if window is None:
+                continue
+            if any(now - at > window for at in self._stamps(kind)):
+                stale.append(kind)
+        return tuple(stale)
+
+    def _stamps(self, kind: FactKind) -> tuple[datetime, ...]:
+        if kind == "sizes":
+            return tuple(s.confirmed_at for s in self.sizes)
+        fact = getattr(self, kind)
+        return () if fact is None else (fact.confirmed_at,)
+
+    def summary(self) -> str:
+        """The Facts in plain words, for the end of a result message; "" when empty."""
+        parts = [f"size {s.value} ({s.garment_class})" for s in self.sizes]
+        if self.measurements is not None:
+            parts += [f"{n} {_plain(v)} cm" for n, v in self.measurements.named()]
+        if self.budget is not None:
+            b = self.budget
+            if b.max_price is not None:
+                parts.append(f"under {_plain(b.max_price)} {b.currency}")
+            else:
+                parts.append(f"middle price band ({b.currency})")
+        if self.match is not None:
+            parts.append(
+                "the exact item" if self.match.value == "exact" else "same style"
+            )
+        if self.colour is not None:
+            parts.append(str(self.colour.season))
+        return ", ".join(parts)
+
+
+def _plain(value: Decimal) -> str:
+    """80 -> "80", 79.90 -> "79.90", 1E+2 -> "100"."""
+    return format(value, "f")

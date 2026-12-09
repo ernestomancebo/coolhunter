@@ -12,12 +12,21 @@ from coolhunter_api.application.cache_keys import crop_hash
 from coolhunter_api.application.ports import (
     MAX_STORED_MESSAGES,
     AgentReply,
+    ColourStudy,
+    Conversation,
+    ConversationMessage,
+    ConversationRef,
     ConversationState,
     Described,
     Finding,
     FoundGarment,
+    Intent,
+    IntentContext,
+    StylistReply,
     Vector,
+    is_selfie_of,
 )
+from coolhunter_api.domain.colour import RegionSamples
 from coolhunter_api.domain.conversation import (
     Budget,
     ChatMessage,
@@ -29,9 +38,12 @@ from coolhunter_api.domain.garment import Association, Garment, PersonGarment
 from coolhunter_api.domain.listing import Listing
 from coolhunter_api.domain.match import Match
 from coolhunter_api.domain.photo import Box, Person, Photo
+from coolhunter_api.domain.profile import Profile
 from coolhunter_api.platform.errors import (
     AppError,
+    ConversationNotFound,
     DescriberFailed,
+    InvalidPhoto,
     SearchFailed,
     ThumbnailRejected,
     UpstreamError,
@@ -577,3 +589,298 @@ def fake_listing(fake: Faker, position: int) -> Listing:
         link=f"https://shop.example/{token}",
         position=position,
     )
+
+
+# --- the shopper
+
+
+class InMemoryProfileStore:
+    def __init__(self) -> None:
+        self._profiles: dict[str, Profile] = {}
+        self.saves: list[tuple[str, Profile]] = []
+
+    async def load(self, user_key: str) -> Profile:
+        return self._profiles.get(user_key, Profile())
+
+    async def save(self, user_key: str, profile: Profile) -> None:
+        self.saves.append((user_key, profile))
+        self._profiles[user_key] = profile
+
+    async def forget(self, user_key: str) -> None:
+        self._profiles.pop(user_key, None)
+
+
+class InMemoryConversationHistory:
+    """Ids are conversation-1, conversation-2, ... across all users, unless given."""
+
+    def __init__(self) -> None:
+        self._conversations: dict[str, tuple[str, Conversation]] = {}
+        self._messages: dict[str, list[ConversationMessage]] = {}
+        self._counter = 0
+
+    def _owned(self, user_key: str, conversation_id: str) -> Conversation:
+        owner, conversation = self._conversations.get(conversation_id, (None, None))
+        if owner != user_key or conversation is None:
+            raise ConversationNotFound("no such conversation")
+        return conversation
+
+    def _replace(
+        self, user_key: str, conversation: Conversation, **changes: Any
+    ) -> None:
+        updated = Conversation.model_validate(conversation.model_dump() | changes)
+        self._conversations[conversation.id] = (user_key, updated)
+
+    async def list_conversations(self, user_key: str) -> tuple[Conversation, ...]:
+        mine = [t for owner, t in self._conversations.values() if owner == user_key]
+        return tuple(sorted(mine, key=lambda t: t.updated_at, reverse=True))
+
+    async def get_conversation(
+        self, user_key: str, conversation_id: str
+    ) -> Conversation | None:
+        try:
+            return self._owned(user_key, conversation_id)
+        except ConversationNotFound:
+            return None
+
+    async def create_conversation(
+        self,
+        user_key: str,
+        at: datetime,
+        title: str | None = None,
+        conversation_id: str | None = None,
+    ) -> Conversation:
+        if conversation_id is not None and conversation_id in self._conversations:
+            return self._owned(user_key, conversation_id)
+        if conversation_id is None:
+            self._counter += 1
+            conversation_id = f"conversation-{self._counter}"
+        conversation = Conversation(
+            id=conversation_id, title=title, created_at=at, updated_at=at
+        )
+        self._conversations[conversation.id] = (user_key, conversation)
+        self._messages[conversation.id] = []
+        return conversation
+
+    async def rename_conversation(
+        self, user_key: str, conversation_id: str, title: str
+    ) -> None:
+        self._replace(user_key, self._owned(user_key, conversation_id), title=title)
+
+    async def set_archived(
+        self, user_key: str, conversation_id: str, archived: bool
+    ) -> None:
+        self._replace(
+            user_key, self._owned(user_key, conversation_id), archived=archived
+        )
+
+    async def delete_conversation(self, user_key: str, conversation_id: str) -> None:
+        if await self.get_conversation(user_key, conversation_id) is not None:
+            del self._conversations[conversation_id]
+            del self._messages[conversation_id]
+
+    async def load_messages(
+        self, user_key: str, conversation_id: str
+    ) -> tuple[ConversationMessage, ...]:
+        self._owned(user_key, conversation_id)
+        return tuple(self._messages[conversation_id])
+
+    async def append_message(
+        self, user_key: str, conversation_id: str, message: ConversationMessage
+    ) -> None:
+        conversation = self._owned(user_key, conversation_id)
+        kept = self._messages[conversation_id]
+        index = next((i for i, m in enumerate(kept) if m.id == message.id), None)
+        if index is None:
+            kept.append(message)
+        else:
+            kept[index] = message
+        updated_at = max(conversation.updated_at, message.created_at)
+        self._replace(user_key, conversation, updated_at=updated_at)
+
+    async def expired(self, older_than: datetime) -> tuple[ConversationRef, ...]:
+        # dicts keep insertion order: creation order, as the SQL store's seq
+        return tuple(
+            ConversationRef(user_key=owner, conversation_id=t.id)
+            for owner, t in self._conversations.values()
+            if t.updated_at < older_than
+        )
+
+    async def forget(self, user_key: str) -> None:
+        for conversation in await self.list_conversations(user_key):
+            await self.delete_conversation(user_key, conversation.id)
+
+
+class InMemoryColourStudyStore:
+    def __init__(self) -> None:
+        self._studies: dict[str, ColourStudy] = {}
+
+    async def load(self, user_key: str) -> ColourStudy | None:
+        return self._studies.get(user_key)
+
+    async def save(self, user_key: str, study: ColourStudy) -> None:
+        self._studies[user_key] = study
+
+    async def clear(self, user_key: str) -> None:
+        self._studies.pop(user_key, None)
+
+    async def purge(self, older_than: datetime) -> int:
+        idle = [k for k, s in self._studies.items() if s.updated_at < older_than]
+        for user_key in idle:
+            del self._studies[user_key]
+        return len(idle)
+
+
+class FakeSelfieInbox:
+    """Serves `images` by pathname (else `content`), or raises `error`.
+
+    Like the real inbox: a pathname outside the owner's selfie prefix raises
+    InvalidPhoto and deletes nothing; any other take deletes, even when it fails.
+    """
+
+    content = b"fake-selfie-bytes"
+
+    def __init__(
+        self,
+        images: Mapping[str, bytes] | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self._images = dict(images or {})
+        self._error = error
+        self.takes: list[tuple[str, str]] = []
+        self.deleted: list[str] = []
+        self.deleted_owners: list[str] = []
+        self.discards: list[tuple[str, str]] = []
+        # what sweep reports as deleted
+        self.stale = 0
+        self.sweeps: list[tuple[datetime, timedelta]] = []
+
+    async def take(self, pathname: str, owner: str) -> bytes:
+        self.takes.append((pathname, owner))
+        if not is_selfie_of(pathname, owner):
+            raise InvalidPhoto("not this user's selfie")
+        try:
+            if self._error is not None:
+                raise self._error
+            return self._images.get(pathname, self.content)
+        finally:
+            self.deleted.append(pathname)
+
+    async def discard(self, pathname: str, owner: str) -> None:
+        self.discards.append((pathname, owner))
+        if is_selfie_of(pathname, owner):
+            self.deleted.append(pathname)
+
+    async def delete_all(self, owner: str) -> None:
+        self.deleted_owners.append(owner)
+
+    async def sweep(self, now: datetime, max_age: timedelta) -> int:
+        self.sweeps.append((now, max_age))
+        return self.stale
+
+
+# a selfie in daylight with white paper; measures as a warm, medium study
+FAKE_REGION_SAMPLES = RegionSamples(
+    skin=(0.87, 0.70, 0.58),
+    hair=(0.25, 0.17, 0.12),
+    iris=(0.35, 0.28, 0.20),
+    image_mean=(0.5, 0.5, 0.5),
+    paper=(0.95, 0.95, 0.95),
+)
+
+
+class FakeFaceAnalyser:
+    def __init__(
+        self,
+        samples: RegionSamples = FAKE_REGION_SAMPLES,
+        error: Exception | None = None,
+    ) -> None:
+        self._samples = samples
+        self._error = error
+        self.calls: list[bytes] = []
+
+    async def analyse(self, image: bytes) -> RegionSamples:
+        self.calls.append(image)
+        if self._error is not None:
+            raise self._error
+        return self._samples
+
+
+class ScriptedIntentReader:
+    """Reads preset intents in order (the last one repeats), or raises `error`."""
+
+    def __init__(
+        self, intents: Sequence[Intent] = (), error: Exception | None = None
+    ) -> None:
+        self._intents = list(intents) or [Intent(kind="help")]
+        self._error = error
+        self.calls: list[tuple[str, IntentContext]] = []
+
+    async def read(self, text: str, context: IntentContext) -> Intent:
+        self.calls.append((text, context))
+        if self._error is not None:
+            raise self._error
+        return self._intents[min(len(self.calls), len(self._intents)) - 1]
+
+
+class FactsCall:
+    """One ScriptedStylist.reply call, as it was made."""
+
+    def __init__(self, profile: Profile, text: str, intent: Intent) -> None:
+        self.profile = profile
+        self.text = text
+        self.intent = intent
+
+
+class ScriptedStylist:
+    """Preset replies in order (the last one repeats), or raises `error`.
+
+    With no replies it says "Got it." and saves the facts the intent stated.
+    """
+
+    def __init__(
+        self, replies: Sequence[StylistReply] = (), error: Exception | None = None
+    ) -> None:
+        self._replies = list(replies)
+        self._error = error
+        self.calls: list[FactsCall] = []
+
+    async def reply(
+        self, *, profile: Profile, text: str, intent: Intent
+    ) -> StylistReply:
+        self.calls.append(FactsCall(profile, text, intent))
+        if self._error is not None:
+            raise self._error
+        if not self._replies:
+            return StylistReply(text="Got it.", facts=intent.facts)
+        return self._replies[min(len(self.calls), len(self._replies)) - 1]
+
+
+class InMemoryConversationBlobs:
+    """File names per user and conversation; `put` stands for a D2 writer."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self._files: dict[str, dict[str, list[str]]] = {}
+        self._error = error
+        self.deleted_conversations: list[tuple[str, str]] = []
+        self.deleted_users: list[str] = []
+
+    def put(self, user_key: str, conversation_id: str, name: str) -> None:
+        self._files.setdefault(user_key, {}).setdefault(conversation_id, []).append(
+            name
+        )
+
+    def names(self, user_key: str) -> tuple[str, ...]:
+        files = self._files.get(user_key, {})
+        return tuple(sorted(f"{c}/{n}" for c, names in files.items() for n in names))
+
+    async def delete_conversation(self, user_key: str, conversation_id: str) -> None:
+        if self._error is not None:
+            raise self._error
+        self.deleted_conversations.append((user_key, conversation_id))
+        self._files.get(user_key, {}).pop(conversation_id, None)
+
+    async def delete_user(self, user_key: str) -> None:
+        if self._error is not None:
+            raise self._error
+        self.deleted_users.append(user_key)
+        self._files.pop(user_key, None)

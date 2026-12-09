@@ -4,6 +4,8 @@ repos:
     rev: v0.21.0
     hooks:
       - id: yamlfmt
+        # pnpm writes its lockfile in its own layout; reformatting it churns every install
+        exclude: (^|/)pnpm-lock\.yaml$
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.0
     hooks:

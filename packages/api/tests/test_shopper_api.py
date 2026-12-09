@@ -1,0 +1,778 @@
+"""The slim shopper app over ASGI: Clerk sign-in, the streamed chat, history, purge.
+
+The container's adapters are in-memory fakes, except the ClerkVerifier: it is
+the real one, checking tokens signed with a test RSA key against a JWKS served
+over httpx.MockTransport.
+"""
+
+import asyncio
+import json
+import time
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import httpx
+import jwt
+import pytest
+from coolhunter_api.application.colour_study import ASK_JEWELLERY, ASK_SELFIE
+from coolhunter_api.application.conversation_key import user_key
+from coolhunter_api.application.phrasebook import AS_WRITTEN
+from coolhunter_api.application.ports import (
+    ColourStudy,
+    ConversationMessage,
+    Intent,
+    StatedBudget,
+    StatedFacts,
+    StatedSize,
+)
+from coolhunter_api.container import ShopperContainer
+from coolhunter_api.entrypoints.shopper_api import create_shopper_app
+from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
+from coolhunter_api.infrastructure.vercel_oidc import oidc_token_source
+from coolhunter_api.platform.errors import UpstreamError
+from coolhunter_api.platform.settings import Settings
+from coolhunter_api.testing import (
+    FakeClock,
+    FakeFaceAnalyser,
+    FakeSelfieInbox,
+    InMemoryColourStudyStore,
+    InMemoryConversationBlobs,
+    InMemoryConversationHistory,
+    InMemoryProfileStore,
+    ScriptedIntentReader,
+    ScriptedStylist,
+)
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
+ISSUER = "https://example-frontend.clerk.accounts.test"
+JWKS_URL = f"{ISSUER}/.well-known/jwks.json"
+APP = "https://shopper.example.com"
+ALICE = "user_2alice"
+BOB = "user_2bob"
+SECRET = "k" * 32
+CRON = "c" * 32
+DATABASE_URL = "postgresql://shopper:pw@db.invalid:5432/shopper"
+SELFIE = f"selfies/{ALICE}/0b7c-4d.jpg"
+KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+SIZE_M = Intent(
+    kind="profile",
+    facts=StatedFacts(sizes=(StatedSize(garment_class="top", value="M"),)),
+)
+
+
+def token(sub=ALICE, key=KEY, **overrides) -> str:
+    now = int(time.time())
+    claims = {
+        "iss": ISSUER,
+        "sub": sub,
+        "sid": "sess_1",
+        "azp": APP,
+        "iat": now - 5,
+        "nbf": now - 5,
+        "exp": now + 60,
+    } | overrides
+    return jwt.encode(claims, key, algorithm="RS256", headers={"kid": "k1"})
+
+
+def bearer(sub=ALICE, **overrides) -> dict:
+    return {"authorization": f"Bearer {token(sub, **overrides)}"}
+
+
+def _jwks_client() -> httpx.Client:
+    public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key()))
+    keys = {"keys": [public | {"kid": "k1", "use": "sig", "alg": "RS256"}]}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == JWKS_URL
+        return httpx.Response(200, json=keys)
+
+    return httpx.Client(transport=httpx.MockTransport(handle))
+
+
+def settings(**overrides) -> Settings:
+    values = {
+        "database_url": DATABASE_URL,
+        "user_key_secret": SECRET,
+        "clerk_issuer": ISSUER,
+        "clerk_authorized_parties": [APP],
+        "cron_secret": CRON,
+        "blob_store_id": "teststore",
+    } | overrides
+    return Settings(_env_file=None, **values)
+
+
+class Rig:
+    """A ShopperContainer with fakes in every adapter slot but the Clerk verifier."""
+
+    def __init__(self, intents=(SIZE_M,), **setting_overrides) -> None:
+        self.clock = FakeClock(NOW)
+        self.profiles = InMemoryProfileStore()
+        self.conversations = InMemoryConversationHistory()
+        self.studies = InMemoryColourStudyStore()
+        self.blobs = InMemoryConversationBlobs()
+        self.inbox = FakeSelfieInbox()
+        self.analyser = FakeFaceAnalyser()
+        self.router = ScriptedIntentReader(intents)
+        self.agent = ScriptedStylist()
+        c = self.container = ShopperContainer()
+        c.platform.settings.override(settings(**setting_overrides))
+        c.platform.clock.override(self.clock)
+        # every fixed line as written, so the replies can be compared
+        c.phrases.override(AS_WRITTEN)
+        a = c.adapters
+        a.profiles.override(self.profiles)
+        a.conversations.override(self.conversations)
+        a.studies.override(self.studies)
+        a.conversation_blobs.override(self.blobs)
+        a.selfie_inbox.override(self.inbox)
+        a.face_analyser.override(self.analyser)
+        a.intent_reader.override(self.router)
+        a.stylist.override(self.agent)
+        a.clerk_verifier.override(
+            ClerkVerifier(
+                issuer=ISSUER,
+                jwks_url=JWKS_URL,
+                authorized_parties=[APP],
+                http_client=_jwks_client(),
+            )
+        )
+
+    def run(self, scenario):
+        async def go():
+            app = create_shopper_app(self.container)
+            async with app.router.lifespan_context(app):
+                transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+                async with httpx.AsyncClient(
+                    transport=transport, base_url="http://t"
+                ) as client:
+                    return await scenario(client)
+
+        return asyncio.run(go())
+
+    def call(self, method, path, **kwargs) -> httpx.Response:
+        async def scenario(client):
+            return await client.request(method, path, **kwargs)
+
+        return self.run(scenario)
+
+    def chat(self, text="I'm a size M in tops", sub=ALICE, **kwargs):
+        return self.call(
+            "POST", "/v1/chat", json=chat_body(text, **kwargs), headers=bearer(sub)
+        )
+
+    def key(self, sub=ALICE) -> str:
+        return user_key(sub, SECRET)
+
+    def messages(self, conversation_id="chat-1", sub=ALICE):
+        return asyncio.run(
+            self.conversations.load_messages(self.key(sub), conversation_id)
+        )
+
+
+def chat_body(text, id="chat-1", message_id="u1", files=()):
+    parts = [{"type": "text", "text": text}] if text else []
+    return {
+        "id": id,
+        "messages": [{"id": message_id, "role": "user", "parts": [*parts, *files]}],
+        "trigger": "submit-message",
+        "messageId": None,
+    }
+
+
+def events(response: httpx.Response) -> list:
+    raw = response.text
+    out = []
+    for block in raw.split("\n\n")[:-1]:
+        payload = block.removeprefix("data: ")
+        out.append(payload if payload == "[DONE]" else json.loads(payload))
+    return out
+
+
+def kinds(response: httpx.Response) -> list[str]:
+    return [e if e == "[DONE]" else e["type"] for e in events(response)]
+
+
+def is_problem(response: httpx.Response, status: int, slug: str) -> bool:
+    return (
+        response.status_code == status
+        and response.headers["content-type"] == "application/problem+json"
+        and response.json()["type"] == slug
+    )
+
+
+# --- health
+
+
+def test_healthz_answers_without_a_token_or_the_database(clean_env):
+    response = Rig().call("GET", "/healthz")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+# --- sign-in
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"authorization": "Bearer"},
+        {"authorization": "Bearer "},
+        {"authorization": f"Basic {token()}"},
+        {"authorization": f"Bearer {token(key=OTHER_KEY)}"},
+        {"authorization": f"Bearer {token(exp=int(time.time()) - 60)}"},
+        {"authorization": f"Bearer {token(iss='https://evil.example')}"},
+        {"authorization": f"Bearer {token(azp='https://evil.example')}"},
+        {"authorization": "Bearer not-a-jwt"},
+    ],
+)
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/v1/chat"),
+        ("GET", "/v1/conversations"),
+        ("POST", "/v1/conversations"),
+        ("PATCH", "/v1/conversations/chat-1"),
+        ("DELETE", "/v1/conversations/chat-1"),
+        ("GET", "/v1/conversations/chat-1/messages"),
+    ],
+)
+def test_every_v1_route_needs_a_valid_clerk_session(clean_env, headers, method, path):
+    rig = Rig()
+
+    response = rig.call(method, path, headers=headers, json=chat_body("hi"))
+
+    assert is_problem(response, 401, "unauthorized")
+    assert response.headers["www-authenticate"] == "Bearer"
+    assert rig.router.calls == []
+
+
+def test_a_rejected_token_is_never_echoed_or_logged(clean_env, capsys, caplog):
+    bad = token(key=OTHER_KEY)
+
+    response = Rig().call(
+        "POST", "/v1/chat", headers={"authorization": f"Bearer {bad}"}, json={}
+    )
+
+    assert response.status_code == 401
+    assert bad not in response.text
+    captured = capsys.readouterr()
+    assert bad not in captured.out + captured.err + caplog.text
+
+
+# --- the chat
+
+
+def test_a_facts_turn_streams_the_reply_and_the_profile_card(clean_env):
+    rig = Rig([SIZE_M])
+
+    response = rig.chat("I'm a size M in tops")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["x-vercel-ai-ui-message-stream"] == "v1"
+    assert response.headers["cache-control"] == "no-cache"
+    assert kinds(response) == [
+        "start",
+        "text-start",
+        "text-delta",
+        "text-end",
+        "data-profile",
+        "finish",
+        "[DONE]",
+    ]
+    parsed = events(response)
+    assert parsed[2]["delta"].startswith("Got it.")
+    assert "M" in parsed[4]["data"]["summary"]
+    assert rig.router.calls[0][0] == "I'm a size M in tops"
+
+
+def test_the_first_chat_opens_the_conversation_under_the_body_id(clean_env):
+    rig = Rig([SIZE_M])
+
+    response = rig.chat(id="chat-1", message_id="u1")
+
+    conversation = asyncio.run(rig.conversations.get_conversation(rig.key(), "chat-1"))
+    assert conversation is not None and conversation.created_at == NOW
+    stored = rig.messages("chat-1")
+    reply_id = events(response)[0]["messageId"]
+    assert [(m.id, m.role) for m in stored] == [("u1", "user"), (reply_id, "assistant")]
+    # rows are keyed by the HMAC of the Clerk id, never the id itself
+    assert asyncio.run(rig.conversations.list_conversations(ALICE)) == ()
+
+
+def test_the_next_chat_continues_the_same_conversation(clean_env):
+    rig = Rig([SIZE_M])
+
+    async def scenario(client):
+        await client.post(
+            "/v1/chat", json=chat_body("size M", message_id="u1"), headers=bearer()
+        )
+        return await client.post(
+            "/v1/chat", json=chat_body("and L", message_id="u2"), headers=bearer()
+        )
+
+    assert rig.run(scenario).status_code == 200
+    assert [m.id for m in rig.messages() if m.role == "user"] == ["u1", "u2"]
+    assert len(asyncio.run(rig.conversations.list_conversations(rig.key()))) == 1
+
+
+def test_a_colour_study_turn_streams_the_study_step_then_takes_the_selfie(clean_env):
+    rig = Rig([Intent(kind="colour_study")])
+    file = {"type": "file", "mediaType": "image/jpeg", "url": SELFIE}
+
+    async def scenario(client):
+        first = await client.post(
+            "/v1/chat",
+            json=chat_body("find my colours", message_id="u1"),
+            headers=bearer(),
+        )
+        second = await client.post(
+            "/v1/chat",
+            json=chat_body(None, message_id="u2", files=[file]),
+            headers=bearer(),
+        )
+        return first, second
+
+    first, second = rig.run(scenario)
+
+    assert events(first)[2]["delta"] == ASK_SELFIE
+    assert {"type": "data-study", "data": {"step": "awaiting_selfie"}} in events(first)
+    assert ASK_JEWELLERY in events(second)[2]["delta"]
+    assert {"type": "data-study", "data": {"step": "q_jewellery"}} in events(second)
+    # the selfie is taken as the signed-in user's, then deleted
+    assert rig.inbox.takes == [(SELFIE, ALICE)]
+    assert rig.inbox.deleted == [SELFIE]
+
+
+def test_a_selfie_of_another_user_is_refused_before_the_turn(clean_env):
+    rig = Rig([Intent(kind="colour_study")])
+    file = {"type": "file", "mediaType": "image/jpeg", "url": f"selfies/{BOB}/x.jpg"}
+
+    response = rig.chat(None, files=[file])
+
+    assert is_problem(response, 422, "invalid-photo")
+    assert rig.inbox.takes == []
+    assert rig.router.calls == []
+
+
+def test_another_users_conversation_id_reads_as_not_found(clean_env):
+    rig = Rig([SIZE_M])
+    rig.chat(id="chat-1", sub=ALICE)
+
+    response = rig.chat("hijack", id="chat-1", sub=BOB)
+
+    assert is_problem(response, 404, "conversation-not-found")
+    assert [m.text for m in rig.messages("chat-1") if m.role == "user"] == [
+        "I'm a size M in tops"
+    ]
+    history = rig.call("GET", "/v1/conversations/chat-1/messages", headers=bearer(BOB))
+    assert is_problem(history, 404, "conversation-not-found")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"id": "chat-1", "messages": []},
+        {"id": "bad id", "messages": [{"id": "u1", "role": "user", "parts": []}]},
+    ],
+)
+def test_a_body_that_is_not_a_chat_request_is_422(clean_env, body):
+    response = Rig().call("POST", "/v1/chat", json=body, headers=bearer())
+
+    assert is_problem(response, 422, "invalid-request")
+
+
+def test_a_body_that_is_not_json_is_422(clean_env):
+    response = Rig().call(
+        "POST",
+        "/v1/chat",
+        content=b"{nope",
+        headers=bearer() | {"content-type": "application/json"},
+    )
+
+    assert is_problem(response, 422, "invalid-request")
+
+
+def test_an_oversized_body_is_refused(clean_env):
+    response = Rig().chat("x" * (2 * 1024 * 1024))
+
+    assert response.status_code == 413
+
+
+def test_a_turn_that_fails_midway_ends_the_stream_with_an_error_part(clean_env):
+    rig = Rig()
+    rig.container.adapters.intent_reader.override(
+        ScriptedIntentReader(error=RuntimeError("boom: secret detail"))
+    )
+
+    response = rig.chat("hi")
+
+    assert response.status_code == 200
+    assert kinds(response) == ["start", "error", "[DONE]"]
+    assert "secret detail" not in response.text
+    assert events(response)[1]["errorText"]
+
+
+def test_a_store_failure_midway_is_an_error_part_too(clean_env):
+    rig = Rig()
+    rig.container.adapters.intent_reader.override(
+        ScriptedIntentReader(error=UpstreamError("db down"))
+    )
+
+    assert kinds(rig.chat("hi")) == ["start", "error", "[DONE]"]
+
+
+def test_the_requests_oidc_token_reaches_the_gateway_token_source(clean_env):
+    seen = []
+
+    class Recording(ScriptedIntentReader):
+        async def read(self, text, context):
+            seen.append(oidc_token_source({})())
+            return await super().read(text, context)
+
+    rig = Rig()
+    rig.container.adapters.intent_reader.override(Recording([Intent(kind="help")]))
+
+    response = rig.call(
+        "POST",
+        "/v1/chat",
+        json=chat_body("help"),
+        headers=bearer() | {"x-vercel-oidc-token": "oidc-for-this-request"},
+    )
+
+    assert response.status_code == 200
+    assert seen == ["oidc-for-this-request"]
+    # outside the request the token is gone again
+    assert oidc_token_source({})() is None
+
+
+# --- history
+
+
+def test_conversations_are_created_listed_renamed_archived_and_deleted(clean_env):
+    rig = Rig()
+
+    async def scenario(client):
+        h = bearer()
+        made = await client.post("/v1/conversations", json={"id": "t-1"}, headers=h)
+        anon = await client.post("/v1/conversations", headers=h)
+        renamed = await client.patch(
+            "/v1/conversations/t-1", json={"title": "My colours"}, headers=h
+        )
+        archived = await client.patch(
+            "/v1/conversations/t-1", json={"archived": True}, headers=h
+        )
+        listed = await client.get("/v1/conversations", headers=h)
+        others = await client.get("/v1/conversations", headers=bearer(BOB))
+        deleted = await client.delete("/v1/conversations/t-1", headers=h)
+        gone = await client.get("/v1/conversations/t-1/messages", headers=h)
+        again = await client.delete("/v1/conversations/t-1", headers=h)
+        return made, anon, renamed, archived, listed, others, deleted, gone, again
+
+    made, anon, renamed, archived, listed, others, deleted, gone, again = rig.run(
+        scenario
+    )
+
+    assert made.status_code == 201
+    assert made.json() == {
+        "id": "t-1",
+        "title": None,
+        "status": "regular",
+        "created_at": NOW.isoformat().replace("+00:00", "Z"),
+        "updated_at": NOW.isoformat().replace("+00:00", "Z"),
+    }
+    assert anon.status_code == 201 and anon.json()["id"]
+    assert renamed.status_code == 200 and renamed.json()["title"] == "My colours"
+    assert archived.json()["status"] == "archived"
+    assert {t["id"] for t in listed.json()["conversations"]} == {
+        "t-1",
+        anon.json()["id"],
+    }
+    assert others.json() == {"conversations": []}
+    assert deleted.status_code == 204
+    assert is_problem(gone, 404, "conversation-not-found")
+    assert again.status_code == 204
+    # the conversation's files in Blob go with it
+    assert (rig.key(), "t-1") in rig.blobs.deleted_conversations
+
+
+def test_creating_a_conversation_under_another_users_id_is_404(clean_env):
+    rig = Rig()
+    rig.call("POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer(ALICE))
+
+    response = rig.call(
+        "POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer(BOB)
+    )
+
+    assert is_problem(response, 404, "conversation-not-found")
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("PATCH", "/v1/conversations/nope", {"title": "x"}),
+        ("PATCH", "/v1/conversations/nope", {"archived": True}),
+        ("GET", "/v1/conversations/nope/messages", None),
+    ],
+)
+def test_an_unknown_conversation_is_404(clean_env, method, path, body):
+    response = Rig().call(method, path, json=body, headers=bearer())
+
+    assert is_problem(response, 404, "conversation-not-found")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"title": ""}, {"title": "x" * 201}, {"archived": "maybe"}, {"colour": "red"}],
+)
+def test_a_bad_conversation_change_is_422(clean_env, body):
+    rig = Rig()
+    rig.call("POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer())
+
+    response = rig.call("PATCH", "/v1/conversations/t-1", json=body, headers=bearer())
+
+    assert is_problem(response, 422, "invalid-request")
+
+
+def test_history_returns_ui_messages_with_their_data_parts(clean_env):
+    rig = Rig([SIZE_M])
+    streamed = rig.chat("I'm a size M in tops", message_id="u1")
+
+    response = rig.call("GET", "/v1/conversations/chat-1/messages", headers=bearer())
+
+    assert response.status_code == 200
+    user, reply = response.json()["messages"]
+    assert user == {
+        "id": "u1",
+        "role": "user",
+        "parts": [{"type": "text", "text": "I'm a size M in tops"}],
+    }
+    streamed_events = events(streamed)
+    assert reply["id"] == streamed_events[0]["messageId"]
+    assert reply["role"] == "assistant"
+    assert reply["parts"] == [
+        {"type": "text", "text": streamed_events[2]["delta"]},
+        streamed_events[4],
+    ]
+
+
+# --- purge
+
+
+def test_purge_is_off_without_a_cron_secret(clean_env):
+    response = Rig(cron_secret=None).call(
+        "POST", "/internal/purge", headers={"authorization": f"Bearer {CRON}"}
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"authorization": "Bearer wrong"},
+        {"authorization": f"Bearer {CRON}x"},
+        {"authorization": CRON},
+        bearer(),
+    ],
+)
+def test_purge_needs_the_cron_secret(clean_env, headers):
+    rig = Rig()
+
+    response = rig.call("POST", "/internal/purge", headers=headers)
+
+    assert is_problem(response, 401, "unauthorized")
+    assert rig.inbox.sweeps == []
+
+
+def test_purge_drops_idle_conversations_their_files_old_studies_and_stale_selfies(
+    clean_env,
+):
+    rig = Rig()
+    rig.inbox.stale = 3
+    old = NOW - timedelta(days=31)
+    alice, bob = rig.key(ALICE), rig.key(BOB)
+
+    async def seed():
+        await rig.conversations.create_conversation(alice, old, conversation_id="old-a")
+        await rig.conversations.create_conversation(bob, old, conversation_id="old-b")
+        await rig.studies.save(bob, ColourStudy(step="awaiting_selfie", updated_at=old))
+        await rig.conversations.create_conversation(alice, old, conversation_id="busy")
+        await rig.conversations.append_message(
+            alice,
+            "busy",
+            ConversationMessage(id="m", role="user", text="hi", created_at=NOW),
+        )
+
+    asyncio.run(seed())
+
+    response = rig.call(
+        "POST", "/internal/purge", headers={"authorization": f"Bearer {CRON}"}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "conversations": 2,
+        "files_failed": 0,
+        "studies": 1,
+        "selfies": 3,
+    }
+    assert sorted(rig.blobs.deleted_conversations) == sorted(
+        [(alice, "old-a"), (bob, "old-b")]
+    )
+    assert [t.id for t in asyncio.run(rig.conversations.list_conversations(alice))] == [
+        "busy"
+    ]
+    assert asyncio.run(rig.studies.load(bob)) is None
+    assert rig.inbox.sweeps == [(NOW, timedelta(days=1))]
+
+
+def test_purge_keeps_going_when_a_conversations_files_fail(clean_env):
+    rig = Rig()
+    rig.container.adapters.conversation_blobs.override(
+        InMemoryConversationBlobs(error=UpstreamError("blob down"))
+    )
+    old = NOW - timedelta(days=31)
+    asyncio.run(
+        rig.conversations.create_conversation(rig.key(), old, conversation_id="old-a")
+    )
+
+    response = rig.call(
+        "POST", "/internal/purge", headers={"authorization": f"Bearer {CRON}"}
+    )
+
+    assert response.json() == {
+        "conversations": 0,
+        "files_failed": 1,
+        "studies": 0,
+        "selfies": 0,
+    }
+    # the rows stay, so the next run deletes the files and then the rows
+    assert [
+        t.id for t in asyncio.run(rig.conversations.list_conversations(rig.key()))
+    ] == ["old-a"]
+
+
+def test_deleting_a_conversation_whose_files_fail_keeps_it(clean_env):
+    rig = Rig()
+    rig.container.adapters.conversation_blobs.override(
+        InMemoryConversationBlobs(error=UpstreamError("blob down"))
+    )
+    asyncio.run(
+        rig.conversations.create_conversation(rig.key(), NOW, conversation_id="t-1")
+    )
+
+    response = rig.call("DELETE", "/v1/conversations/t-1", headers=bearer())
+
+    assert response.status_code == 502
+    assert asyncio.run(rig.conversations.get_conversation(rig.key(), "t-1")) is not None
+
+
+# --- startup
+
+
+@pytest.mark.parametrize(
+    ("missing", "named"),
+    [
+        ({"database_url": None}, "DATABASE_URL"),
+        ({"user_key_secret": None}, "COOLHUNTER_USER_KEY_SECRET"),
+        ({"clerk_issuer": None}, "CLERK"),
+        ({"clerk_authorized_parties": []}, "COOLHUNTER_CLERK_AUTHORIZED_PARTIES"),
+    ],
+)
+def test_startup_fails_fast_naming_a_missing_setting(clean_env, missing, named):
+    rig = Rig(**missing)
+
+    with pytest.raises(RuntimeError, match=named):
+        rig.call("GET", "/healthz")
+
+
+def test_the_slim_app_never_builds_the_matching_pipeline(clean_env, monkeypatch):
+    """Real shopper adapters (lazy, no network); every matching adapter explodes."""
+    from coolhunter_api.infrastructure import (
+        chat_agent,
+        conversation_store,
+        core_finder,
+        describer,
+        embedders,
+        keiki,
+        lazy_yolo,
+        person_describer,
+        quota,
+        redis_stores,
+        serpapi,
+        thumbnails,
+    )
+    from redis.asyncio import Redis
+
+    def explode(*args, **kwargs):
+        raise AssertionError("the slim app reached the matching pipeline")
+
+    for cls in (
+        chat_agent.LangGraphChatAgent,
+        conversation_store.SqliteConversationStore,
+        core_finder.CoreGarmentFinder,
+        describer.LangChainDescriber,
+        embedders.CoreEmbedder,
+        keiki.KeikiClient,
+        lazy_yolo.LazyYolo,
+        person_describer.LangChainPersonDescriber,
+        quota.SqliteQuotaStore,
+        redis_stores.RedisCache,
+        redis_stores.RedisCropStore,
+        serpapi.SerpApiSearch,
+        thumbnails.HttpThumbnailFetcher,
+        Redis,
+    ):
+        monkeypatch.setattr(cls, "__init__", explode)
+    monkeypatch.setattr(Redis, "from_url", explode)
+    container = ShopperContainer()
+    container.platform.settings.override(settings())
+
+    async def go():
+        app = create_shopper_app(container)
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://t"
+            ) as client:
+                health = await client.get("/healthz")
+                chat = await client.post("/v1/chat", json=chat_body("hi"))
+        return health, chat
+
+    health, chat = asyncio.run(go())
+
+    assert health.status_code == 200
+    assert chat.status_code == 401
+    names = set(container.adapters.providers)
+    assert not names & {
+        "redis_client",
+        "finder",
+        "shopping_search",
+        "embedders",
+        "quota_store",
+        "keiki_client",
+        "crop_store",
+        "cache",
+    }
+
+
+def test_a_budget_turn_saves_it_to_the_users_profile(clean_env):
+    budget = Intent(
+        kind="profile",
+        facts=StatedFacts(
+            budget=StatedBudget(kind="max_price", max_price=Decimal(80), currency="EUR")
+        ),
+    )
+    rig = Rig([budget])
+
+    rig.chat("keep it under 80 euros")
+
+    profile = asyncio.run(rig.profiles.load(rig.key()))
+    assert profile.budget is not None

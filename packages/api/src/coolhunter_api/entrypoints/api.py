@@ -9,16 +9,18 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 from starlette.datastructures import UploadFile
-from starlette.exceptions import HTTPException
 from starlette.types import Scope
 
 from coolhunter_api.application.chat_tools import ChatTools
 from coolhunter_api.container import ApplicationContainer
 from coolhunter_api.entrypoints.graph import build_graph
-from coolhunter_api.entrypoints.guard import BodyGuard, TunnelGuard, problem
+from coolhunter_api.entrypoints.guard import (
+    BodyGuard,
+    TunnelGuard,
+    problem,
+    register_problem_handlers,
+)
 from coolhunter_api.entrypoints.keiki_route import register_keiki_route
 from coolhunter_api.entrypoints.keiki_turn import ChatWiring, TurnProcessor
 from coolhunter_api.entrypoints.lifespan import shutdown, startup
@@ -26,30 +28,8 @@ from coolhunter_api.entrypoints.page import page_response
 from coolhunter_api.entrypoints.pipeline import analyse_photo, match_photo
 from coolhunter_api.entrypoints.schemas import MatchResponse
 from coolhunter_api.entrypoints.uploads import read_photo
-from coolhunter_api.platform.errors import AppError
 from coolhunter_api.platform.logging import configure_logging
 from coolhunter_api.platform.settings import Settings, is_loopback_url
-
-_HTTP_SLUGS = {
-    400: ("invalid-request", "Invalid request"),
-    404: ("not-found", "Not found"),
-    405: ("method-not-allowed", "Method not allowed"),
-}
-
-
-async def _app_error(request: Request, error: Exception) -> JSONResponse:
-    assert isinstance(error, AppError)
-    return problem(error.slug, error.title, error.status)
-
-
-async def _invalid_request(request: Request, error: Exception) -> JSONResponse:
-    return problem("invalid-request", "Invalid request", 422)
-
-
-async def _http_error(request: Request, error: Exception) -> JSONResponse:
-    assert isinstance(error, HTTPException)
-    slug, title = _HTTP_SLUGS.get(error.status_code, ("http-error", "HTTP error"))
-    return problem(slug, title, error.status_code, error.headers)
 
 
 def _max_body(scope: Scope) -> int:
@@ -206,9 +186,7 @@ def create_app(container: ApplicationContainer | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url=None,
     )
-    app.add_exception_handler(AppError, _app_error)
-    app.add_exception_handler(RequestValidationError, _invalid_request)
-    app.add_exception_handler(HTTPException, _http_error)
+    register_problem_handlers(app)
     app.add_middleware(BodyGuard, max_body=_max_body)
     app.add_middleware(TunnelGuard)
     if keiki_enabled:

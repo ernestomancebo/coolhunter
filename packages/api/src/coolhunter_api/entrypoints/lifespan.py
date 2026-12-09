@@ -9,6 +9,7 @@ registered: whoever supplied them closes them.
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from datetime import timedelta
 
@@ -71,7 +72,11 @@ async def startup(container: ApplicationContainer) -> None:
 
 
 async def shutdown(container: ApplicationContainer) -> None:
-    closers = container.adapters.closers()
+    await close_all(container.adapters.closers())
+
+
+async def close_all(closers: list[Callable[[], Awaitable[object]]]) -> None:
+    """Close newest first, trying every one; raise what failed afterwards."""
     errors: list[Exception] = []
     while closers:
         close = closers.pop()
