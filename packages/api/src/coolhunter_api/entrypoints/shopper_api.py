@@ -217,6 +217,7 @@ def _build(container: ShopperContainer) -> Wiring:
         studies=adapters.studies(),
         profiles=adapters.profiles(),
         inbox=adapters.selfie_inbox(),
+        classifier=adapters.intent_classifier(),
         phrases=container.phrases(),
     )
     secret = settings.user_key_secret

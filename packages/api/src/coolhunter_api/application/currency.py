@@ -11,7 +11,8 @@ rules decide what counts as naming it:
 - a sign: "€", "£", "¥", or a dollar with its country ("US$", "C$", "A$", "MX$").
 
 A bare "$", "dollars", "bucks" or "pesos" mentions money without saying which:
-mentions_currency is true, named_currency is None, and the user is asked again.
+named_currency is None, and the user is asked again. Whether a message answers
+the currency question at all is the intent classifier's call, not these rules'.
 """
 
 from __future__ import annotations
@@ -56,7 +57,6 @@ _SIGNS: tuple[tuple[str, str], ...] = (
     (r"£", "GBP"),
     (r"¥", "JPY"),
 )
-_AMBIGUOUS = re.compile(r"\$|\b(dollars?|bucks|pesos?)\b")
 _TOKEN = re.compile(r"\b[A-Za-z]{3}\b")
 
 
@@ -84,13 +84,6 @@ def named_currency(text: str) -> str | None:
     """The one currency the text names; None when it names none, or several."""
     found = currencies_in(text)
     return next(iter(found)) if len(found) == 1 else None
-
-
-def mentions_currency(text: str) -> bool:
-    """True when the text names a currency or mentions money ambiguously ("$")."""
-    if currencies_in(text):
-        return True
-    return _AMBIGUOUS.search(" ".join(text.casefold().split())) is not None
 
 
 def stated_currency(text: str, proposed: str | None) -> str | None:

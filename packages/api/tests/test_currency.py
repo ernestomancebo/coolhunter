@@ -1,7 +1,6 @@
 import pytest
 from coolhunter_api.application.currency import (
     currencies_in,
-    mentions_currency,
     named_currency,
     stated_currency,
 )
@@ -38,13 +37,11 @@ from coolhunter_api.application.currency import (
 )
 def test_a_named_currency_is_read_as_its_iso_code(text, code):
     assert named_currency(text) == code
-    assert mentions_currency(text)
 
 
 @pytest.mark.parametrize("text", ["$", "$80", "dollars", "80 bucks", "pesos"])
 def test_a_bare_dollar_or_peso_is_ambiguous(text):
     assert named_currency(text) is None
-    assert mentions_currency(text)
 
 
 @pytest.mark.parametrize(
@@ -53,7 +50,6 @@ def test_a_bare_dollar_or_peso_is_ambiguous(text):
 )
 def test_ordinary_words_name_no_currency(text):
     assert named_currency(text) is None
-    assert not mentions_currency(text)
 
 
 def test_an_iso_code_that_is_also_a_word_counts_in_capitals_or_alone():
@@ -65,7 +61,6 @@ def test_an_iso_code_that_is_also_a_word_counts_in_capitals_or_alone():
 def test_two_different_currencies_are_ambiguous():
     assert currencies_in("USD or CAD") == frozenset({"USD", "CAD"})
     assert named_currency("USD or CAD") is None
-    assert mentions_currency("USD or CAD")
 
 
 def test_the_same_currency_twice_is_one():

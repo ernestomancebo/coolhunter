@@ -42,15 +42,16 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from coolhunter_api.application.colour_study import ColourStudyFlow, StudyTurn
-from coolhunter_api.application.currency import mentions_currency
-from coolhunter_api.application.facts import FactsTurn, offer_line
+from coolhunter_api.application.facts import ASK_CURRENCY, FactsTurn, offer_line
 from coolhunter_api.application.forget_me import ForgetMe
 from coolhunter_api.application.phrasebook import AS_WRITTEN, Phrase, Phrasebook
 from coolhunter_api.application.ports import (
+    ClassifierFailed,
     ColourStudyStore,
     ConversationHistory,
     ConversationMessage,
     Intent,
+    IntentClassifier,
     IntentContext,
     IntentReader,
     ProfileStore,
@@ -170,6 +171,7 @@ class ShopperDeps:
     studies: ColourStudyStore
     profiles: ProfileStore
     inbox: SelfieInbox
+    classifier: IntentClassifier
     phrases: Phrasebook = AS_WRITTEN
 
 
@@ -205,6 +207,8 @@ class TurnState(TurnInput, total=False):
     study_step: StudyStep | None
     # a budget waits for its currency
     currency_pending: bool
+    # the classifier took the message as the answer to the currency question
+    currency_answer: bool
     last_reply: str | None
     intent: Intent | None
     # the intent the study read from a text reply to its step, if it asked
@@ -296,16 +300,35 @@ def build_shopper_graph() -> CompiledStateGraph[
                 return None
             return await deps.study.classify(state["user_key"], state["text"])
 
-        intent, study_choice = await asyncio.gather(read(), classify())
+        async def confirm_currency() -> bool:
+            if not state["currency_pending"]:
+                return False
+            try:
+                result = await deps.classifier.confirm(ASK_CURRENCY, state["text"])
+            except ClassifierFailed:
+                # the gateway adapter logged why; the reply reads as not an answer
+                return False
+            return result is True
+
+        try:
+            # a failure in one call cancels the others
+            async with asyncio.TaskGroup() as group:
+                reading = group.create_task(read())
+                classifying = group.create_task(classify())
+                confirming = group.create_task(confirm_currency())
+        except ExceptionGroup as failed:
+            raise failed.exceptions[0] from None
+        intent, study_choice = reading.result(), classifying.result()
         if intent is None:
             if has_image:
                 await _discard(state, runtime)
             reply = deps.phrases.say(NOT_UNDERSTOOD)
             return {"intent": None, "route": None, "reply": reply}
-        currency_answer = state["currency_pending"] and mentions_currency(state["text"])
+        currency_answer = confirming.result()
         return {
             "intent": intent,
             "study_choice": study_choice,
+            "currency_answer": currency_answer,
             "route": choose_route(
                 intent, step, has_image, currency_answer, study_choice
             ),
@@ -332,7 +355,12 @@ def build_shopper_graph() -> CompiledStateGraph[
     async def stylist(state: TurnState, runtime: Ctx) -> TurnState:
         intent = state["intent"]
         assert intent is not None
-        result = await runtime.context.facts(state["user_key"], state["text"], intent)
+        result = await runtime.context.facts(
+            state["user_key"],
+            state["text"],
+            intent,
+            currency_answer=state.get("currency_answer", False),
+        )
         parts = [_profile_part(result.profile)] if result.changed else []
         return {"reply": result.text, "parts": parts}
 

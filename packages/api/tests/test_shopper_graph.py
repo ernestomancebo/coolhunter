@@ -105,6 +105,7 @@ class Rig:
             studies=self.studies,
             profiles=self.profiles,
             inbox=self.inbox,
+            classifier=self.classifier,
         )
         self.graph = build_shopper_graph()
         self.conversation_id = asyncio.run(
@@ -290,7 +291,10 @@ UNDER_80 = StatedFacts(budget=StatedBudget(kind="max_price", max_price=Decimal(8
 
 
 def test_a_budget_without_currency_is_asked_about_then_saved():
-    rig = Rig([Intent(kind="profile", facts=UNDER_80), Intent(kind="help")])
+    rig = Rig(
+        [Intent(kind="profile", facts=UNDER_80), Intent(kind="help")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
 
     asked = rig.turn("keep it under 80")
 
@@ -298,8 +302,11 @@ def test_a_budget_without_currency_is_asked_about_then_saved():
     assert asked.parts == ()
     assert rig.profile().budget is None
     assert rig.profile().pending_budget is not None
+    assert rig.classifier.calls == []
 
     saved = rig.turn("cad")
+
+    assert rig.classifier.calls == [("confirm", ASK_CURRENCY, "cad")]
 
     assert rig.profile().budget.currency == "CAD"
     assert rig.profile().pending_budget is None
@@ -311,7 +318,10 @@ def test_a_budget_without_currency_is_asked_about_then_saved():
 
 
 def test_a_bare_dollar_sign_is_asked_again():
-    rig = Rig([Intent(kind="profile", facts=UNDER_80), Intent(kind="help")])
+    rig = Rig(
+        [Intent(kind="profile", facts=UNDER_80), Intent(kind="help")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
     rig.turn("keep it under 80")
 
     again = rig.turn("$")
@@ -322,9 +332,43 @@ def test_a_bare_dollar_sign_is_asked_again():
 
 
 def test_without_a_pending_budget_a_currency_word_routes_as_read():
-    rig = Rig([Intent(kind="help")])
+    rig = Rig([Intent(kind="help")], classifier=ScriptedClassifier(confirms=[True]))
 
     assert rig.turn("cad").text == HELP
+    assert rig.classifier.calls == []
+
+
+@pytest.mark.parametrize(
+    "classifier",
+    [
+        ScriptedClassifier(confirms=[False]),
+        ScriptedClassifier(confirms=[None]),
+        ScriptedClassifier(error=ClassifierFailed("down")),
+    ],
+    ids=["no", "unsure", "down"],
+)
+def test_a_reply_not_confirmed_as_the_currency_routes_as_read(classifier):
+    rig = Rig(
+        [Intent(kind="profile", facts=UNDER_80), Intent(kind="help")],
+        classifier=classifier,
+    )
+    rig.turn("keep it under 80")
+
+    reply = rig.turn("cad")
+
+    assert reply.text == HELP
+    assert rig.profile().pending_budget is not None
+
+
+def test_an_unexpected_failure_in_one_call_surfaces_as_itself():
+    rig = Rig(
+        [Intent(kind="profile", facts=UNDER_80), Intent(kind="help")],
+        classifier=ScriptedClassifier(error=RuntimeError("boom")),
+    )
+    rig.turn("keep it under 80")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        rig.turn("cad")
 
 
 def test_profile_message_that_changes_nothing_sends_no_profile_part():
