@@ -451,7 +451,11 @@ StudyStep = Literal["awaiting_selfie", "q_jewellery", "q_tan", "playback", "conf
 
 
 class ColourStudy(BaseModel):
-    """A Colour study in progress: the readout numbers and answers, never the image."""
+    """A Colour study in progress: the readout numbers and answers, never the image.
+
+    `retake_offered`: at playback, the study last asked whether to retake the
+    selfie or adjust the answers, not whether the season sounds right.
+    """
 
     model_config = _MODEL
 
@@ -459,6 +463,7 @@ class ColourStudy(BaseModel):
     readout: ColourReadout | None = None
     answers: StudyAnswers = StudyAnswers()
     season: Season | None = None
+    retake_offered: bool = False
     updated_at: AwareDatetime
 
     @model_validator(mode="after")
@@ -469,6 +474,8 @@ class ColourStudy(BaseModel):
             raise ValueError("a study holds a readout exactly after the selfie")
         if (self.season is None) == (self.step == "playback"):
             raise ValueError("a study holds a season only at playback")
+        if self.retake_offered and self.step != "playback":
+            raise ValueError("a study offers a retake only at playback")
         return self
 
 

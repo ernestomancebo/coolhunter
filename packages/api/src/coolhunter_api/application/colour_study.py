@@ -182,6 +182,8 @@ def _question(study: ColourStudy) -> str:
             return ASK_JEWELLERY
         case "q_tan":
             return ASK_TAN
+        case "playback" if study.retake_offered:
+            return OFFER_RETAKE
         case "playback":
             assert study.season is not None and study.readout is not None
             return _playback(study.season, study.readout)
@@ -352,13 +354,17 @@ class ColourStudyFlow:
                 step="q_jewellery",
                 answers=StudyAnswers().model_dump(),
                 season=None,
+                retake_offered=False,
             )
             return StudyTurn(text=self._say(ASK_JEWELLERY), step="q_jewellery")
         if label in ("no", "unsure"):
+            await self._save(user_key, study, retake_offered=True)
             return StudyTurn(text=self._say(OFFER_RETAKE), step="playback")
         if label == "yes":
             return await self._confirm(user_key, study)
         assert study.readout is not None and study.season is not None
+        # the playback line is asked again
+        await self._save(user_key, study, retake_offered=False)
         return StudyTurn(
             text=f"{self._say(NOT_CAUGHT)} {_playback(study.season, study.readout)}",
             step="playback",

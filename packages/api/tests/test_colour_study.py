@@ -271,6 +271,33 @@ def test_classify_asks_the_written_playback_line_not_a_rewording():
     assert question == playback_text(_season(), "paper", "eyebrows")
 
 
+@pytest.mark.parametrize("label", ["no", "unsure"])
+def test_classify_after_a_no_at_playback_sends_the_retake_offer(label):
+    rig = Rig()
+    playback = rig.to_playback()
+    rig.answer(label)
+    rig.classify("let me redo the answers")
+    rig.answer(None)
+    rig.classify("hmm")
+
+    asked = [
+        (question, tuple(intents)) for _, question, _, intents in rig.classifier.calls
+    ]
+    intents = ("yes", "no", "retake", "adjust", "unsure", *SHARED)
+    # after "Sorry, I didn't catch that." the playback line is asked again
+    assert asked == [(OFFER_RETAKE, intents), (playback.text, intents)]
+
+
+def test_only_a_study_at_playback_can_have_offered_a_retake():
+    with pytest.raises(ValidationError):
+        ColourStudy(
+            step="q_jewellery",
+            readout=measure(SAMPLES),
+            retake_offered=True,
+            updated_at=NOW,
+        )
+
+
 def test_classify_with_no_study_asks_nothing():
     rig = Rig(classifier=ScriptedClassifier(["yes"]))
     assert rig.classify("yes") is None
