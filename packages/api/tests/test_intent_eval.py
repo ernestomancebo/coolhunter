@@ -33,6 +33,12 @@ QUESTIONS = {
 }
 
 
+@pytest.fixture(autouse=True)
+def no_real_logging(monkeypatch):
+    # never bind structlog to pytest's captured stream: it is closed after the test
+    monkeypatch.setattr(intent_eval, "configure_logging", lambda *args: None)
+
+
 def rows():
     return intent_eval.load_rows(PHRASINGS)
 
