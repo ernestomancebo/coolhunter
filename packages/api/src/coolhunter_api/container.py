@@ -158,6 +158,7 @@ class ShopperContainer(containers.DeclarativeContainer):
         inbox=adapters.selfie_inbox,
         analyser=adapters.face_analyser,
         clock=platform.clock,
+        classifier=adapters.intent_classifier,
         phrases=phrases,
     )
     forget_me = providers.Singleton(

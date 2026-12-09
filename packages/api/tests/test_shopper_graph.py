@@ -7,11 +7,13 @@ from coolhunter_api.application.colour_study import (
     ASK_JEWELLERY,
     ASK_SELFIE,
     ASK_TAN,
+    NOT_CAUGHT,
     ColourStudyFlow,
 )
 from coolhunter_api.application.facts import ASK_CURRENCY, FactsTurn, offer_line
 from coolhunter_api.application.forget_me import FORGOTTEN, ForgetMe
 from coolhunter_api.application.ports import (
+    ClassifierFailed,
     ColourStudy,
     ConversationMessage,
     Intent,
@@ -50,6 +52,7 @@ from coolhunter_api.testing import (
     InMemoryConversationBlobs,
     InMemoryConversationHistory,
     InMemoryProfileStore,
+    ScriptedClassifier,
     ScriptedIntentReader,
     ScriptedStylist,
 )
@@ -66,7 +69,14 @@ MIXED_FACTS = StatedFacts(
 
 
 class Rig:
-    def __init__(self, intents=(), router_error=None, studies=None, conversations=None):
+    def __init__(
+        self,
+        intents=(),
+        router_error=None,
+        studies=None,
+        conversations=None,
+        classifier=None,
+    ):
         self.profiles = InMemoryProfileStore()
         self.conversations = conversations or InMemoryConversationHistory()
         self.studies = studies or InMemoryColourStudyStore()
@@ -75,12 +85,18 @@ class Rig:
         self.analyser = FakeFaceAnalyser()
         self.router = ScriptedIntentReader(intents, error=router_error)
         self.agent = ScriptedStylist()
+        self.classifier = classifier or ScriptedClassifier()
         clock = FakeClock(NOW)
         self.deps = ShopperDeps(
             intents=self.router,
             facts=FactsTurn(self.profiles, self.agent, clock),
             study=ColourStudyFlow(
-                self.studies, self.profiles, self.inbox, self.analyser, clock
+                self.studies,
+                self.profiles,
+                self.inbox,
+                self.analyser,
+                clock,
+                self.classifier,
             ),
             forget_me=ForgetMe(
                 self.profiles, self.conversations, self.studies, self.blobs, self.inbox
@@ -131,7 +147,7 @@ class Rig:
         if step in ("q_tan", "playback"):
             await self.deps.study.answer(USER, "gold")
         if step == "playback":
-            await self.deps.study.answer(USER, "tan")
+            await self.deps.study.answer(USER, "tans")
         self.inbox.takes.clear()
         self.inbox.deleted.clear()
         self.analyser.calls.clear()
@@ -159,13 +175,11 @@ def _parts(result, kind):
         ("find", "awaiting_selfie", True, "colorist"),
         ("colour_study", None, True, "coming_soon"),
         ("colour_study", "q_tan", True, "coming_soon"),
-        # an answer to a study question goes to the study, whatever the router read
-        ("profile", "q_jewellery", False, "colorist"),
-        ("find", "q_tan", False, "colorist"),
-        ("pick", "playback", False, "colorist"),
-        # but help and forget still mean help and forget
+        # with no study label, text is routed as read, even mid-study
+        ("find", "q_tan", False, "coming_soon"),
         ("help", "q_tan", False, "help"),
         ("forget", "playback", False, "forget"),
+        ("colour_study", "q_jewellery", False, "colorist"),
         # awaiting a selfie, text is routed as usual
         ("find", "awaiting_selfie", False, "coming_soon"),
         ("colour_study", "awaiting_selfie", False, "colorist"),
@@ -173,6 +187,42 @@ def _parts(result, kind):
 )
 def test_choose_route(kind, step, has_image, route):
     assert choose_route(Intent(kind=kind), step, has_image) == route
+
+
+@pytest.mark.parametrize(
+    ("kind", "step", "choice", "route"),
+    [
+        # an answer to a study question goes to the study, whatever the router read
+        ("profile", "q_jewellery", "gold", "colorist"),
+        ("find", "q_tan", "burns", "colorist"),
+        ("pick", "playback", "yes", "colorist"),
+        ("help", "playback", "retake", "colorist"),
+        ("forget", "q_tan", "cancel", "colorist"),
+        ("find", "q_jewellery", "restart", "colorist"),
+        # help and forget mid-study leave it for their own nodes
+        ("profile", "q_jewellery", "help", "help"),
+        ("find", "playback", "forget", "forget"),
+        # no label mid-study: routed as the router read, as if no study
+        ("find", "playback", None, "coming_soon"),
+        ("profile", "q_jewellery", None, "stylist"),
+        ("colour_study", "q_tan", None, "colorist"),
+        # awaiting a selfie, only cancel and restart go to the study
+        ("find", "awaiting_selfie", "cancel", "colorist"),
+        ("help", "awaiting_selfie", "restart", "colorist"),
+        ("find", "awaiting_selfie", "help", "coming_soon"),
+        ("find", "awaiting_selfie", "forget", "coming_soon"),
+        ("help", "awaiting_selfie", None, "help"),
+    ],
+)
+def test_choose_route_reads_the_study_label(kind, step, choice, route):
+    intent = Intent(kind=kind)
+    assert choose_route(intent, step, False, study_choice=choice) == route
+
+
+def test_choose_route_keeps_image_and_currency_rules_before_the_study_label():
+    intent = Intent(kind="find")
+    assert choose_route(intent, "q_tan", True, study_choice="tans") == "coming_soon"
+    assert choose_route(intent, "q_tan", False, True, study_choice="tans") == "stylist"
 
 
 @pytest.mark.parametrize(
@@ -363,18 +413,73 @@ def test_an_image_the_router_could_not_read_is_deleted_unread():
 
 
 def test_a_study_answer_goes_to_the_study_whatever_the_router_read():
-    rig = Rig([Intent(kind="profile")])
+    rig = Rig([Intent(kind="profile")], classifier=ScriptedClassifier(["gold"]))
     rig.put_study("q_jewellery")
 
-    result = rig.turn("gold")
+    result = rig.turn("gold, definitely")
 
     assert result.text == ASK_TAN
     assert rig.study().step == "q_tan"
     assert rig.agent.calls == []
+    assert rig.classifier.calls[-1][:3] == ("choose", ASK_JEWELLERY, "gold, definitely")
+    assert rig.router.calls[-1][0] == "gold, definitely"
+
+
+@pytest.mark.parametrize(("choice", "reply"), [("help", HELP), ("forget", FORGET_WHAT)])
+def test_help_and_forget_mid_study_leave_the_study_as_it_was(choice, reply):
+    rig = Rig([Intent(kind="profile")], classifier=ScriptedClassifier([choice]))
+    rig.put_study("q_tan")
+    before = rig.study()
+
+    result = rig.turn("hm, what is this?")
+
+    assert result.text == reply
+    assert rig.study() == before
+
+
+def test_no_study_label_mid_study_routes_as_the_router_read():
+    rig = Rig([Intent(kind="find")], classifier=ScriptedClassifier([None]))
+    rig.put_study("playback")
+    before = rig.study()
+
+    result = rig.turn("show me some jackets")
+
+    assert result.text == COMING_SOON
+    assert rig.study() == before
+
+
+def test_a_classifier_failure_mid_study_is_not_caught_by_the_study():
+    rig = Rig(
+        [Intent(kind="colour_study")],
+        classifier=ScriptedClassifier(error=ClassifierFailed("down")),
+    )
+    rig.put_study("q_jewellery")
+
+    result = rig.turn("gold")
+
+    assert result.text == f"{NOT_CAUGHT} {ASK_JEWELLERY}"
+    assert rig.study().step == "q_jewellery"
+
+
+def test_text_while_awaiting_a_selfie_is_classified_for_cancel_and_restart():
+    rig = Rig([Intent(kind="find")], classifier=ScriptedClassifier(["restart"]))
+    rig.put_study("awaiting_selfie")
+
+    result = rig.turn("start over")
+
+    assert result.text == ASK_SELFIE
+    assert rig.classifier.calls[-1][:3] == ("choose", ASK_SELFIE, "start over")
+
+
+def test_no_study_and_an_image_ask_the_classifier_nothing():
+    rig = Rig([Intent(kind="colour_study")], classifier=ScriptedClassifier(["yes"]))
+    rig.turn("find my colours")
+    rig.turn("", selfie=SELFIE)
+    assert rig.classifier.calls == []
 
 
 def test_cancel_during_the_study_drops_it():
-    rig = Rig([Intent(kind="colour_study")])
+    rig = Rig([Intent(kind="colour_study")], classifier=ScriptedClassifier(["cancel"]))
     rig.put_study("q_tan")
 
     result = rig.turn("cancel")
@@ -386,7 +491,10 @@ def test_cancel_during_the_study_drops_it():
 
 
 def test_full_colour_study_across_turns_saves_the_season():
-    rig = Rig([Intent(kind="colour_study")])
+    rig = Rig(
+        [Intent(kind="colour_study")],
+        classifier=ScriptedClassifier(["gold", "tans", "yes"]),
+    )
 
     rig.turn("find my colours")
     rig.turn("", selfie=SELFIE)

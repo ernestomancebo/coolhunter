@@ -88,6 +88,7 @@ def test_the_colour_study_says_its_questions_through_the_phrasebook():
         FakeSelfieInbox,
         InMemoryColourStudyStore,
         InMemoryProfileStore,
+        ScriptedClassifier,
     )
 
     flow = ColourStudyFlow(
@@ -96,6 +97,7 @@ def test_the_colour_study_says_its_questions_through_the_phrasebook():
         FakeSelfieInbox(),
         FakeFaceAnalyser(),
         FakeClock(datetime(2026, 12, 1, tzinfo=UTC)),
+        ScriptedClassifier(),
         phrases=Phrasebook({ASK_SELFIE: ["Send a selfie, please."]}, pick=LAST),
     )
 

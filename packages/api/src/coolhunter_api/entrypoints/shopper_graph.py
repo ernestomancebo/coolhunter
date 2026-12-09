@@ -5,8 +5,10 @@
 `listen` reads the conversation's last assistant message, the Colour study step
 and whether a budget waits for its currency, then appends the user's message (an
 unknown conversation raises ConversationNotFound before any model call). `route`
-asks the IntentReader once and picks a node with choose_route. `respond` appends
-the reply to the conversation, unless "forget me" just deleted it.
+asks the IntentReader once and picks a node with choose_route; while the study
+waits on a text reply, it asks the study to classify the reply at the same time,
+and the Colorist acts on that label. `respond` appends the reply to the
+conversation, unless "forget me" just deleted it.
 
 The use cases reach the nodes through the graph's runtime context (ShopperDeps),
 so one compiled graph serves every request. The graph compiles without a
@@ -27,6 +29,7 @@ part, {"type": "data-<name>", "data": {...}}:
 The graph's fixed lines (PHRASES) are said through the Phrasebook in ShopperDeps.
 """
 
+import asyncio
 import re
 import uuid
 from dataclasses import dataclass
@@ -115,20 +118,32 @@ def choose_route(
     step: StudyStep | None,
     has_image: bool,
     currency_answer: bool = False,
+    study_choice: str | None = None,
 ) -> Route:
     """Pick the node for one message.
 
     An image is a selfie only while the study awaits one; any other image is an
     outfit photo, which is coming soon. A message that names a currency while a
     budget waits for one (`currency_answer`) answers that question, whatever the
-    Router read. While the study has asked a question, the message answers it,
-    unless it asks for help or to forget.
+    Router read. While the study has asked a question, the label the study read
+    (`study_choice`) decides: "help" and "forget" go to their nodes, any other
+    label answers the study; with no label the message is routed as read, as if
+    no study were going on. While the study awaits a selfie, only "cancel" and
+    "restart" go to the study.
     """
     if has_image:
         return "colorist" if step == "awaiting_selfie" else "coming_soon"
     if currency_answer:
         return "stylist"
-    if step in _ASKING and intent.kind not in ("help", "forget"):
+    if step in _ASKING and study_choice is not None:
+        match study_choice:
+            case "help":
+                return "help"
+            case "forget":
+                return "forget"
+            case _:
+                return "colorist"
+    if step == "awaiting_selfie" and study_choice in ("cancel", "restart"):
         return "colorist"
     match intent.kind:
         case "colour_study":
@@ -192,6 +207,8 @@ class TurnState(TurnInput, total=False):
     currency_pending: bool
     last_reply: str | None
     intent: Intent | None
+    # the intent the study read from a text reply to its step, if it asked
+    study_choice: str | None
     route: Route | None
     reply: str
     parts: list[DataPart]
@@ -259,24 +276,38 @@ def build_shopper_graph() -> CompiledStateGraph[
         }
 
     async def route(state: TurnState, runtime: Ctx) -> TurnState:
-        has_image = state["selfie"] is not None
+        deps = runtime.context
+        has_image, step = state["selfie"] is not None, state["study_step"]
         context = IntentContext(
-            study_step=state["study_step"],
+            study_step=step,
             has_image=has_image,
             last_reply=state["last_reply"],
         )
-        try:
-            intent = await runtime.context.intents.read(state["text"], context)
-        except ChatFailed:
+
+        async def read() -> Intent | None:
+            try:
+                return await deps.intents.read(state["text"], context)
+            except ChatFailed:
+                return None
+
+        async def classify() -> str | None:
+            # an image is routed by the step alone
+            if has_image or (step not in _ASKING and step != "awaiting_selfie"):
+                return None
+            return await deps.study.classify(state["user_key"], state["text"])
+
+        intent, study_choice = await asyncio.gather(read(), classify())
+        if intent is None:
             if has_image:
                 await _discard(state, runtime)
-            reply = runtime.context.phrases.say(NOT_UNDERSTOOD)
+            reply = deps.phrases.say(NOT_UNDERSTOOD)
             return {"intent": None, "route": None, "reply": reply}
         currency_answer = state["currency_pending"] and mentions_currency(state["text"])
         return {
             "intent": intent,
+            "study_choice": study_choice,
             "route": choose_route(
-                intent, state["study_step"], has_image, currency_answer
+                intent, step, has_image, currency_answer, study_choice
             ),
         }
 
@@ -292,7 +323,7 @@ def build_shopper_graph() -> CompiledStateGraph[
         elif step is None:
             turn = await deps.study.start(user_key)
         else:
-            turn = await deps.study.answer(user_key, state["text"])
+            turn = await deps.study.answer(user_key, state.get("study_choice"))
         parts = _study_parts(turn)
         if turn.step == "confirmed":
             parts.append(_profile_part(await deps.profiles.load(user_key)))
