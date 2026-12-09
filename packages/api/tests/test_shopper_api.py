@@ -16,6 +16,7 @@ import jwt
 import pytest
 from coolhunter_api.application.colour_study import ASK_JEWELLERY, ASK_SELFIE
 from coolhunter_api.application.conversation_key import user_key
+from coolhunter_api.application.phrasebook import AS_WRITTEN
 from coolhunter_api.application.ports import (
     ColourStudy,
     ConversationMessage,
@@ -118,6 +119,8 @@ class Rig:
         c = self.container = ShopperContainer()
         c.platform.settings.override(settings(**setting_overrides))
         c.platform.clock.override(self.clock)
+        # every fixed line as written, so the replies can be compared
+        c.phrases.override(AS_WRITTEN)
         a = c.adapters
         a.profiles.override(self.profiles)
         a.conversations.override(self.conversations)

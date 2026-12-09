@@ -19,3 +19,7 @@ dev port=env("COOLHUNTER_PORT", "8000") debug_port="5678":
 # Download the colour study's MediaPipe models to weights/mediapipe/ (checked against their pinned sha256)
 fetch-models:
     uv run --locked python -m coolhunter_api.entrypoints.fetch_models
+
+# Write phrasings for the shopper's fixed lines that have none (needs AI_GATEWAY_API_KEY); review the diff, then commit
+phrasings *args:
+    uv run --locked python -m coolhunter_api.entrypoints.phrasings "$@"

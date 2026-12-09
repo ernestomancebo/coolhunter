@@ -23,6 +23,8 @@ part, {"type": "data-<name>", "data": {...}}:
   and once the user confirms (confirmed true).
 - data-profile {"summary"}: after the Profile changed (Facts saved or forgotten,
   a season confirmed, "forget me"); "" for an empty Profile.
+
+The graph's fixed lines (PHRASES) are said through the Phrasebook in ShopperDeps.
 """
 
 import re
@@ -40,6 +42,7 @@ from coolhunter_api.application.colour_study import ColourStudyFlow, StudyTurn
 from coolhunter_api.application.currency import mentions_currency
 from coolhunter_api.application.facts import FactsTurn, offer_line
 from coolhunter_api.application.forget_me import ForgetMe
+from coolhunter_api.application.phrasebook import AS_WRITTEN, Phrase, Phrasebook
 from coolhunter_api.application.ports import (
     ColourStudyStore,
     ConversationHistory,
@@ -76,6 +79,20 @@ FORGET_WHAT = (
     'preference or colours? Or say "forget me" to delete everything.'
 )
 NOT_UNDERSTOOD = "Sorry, I couldn't understand that. Could you try again?"
+# the fixed lines, and the words every wording of each must keep
+PHRASES: tuple[Phrase, ...] = (
+    Phrase(
+        HELP,
+        ("sizes", "budget", "exact", "style", "colours", "selfie", "forget me"),
+    ),
+    Phrase(COMING_SOON, ("next update", "sizes", "budget", "colours")),
+    Phrase(OUTFIT_PHOTO_SOON, ("outfit photo", "next update", "find your colours")),
+    Phrase(
+        FORGET_WHAT,
+        ("sizes", "measurements", "budget", "exact", "style", "colours", "forget me"),
+    ),
+    Phrase(NOT_UNDERSTOOD, ("try again",)),
+)
 
 # steps where the study has asked a question, so a text message answers it
 _ASKING: frozenset[StudyStep] = frozenset({"q_jewellery", "q_tan", "playback"})
@@ -138,6 +155,7 @@ class ShopperDeps:
     studies: ColourStudyStore
     profiles: ProfileStore
     inbox: SelfieInbox
+    phrases: Phrasebook = AS_WRITTEN
 
 
 class TurnResult(BaseModel):
@@ -252,7 +270,8 @@ def build_shopper_graph() -> CompiledStateGraph[
         except ChatFailed:
             if has_image:
                 await _discard(state, runtime)
-            return {"intent": None, "route": None, "reply": NOT_UNDERSTOOD}
+            reply = runtime.context.phrases.say(NOT_UNDERSTOOD)
+            return {"intent": None, "route": None, "reply": reply}
         currency_answer = state["currency_pending"] and mentions_currency(state["text"])
         return {
             "intent": intent,
@@ -290,10 +309,11 @@ def build_shopper_graph() -> CompiledStateGraph[
         if state["selfie"] is not None:
             # no study awaits it: deleted at once, never read (ADR 0008)
             await _discard(state, runtime)
-            return {"reply": OUTFIT_PHOTO_SOON}
+            return {"reply": runtime.context.phrases.say(OUTFIT_PHOTO_SOON)}
         intent = state["intent"]
         offer = None if intent is None else offer_line(intent.facts)
-        return {"reply": COMING_SOON if offer is None else f"{COMING_SOON} {offer}"}
+        soon = runtime.context.phrases.say(COMING_SOON)
+        return {"reply": soon if offer is None else f"{soon} {offer}"}
 
     async def forget(state: TurnState, runtime: Ctx) -> TurnState:
         intent = state["intent"]
@@ -304,14 +324,14 @@ def build_shopper_graph() -> CompiledStateGraph[
         if _FORGET_ALL.search(state["text"]):
             text = await runtime.context.forget_me(state["user_key"], state["owner"])
             return {
-                "reply": text,
+                "reply": runtime.context.phrases.say(text),
                 "parts": [_profile_part(Profile())],
                 "forgotten": True,
             }
-        return {"reply": FORGET_WHAT}
+        return {"reply": runtime.context.phrases.say(FORGET_WHAT)}
 
-    async def help_(state: TurnState) -> TurnState:
-        return {"reply": HELP}
+    async def help_(state: TurnState, runtime: Ctx) -> TurnState:
+        return {"reply": runtime.context.phrases.say(HELP)}
 
     async def respond(state: TurnState, runtime: Ctx) -> TurnState:
         parts = state.get("parts", [])

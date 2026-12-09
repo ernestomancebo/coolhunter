@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pydantic import BaseModel, ConfigDict
 
 from coolhunter_api.application.currency import mentions_currency, named_currency
+from coolhunter_api.application.phrasebook import AS_WRITTEN, Phrase, Phrasebook
 from coolhunter_api.application.ports import (
     Clock,
     Intent,
@@ -34,6 +35,11 @@ _OFFERED_AT = datetime(2000, 1, 1, tzinfo=UTC)
 
 ASK_CURRENCY = "Which currency is that in — USD, CAD, EUR or another?"
 NOT_A_CURRENCY = "That could be more than one currency."
+# the fixed lines, and the words every wording of each must keep
+PHRASES: tuple[Phrase, ...] = (
+    Phrase(ASK_CURRENCY, ("currency", "USD", "CAD", "EUR")),
+    Phrase(NOT_A_CURRENCY, ("more than one currency",)),
+)
 
 
 def apply_stated(profile: Profile, facts: StatedFacts, now: datetime) -> Profile:
@@ -138,10 +144,17 @@ class FactsTurn:
     `changed` is about the Facts: a budget put on hold is not shown as a change.
     """
 
-    def __init__(self, profiles: ProfileStore, agent: Stylist, clock: Clock) -> None:
+    def __init__(
+        self,
+        profiles: ProfileStore,
+        agent: Stylist,
+        clock: Clock,
+        phrases: Phrasebook = AS_WRITTEN,
+    ) -> None:
         self._profiles = profiles
         self._agent = agent
         self._clock = clock
+        self._say = phrases.say
 
     async def __call__(self, user_key: str, text: str, intent: Intent) -> FactsResult:
         now = self._clock.now()
@@ -158,7 +171,9 @@ class FactsTurn:
         changed = _facts_of(after) != _facts_of(before)
         if after.pending_budget is not None and after.pending_budget != pending:
             return FactsResult(
-                text=f"{reply.text} {ASK_CURRENCY}", profile=after, changed=changed
+                text=f"{reply.text} {self._say(ASK_CURRENCY)}",
+                profile=after,
+                changed=changed,
             )
         stated = reply.facts.budget
         reused = (
@@ -185,7 +200,9 @@ class FactsTurn:
         code = named_currency(text)
         if code is None:
             return FactsResult(
-                text=f"{NOT_A_CURRENCY} {ASK_CURRENCY}", profile=before, changed=False
+                text=f"{self._say(NOT_A_CURRENCY)} {self._say(ASK_CURRENCY)}",
+                profile=before,
+                changed=False,
             )
         after = before.set(pending.with_currency(code, now), now)
         await self._save(user_key, before, after)

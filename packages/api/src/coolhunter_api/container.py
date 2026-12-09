@@ -17,6 +17,7 @@ from coolhunter_api.application.facts import FactsTurn
 from coolhunter_api.application.find_garments import FindGarments
 from coolhunter_api.application.forget_me import ForgetMe
 from coolhunter_api.application.match_outfit import MatchOutfit
+from coolhunter_api.application.phrasebook import Phrasebook
 from coolhunter_api.application.ports import (
     Describer,
     Embedder,
@@ -141,11 +142,14 @@ class ShopperContainer(containers.DeclarativeContainer):
     platform = providers.Container(PlatformContainer)
     adapters = providers.Container(ShopperAdaptersContainer, settings=platform.settings)
 
+    # the reviewed phrasings of the fixed lines, read once
+    phrases = providers.Singleton(Phrasebook.load)
     facts = providers.Singleton(
         FactsTurn,
         profiles=adapters.profiles,
         agent=adapters.stylist,
         clock=platform.clock,
+        phrases=phrases,
     )
     study = providers.Singleton(
         ColourStudyFlow,
@@ -154,6 +158,7 @@ class ShopperContainer(containers.DeclarativeContainer):
         inbox=adapters.selfie_inbox,
         analyser=adapters.face_analyser,
         clock=platform.clock,
+        phrases=phrases,
     )
     forget_me = providers.Singleton(
         ForgetMe,

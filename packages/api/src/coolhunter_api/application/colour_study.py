@@ -9,7 +9,9 @@ user may cancel (the study is dropped) or restart (back to awaiting_selfie); at
 playback, "no" offers a retake or adjusting the answers.
 
 Answers are read with plain keyword rules, so the same words always lead to the
-same step; the chat app can offer them as quick replies.
+same step; the chat app can offer them as quick replies. The fixed lines are said
+through a Phrasebook; PHRASES names the words each wording must keep, among them
+the answer options the keyword rules read.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import re
 
 from pydantic import BaseModel, ConfigDict
 
+from coolhunter_api.application.phrasebook import AS_WRITTEN, Phrase, Phrasebook
 from coolhunter_api.application.ports import (
     Clock,
     ColourStudy,
@@ -62,6 +65,7 @@ OFFER_RETAKE = "No problem. Do you want to retake the selfie, or adjust your ans
 NOT_CAUGHT = "Sorry, I didn't catch that."
 CANCELLED = "Okay, I've stopped the colour study and kept nothing from it."
 NO_STUDY = "We're not doing a colour study right now. Ask me to find your colours to start one."
+STILL_NEED_SELFIE = "I still need your selfie."
 RETAKE: dict[type[Exception], str] = {
     NoFaceFound: (
         "I couldn't find a face in that photo. Could you send another, facing "
@@ -74,6 +78,27 @@ RETAKE: dict[type[Exception], str] = {
     InvalidPhoto: "I couldn't open that photo. Could you send it again as a JPEG or PNG?",
     PhotoTooLarge: "That photo is too large. Could you send a smaller one?",
 }
+
+
+# the fixed lines, and the words every wording of each must keep
+PHRASES: tuple[Phrase, ...] = (
+    Phrase(
+        ASK_SELFIE,
+        ("selfie", "daylight", "filter", "makeup", "white paper", "delete"),
+    ),
+    Phrase(ASK_JEWELLERY, ("gold", "silver", "both", "not sure")),
+    Phrase(ASK_TAN, ("tan", "burn", "both", "not sure")),
+    Phrase(MEASURED, ("measured", "deleted")),
+    Phrase(OFFER_RETAKE, ("retake", "adjust", "answers")),
+    Phrase(NOT_CAUGHT),
+    Phrase(CANCELLED, ("colour study", "nothing")),
+    Phrase(NO_STUDY, ("find your colours",)),
+    Phrase(STILL_NEED_SELFIE, ("selfie",)),
+    Phrase(RETAKE[NoFaceFound], ("face", "daylight")),
+    Phrase(RETAKE[TooDark], ("dark", "daylight")),
+    Phrase(RETAKE[InvalidPhoto], ("JPEG", "PNG")),
+    Phrase(RETAKE[PhotoTooLarge], ("smaller",)),
+)
 
 
 def _retake(error: Exception) -> str:
@@ -156,21 +181,23 @@ class ColourStudyFlow:
         inbox: SelfieInbox,
         analyser: FaceAnalyser,
         clock: Clock,
+        phrases: Phrasebook = AS_WRITTEN,
     ) -> None:
         self._studies = studies
         self._profiles = profiles
         self._inbox = inbox
         self._analyser = analyser
         self._clock = clock
+        self._say = phrases.say
 
     async def start(self, user_key: str) -> StudyTurn:
         """Start, or start over: ask for a selfie and wait for it."""
         await self._await_selfie(user_key)
-        return StudyTurn(text=ASK_SELFIE, step="awaiting_selfie")
+        return StudyTurn(text=self._say(ASK_SELFIE), step="awaiting_selfie")
 
     async def cancel(self, user_key: str) -> StudyTurn:
         await self._studies.clear(user_key)
-        return StudyTurn(text=CANCELLED, step=None)
+        return StudyTurn(text=self._say(CANCELLED), step=None)
 
     async def selfie(self, user_key: str, pathname: str, owner: str) -> StudyTurn:
         """Measure the uploaded selfie and ask the first question.
@@ -186,18 +213,21 @@ class ColourStudyFlow:
             samples = await self._analyser.analyse(image)
         except (NoFaceFound, TooDark, InvalidPhoto, PhotoTooLarge) as error:
             await self._await_selfie(user_key)
-            return StudyTurn(text=_retake(error), step="awaiting_selfie")
+            return StudyTurn(text=self._say(_retake(error)), step="awaiting_selfie")
         study = ColourStudy(
             step="q_jewellery", readout=measure(samples), updated_at=self._clock.now()
         )
         await self._studies.save(user_key, study)
-        return StudyTurn(text=f"{MEASURED} {ASK_JEWELLERY}", step="q_jewellery")
+        return StudyTurn(
+            text=f"{self._say(MEASURED)} {self._say(ASK_JEWELLERY)}",
+            step="q_jewellery",
+        )
 
     async def answer(self, user_key: str, text: str) -> StudyTurn:
         """A text message while the study is going on."""
         study = await self._studies.load(user_key)
         if study is None:
-            return StudyTurn(text=NO_STUDY, step=None)
+            return StudyTurn(text=self._say(NO_STUDY), step=None)
         words = text.lower()
         if _matches(_CANCEL, words):
             return await self.cancel(user_key)
@@ -205,7 +235,8 @@ class ColourStudyFlow:
             return await self.start(user_key)
         if study.step == "awaiting_selfie":
             return StudyTurn(
-                text=f"I still need your selfie. {ASK_SELFIE}", step="awaiting_selfie"
+                text=f"{self._say(STILL_NEED_SELFIE)} {self._say(ASK_SELFIE)}",
+                step="awaiting_selfie",
             )
         if study.step == "q_jewellery":
             return await self._jewellery_answer(user_key, study, words)
@@ -226,17 +257,22 @@ class ColourStudyFlow:
     ) -> StudyTurn:
         jewellery = _jewellery(words)
         if jewellery is None:
-            return StudyTurn(text=f"{NOT_CAUGHT} {ASK_JEWELLERY}", step="q_jewellery")
+            return StudyTurn(
+                text=f"{self._say(NOT_CAUGHT)} {self._say(ASK_JEWELLERY)}",
+                step="q_jewellery",
+            )
         answers = study.answers.model_copy(update={"jewellery": jewellery})
         await self._save(user_key, study, step="q_tan", answers=answers.model_dump())
-        return StudyTurn(text=ASK_TAN, step="q_tan")
+        return StudyTurn(text=self._say(ASK_TAN), step="q_tan")
 
     async def _tan_answer(
         self, user_key: str, study: ColourStudy, words: str
     ) -> StudyTurn:
         tan = _tan(words)
         if tan is None:
-            return StudyTurn(text=f"{NOT_CAUGHT} {ASK_TAN}", step="q_tan")
+            return StudyTurn(
+                text=f"{self._say(NOT_CAUGHT)} {self._say(ASK_TAN)}", step="q_tan"
+            )
         assert study.readout is not None
         answers = study.answers.model_copy(update={"tan": tan})
         season = season_from(study.readout, answers)
@@ -267,14 +303,14 @@ class ColourStudyFlow:
                 answers=StudyAnswers().model_dump(),
                 season=None,
             )
-            return StudyTurn(text=ASK_JEWELLERY, step="q_jewellery")
+            return StudyTurn(text=self._say(ASK_JEWELLERY), step="q_jewellery")
         if _matches(_NO, words) or _matches(_UNSURE, words):
-            return StudyTurn(text=OFFER_RETAKE, step="playback")
+            return StudyTurn(text=self._say(OFFER_RETAKE), step="playback")
         if _matches(_YES, words):
             return await self._confirm(user_key, study)
         assert study.readout is not None and study.season is not None
         return StudyTurn(
-            text=f"{NOT_CAUGHT} {_playback(study.season, study.readout)}",
+            text=f"{self._say(NOT_CAUGHT)} {_playback(study.season, study.readout)}",
             step="playback",
             season=study.season,
             palette=PALETTES[study.season],

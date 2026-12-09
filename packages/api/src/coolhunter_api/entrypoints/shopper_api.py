@@ -34,6 +34,7 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from coolhunter_api.application.conversation_key import user_key
+from coolhunter_api.application.phrasebook import Phrase
 from coolhunter_api.application.ports import Clock, Conversation, ConversationTitle
 from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
 from coolhunter_api.container import ShopperContainer
@@ -71,6 +72,8 @@ from coolhunter_api.platform.settings import Settings
 # A chat body is JSON text: the whole conversation's messages, never image bytes.
 MAX_BODY_BYTES = 1024 * 1024
 TURN_FAILED = "Sorry, something went wrong on my side. Please try again."
+# the fixed lines, and the words every wording of each must keep
+PHRASES: tuple[Phrase, ...] = (Phrase(TURN_FAILED, ("try again",)),)
 _log = structlog.get_logger()
 
 
@@ -214,6 +217,7 @@ def _build(container: ShopperContainer) -> Wiring:
         studies=adapters.studies(),
         profiles=adapters.profiles(),
         inbox=adapters.selfie_inbox(),
+        phrases=container.phrases(),
     )
     secret = settings.user_key_secret
     assert secret is not None
@@ -261,7 +265,7 @@ def v1_router() -> APIRouter:
                 )
             except Exception as error:  # noqa: BLE001 - the stream has begun: say so in it
                 _log.warning("shopper_turn_failed", error_type=type(error).__name__)
-                for chunk in error_chunks(TURN_FAILED):
+                for chunk in error_chunks(deps.phrases.say(TURN_FAILED)):
                     yield chunk
                 return
             for chunk in turn_chunks(result):

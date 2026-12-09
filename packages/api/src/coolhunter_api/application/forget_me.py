@@ -10,6 +10,7 @@ retry after a failure finishes the job. The first failure is raised at the end.
 
 from __future__ import annotations
 
+from coolhunter_api.application.phrasebook import Phrase
 from coolhunter_api.application.ports import (
     ColourStudyStore,
     ConversationBlobs,
@@ -21,6 +22,10 @@ from coolhunter_api.application.ports import (
 FORGOTTEN = (
     "Done: I've deleted your profile, your colour study, our conversations and "
     "every photo you sent. We start fresh."
+)
+# the shopper graph says FORGOTTEN; every wording must keep what was deleted
+PHRASES: tuple[Phrase, ...] = (
+    Phrase(FORGOTTEN, ("deleted", "profile", "colour study", "conversations", "photo")),
 )
 
 
