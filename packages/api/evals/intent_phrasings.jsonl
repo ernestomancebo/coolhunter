@@ -46,3 +46,16 @@
 {"site": "currency", "question": "Which currency is that in — USD, CAD, EUR or another?", "intents": {}, "reply": "I tan", "expected": false}
 {"site": "currency", "question": "Which currency is that in — USD, CAD, EUR or another?", "intents": {}, "reply": "all of them", "expected": false}
 {"site": "currency", "question": "Which currency is that in — USD, CAD, EUR or another?", "intents": {}, "reply": "try it", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "yes, forget me", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "Yes please, delete my data", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "yes, forget everything", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "Yes. Forget everything about me, please.", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "yep, forget all about me", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "yes, delete my account", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "Yes! Delete all my data!", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "no, just forget my budget", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "No, only forget my sizes", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "no, only what you know about my budget", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "no, just delete my measurements", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "no, just my sizes", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "everything except my budget", "expected": false}

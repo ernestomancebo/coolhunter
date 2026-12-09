@@ -2,13 +2,21 @@
 
     listen -> route -> colorist | stylist | coming_soon | forget | help -> respond
 
-`listen` reads the conversation's last assistant message, the Colour study step
-and whether a budget waits for its currency, then appends the user's message (an
-unknown conversation raises ConversationNotFound before any model call). `route`
-asks the IntentReader once and picks a node with choose_route; while the study
-waits on a text reply, it asks the study to classify the reply at the same time,
-and the Colorist acts on that label. `respond` appends the reply to the
-conversation, unless "forget me" just deleted it.
+`listen` reads the conversation's last assistant message, the Colour study step,
+whether a budget waits for its currency and whether "delete everything?" waits
+for its answer, then appends the user's message (an unknown conversation raises
+ConversationNotFound before any model call). `route` asks the IntentReader once
+and picks a node with choose_route; while the study waits on a text reply, it
+asks the study to classify the reply at the same time, and the Colorist acts on
+that label. `respond` appends the reply to the conversation, unless "forget me"
+just deleted it.
+
+"Forget me" with no fact named asks CONFIRM_FORGET and notes when on the
+Profile. Only a clear yes (the IntentClassifier confirms it) within
+FORGET_ANSWER_WINDOW deletes anything, and that answer decides the turn before
+any other routing; a clear no says NOTHING_DELETED. Anything else (an unclear
+answer, a failed classifier, an image, an expired request) drops the request
+and the message is routed as read.
 
 The use cases reach the nodes through the graph's runtime context (ShopperDeps),
 so one compiled graph serves every request. The graph compiles without a
@@ -30,7 +38,6 @@ The graph's fixed lines (PHRASES) are said through the Phrasebook in ShopperDeps
 """
 
 import asyncio
-import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -43,7 +50,11 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 
 from coolhunter_api.application.colour_study import ColourStudyFlow, StudyTurn
 from coolhunter_api.application.facts import ASK_CURRENCY, FactsTurn, offer_line
-from coolhunter_api.application.forget_me import ForgetMe
+from coolhunter_api.application.forget_me import (
+    CONFIRM_FORGET,
+    NOTHING_DELETED,
+    ForgetMe,
+)
 from coolhunter_api.application.phrasebook import AS_WRITTEN, Phrase, Phrasebook
 from coolhunter_api.application.ports import (
     ClassifierFailed,
@@ -78,10 +89,6 @@ OUTFIT_PHOTO_SOON = (
     "Shopping from an outfit photo arrives in the next update. If that was a "
     "selfie for your colours, ask me to find your colours first and send it then."
 )
-FORGET_WHAT = (
-    "What should I forget: your sizes, measurements, budget, exact-or-style "
-    'preference or colours? Or say "forget me" to delete everything.'
-)
 NOT_UNDERSTOOD = "Sorry, I couldn't understand that. Could you try again?"
 # the fixed lines, and the words every wording of each must keep
 PHRASES: tuple[Phrase, ...] = (
@@ -91,27 +98,11 @@ PHRASES: tuple[Phrase, ...] = (
     ),
     Phrase(COMING_SOON, ("next update", "sizes", "budget", "colours")),
     Phrase(OUTFIT_PHOTO_SOON, ("outfit photo", "next update", "find your colours")),
-    Phrase(
-        FORGET_WHAT,
-        ("sizes", "measurements", "budget", "exact", "style", "colours", "forget me"),
-    ),
     Phrase(NOT_UNDERSTOOD, ("try again",)),
 )
 
 # steps where the study has asked a question, so a text message answers it
 _ASKING: frozenset[StudyStep] = frozenset({"q_jewellery", "q_tan", "playback"})
-# Only a plain ask to be forgotten wipes the account: "forget me", "forget
-# everything (about me)", "delete my data/account". Not when the ask goes on to
-# narrow it ("forget everything about my budget", "... except my sizes").
-_FORGET_ALL = re.compile(
-    r"\b(?:"
-    r"forget\s+(?:me|(?:everything|all)\s+about\s+me|everything)"
-    r"|delete\s+(?:everything(?:\s+about\s+me)?|(?:all\s+)?my\s+(?:data|account))"
-    r")\b"
-    r"(?!\s+(?:(?:that\s+)?you\s+know\s+)?"
-    r"(?:about|regarding|concerning|on|of|for|in|from|except|but|apart|other)\b)",
-    re.IGNORECASE,
-)
 
 
 def choose_route(
@@ -216,6 +207,12 @@ class TurnState(TurnInput, total=False):
     route: Route | None
     reply: str
     parts: list[DataPart]
+    # "delete everything?" was asked: it is dropped unless answered yes
+    forget_asked: bool
+    # ... and still waits for its answer
+    forget_awaits: bool
+    # the classifier's clear yes (True) or no (False) to "delete everything?"
+    forget_answer: bool | None
     # "forget me" deleted the conversation: the reply is not stored
     forgotten: bool
 
@@ -277,6 +274,8 @@ def build_shopper_graph() -> CompiledStateGraph[
             "last_reply": last_reply,
             "study_step": None if study is None else study.step,
             "currency_pending": profile.pending_budget is not None,
+            "forget_asked": profile.forget_asked_at is not None,
+            "forget_awaits": profile.awaits_forget_answer(state["now"]),
         }
 
     async def route(state: TurnState, runtime: Ctx) -> TurnState:
@@ -301,7 +300,8 @@ def build_shopper_graph() -> CompiledStateGraph[
             return await deps.study.classify(state["user_key"], state["text"])
 
         async def confirm_currency() -> bool:
-            if not state["currency_pending"]:
+            # an image is routed by the step alone
+            if has_image or not state["currency_pending"]:
                 return False
             try:
                 result = await deps.classifier.confirm(ASK_CURRENCY, state["text"])
@@ -310,15 +310,34 @@ def build_shopper_graph() -> CompiledStateGraph[
                 return False
             return result is True
 
+        async def confirm_forget() -> bool | None:
+            # an image never answers "delete everything?"
+            if has_image or not state["forget_awaits"]:
+                return None
+            try:
+                return await deps.classifier.confirm(CONFIRM_FORGET, state["text"])
+            except ClassifierFailed:
+                # the gateway adapter logged why; nothing is deleted
+                return None
+
         try:
             # a failure in one call cancels the others
             async with asyncio.TaskGroup() as group:
                 reading = group.create_task(read())
                 classifying = group.create_task(classify())
                 confirming = group.create_task(confirm_currency())
+                answering = group.create_task(confirm_forget())
         except ExceptionGroup as failed:
             raise failed.exceptions[0] from None
         intent, study_choice = reading.result(), classifying.result()
+        forget_answer = answering.result()
+        if state["forget_asked"] and forget_answer is not True:
+            # anything but a clear yes drops the request (a yes deletes it all)
+            profile = await deps.profiles.load(state["user_key"])
+            await deps.profiles.save(state["user_key"], profile.drop_forget_request())
+        if forget_answer is not None:
+            # the answer to "delete everything?" decides the turn
+            return {"intent": intent, "forget_answer": forget_answer, "route": "forget"}
         if intent is None:
             if has_image:
                 await _discard(state, runtime)
@@ -375,19 +394,27 @@ def build_shopper_graph() -> CompiledStateGraph[
         return {"reply": soon if offer is None else f"{soon} {offer}"}
 
     async def forget(state: TurnState, runtime: Ctx) -> TurnState:
+        deps, user_key = runtime.context, state["user_key"]
+        match state.get("forget_answer"):
+            case True:
+                text = await deps.forget_me(user_key, state["owner"])
+                return {
+                    "reply": deps.phrases.say(text),
+                    "parts": [_profile_part(Profile())],
+                    "forgotten": True,
+                }
+            case False:
+                return {"reply": deps.phrases.say(NOTHING_DELETED)}
+            case None:
+                pass
         intent = state["intent"]
         assert intent is not None
         # named facts win: forgetting one fact never wipes the account
         if intent.facts.forget or intent.facts.forget_sizes:
             return await stylist(state, runtime)
-        if _FORGET_ALL.search(state["text"]):
-            text = await runtime.context.forget_me(state["user_key"], state["owner"])
-            return {
-                "reply": runtime.context.phrases.say(text),
-                "parts": [_profile_part(Profile())],
-                "forgotten": True,
-            }
-        return {"reply": runtime.context.phrases.say(FORGET_WHAT)}
+        profile = await deps.profiles.load(user_key)
+        await deps.profiles.save(user_key, profile.ask_to_forget(state["now"]))
+        return {"reply": deps.phrases.say(CONFIRM_FORGET)}
 
     async def help_(state: TurnState, runtime: Ctx) -> TurnState:
         return {"reply": runtime.context.phrases.say(HELP)}

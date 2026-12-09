@@ -1,4 +1,11 @@
 {
+  "Delete everything: your profile, colour study, conversations and photo? Yes or no.": [
+    "Should I delete everything: your profile, colour study, conversations and photo? Yes or no?",
+    "Do you want me to delete everything — your profile, colour study, conversations and photo? Please answer yes or no.",
+    "Just to check: delete your profile, colour study, conversations and photo, all of it? Yes or no.",
+    "This will delete your profile, colour study, conversations and photo for good. Go ahead? Yes or no.",
+    "Delete it all, meaning your profile, colour study, conversations and photo? Reply yes or no."
+  ],
   "Done: I've deleted your profile, your colour study, our conversations and every photo you sent. We start fresh.": [
     "All done. I've deleted your profile, your colour study, our conversations and every photo you sent, so we're starting fresh.",
     "Done. Your profile, your colour study, our conversations and every photo you sent are deleted. A clean slate from here.",
@@ -55,6 +62,13 @@
     "Fair enough. Would you rather retake the selfie or adjust your answers?",
     "All good. Do you want to retake the selfie, or go back and adjust your answers?"
   ],
+  "Nothing deleted. Tell me what to forget, if anything.": [
+    "Okay, nothing deleted. If there's something to forget, just tell me what.",
+    "Nothing deleted, then. Tell me what to forget, if anything.",
+    "Got it: nothing deleted. Let me know if there's one thing you'd like me to forget.",
+    "Fine, nothing deleted. Is there anything in particular I should forget?",
+    "All right, nothing deleted. Say what to forget if you want anything gone."
+  ],
   "Okay, I've stopped the colour study and kept nothing from it.": [
     "Okay, the colour study is stopped and I've kept nothing from it.",
     "Done, I've stopped the colour study and kept nothing from it.",
@@ -97,6 +111,13 @@
     "That didn't work on my side, sorry. Please try again.",
     "Oops, something went wrong on my end. Could you try again?"
   ],
+  "Thanks, I've measured your photo and deleted it.": [
+    "Thanks, your photo is measured and deleted.",
+    "Got it. I've measured your photo and deleted it.",
+    "Thanks! I measured your photo and then deleted it.",
+    "All measured, and the photo is deleted.",
+    "Thanks, I've measured the photo and it's already deleted."
+  ],
   "That could be more than one currency.": [
     "That could mean more than one currency.",
     "That might be more than one currency.",
@@ -125,13 +146,6 @@
     "We haven't started a colour study. Ask me to find your colours and we'll begin.",
     "There isn't a colour study underway. Ask me to find your colours whenever you're ready."
   ],
-  "What should I forget: your sizes, measurements, budget, exact-or-style preference or colours? Or say \"forget me\" to delete everything.": [
-    "What would you like me to forget: your sizes, measurements, budget, exact-or-style preference or colours? Or say \"forget me\" to delete everything.",
-    "Which should I forget: your sizes, measurements, budget, exact-or-style preference, or colours? You can also say \"forget me\" to delete everything.",
-    "Tell me what to forget: your sizes, measurements, budget, exact-or-style preference or colours. Or say \"forget me\" and I'll delete everything.",
-    "What should go: your sizes, measurements, budget, exact-or-style preference or colours? Saying \"forget me\" deletes everything.",
-    "Happy to forget something. Your sizes, measurements, budget, exact-or-style preference or colours? Or say \"forget me\" to delete everything."
-  ],
   "Which currency is that in — USD, CAD, EUR or another?": [
     "Which currency is that, USD, CAD, EUR or another?",
     "What currency is that in: USD, CAD, EUR or something else?",
@@ -145,12 +159,5 @@
     "Gold jewellery or silver, which flatters you more? Gold, silver, both, or not sure?",
     "Quick question: gold jewellery, silver, both, or not sure, which suits you best?",
     "When you wear jewellery, does gold or silver suit you better? Gold, silver, both, or not sure?"
-  ],
-  "Thanks, I've measured your photo and deleted it.": [
-    "Thanks, your photo is measured and deleted.",
-    "Got it. I've measured your photo and deleted it.",
-    "Thanks! I measured your photo and then deleted it.",
-    "All measured, and the photo is deleted.",
-    "Thanks, I've measured the photo and it's already deleted."
   ]
 }

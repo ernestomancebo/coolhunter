@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -11,7 +11,12 @@ from coolhunter_api.application.colour_study import (
     ColourStudyFlow,
 )
 from coolhunter_api.application.facts import ASK_CURRENCY, FactsTurn, offer_line
-from coolhunter_api.application.forget_me import FORGOTTEN, ForgetMe
+from coolhunter_api.application.forget_me import (
+    CONFIRM_FORGET,
+    FORGOTTEN,
+    NOTHING_DELETED,
+    ForgetMe,
+)
 from coolhunter_api.application.ports import (
     ClassifierFailed,
     ColourStudy,
@@ -29,7 +34,6 @@ from coolhunter_api.domain.profile import (
 )
 from coolhunter_api.entrypoints.shopper_graph import (
     COMING_SOON,
-    FORGET_WHAT,
     HELP,
     NOT_UNDERSTOOD,
     OUTFIT_PHOTO_SOON,
@@ -112,7 +116,7 @@ class Rig:
             self.conversations.create_conversation(USER, NOW)
         ).id
 
-    def turn(self, text, selfie=None, conversation_id=None) -> TurnResult:
+    def turn(self, text, selfie=None, conversation_id=None, now=NOW) -> TurnResult:
         return asyncio.run(
             run_turn(
                 self.graph,
@@ -122,7 +126,7 @@ class Rig:
                 conversation_id=conversation_id or self.conversation_id,
                 text=text,
                 selfie=selfie,
-                now=NOW,
+                now=now,
             )
         )
 
@@ -469,7 +473,9 @@ def test_a_study_answer_goes_to_the_study_whatever_the_router_read():
     assert rig.router.calls[-1][0] == "gold, definitely"
 
 
-@pytest.mark.parametrize(("choice", "reply"), [("help", HELP), ("forget", FORGET_WHAT)])
+@pytest.mark.parametrize(
+    ("choice", "reply"), [("help", HELP), ("forget", CONFIRM_FORGET)]
+)
 def test_help_and_forget_mid_study_leave_the_study_as_it_was(choice, reply):
     rig = Rig([Intent(kind="profile")], classifier=ScriptedClassifier([choice]))
     rig.put_study("q_tan")
@@ -580,17 +586,45 @@ def test_full_colour_study_across_turns_saves_the_season():
     assert rig.messages()[-1].parts == confirmed.parts
 
 
-def test_forget_me_clears_every_store_and_the_blobs():
+def _nothing_deleted(rig):
+    assert rig.blobs.deleted_users == []
+    assert rig.inbox.deleted_owners == []
+    assert len(asyncio.run(rig.conversations.list_conversations(USER))) == 1
+
+
+def test_forget_with_nothing_named_asks_to_confirm_and_deletes_nothing():
     rig = Rig([Intent(kind="profile", facts=MIXED_FACTS), Intent(kind="forget")])
+    rig.turn(MIXED)
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    stylist_calls = len(rig.agent.calls)
+
+    result = rig.turn("forget me")
+
+    assert result.text == CONFIRM_FORGET
+    assert rig.profile().forget_asked_at == NOW
+    assert rig.profile().budget is not None
+    assert len(rig.agent.calls) == stylist_calls
+    assert rig.classifier.calls == []
+    _nothing_deleted(rig)
+    assert rig.messages()[-1].text == CONFIRM_FORGET
+
+
+def test_yes_to_the_confirmation_deletes_everything():
+    rig = Rig(
+        [Intent(kind="profile", facts=MIXED_FACTS), Intent(kind="forget")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
     rig.turn(MIXED)
     asyncio.run(
         rig.studies.save(USER, ColourStudy(step="awaiting_selfie", updated_at=NOW))
     )
     rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    rig.turn("forget me")
 
-    result = rig.turn("forget me")
+    result = rig.turn("yes", now=NOW + timedelta(minutes=9))
 
     assert result.text == FORGOTTEN
+    assert ("confirm", CONFIRM_FORGET, "yes") in rig.classifier.calls
     assert rig.profile() == Profile()
     assert rig.study() is None
     assert asyncio.run(rig.conversations.list_conversations(USER)) == ()
@@ -602,45 +636,105 @@ def test_forget_me_clears_every_store_and_the_blobs():
     ]
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "Forget me",
-        "please delete my data",
-        "forget everything",
-        "Forget everything about me, please.",
-        "forget all about me",
-        "delete my account",
-        "Delete all my data!",
-    ],
-)
-def test_forget_everything_wordings(text):
-    rig = Rig([Intent(kind="forget")])
-
-    assert rig.turn(text).text == FORGOTTEN
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "forget everything about my budget",
-        "Forget everything regarding my sizes",
-        "forget everything you know about my budget",
-        "delete everything about my measurements",
-        "forget all my sizes",
-        "forget everything about me except my budget",
-    ],
-)
-def test_forgetting_everything_about_one_fact_never_wipes_the_account(text):
-    rig = Rig([Intent(kind="forget")])
+def test_no_to_the_confirmation_keeps_everything():
+    rig = Rig(
+        [Intent(kind="profile", facts=MIXED_FACTS), Intent(kind="forget")],
+        classifier=ScriptedClassifier(confirms=[False]),
+    )
+    rig.turn(MIXED)
     rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    rig.turn("forget me")
+    before = rig.profile().model_copy(update={"forget_asked_at": None})
 
-    result = rig.turn(text)
+    result = rig.turn("no")
 
-    assert result.text == FORGET_WHAT
-    assert rig.blobs.deleted_users == []
-    assert rig.inbox.deleted_owners == []
-    assert len(asyncio.run(rig.conversations.list_conversations(USER))) == 1
+    assert result.text == NOTHING_DELETED
+    assert rig.profile() == before
+    _nothing_deleted(rig)
+
+
+@pytest.mark.parametrize(
+    "classifier",
+    [
+        ScriptedClassifier(confirms=[None]),
+        ScriptedClassifier(error=ClassifierFailed("down")),
+    ],
+    ids=["unclear", "down"],
+)
+def test_an_unclear_answer_deletes_nothing_and_routes_as_read(classifier):
+    rig = Rig([Intent(kind="forget"), Intent(kind="help")], classifier=classifier)
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    rig.turn("forget me")
+
+    result = rig.turn("what can you do?")
+
+    assert result.text == HELP
+    assert rig.profile().forget_asked_at is None
+    _nothing_deleted(rig)
+
+
+def test_an_expired_forget_request_is_cleared_and_ignored():
+    rig = Rig(
+        [Intent(kind="forget"), Intent(kind="help")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    rig.turn("forget me")
+
+    result = rig.turn("yes", now=NOW + timedelta(minutes=10))
+
+    assert result.text == HELP
+    assert rig.classifier.calls == []
+    assert rig.profile().forget_asked_at is None
+    _nothing_deleted(rig)
+
+
+def test_an_image_while_a_forget_is_pending_clears_it_and_deletes_nothing():
+    rig = Rig(
+        [Intent(kind="forget"), Intent(kind="help")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    rig.turn("forget me")
+
+    result = rig.turn("yes", selfie=SELFIE)
+
+    assert result.text == OUTFIT_PHOTO_SOON
+    assert rig.classifier.calls == []
+    assert rig.profile().forget_asked_at is None
+    _nothing_deleted(rig)
+
+
+def test_the_forget_answer_decides_before_a_pending_currency():
+    rig = Rig(
+        [
+            Intent(kind="profile", facts=UNDER_80),
+            Intent(kind="forget"),
+            Intent(kind="profile"),
+        ],
+        # "forget me" is not the currency; then "yes" confirms both questions
+        classifier=ScriptedClassifier(confirms=[False, True]),
+    )
+    rig.turn("keep it under 80")
+    assert rig.turn("forget me").text == CONFIRM_FORGET
+
+    result = rig.turn("yes")
+
+    assert result.text == FORGOTTEN
+    assert rig.profile() == Profile()
+
+
+def test_a_yes_deletes_even_when_the_router_fails():
+    rig = Rig(
+        router_error=ChatFailed("timeout"),
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
+    asyncio.run(rig.profiles.save(USER, Profile(forget_asked_at=NOW)))
+
+    result = rig.turn("yes")
+
+    assert result.text == FORGOTTEN
+    assert rig.inbox.deleted_owners == [OWNER]
 
 
 @pytest.mark.parametrize(
@@ -683,16 +777,6 @@ def test_forget_one_fact_goes_through_the_facts_turn():
     assert _parts(result, "data-profile") == [
         {"type": "data-profile", "data": {"summary": ""}}
     ]
-
-
-def test_forget_with_nothing_named_asks_what():
-    rig = Rig([Intent(kind="forget")])
-
-    result = rig.turn("forget it")
-
-    assert result.text == FORGET_WHAT
-    assert rig.agent.calls == []
-    assert rig.blobs.deleted_users == []
 
 
 def test_router_failure_is_a_friendly_reply():

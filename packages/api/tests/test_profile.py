@@ -203,6 +203,39 @@ def test_a_profile_stored_before_pending_budgets_still_loads():
     assert Profile.model_validate(stored) == _full()
 
 
+def test_an_open_forget_request_is_not_a_fact():
+    p = Profile(forget_asked_at=NOW)
+    assert p.summary() == ""
+    assert p.is_empty
+
+
+def test_an_open_forget_request_round_trips_through_json():
+    p = _full().model_copy(update={"forget_asked_at": NOW})
+    assert Profile.model_validate(p.model_dump(mode="json")) == p
+
+
+def test_a_naive_forget_request_time_is_rejected():
+    with pytest.raises(ValidationError):
+        Profile(forget_asked_at=datetime(2026, 1, 1))
+
+
+def test_a_forget_request_awaits_its_answer_for_under_ten_minutes():
+    asked = _full().ask_to_forget(NOW)
+    assert asked.forget_asked_at == NOW
+    assert asked.awaits_forget_answer(NOW + timedelta(minutes=9, seconds=59))
+    assert not asked.awaits_forget_answer(NOW + timedelta(minutes=10))
+    assert not _full().awaits_forget_answer(NOW)
+    assert asked.drop_forget_request() == _full()
+    with pytest.raises(ValueError, match="timezone"):
+        Profile().ask_to_forget(datetime(2026, 1, 1))
+
+
+def test_a_profile_stored_before_forget_requests_still_loads():
+    stored = _full().model_dump(mode="json")
+    del stored["forget_asked_at"]
+    assert Profile.model_validate(stored) == _full()
+
+
 def test_match_preference_is_exact_or_style():
     assert MatchPreference(value="exact", confirmed_at=THEN).value == "exact"
     with pytest.raises(ValidationError):
