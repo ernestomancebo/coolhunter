@@ -134,11 +134,15 @@ _Avoid_: Annotated image, overlay
 Searching again for the garments in focus with what the user just asked to change, such as a lower price or another colour.
 _Avoid_: Refine, refinement (that re-ranks by look), re-search
 
+**Intent classifier**:
+The port that reads what a user's message means: a yes/no or a pick among a few described options, such as a colour study answer, a currency, cancel, restart, help or forget. It is answered by AI Gateway decision models and returns "unsure" below its thresholds. It informs the Router; it does not route.
+_Avoid_: Keyword rules, parser
+
 ### The shopper's agents
 
 **Router**:
 The agent that reads each message and decides which agent answers it.
-_Avoid_: Dispatcher, classifier
+_Avoid_: Dispatcher
 
 **Stylist**:
 The agent that keeps the profile: it records, confirms and forgets facts.
