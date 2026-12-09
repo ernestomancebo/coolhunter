@@ -45,6 +45,7 @@ from coolhunter_api.domain.profile import (
     SizeFact,
     SizeValue,
 )
+from coolhunter_api.platform.errors import UpstreamError
 
 if TYPE_CHECKING:
     from coolhunter_api.application.chat_tools import ChatTools
@@ -723,6 +724,31 @@ class Intent(BaseModel):
 class IntentReader(Protocol):
     async def read(self, text: str, context: IntentContext) -> Intent:
         """One model call with structured output. Raises ChatFailed."""
+        ...
+
+
+class ClassifierFailed(UpstreamError):
+    """Every decision model failed or timed out."""
+
+    slug = "classifier-failed"
+
+
+@runtime_checkable
+class IntentClassifier(Protocol):
+    async def choose(
+        self, question: str, reply: str, intents: Mapping[str, str]
+    ) -> str | None:
+        """The intent (a key of `intents`) the reply expresses, or None.
+
+        Raises ClassifierFailed.
+        """
+        ...
+
+    async def confirm(self, question: str, reply: str) -> bool | None:
+        """True for a clear yes to the question, False for a clear no, None otherwise.
+
+        Raises ClassifierFailed.
+        """
         ...
 
 

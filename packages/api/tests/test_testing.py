@@ -619,3 +619,48 @@ def test_conversation_blobs_delete_one_conversation_or_all_of_a_user():
     assert blobs.names("b") == ("t1/boxed.png",)
     assert blobs.deleted_conversations == [("a", "t1")]
     assert blobs.deleted_users == ["a"]
+
+
+def test_scripted_classifier_answers_in_order_and_records_calls():
+    from coolhunter_api.application.ports import IntentClassifier
+    from coolhunter_api.testing import ScriptedClassifier
+
+    scripted = ScriptedClassifier(choices=("a", None), confirms=(True, False))
+    intents = {"a": "first"}
+
+    async def run():
+        return [
+            await scripted.choose("q", "r", intents),
+            await scripted.choose("q", "r2", intents),
+            await scripted.choose("q", "r3", intents),
+            await scripted.confirm("q", "r"),
+            await scripted.confirm("q", "r2"),
+            await scripted.confirm("q", "r3"),
+        ]
+
+    assert isinstance(scripted, IntentClassifier)
+    assert asyncio.run(run()) == ["a", None, None, True, False, False]
+    assert scripted.calls[0] == ("choose", "q", "r", {"a": "first"})
+    assert scripted.calls[3] == ("confirm", "q", "r")
+
+
+def test_scripted_classifier_with_nothing_preset_answers_none():
+    from coolhunter_api.testing import ScriptedClassifier
+
+    scripted = ScriptedClassifier()
+
+    assert asyncio.run(scripted.choose("q", "r", {})) is None
+    assert asyncio.run(scripted.confirm("q", "r")) is None
+
+
+def test_scripted_classifier_raises_its_error():
+    from coolhunter_api.platform.errors import UpstreamError
+    from coolhunter_api.testing import ScriptedClassifier
+
+    scripted = ScriptedClassifier(error=UpstreamError(""))
+
+    with pytest.raises(UpstreamError):
+        asyncio.run(scripted.choose("q", "r", {}))
+    with pytest.raises(UpstreamError):
+        asyncio.run(scripted.confirm("q", "r"))
+    assert [c[0] for c in scripted.calls] == ["choose", "confirm"]

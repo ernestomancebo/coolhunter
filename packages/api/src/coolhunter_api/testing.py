@@ -822,6 +822,43 @@ class ScriptedIntentReader:
         return self._intents[min(len(self.calls), len(self._intents)) - 1]
 
 
+class ScriptedClassifier:
+    """Preset choices and confirmations in order (the last repeats; none preset answers
+    None), or raises `error` from both."""
+
+    def __init__(
+        self,
+        choices: Sequence[str | None] = (),
+        confirms: Sequence[bool | None] = (),
+        error: Exception | None = None,
+    ) -> None:
+        self._choices = list(choices)
+        self._confirms = list(confirms)
+        self._error = error
+        self.calls: list[tuple[Any, ...]] = []
+
+    async def choose(
+        self, question: str, reply: str, intents: Mapping[str, str]
+    ) -> str | None:
+        self.calls.append(("choose", question, reply, dict(intents)))
+        if self._error is not None:
+            raise self._error
+        return _nth(self._choices, self._count("choose"))
+
+    async def confirm(self, question: str, reply: str) -> bool | None:
+        self.calls.append(("confirm", question, reply))
+        if self._error is not None:
+            raise self._error
+        return _nth(self._confirms, self._count("confirm"))
+
+    def _count(self, kind: str) -> int:
+        return sum(1 for call in self.calls if call[0] == kind)
+
+
+def _nth[T](items: Sequence[T | None], count: int) -> T | None:
+    return items[min(count, len(items)) - 1] if items else None
+
+
 class FactsCall:
     """One ScriptedStylist.reply call, as it was made."""
 

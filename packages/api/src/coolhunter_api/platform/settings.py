@@ -215,6 +215,12 @@ class Settings(BaseSettings):
         None, validation_alias=_env("AI_GATEWAY_API_KEY")
     )
     shopper_model: str = Field("openai/gpt-4.1-mini", min_length=1)
+    # AI Gateway decision models, tried in order by the intent classifier
+    decision_models: tuple[str, ...] = Field(
+        ("typesafe-ai/jev-1.14.0", "openai/gpt-6-luna-decisions"), min_length=1
+    )
+    decision_timeout_seconds: float = Field(3.0, gt=0)
+    decision_min_confidence: float = Field(0.6, ge=0, le=1)
     cron_secret: SecretStr | None = Field(None, validation_alias=_env("CRON_SECRET"))
 
     @field_validator("clerk_publishable_key")

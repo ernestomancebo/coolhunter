@@ -30,6 +30,7 @@ from coolhunter_api.infrastructure.conversation_store import SqliteConversationS
 from coolhunter_api.infrastructure.core_finder import CoreGarmentFinder
 from coolhunter_api.infrastructure.describer import LangChainDescriber
 from coolhunter_api.infrastructure.embedders import CoreEmbedder
+from coolhunter_api.infrastructure.gateway_decisions import GatewayIntentClassifier
 from coolhunter_api.infrastructure.gateway_intent import GatewayIntentReader
 from coolhunter_api.infrastructure.gateway_llm import GatewayChats
 from coolhunter_api.infrastructure.keiki import KeikiClient
@@ -235,6 +236,12 @@ def _shopper_chats(settings: Settings) -> GatewayChats:
     return GatewayChats.from_settings(settings, token_source=oidc_token_source())
 
 
+def _intent_classifier(settings: Settings) -> GatewayIntentClassifier:
+    return GatewayIntentClassifier.from_settings(
+        settings, token_source=oidc_token_source()
+    )
+
+
 def _face_analyser(settings: Settings) -> MediaPipeFaceAnalyser:
     return MediaPipeFaceAnalyser.from_paths(
         settings.selfie_segmenter_weights,
@@ -273,6 +280,7 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
     intent_reader = providers.Singleton(
         gateway_intent_reader, settings=settings, chats=gateway_chats
     )
+    intent_classifier = providers.Singleton(_intent_classifier, settings=settings)
     stylist = providers.Singleton(
         gateway_stylist, settings=settings, chats=gateway_chats
     )
