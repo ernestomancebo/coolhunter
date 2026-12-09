@@ -12,11 +12,12 @@ that label. `respond` appends the reply to the conversation, unless "forget me"
 just deleted it.
 
 "Forget me" with no fact named asks CONFIRM_FORGET and notes when on the
-Profile. Only a clear yes (the IntentClassifier confirms it) within
-FORGET_ANSWER_WINDOW deletes anything, and that answer decides the turn before
-any other routing; a clear no says NOTHING_DELETED. Anything else (an unclear
-answer, a failed classifier, an image, an expired request) drops the request
-and the message is routed as read.
+Profile, with the conversation it asked in. Only a clear yes (the
+IntentClassifier confirms it) in that conversation within FORGET_ANSWER_WINDOW
+deletes anything, and that answer decides the turn before any other routing; a
+clear no says NOTHING_DELETED. Anything else (an unclear answer, a failed
+classifier, an image, an expired request, a message in another conversation)
+drops the request and the message is routed as read.
 
 The use cases reach the nodes through the graph's runtime context (ShopperDeps),
 so one compiled graph serves every request. The graph compiles without a
@@ -209,7 +210,7 @@ class TurnState(TurnInput, total=False):
     parts: list[DataPart]
     # "delete everything?" was asked: it is dropped unless answered yes
     forget_asked: bool
-    # ... and still waits for its answer
+    # ... and still waits for its answer, in this conversation
     forget_awaits: bool
     # the classifier's clear yes (True) or no (False) to "delete everything?"
     forget_answer: bool | None
@@ -275,7 +276,9 @@ def build_shopper_graph() -> CompiledStateGraph[
             "study_step": None if study is None else study.step,
             "currency_pending": profile.pending_budget is not None,
             "forget_asked": profile.forget_asked_at is not None,
-            "forget_awaits": profile.awaits_forget_answer(state["now"]),
+            "forget_awaits": profile.awaits_forget_answer(
+                state["now"], conversation_id
+            ),
         }
 
     async def route(state: TurnState, runtime: Ctx) -> TurnState:
@@ -413,7 +416,9 @@ def build_shopper_graph() -> CompiledStateGraph[
         if intent.facts.forget or intent.facts.forget_sizes:
             return await stylist(state, runtime)
         profile = await deps.profiles.load(user_key)
-        await deps.profiles.save(user_key, profile.ask_to_forget(state["now"]))
+        await deps.profiles.save(
+            user_key, profile.ask_to_forget(state["now"], state["conversation_id"])
+        )
         return {"reply": deps.phrases.say(CONFIRM_FORGET)}
 
     async def help_(state: TurnState, runtime: Ctx) -> TurnState:

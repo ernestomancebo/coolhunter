@@ -204,13 +204,13 @@ def test_a_profile_stored_before_pending_budgets_still_loads():
 
 
 def test_an_open_forget_request_is_not_a_fact():
-    p = Profile(forget_asked_at=NOW)
+    p = Profile().ask_to_forget(NOW, "conv-1")
     assert p.summary() == ""
     assert p.is_empty
 
 
 def test_an_open_forget_request_round_trips_through_json():
-    p = _full().model_copy(update={"forget_asked_at": NOW})
+    p = _full().ask_to_forget(NOW, "conv-1")
     assert Profile.model_validate(p.model_dump(mode="json")) == p
 
 
@@ -220,19 +220,29 @@ def test_a_naive_forget_request_time_is_rejected():
 
 
 def test_a_forget_request_awaits_its_answer_for_under_ten_minutes():
-    asked = _full().ask_to_forget(NOW)
+    asked = _full().ask_to_forget(NOW, "conv-1")
     assert asked.forget_asked_at == NOW
-    assert asked.awaits_forget_answer(NOW + timedelta(minutes=9, seconds=59))
-    assert not asked.awaits_forget_answer(NOW + timedelta(minutes=10))
-    assert not _full().awaits_forget_answer(NOW)
+    assert asked.forget_asked_in == "conv-1"
+    assert asked.awaits_forget_answer(NOW + timedelta(minutes=9, seconds=59), "conv-1")
+    assert not asked.awaits_forget_answer(NOW + timedelta(minutes=10), "conv-1")
+    assert not _full().awaits_forget_answer(NOW, "conv-1")
     assert asked.drop_forget_request() == _full()
     with pytest.raises(ValueError, match="timezone"):
-        Profile().ask_to_forget(datetime(2026, 1, 1))
+        Profile().ask_to_forget(datetime(2026, 1, 1), "conv-1")
+
+
+def test_a_forget_request_awaits_its_answer_only_in_the_conversation_it_was_asked_in():
+    asked = _full().ask_to_forget(NOW, "conv-1")
+    assert not asked.awaits_forget_answer(NOW, "conv-2")
+    # a request stored before conversations were noted is answered nowhere
+    legacy = _full().model_copy(update={"forget_asked_at": NOW})
+    assert not legacy.awaits_forget_answer(NOW, "conv-1")
 
 
 def test_a_profile_stored_before_forget_requests_still_loads():
     stored = _full().model_dump(mode="json")
     del stored["forget_asked_at"]
+    del stored["forget_asked_in"]
     assert Profile.model_validate(stored) == _full()
 
 

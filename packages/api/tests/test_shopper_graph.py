@@ -602,6 +602,7 @@ def test_forget_with_nothing_named_asks_to_confirm_and_deletes_nothing():
 
     assert result.text == CONFIRM_FORGET
     assert rig.profile().forget_asked_at == NOW
+    assert rig.profile().forget_asked_in == rig.conversation_id
     assert rig.profile().budget is not None
     assert len(rig.agent.calls) == stylist_calls
     assert rig.classifier.calls == []
@@ -644,7 +645,7 @@ def test_no_to_the_confirmation_keeps_everything():
     rig.turn(MIXED)
     rig.blobs.put(USER, rig.conversation_id, "boxed.png")
     rig.turn("forget me")
-    before = rig.profile().model_copy(update={"forget_asked_at": None})
+    before = rig.profile().drop_forget_request()
 
     result = rig.turn("no")
 
@@ -689,6 +690,37 @@ def test_an_expired_forget_request_is_cleared_and_ignored():
     _nothing_deleted(rig)
 
 
+def test_a_yes_in_another_conversation_drops_the_request_and_deletes_nothing():
+    rig = Rig(
+        [Intent(kind="forget"), Intent(kind="help")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    rig.turn("forget me")
+    other = asyncio.run(rig.conversations.create_conversation(USER, NOW)).id
+
+    result = rig.turn("yes", conversation_id=other)
+
+    assert result.text == HELP
+    assert rig.classifier.calls == []
+    assert rig.profile().forget_asked_at is None
+    assert rig.profile().forget_asked_in is None
+    assert rig.blobs.deleted_users == []
+    assert rig.inbox.deleted_owners == []
+    assert len(asyncio.run(rig.conversations.list_conversations(USER))) == 2
+
+
+def test_a_yes_with_no_forget_request_deletes_nothing():
+    rig = Rig([Intent(kind="help")], classifier=ScriptedClassifier(confirms=[True]))
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+
+    result = rig.turn("yes")
+
+    assert result.text == HELP
+    assert rig.classifier.calls == []
+    _nothing_deleted(rig)
+
+
 def test_an_image_while_a_forget_is_pending_clears_it_and_deletes_nothing():
     rig = Rig(
         [Intent(kind="forget"), Intent(kind="help")],
@@ -729,7 +761,9 @@ def test_a_yes_deletes_even_when_the_router_fails():
         router_error=ChatFailed("timeout"),
         classifier=ScriptedClassifier(confirms=[True]),
     )
-    asyncio.run(rig.profiles.save(USER, Profile(forget_asked_at=NOW)))
+    asyncio.run(
+        rig.profiles.save(USER, Profile().ask_to_forget(NOW, rig.conversation_id))
+    )
 
     result = rig.turn("yes")
 
