@@ -349,3 +349,31 @@ def test_the_shopper_container_builds_the_classifier(clean_env):
     adapters = ShopperAdaptersContainer(settings=Settings(_env_file=None))
 
     assert isinstance(adapters.intent_classifier(), GatewayIntentClassifier)
+
+
+def test_a_predicate_without_a_probability_falls_back():
+    wire = Wire(ok({"type": "predicate", "name": "yes"}), ok(predicate(0.9)))
+
+    assert confirm(wire) is True
+    assert len(wire.requests) == 2
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        {"type": "choice", "name": "intent", "choice": 7},
+        {"type": "choice", "name": "intent", "choice": "exact", "confidence": "high"},
+    ],
+)
+def test_a_malformed_choice_answer_falls_back(malformed):
+    wire = Wire(ok(malformed), ok(choice("style")))
+
+    assert choose(wire) == "style"
+    assert len(wire.requests) == 2
+
+
+def test_every_model_answering_malformed_raises_classifier_failed():
+    wire = Wire(ok({"type": "predicate", "name": "yes"}))
+
+    with pytest.raises(ClassifierFailed):
+        confirm(wire)

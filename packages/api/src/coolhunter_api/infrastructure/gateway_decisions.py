@@ -10,7 +10,7 @@ quoted as data and never logged.
 
 import asyncio
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import httpx
@@ -63,6 +63,17 @@ def _probability(value: Any) -> float:
     return float(value)
 
 
+def _confirmed(answer: dict[str, Any]) -> bool | None:
+    if answer["type"] == "refusal":
+        return None
+    probability = _probability(answer.get("probability"))
+    if probability >= YES_ABOVE:
+        return True
+    if probability <= NO_BELOW:
+        return False
+    return None
+
+
 class GatewayIntentClassifier:
     """Classifies a reply to a question with Gateway decision models, with fallback."""
 
@@ -109,7 +120,7 @@ class GatewayIntentClassifier:
             for value, description in intents.items()
         ]
         choices.append({"value": OTHER, "description": OTHER_DESCRIPTION})
-        answer = await self._ask(
+        return await self._ask(
             question,
             reply,
             {
@@ -118,7 +129,10 @@ class GatewayIntentClassifier:
                 "instructions": CHOICE_INSTRUCTIONS,
                 "choices": choices,
             },
+            lambda answer: self._chosen(answer, intents),
         )
+
+    def _chosen(self, answer: dict[str, Any], intents: Mapping[str, str]) -> str | None:
         if answer["type"] == "refusal":
             return None
         chosen = answer.get("choice")
@@ -130,7 +144,7 @@ class GatewayIntentClassifier:
         return chosen if chosen in intents else None
 
     async def confirm(self, question: str, reply: str) -> bool | None:
-        answer = await self._ask(
+        return await self._ask(
             question,
             reply,
             {
@@ -138,26 +152,24 @@ class GatewayIntentClassifier:
                 "name": "yes",
                 "instructions": PREDICATE_INSTRUCTIONS,
             },
+            _confirmed,
         )
-        if answer["type"] == "refusal":
-            return None
-        probability = _probability(answer.get("probability"))
-        if probability >= YES_ABOVE:
-            return True
-        if probability <= NO_BELOW:
-            return False
-        return None
 
-    async def _ask(
-        self, question: str, reply: str, ask: dict[str, Any]
-    ) -> dict[str, Any]:
-        """The answer to the one question, from the first model that gives a readable one."""
+    async def _ask[T](
+        self,
+        question: str,
+        reply: str,
+        ask: dict[str, Any],
+        parse: Callable[[dict[str, Any]], T],
+    ) -> T:
+        """The parsed answer of the first model that gives a readable one."""
         text = _input(question, reply)
         for model in self._models:
             started = time.monotonic()
             try:
                 async with asyncio.timeout(self._timeout):
                     answer, cost = await self._post(model, text, ask)
+                result = parse(answer)
             except Exception as failure:  # noqa: BLE001 - any failure moves to the next model
                 _log.warning("decision_model_failed", model=model, **_why(failure))
                 continue
@@ -167,7 +179,7 @@ class GatewayIntentClassifier:
                 latency_ms=round((time.monotonic() - started) * 1000),
                 cost=cost,
             )
-            return answer
+            return result
         raise ClassifierFailed("")
 
     async def _post(
