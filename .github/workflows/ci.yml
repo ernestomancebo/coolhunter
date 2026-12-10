@@ -1,0 +1,160 @@
+# Checks every pull request and every push to master. A changes job works out
+# which projects a change touches, and only their jobs run; ci-ok is the one
+# required check, so a skipped job never leaves a merge waiting.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [master]
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+env:
+  # Same versions as .devcontainer/
+  UV_VERSION: 0.13.1
+  NODE_VERSION: "24"
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      vision: ${{ steps.filter.outputs.vision }}
+      core: ${{ steps.filter.outputs.core }}
+      api: ${{ steps.filter.outputs.api }}
+      web: ${{ steps.filter.outputs.web }}
+      image: ${{ steps.filter.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            python: &python
+              - pyproject.toml
+              - uv.lock
+              - .python-version
+              - .github/workflows/ci.yml
+            core: &core
+              - *python
+              - packages/core/**
+            vision:
+              - *core
+              - src/**
+              - tests/**
+              - scripts/**
+            api: &api
+              - *core
+              - packages/api/**
+            web:
+              - apps/web/**
+              - .github/workflows/ci.yml
+            image:
+              - *api
+              - .dockerignore
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      - run: uvx pre-commit@4.7.0 run --all-files --show-diff-on-failure
+  vision:
+    needs: changes
+    if: needs.changes.outputs.vision == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run --locked pytest tests
+  core:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run --locked pytest packages/core/tests
+  api:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # Same image as the devcontainer's db service
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: coolhunter
+          POSTGRES_PASSWORD: coolhunter
+          POSTGRES_DB: coolhunter_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coolhunter -d coolhunter_test" --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      COOLHUNTER_TEST_DATABASE_URL: postgresql://coolhunter:coolhunter@localhost:5432/coolhunter_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run --locked lint-imports --config packages/api/pyproject.toml
+      - run: uv run --locked pytest packages/api/tests
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+  image:
+    needs: changes
+    if: needs.changes.outputs.image == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: packages/api/shopper.Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+  ci-ok:
+    needs: [changes, lint, vision, core, api, web, image]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if any job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+      - run: echo "Every job that ran passed."
