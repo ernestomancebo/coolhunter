@@ -82,7 +82,7 @@ from coolhunter_api.platform.settings import Settings
 
 SUITES = ("intent", "conversation", "all")
 CONCURRENCY = 8
-JUDGE_MODEL = "openai/gpt-4.1"
+JUDGE_MODEL = "anthropic/claude-sonnet-5.5"
 RUBRIC = (
     "The output's transcript is a chat between a user and a personal shopper. "
     "Every shopper reply is helpful, answers what the user just said and stays on "

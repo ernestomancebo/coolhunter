@@ -13,7 +13,7 @@ Two [pydantic-evals](https://ai.pydantic.dev/evals/) suites that measure the sho
 - `forget_yes` and `forget_no`: "forget me" with a seeded profile, then yes or no. On yes, the profile, the conversation and the user's files are deleted; on no, nothing is deleted and the request is dropped.
 - `stylist_size_and_budget`: one message stating a size and a budget; both must be saved.
 
-Each scenario's checks are deterministic assertions on the stores. An `LLMJudge` then grades the transcript as helpful, on topic, concise and inventing no facts (`RUBRIC` in `coolhunter_api/entrypoints/evals.py`). The judge is a chat model reached through the Gateway's OpenAI-compatible endpoint, `openai/gpt-4.1` unless you pass `--judge-model`.
+Each scenario's checks are deterministic assertions on the stores. An `LLMJudge` then grades the transcript as helpful, on topic, concise and inventing no facts (`RUBRIC` in `coolhunter_api/entrypoints/evals.py`). The judge is a chat model reached through the Gateway's OpenAI-compatible endpoint, `anthropic/claude-sonnet-5.5` unless you pass `--judge-model`.
 
 ## Running locally
 
@@ -22,7 +22,7 @@ You need `AI_GATEWAY_API_KEY` in `.env` (or the environment). Without it the com
 ```sh
 just api evals                                  # both suites
 just api evals --suite intent --model typesafe-ai/jev-1.14.0 --site currency
-just api evals --suite conversation --judge-model openai/gpt-4.1-mini
+just api evals --suite conversation --judge-model anthropic/claude-haiku-5.5
 just api intent-eval --model openai/gpt-6-luna-decisions   # the intent suite alone
 ```
 
