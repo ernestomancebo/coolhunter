@@ -1,0 +1,57 @@
+# Runs the pydantic-evals suites against the real AI Gateway models. By hand
+# only (Actions > Evals > Run workflow): every run pays for model calls, so it
+# never runs on a pull request or a push. See packages/api/evals/README.md.
+name: Evals
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Which suite to run
+        type: choice
+        options: [all, intent, conversation]
+        default: all
+      model:
+        description: "Intent suite: one decision model to score alone (blank: each configured one)"
+        type: string
+        required: false
+      site:
+        description: "Intent suite: only the rows of this site (blank: every site)"
+        type: string
+        required: false
+concurrency:
+  group: evals
+  cancel-in-progress: false
+permissions:
+  contents: read
+env:
+  # Same version as ci.yml and .devcontainer/
+  UV_VERSION: 0.13.1
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      # No eval imports torch (the evals talk to hosted models only), so torch
+      # and its CUDA wheels, gigabytes on Linux, are left out.
+      - run: >-
+          uv sync --locked --group evals --no-install-package torch --no-install-package torchvision --no-install-package triton --no-install-package cuda-bindings --no-install-package cuda-pathfinder --no-install-package cuda-toolkit --no-install-package nvidia-cublas --no-install-package nvidia-cuda-cccl --no-install-package nvidia-cuda-cupti --no-install-package nvidia-cuda-nvrtc --no-install-package nvidia-cuda-runtime --no-install-package nvidia-cudnn-cu13 --no-install-package nvidia-cufft --no-install-package nvidia-cufile --no-install-package nvidia-cusolver --no-install-package nvidia-cusparse --no-install-package nvidia-cusparselt-cu13 --no-install-package nvidia-ml-py --no-install-package nvidia-nccl-cu13 --no-install-package nvidia-nvjitlink --no-install-package nvidia-nvshmem-cu13 --no-install-package nvidia-nvtx
+      - name: Run the evals
+        env:
+          AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
+          LOGFIRE_TOKEN: ${{ secrets.LOGFIRE_TOKEN }}
+          SUITE: ${{ inputs.suite }}
+          MODEL: ${{ inputs.model }}
+          SITE: ${{ inputs.site }}
+        run: |
+          # without the optional secret, results only print and go to the step summary
+          if [ -z "$LOGFIRE_TOKEN" ]; then unset LOGFIRE_TOKEN; fi
+          args=(--suite "$SUITE")
+          if [ -n "$MODEL" ]; then args+=(--model "$MODEL"); fi
+          if [ -n "$SITE" ]; then args+=(--site "$SITE"); fi
+          # --no-sync: a sync would put torch back
+          uv run --no-sync python -m coolhunter_api.entrypoints.evals "${args[@]}"
