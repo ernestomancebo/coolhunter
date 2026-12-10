@@ -4,6 +4,12 @@ New owner: start with [docs/HANDOFF.md](docs/HANDOFF.md).
 
 Use Just for the local garment segmentation workflow. Recipes forward arguments to the installed `coolhunter-vision` CLI. The CLI runs the checksum-verified shell downloader and the Python preparation, training, and validation code.
 
+## Develop in a container
+
+`.devcontainer/` gives a Linux environment with the versions CI uses: Python 3.14 through uv 0.13.1, Node 24 with pnpm, just, and a throwaway Postgres. Open the repo in VS Code and choose **Reopen in Container**, or use any tool that reads `devcontainer.json`. The first start installs every dependency, including the CUDA build of PyTorch that Linux gets from the lock file, so give Docker about 15 GB of disk.
+
+Inside the container, `just test` runs the whole suite, the Postgres tests included: `COOLHUNTER_TEST_DATABASE_URL` points at the `db` service. The Python environment and `apps/web/node_modules` live in Docker volumes, so they never mix with the ones on your Mac. Training stays on the host or on Vast.ai, since the container has no GPU.
+
 ## Milestone 0
 
 Install Just and uv, then run these commands from the checkout. Run `just` to list recipes or `just train --help` to inspect options.
