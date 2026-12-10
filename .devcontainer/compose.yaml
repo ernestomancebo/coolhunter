@@ -1,0 +1,39 @@
+# The app container and a throwaway Postgres for the tests that need one.
+name: coolhunter-dev
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: sleep infinity
+    volumes:
+      - ..:/workspaces/coolhunter-vision:cached
+      - venv:/home/vscode/.venv-linux
+      - uv-cache:/home/vscode/.cache/uv
+      # Linux node_modules, kept apart from the host's macOS ones
+      - web-node-modules:/workspaces/coolhunter-vision/apps/web/node_modules
+    environment:
+      UV_PROJECT_ENVIRONMENT: /home/vscode/.venv-linux
+      # The Postgres tests migrate and empty this database; without it they skip.
+      COOLHUNTER_TEST_DATABASE_URL: postgresql://coolhunter:coolhunter@db:5432/coolhunter_test
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: coolhunter
+      POSTGRES_PASSWORD: coolhunter
+      POSTGRES_DB: coolhunter_test
+    # Test data only: kept in memory, gone when the container stops.
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U coolhunter -d coolhunter_test]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  venv:
+  uv-cache:
+  web-node-modules:
