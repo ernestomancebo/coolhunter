@@ -8,24 +8,29 @@ Profile and clears the study, so the readout numbers go too. At any step the
 user may cancel (the study is dropped) or restart (back to awaiting_selfie); at
 playback, "no" offers a retake or adjusting the answers.
 
-Answers are read with plain keyword rules, so the same words always lead to the
-same step; the chat app can offer them as quick replies. The fixed lines are said
-through a Phrasebook; PHRASES names the words each wording must keep, among them
-the answer options the keyword rules read.
+A reply is read in two moves. `classify` asks the IntentClassifier which of the
+step's intents (INTENTS) the reply expresses, given the question the step last
+asked; `answer` then acts on that label. The shopper graph routes on the label
+in between, so "help" and "forget" leave the study for their own nodes. No label
+(the classifier is unsure, or down) is a reply the study did not catch. The fixed
+lines are said through a Phrasebook; PHRASES names the words each wording must
+keep, among them the answer options the questions offer.
 """
 
 from __future__ import annotations
 
-import re
+from collections.abc import Mapping
 
 from pydantic import BaseModel, ConfigDict
 
 from coolhunter_api.application.phrasebook import AS_WRITTEN, Phrase, Phrasebook
 from coolhunter_api.application.ports import (
+    ClassifierFailed,
     Clock,
     ColourStudy,
     ColourStudyStore,
     FaceAnalyser,
+    IntentClassifier,
     ProfileStore,
     SelfieInbox,
     StudyStep,
@@ -105,39 +110,52 @@ def _retake(error: Exception) -> str:
     return next(text for kind, text in RETAKE.items() if isinstance(error, kind))
 
 
-def _matches(pattern: str, text: str) -> bool:
-    return re.search(pattern, text) is not None
+# what every step lets the user do besides answering it
+_ANY_STEP: dict[str, str] = {
+    "cancel": "wants to stop the colour study",
+    "restart": "wants to start the colour study over",
+    "help": "asks what the assistant can do or how this works",
+    "forget": "wants their data deleted",
+}
+_JEWELLERY: dict[str, Jewellery] = {
+    "gold": "gold",
+    "silver": "silver",
+    "both": "both",
+    "unsure": "unsure",
+}
+_TAN: dict[str, Tan] = {
+    "tans": "tans",
+    "burns": "burns",
+    "both": "both",
+    "unsure": "unsure",
+}
 
-
-_CANCEL = r"\b(cancel|stop|never ?mind|quit)\b"
-_RESTART = r"\b(restart|start (over|again))\b"
-_UNSURE = r"\b(not sure|unsure|no idea|don'?t know|dunno|skip)\b"
-_RETAKE = r"\b(retake|new (selfie|photo|picture)|another (selfie|photo|picture))\b"
-_ADJUST = r"\b(adjust|change)\b|\banswers?\b"
-_NO = r"\b(no|nope|nah|wrong|not (really|right|quite|me))\b"
-_YES = r"\b(yes|yeah|yep|yup|right|correct|exactly|sure|ok|okay|that'?s me)\b"
-
-
-def _jewellery(text: str) -> Jewellery | None:
-    gold, silver = _matches(r"\bgold", text), _matches(r"\bsilver", text)
-    if (gold and silver) or _matches(r"\bboth\b", text):
-        return "both"
-    if gold:
-        return "gold"
-    if silver:
-        return "silver"
-    return "unsure" if _matches(_UNSURE, text) else None
-
-
-def _tan(text: str) -> Tan | None:
-    tans, burns = _matches(r"\btan", text), _matches(r"\bburn", text)
-    if (tans and burns) or _matches(r"\bboth\b", text):
-        return "both"
-    if tans:
-        return "tans"
-    if burns:
-        return "burns"
-    return "unsure" if _matches(_UNSURE, text) else None
+# the intents a reply may express at each step, each with a one-line description
+INTENTS: Mapping[StudyStep, Mapping[str, str]] = {
+    "awaiting_selfie": _ANY_STEP,
+    "q_jewellery": {
+        "gold": "gold jewellery suits them better",
+        "silver": "silver jewellery suits them better",
+        "both": "gold and silver suit them both",
+        "unsure": "they are not sure which suits them",
+    }
+    | _ANY_STEP,
+    "q_tan": {
+        "tans": "they tan in the sun",
+        "burns": "they burn in the sun",
+        "both": "they burn and tan, or burn then tan",
+        "unsure": "they are not sure whether they tan or burn",
+    }
+    | _ANY_STEP,
+    "playback": {
+        "yes": "the colour reading sounds right",
+        "no": "the colour reading doesn't sound right",
+        "retake": "wants to take a new selfie",
+        "adjust": "wants to change their answers",
+        "unsure": "they are not sure the colour reading is right",
+    }
+    | _ANY_STEP,
+}
 
 
 def playback_text(
@@ -155,6 +173,22 @@ def playback_text(
 
 def _playback(season: Season, readout: ColourReadout) -> str:
     return playback_text(season, readout.balanced_by, readout.hair_source)
+
+
+def _question(study: ColourStudy) -> str:
+    """The line the study last asked at its step, as written."""
+    match study.step:
+        case "q_jewellery":
+            return ASK_JEWELLERY
+        case "q_tan":
+            return ASK_TAN
+        case "playback" if study.retake_offered:
+            return OFFER_RETAKE
+        case "playback":
+            assert study.season is not None and study.readout is not None
+            return _playback(study.season, study.readout)
+        case _:
+            return ASK_SELFIE
 
 
 class StudyTurn(BaseModel):
@@ -181,6 +215,7 @@ class ColourStudyFlow:
         inbox: SelfieInbox,
         analyser: FaceAnalyser,
         clock: Clock,
+        classifier: IntentClassifier,
         phrases: Phrasebook = AS_WRITTEN,
     ) -> None:
         self._studies = studies
@@ -188,6 +223,7 @@ class ColourStudyFlow:
         self._inbox = inbox
         self._analyser = analyser
         self._clock = clock
+        self._classifier = classifier
         self._say = phrases.say
 
     async def start(self, user_key: str) -> StudyTurn:
@@ -223,15 +259,31 @@ class ColourStudyFlow:
             step="q_jewellery",
         )
 
-    async def answer(self, user_key: str, text: str) -> StudyTurn:
-        """A text message while the study is going on."""
+    async def classify(self, user_key: str, text: str) -> str | None:
+        """The intent (a key of INTENTS[step]) a text message expresses, or None.
+
+        None when no study is going on, or the classifier is unsure or down.
+        The question sent is the step's line as written, not a rewording.
+        """
+        study = await self._studies.load(user_key)
+        if study is None or study.step not in INTENTS:
+            return None
+        try:
+            return await self._classifier.choose(
+                _question(study), text, INTENTS[study.step]
+            )
+        except ClassifierFailed:
+            # the gateway adapter logged why; the reply reads as not caught
+            return None
+
+    async def answer(self, user_key: str, label: str | None) -> StudyTurn:
+        """Act on the intent `classify` read from a text message (None: not caught)."""
         study = await self._studies.load(user_key)
         if study is None:
             return StudyTurn(text=self._say(NO_STUDY), step=None)
-        words = text.lower()
-        if _matches(_CANCEL, words):
+        if label == "cancel":
             return await self.cancel(user_key)
-        if _matches(_RESTART, words):
+        if label == "restart":
             return await self.start(user_key)
         if study.step == "awaiting_selfie":
             return StudyTurn(
@@ -239,10 +291,10 @@ class ColourStudyFlow:
                 step="awaiting_selfie",
             )
         if study.step == "q_jewellery":
-            return await self._jewellery_answer(user_key, study, words)
+            return await self._jewellery_answer(user_key, study, label)
         if study.step == "q_tan":
-            return await self._tan_answer(user_key, study, words)
-        return await self._playback_answer(user_key, study, words)
+            return await self._tan_answer(user_key, study, label)
+        return await self._playback_answer(user_key, study, label)
 
     async def _await_selfie(self, user_key: str) -> None:
         study = ColourStudy(step="awaiting_selfie", updated_at=self._clock.now())
@@ -253,9 +305,9 @@ class ColourStudyFlow:
         await self._studies.save(user_key, ColourStudy.model_validate(data))
 
     async def _jewellery_answer(
-        self, user_key: str, study: ColourStudy, words: str
+        self, user_key: str, study: ColourStudy, label: str | None
     ) -> StudyTurn:
-        jewellery = _jewellery(words)
+        jewellery = _JEWELLERY.get(label or "")
         if jewellery is None:
             return StudyTurn(
                 text=f"{self._say(NOT_CAUGHT)} {self._say(ASK_JEWELLERY)}",
@@ -266,9 +318,9 @@ class ColourStudyFlow:
         return StudyTurn(text=self._say(ASK_TAN), step="q_tan")
 
     async def _tan_answer(
-        self, user_key: str, study: ColourStudy, words: str
+        self, user_key: str, study: ColourStudy, label: str | None
     ) -> StudyTurn:
-        tan = _tan(words)
+        tan = _TAN.get(label or "")
         if tan is None:
             return StudyTurn(
                 text=f"{self._say(NOT_CAUGHT)} {self._say(ASK_TAN)}", step="q_tan"
@@ -291,24 +343,28 @@ class ColourStudyFlow:
         )
 
     async def _playback_answer(
-        self, user_key: str, study: ColourStudy, words: str
+        self, user_key: str, study: ColourStudy, label: str | None
     ) -> StudyTurn:
-        if _matches(_RETAKE, words):
+        if label == "retake":
             return await self.start(user_key)
-        if _matches(_ADJUST, words):
+        if label == "adjust":
             await self._save(
                 user_key,
                 study,
                 step="q_jewellery",
                 answers=StudyAnswers().model_dump(),
                 season=None,
+                retake_offered=False,
             )
             return StudyTurn(text=self._say(ASK_JEWELLERY), step="q_jewellery")
-        if _matches(_NO, words) or _matches(_UNSURE, words):
+        if label in ("no", "unsure"):
+            await self._save(user_key, study, retake_offered=True)
             return StudyTurn(text=self._say(OFFER_RETAKE), step="playback")
-        if _matches(_YES, words):
+        if label == "yes":
             return await self._confirm(user_key, study)
         assert study.readout is not None and study.season is not None
+        # the playback line is asked again
+        await self._save(user_key, study, retake_offered=False)
         return StudyTurn(
             text=f"{self._say(NOT_CAUGHT)} {_playback(study.season, study.readout)}",
             step="playback",

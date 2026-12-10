@@ -411,7 +411,7 @@ def test_naming_the_currency_saves_the_pending_budget_without_the_agent(text, co
     agent = ScriptedStylist()
     turn, profiles = _turn(agent, _waiting_profiles(PENDING))
 
-    result = asyncio.run(turn(USER, text, Intent(kind="help")))
+    result = asyncio.run(turn(USER, text, Intent(kind="help"), currency_answer=True))
 
     assert agent.calls == []
     assert result.changed
@@ -431,7 +431,7 @@ def test_an_ambiguous_currency_asks_again(text):
     profiles = _waiting_profiles(PENDING)
     turn, _ = _turn(agent, profiles)
 
-    result = asyncio.run(turn(USER, text, Intent(kind="help")))
+    result = asyncio.run(turn(USER, text, Intent(kind="help"), currency_answer=True))
 
     assert agent.calls == []
     assert not result.changed
@@ -466,3 +466,13 @@ def test_a_new_budget_with_its_currency_replaces_the_pending_one():
     saved = asyncio.run(profiles.load(USER))
     assert (saved.budget.max_price, saved.budget.currency) == (Decimal(60), "GBP")
     assert saved.pending_budget is None
+
+
+def test_a_message_the_classifier_did_not_take_as_the_answer_goes_to_the_agent():
+    agent = ScriptedStylist([StylistReply(text="Noted.", facts=StatedFacts())])
+    turn, _ = _turn(agent, _waiting_profiles(PENDING))
+
+    # the text names a currency, but the decision is the parameter's alone
+    asyncio.run(turn(USER, "CAD", Intent(kind="help")))
+
+    assert len(agent.calls) == 1

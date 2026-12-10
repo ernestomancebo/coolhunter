@@ -9,6 +9,7 @@ already in the Profile, and the summary line says so. With no budget to take it
 from, nothing is guessed: the budget waits in the Profile as a PendingBudget and
 the reply asks ASK_CURRENCY. The next message that names a currency ("CAD",
 "euros", "€") saves it; one that only says "$" or "dollars" is asked again.
+Whether a message answers that question is decided by the caller (`currency_answer`).
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from coolhunter_api.application.currency import mentions_currency, named_currency
+from coolhunter_api.application.currency import named_currency
 from coolhunter_api.application.phrasebook import AS_WRITTEN, Phrase, Phrasebook
 from coolhunter_api.application.ports import (
     Clock,
@@ -34,6 +35,8 @@ _MODEL = ConfigDict(frozen=True, extra="forbid")
 _OFFERED_AT = datetime(2000, 1, 1, tzinfo=UTC)
 
 ASK_CURRENCY = "Which currency is that in — USD, CAD, EUR or another?"
+# what the IntentClassifier asks of a reply to ASK_CURRENCY: not a yes/no question
+CURRENCY_ANSWER = "Does the user's reply name or point to a currency for the budget?"
 NOT_A_CURRENCY = "That could be more than one currency."
 # the fixed lines, and the words every wording of each must keep
 PHRASES: tuple[Phrase, ...] = (
@@ -156,11 +159,17 @@ class FactsTurn:
         self._clock = clock
         self._say = phrases.say
 
-    async def __call__(self, user_key: str, text: str, intent: Intent) -> FactsResult:
+    async def __call__(
+        self,
+        user_key: str,
+        text: str,
+        intent: Intent,
+        currency_answer: bool = False,
+    ) -> FactsResult:
         now = self._clock.now()
         before = await self._profiles.load(user_key)
         pending = before.pending_budget
-        if pending is not None and intent.facts.is_empty and mentions_currency(text):
+        if pending is not None and intent.facts.is_empty and currency_answer:
             return await self._currency_answer(user_key, before, pending, text, now)
         reply = await self._agent.reply(profile=before, text=text, intent=intent)
         after = apply_stated(before, reply.facts, now)

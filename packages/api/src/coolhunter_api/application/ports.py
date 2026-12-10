@@ -45,6 +45,7 @@ from coolhunter_api.domain.profile import (
     SizeFact,
     SizeValue,
 )
+from coolhunter_api.platform.errors import UpstreamError
 
 if TYPE_CHECKING:
     from coolhunter_api.application.chat_tools import ChatTools
@@ -450,7 +451,11 @@ StudyStep = Literal["awaiting_selfie", "q_jewellery", "q_tan", "playback", "conf
 
 
 class ColourStudy(BaseModel):
-    """A Colour study in progress: the readout numbers and answers, never the image."""
+    """A Colour study in progress: the readout numbers and answers, never the image.
+
+    `retake_offered`: at playback, the study last asked whether to retake the
+    selfie or adjust the answers, not whether the season sounds right.
+    """
 
     model_config = _MODEL
 
@@ -458,6 +463,7 @@ class ColourStudy(BaseModel):
     readout: ColourReadout | None = None
     answers: StudyAnswers = StudyAnswers()
     season: Season | None = None
+    retake_offered: bool = False
     updated_at: AwareDatetime
 
     @model_validator(mode="after")
@@ -468,6 +474,8 @@ class ColourStudy(BaseModel):
             raise ValueError("a study holds a readout exactly after the selfie")
         if (self.season is None) == (self.step == "playback"):
             raise ValueError("a study holds a season only at playback")
+        if self.retake_offered and self.step != "playback":
+            raise ValueError("a study offers a retake only at playback")
         return self
 
 
@@ -723,6 +731,36 @@ class Intent(BaseModel):
 class IntentReader(Protocol):
     async def read(self, text: str, context: IntentContext) -> Intent:
         """One model call with structured output. Raises ChatFailed."""
+        ...
+
+
+class ClassifierFailed(UpstreamError):
+    """Every decision model failed or timed out."""
+
+    slug = "classifier-failed"
+
+
+@runtime_checkable
+class IntentClassifier(Protocol):
+    async def choose(
+        self, question: str, reply: str, intents: Mapping[str, str]
+    ) -> str | None:
+        """The intent (a key of `intents`) the reply expresses, or None.
+
+        Raises ClassifierFailed.
+        """
+        ...
+
+    async def confirm(
+        self, question: str, reply: str, *, instructions: str | None = None
+    ) -> bool | None:
+        """True for a clear yes to the question, False for a clear no, None otherwise.
+
+        `instructions` is what to ask the reply when "does it answer yes?" is not
+        it (whether it names a currency, say); None asks for a yes.
+
+        Raises ClassifierFailed.
+        """
         ...
 
 

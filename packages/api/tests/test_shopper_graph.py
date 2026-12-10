@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -7,11 +7,23 @@ from coolhunter_api.application.colour_study import (
     ASK_JEWELLERY,
     ASK_SELFIE,
     ASK_TAN,
+    NOT_CAUGHT,
     ColourStudyFlow,
 )
-from coolhunter_api.application.facts import ASK_CURRENCY, FactsTurn, offer_line
-from coolhunter_api.application.forget_me import FORGOTTEN, ForgetMe
+from coolhunter_api.application.facts import (
+    ASK_CURRENCY,
+    CURRENCY_ANSWER,
+    FactsTurn,
+    offer_line,
+)
+from coolhunter_api.application.forget_me import (
+    CONFIRM_FORGET,
+    FORGOTTEN,
+    NOTHING_DELETED,
+    ForgetMe,
+)
 from coolhunter_api.application.ports import (
+    ClassifierFailed,
     ColourStudy,
     ConversationMessage,
     Intent,
@@ -27,7 +39,6 @@ from coolhunter_api.domain.profile import (
 )
 from coolhunter_api.entrypoints.shopper_graph import (
     COMING_SOON,
-    FORGET_WHAT,
     HELP,
     NOT_UNDERSTOOD,
     OUTFIT_PHOTO_SOON,
@@ -50,6 +61,7 @@ from coolhunter_api.testing import (
     InMemoryConversationBlobs,
     InMemoryConversationHistory,
     InMemoryProfileStore,
+    ScriptedClassifier,
     ScriptedIntentReader,
     ScriptedStylist,
 )
@@ -66,7 +78,14 @@ MIXED_FACTS = StatedFacts(
 
 
 class Rig:
-    def __init__(self, intents=(), router_error=None, studies=None, conversations=None):
+    def __init__(
+        self,
+        intents=(),
+        router_error=None,
+        studies=None,
+        conversations=None,
+        classifier=None,
+    ):
         self.profiles = InMemoryProfileStore()
         self.conversations = conversations or InMemoryConversationHistory()
         self.studies = studies or InMemoryColourStudyStore()
@@ -75,12 +94,18 @@ class Rig:
         self.analyser = FakeFaceAnalyser()
         self.router = ScriptedIntentReader(intents, error=router_error)
         self.agent = ScriptedStylist()
+        self.classifier = classifier or ScriptedClassifier()
         clock = FakeClock(NOW)
         self.deps = ShopperDeps(
             intents=self.router,
             facts=FactsTurn(self.profiles, self.agent, clock),
             study=ColourStudyFlow(
-                self.studies, self.profiles, self.inbox, self.analyser, clock
+                self.studies,
+                self.profiles,
+                self.inbox,
+                self.analyser,
+                clock,
+                self.classifier,
             ),
             forget_me=ForgetMe(
                 self.profiles, self.conversations, self.studies, self.blobs, self.inbox
@@ -89,13 +114,14 @@ class Rig:
             studies=self.studies,
             profiles=self.profiles,
             inbox=self.inbox,
+            classifier=self.classifier,
         )
         self.graph = build_shopper_graph()
         self.conversation_id = asyncio.run(
             self.conversations.create_conversation(USER, NOW)
         ).id
 
-    def turn(self, text, selfie=None, conversation_id=None) -> TurnResult:
+    def turn(self, text, selfie=None, conversation_id=None, now=NOW) -> TurnResult:
         return asyncio.run(
             run_turn(
                 self.graph,
@@ -105,7 +131,7 @@ class Rig:
                 conversation_id=conversation_id or self.conversation_id,
                 text=text,
                 selfie=selfie,
-                now=NOW,
+                now=now,
             )
         )
 
@@ -131,7 +157,7 @@ class Rig:
         if step in ("q_tan", "playback"):
             await self.deps.study.answer(USER, "gold")
         if step == "playback":
-            await self.deps.study.answer(USER, "tan")
+            await self.deps.study.answer(USER, "tans")
         self.inbox.takes.clear()
         self.inbox.deleted.clear()
         self.analyser.calls.clear()
@@ -159,13 +185,11 @@ def _parts(result, kind):
         ("find", "awaiting_selfie", True, "colorist"),
         ("colour_study", None, True, "coming_soon"),
         ("colour_study", "q_tan", True, "coming_soon"),
-        # an answer to a study question goes to the study, whatever the router read
-        ("profile", "q_jewellery", False, "colorist"),
-        ("find", "q_tan", False, "colorist"),
-        ("pick", "playback", False, "colorist"),
-        # but help and forget still mean help and forget
+        # with no study label, text is routed as read, even mid-study
+        ("find", "q_tan", False, "coming_soon"),
         ("help", "q_tan", False, "help"),
         ("forget", "playback", False, "forget"),
+        ("colour_study", "q_jewellery", False, "colorist"),
         # awaiting a selfie, text is routed as usual
         ("find", "awaiting_selfie", False, "coming_soon"),
         ("colour_study", "awaiting_selfie", False, "colorist"),
@@ -173,6 +197,42 @@ def _parts(result, kind):
 )
 def test_choose_route(kind, step, has_image, route):
     assert choose_route(Intent(kind=kind), step, has_image) == route
+
+
+@pytest.mark.parametrize(
+    ("kind", "step", "choice", "route"),
+    [
+        # an answer to a study question goes to the study, whatever the router read
+        ("profile", "q_jewellery", "gold", "colorist"),
+        ("find", "q_tan", "burns", "colorist"),
+        ("pick", "playback", "yes", "colorist"),
+        ("help", "playback", "retake", "colorist"),
+        ("forget", "q_tan", "cancel", "colorist"),
+        ("find", "q_jewellery", "restart", "colorist"),
+        # help and forget mid-study leave it for their own nodes
+        ("profile", "q_jewellery", "help", "help"),
+        ("find", "playback", "forget", "forget"),
+        # no label mid-study: routed as the router read, as if no study
+        ("find", "playback", None, "coming_soon"),
+        ("profile", "q_jewellery", None, "stylist"),
+        ("colour_study", "q_tan", None, "colorist"),
+        # awaiting a selfie, only cancel and restart go to the study
+        ("find", "awaiting_selfie", "cancel", "colorist"),
+        ("help", "awaiting_selfie", "restart", "colorist"),
+        ("find", "awaiting_selfie", "help", "coming_soon"),
+        ("find", "awaiting_selfie", "forget", "coming_soon"),
+        ("help", "awaiting_selfie", None, "help"),
+    ],
+)
+def test_choose_route_reads_the_study_label(kind, step, choice, route):
+    intent = Intent(kind=kind)
+    assert choose_route(intent, step, False, study_choice=choice) == route
+
+
+def test_choose_route_keeps_image_and_currency_rules_before_the_study_label():
+    intent = Intent(kind="find")
+    assert choose_route(intent, "q_tan", True, study_choice="tans") == "coming_soon"
+    assert choose_route(intent, "q_tan", False, True, study_choice="tans") == "stylist"
 
 
 @pytest.mark.parametrize(
@@ -240,7 +300,10 @@ UNDER_80 = StatedFacts(budget=StatedBudget(kind="max_price", max_price=Decimal(8
 
 
 def test_a_budget_without_currency_is_asked_about_then_saved():
-    rig = Rig([Intent(kind="profile", facts=UNDER_80), Intent(kind="help")])
+    rig = Rig(
+        [Intent(kind="profile", facts=UNDER_80), Intent(kind="help")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
 
     asked = rig.turn("keep it under 80")
 
@@ -248,8 +311,11 @@ def test_a_budget_without_currency_is_asked_about_then_saved():
     assert asked.parts == ()
     assert rig.profile().budget is None
     assert rig.profile().pending_budget is not None
+    assert rig.classifier.calls == []
 
     saved = rig.turn("cad")
+
+    assert rig.classifier.calls == [("confirm", ASK_CURRENCY, "cad", CURRENCY_ANSWER)]
 
     assert rig.profile().budget.currency == "CAD"
     assert rig.profile().pending_budget is None
@@ -261,7 +327,10 @@ def test_a_budget_without_currency_is_asked_about_then_saved():
 
 
 def test_a_bare_dollar_sign_is_asked_again():
-    rig = Rig([Intent(kind="profile", facts=UNDER_80), Intent(kind="help")])
+    rig = Rig(
+        [Intent(kind="profile", facts=UNDER_80), Intent(kind="help")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
     rig.turn("keep it under 80")
 
     again = rig.turn("$")
@@ -272,9 +341,43 @@ def test_a_bare_dollar_sign_is_asked_again():
 
 
 def test_without_a_pending_budget_a_currency_word_routes_as_read():
-    rig = Rig([Intent(kind="help")])
+    rig = Rig([Intent(kind="help")], classifier=ScriptedClassifier(confirms=[True]))
 
     assert rig.turn("cad").text == HELP
+    assert rig.classifier.calls == []
+
+
+@pytest.mark.parametrize(
+    "classifier",
+    [
+        ScriptedClassifier(confirms=[False]),
+        ScriptedClassifier(confirms=[None]),
+        ScriptedClassifier(error=ClassifierFailed("down")),
+    ],
+    ids=["no", "unsure", "down"],
+)
+def test_a_reply_not_confirmed_as_the_currency_routes_as_read(classifier):
+    rig = Rig(
+        [Intent(kind="profile", facts=UNDER_80), Intent(kind="help")],
+        classifier=classifier,
+    )
+    rig.turn("keep it under 80")
+
+    reply = rig.turn("cad")
+
+    assert reply.text == HELP
+    assert rig.profile().pending_budget is not None
+
+
+def test_an_unexpected_failure_in_one_call_surfaces_as_itself():
+    rig = Rig(
+        [Intent(kind="profile", facts=UNDER_80), Intent(kind="help")],
+        classifier=ScriptedClassifier(error=RuntimeError("boom")),
+    )
+    rig.turn("keep it under 80")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        rig.turn("cad")
 
 
 def test_profile_message_that_changes_nothing_sends_no_profile_part():
@@ -363,18 +466,75 @@ def test_an_image_the_router_could_not_read_is_deleted_unread():
 
 
 def test_a_study_answer_goes_to_the_study_whatever_the_router_read():
-    rig = Rig([Intent(kind="profile")])
+    rig = Rig([Intent(kind="profile")], classifier=ScriptedClassifier(["gold"]))
     rig.put_study("q_jewellery")
 
-    result = rig.turn("gold")
+    result = rig.turn("gold, definitely")
 
     assert result.text == ASK_TAN
     assert rig.study().step == "q_tan"
     assert rig.agent.calls == []
+    assert rig.classifier.calls[-1][:3] == ("choose", ASK_JEWELLERY, "gold, definitely")
+    assert rig.router.calls[-1][0] == "gold, definitely"
+
+
+@pytest.mark.parametrize(
+    ("choice", "reply"), [("help", HELP), ("forget", CONFIRM_FORGET)]
+)
+def test_help_and_forget_mid_study_leave_the_study_as_it_was(choice, reply):
+    rig = Rig([Intent(kind="profile")], classifier=ScriptedClassifier([choice]))
+    rig.put_study("q_tan")
+    before = rig.study()
+
+    result = rig.turn("hm, what is this?")
+
+    assert result.text == reply
+    assert rig.study() == before
+
+
+def test_no_study_label_mid_study_routes_as_the_router_read():
+    rig = Rig([Intent(kind="find")], classifier=ScriptedClassifier([None]))
+    rig.put_study("playback")
+    before = rig.study()
+
+    result = rig.turn("show me some jackets")
+
+    assert result.text == COMING_SOON
+    assert rig.study() == before
+
+
+def test_a_classifier_failure_mid_study_is_not_caught_by_the_study():
+    rig = Rig(
+        [Intent(kind="colour_study")],
+        classifier=ScriptedClassifier(error=ClassifierFailed("down")),
+    )
+    rig.put_study("q_jewellery")
+
+    result = rig.turn("gold")
+
+    assert result.text == f"{NOT_CAUGHT} {ASK_JEWELLERY}"
+    assert rig.study().step == "q_jewellery"
+
+
+def test_text_while_awaiting_a_selfie_is_classified_for_cancel_and_restart():
+    rig = Rig([Intent(kind="find")], classifier=ScriptedClassifier(["restart"]))
+    rig.put_study("awaiting_selfie")
+
+    result = rig.turn("start over")
+
+    assert result.text == ASK_SELFIE
+    assert rig.classifier.calls[-1][:3] == ("choose", ASK_SELFIE, "start over")
+
+
+def test_no_study_and_an_image_ask_the_classifier_nothing():
+    rig = Rig([Intent(kind="colour_study")], classifier=ScriptedClassifier(["yes"]))
+    rig.turn("find my colours")
+    rig.turn("", selfie=SELFIE)
+    assert rig.classifier.calls == []
 
 
 def test_cancel_during_the_study_drops_it():
-    rig = Rig([Intent(kind="colour_study")])
+    rig = Rig([Intent(kind="colour_study")], classifier=ScriptedClassifier(["cancel"]))
     rig.put_study("q_tan")
 
     result = rig.turn("cancel")
@@ -386,7 +546,10 @@ def test_cancel_during_the_study_drops_it():
 
 
 def test_full_colour_study_across_turns_saves_the_season():
-    rig = Rig([Intent(kind="colour_study")])
+    rig = Rig(
+        [Intent(kind="colour_study")],
+        classifier=ScriptedClassifier(["gold", "tans", "yes"]),
+    )
 
     rig.turn("find my colours")
     rig.turn("", selfie=SELFIE)
@@ -428,17 +591,46 @@ def test_full_colour_study_across_turns_saves_the_season():
     assert rig.messages()[-1].parts == confirmed.parts
 
 
-def test_forget_me_clears_every_store_and_the_blobs():
+def _nothing_deleted(rig):
+    assert rig.blobs.deleted_users == []
+    assert rig.inbox.deleted_owners == []
+    assert len(asyncio.run(rig.conversations.list_conversations(USER))) == 1
+
+
+def test_forget_with_nothing_named_asks_to_confirm_and_deletes_nothing():
     rig = Rig([Intent(kind="profile", facts=MIXED_FACTS), Intent(kind="forget")])
+    rig.turn(MIXED)
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    stylist_calls = len(rig.agent.calls)
+
+    result = rig.turn("forget me")
+
+    assert result.text == CONFIRM_FORGET
+    assert rig.profile().forget_asked_at == NOW
+    assert rig.profile().forget_asked_in == rig.conversation_id
+    assert rig.profile().budget is not None
+    assert len(rig.agent.calls) == stylist_calls
+    assert rig.classifier.calls == []
+    _nothing_deleted(rig)
+    assert rig.messages()[-1].text == CONFIRM_FORGET
+
+
+def test_yes_to_the_confirmation_deletes_everything():
+    rig = Rig(
+        [Intent(kind="profile", facts=MIXED_FACTS), Intent(kind="forget")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
     rig.turn(MIXED)
     asyncio.run(
         rig.studies.save(USER, ColourStudy(step="awaiting_selfie", updated_at=NOW))
     )
     rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    rig.turn("forget me")
 
-    result = rig.turn("forget me")
+    result = rig.turn("yes", now=NOW + timedelta(minutes=9))
 
     assert result.text == FORGOTTEN
+    assert ("confirm", CONFIRM_FORGET, "yes", None) in rig.classifier.calls
     assert rig.profile() == Profile()
     assert rig.study() is None
     assert asyncio.run(rig.conversations.list_conversations(USER)) == ()
@@ -450,45 +642,138 @@ def test_forget_me_clears_every_store_and_the_blobs():
     ]
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "Forget me",
-        "please delete my data",
-        "forget everything",
-        "Forget everything about me, please.",
-        "forget all about me",
-        "delete my account",
-        "Delete all my data!",
-    ],
-)
-def test_forget_everything_wordings(text):
-    rig = Rig([Intent(kind="forget")])
-
-    assert rig.turn(text).text == FORGOTTEN
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "forget everything about my budget",
-        "Forget everything regarding my sizes",
-        "forget everything you know about my budget",
-        "delete everything about my measurements",
-        "forget all my sizes",
-        "forget everything about me except my budget",
-    ],
-)
-def test_forgetting_everything_about_one_fact_never_wipes_the_account(text):
-    rig = Rig([Intent(kind="forget")])
+def test_no_to_the_confirmation_keeps_everything():
+    rig = Rig(
+        [Intent(kind="profile", facts=MIXED_FACTS), Intent(kind="forget")],
+        classifier=ScriptedClassifier(confirms=[False]),
+    )
+    rig.turn(MIXED)
     rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    rig.turn("forget me")
+    before = rig.profile().drop_forget_request()
 
-    result = rig.turn(text)
+    result = rig.turn("no")
 
-    assert result.text == FORGET_WHAT
+    assert result.text == NOTHING_DELETED
+    assert rig.profile() == before
+    _nothing_deleted(rig)
+
+
+@pytest.mark.parametrize(
+    "classifier",
+    [
+        ScriptedClassifier(confirms=[None]),
+        ScriptedClassifier(error=ClassifierFailed("down")),
+    ],
+    ids=["unclear", "down"],
+)
+def test_an_unclear_answer_deletes_nothing_and_routes_as_read(classifier):
+    rig = Rig([Intent(kind="forget"), Intent(kind="help")], classifier=classifier)
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    rig.turn("forget me")
+
+    result = rig.turn("what can you do?")
+
+    assert result.text == HELP
+    assert rig.profile().forget_asked_at is None
+    _nothing_deleted(rig)
+
+
+def test_an_expired_forget_request_is_cleared_and_ignored():
+    rig = Rig(
+        [Intent(kind="forget"), Intent(kind="help")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    rig.turn("forget me")
+
+    result = rig.turn("yes", now=NOW + timedelta(minutes=10))
+
+    assert result.text == HELP
+    assert rig.classifier.calls == []
+    assert rig.profile().forget_asked_at is None
+    _nothing_deleted(rig)
+
+
+def test_a_yes_in_another_conversation_drops_the_request_and_deletes_nothing():
+    rig = Rig(
+        [Intent(kind="forget"), Intent(kind="help")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    rig.turn("forget me")
+    other = asyncio.run(rig.conversations.create_conversation(USER, NOW)).id
+
+    result = rig.turn("yes", conversation_id=other)
+
+    assert result.text == HELP
+    assert rig.classifier.calls == []
+    assert rig.profile().forget_asked_at is None
+    assert rig.profile().forget_asked_in is None
     assert rig.blobs.deleted_users == []
     assert rig.inbox.deleted_owners == []
-    assert len(asyncio.run(rig.conversations.list_conversations(USER))) == 1
+    assert len(asyncio.run(rig.conversations.list_conversations(USER))) == 2
+
+
+def test_a_yes_with_no_forget_request_deletes_nothing():
+    rig = Rig([Intent(kind="help")], classifier=ScriptedClassifier(confirms=[True]))
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+
+    result = rig.turn("yes")
+
+    assert result.text == HELP
+    assert rig.classifier.calls == []
+    _nothing_deleted(rig)
+
+
+def test_an_image_while_a_forget_is_pending_clears_it_and_deletes_nothing():
+    rig = Rig(
+        [Intent(kind="forget"), Intent(kind="help")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
+    rig.blobs.put(USER, rig.conversation_id, "boxed.png")
+    rig.turn("forget me")
+
+    result = rig.turn("yes", selfie=SELFIE)
+
+    assert result.text == OUTFIT_PHOTO_SOON
+    assert rig.classifier.calls == []
+    assert rig.profile().forget_asked_at is None
+    _nothing_deleted(rig)
+
+
+def test_the_forget_answer_decides_before_a_pending_currency():
+    rig = Rig(
+        [
+            Intent(kind="profile", facts=UNDER_80),
+            Intent(kind="forget"),
+            Intent(kind="profile"),
+        ],
+        # "forget me" is not the currency; then "yes" confirms both questions
+        classifier=ScriptedClassifier(confirms=[False, True]),
+    )
+    rig.turn("keep it under 80")
+    assert rig.turn("forget me").text == CONFIRM_FORGET
+
+    result = rig.turn("yes")
+
+    assert result.text == FORGOTTEN
+    assert rig.profile() == Profile()
+
+
+def test_a_yes_deletes_even_when_the_router_fails():
+    rig = Rig(
+        router_error=ChatFailed("timeout"),
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
+    asyncio.run(
+        rig.profiles.save(USER, Profile().ask_to_forget(NOW, rig.conversation_id))
+    )
+
+    result = rig.turn("yes")
+
+    assert result.text == FORGOTTEN
+    assert rig.inbox.deleted_owners == [OWNER]
 
 
 @pytest.mark.parametrize(
@@ -531,16 +816,6 @@ def test_forget_one_fact_goes_through_the_facts_turn():
     assert _parts(result, "data-profile") == [
         {"type": "data-profile", "data": {"summary": ""}}
     ]
-
-
-def test_forget_with_nothing_named_asks_what():
-    rig = Rig([Intent(kind="forget")])
-
-    result = rig.turn("forget it")
-
-    assert result.text == FORGET_WHAT
-    assert rig.agent.calls == []
-    assert rig.blobs.deleted_users == []
 
 
 def test_router_failure_is_a_friendly_reply():

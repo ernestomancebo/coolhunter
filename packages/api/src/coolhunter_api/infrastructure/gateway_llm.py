@@ -29,6 +29,7 @@ __all__ = [
     "OIDC_TOKEN_ENV",
     "ZERO_DATA_RETENTION",
     "GatewayChats",
+    "GatewayCredential",
     "GatewayNotConfigured",
     "TokenSource",
 ]
@@ -48,6 +49,35 @@ class GatewayNotConfigured(RuntimeError):
             "AI Gateway needs a credential: set AI_GATEWAY_API_KEY "
             f"(or COOLHUNTER_AI_GATEWAY_API_KEY), or run on Vercel with {OIDC_TOKEN_ENV}."
         )
+
+
+class GatewayCredential:
+    """The Bearer credential for the Gateway, read again on every call.
+
+    The API key wins when set. Otherwise `token_source` gives the OIDC token (by
+    default the current request's token, else the VERCEL_OIDC_TOKEN variable of
+    `environ`). With the default source and no token at build time, building fails
+    at once. Calling it raises GatewayNotConfigured when there is none.
+    """
+
+    def __init__(
+        self,
+        api_key: str | None,
+        token_source: TokenSource | None = None,
+        environ: Mapping[str, str] | None = None,
+    ) -> None:
+        self._api_key = clean_token(api_key)
+        if token_source is None:
+            token_source = oidc_token_source(environ)
+            if self._api_key is None and clean_token(token_source()) is None:
+                raise GatewayNotConfigured()
+        self._token_source = token_source
+
+    def __call__(self) -> str:
+        credential = self._api_key or clean_token(self._token_source())
+        if credential is None:
+            raise GatewayNotConfigured()
+        return credential
 
 
 class GatewayChats:
@@ -76,12 +106,7 @@ class GatewayChats:
         self._timeout = timeout
         self._max_tokens = max_tokens
         self._http = http_async_client
-        self._api_key = clean_token(api_key)
-        if token_source is None:
-            token_source = oidc_token_source(environ)
-            if self._api_key is None and clean_token(token_source()) is None:
-                raise GatewayNotConfigured()
-        self._token_source = token_source
+        self._credential = GatewayCredential(api_key, token_source, environ)
         self._built: tuple[str, ChatOpenAI] | None = None
 
     @classmethod
@@ -96,9 +121,7 @@ class GatewayChats:
         )
 
     def __call__(self) -> ChatOpenAI:
-        credential = self._api_key or clean_token(self._token_source())
-        if credential is None:
-            raise GatewayNotConfigured()
+        credential = self._credential()
         if self._built is None or self._built[0] != credential:
             self._built = (credential, self._build(credential))
         return self._built[1]

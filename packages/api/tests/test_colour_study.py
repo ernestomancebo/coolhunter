@@ -6,10 +6,13 @@ from coolhunter_api.application.colour_study import (
     ASK_JEWELLERY,
     ASK_SELFIE,
     ASK_TAN,
+    NOT_CAUGHT,
+    OFFER_RETAKE,
+    STILL_NEED_SELFIE,
     ColourStudyFlow,
     playback_text,
 )
-from coolhunter_api.application.ports import ColourStudy
+from coolhunter_api.application.ports import ClassifierFailed, ColourStudy
 from coolhunter_api.domain.colour import (
     RegionSamples,
     StudyAnswers,
@@ -29,6 +32,7 @@ from coolhunter_api.testing import (
     FakeSelfieInbox,
     InMemoryColourStudyStore,
     InMemoryProfileStore,
+    ScriptedClassifier,
 )
 from pydantic import ValidationError
 
@@ -46,13 +50,19 @@ SAMPLES = RegionSamples(
 
 
 class Rig:
-    def __init__(self, analyser=None, inbox=None):
+    def __init__(self, analyser=None, inbox=None, classifier=None):
         self.studies = InMemoryColourStudyStore()
         self.profiles = InMemoryProfileStore()
         self.inbox = inbox or FakeSelfieInbox()
         self.analyser = analyser or FakeFaceAnalyser(SAMPLES)
+        self.classifier = classifier or ScriptedClassifier()
         self.flow = ColourStudyFlow(
-            self.studies, self.profiles, self.inbox, self.analyser, FakeClock(NOW)
+            self.studies,
+            self.profiles,
+            self.inbox,
+            self.analyser,
+            FakeClock(NOW),
+            self.classifier,
         )
 
     def run(self, coro):
@@ -67,10 +77,13 @@ class Rig:
     def selfie(self, pathname=SELFIE):
         return self.run(self.flow.selfie(USER, pathname, OWNER))
 
-    def answer(self, text):
-        return self.run(self.flow.answer(USER, text))
+    def answer(self, label):
+        return self.run(self.flow.answer(USER, label))
 
-    def to_playback(self, jewellery="gold", tan="tan"):
+    def classify(self, text):
+        return self.run(self.flow.classify(USER, text))
+
+    def to_playback(self, jewellery="gold", tan="tans"):
         self.start()
         self.selfie()
         self.answer(jewellery)
@@ -198,7 +211,7 @@ def test_an_unexpected_analyser_crash_still_leaves_the_selfie_deleted():
 def test_an_unreadable_playback_answer_plays_it_back_again():
     rig = Rig()
     turn = rig.to_playback()
-    again = rig.answer("hmm")
+    again = rig.answer(None)
     assert again.step == "playback"
     assert again.text == f"Sorry, I didn't catch that. {turn.text}"
     assert again.palette == turn.palette
@@ -213,45 +226,112 @@ def test_a_selfie_outside_the_owner_prefix_is_refused_and_not_deleted():
     assert rig.analyser.calls == []
 
 
+# --- reading a reply with the classifier
+
+SHARED = ("cancel", "restart", "help", "forget")
+
+
+def test_classify_asks_about_the_selfie_while_waiting_for_it():
+    rig = Rig(classifier=ScriptedClassifier(["cancel"]))
+    rig.start()
+    assert rig.classify("stop this") == "cancel"
+    [(kind, question, reply, intents)] = rig.classifier.calls
+    assert (kind, question, reply) == ("choose", ASK_SELFIE, "stop this")
+    assert tuple(intents) == SHARED
+
+
+def test_classify_sends_the_question_the_step_asked_and_its_intents():
+    rig = Rig(classifier=ScriptedClassifier(["gold", "tans", "yes"]))
+    rig.start()
+    rig.selfie()
+    assert rig.classify("gold, definitely") == "gold"
+    rig.answer("gold")
+    assert rig.classify("I tan easily") == "tans"
+    playback = rig.answer("tans")
+    assert rig.classify("yes, that's me") == "yes"
+
+    asked = [
+        (question, tuple(intents)) for _, question, _, intents in rig.classifier.calls
+    ]
+    assert asked == [
+        (ASK_JEWELLERY, ("gold", "silver", "both", "unsure", *SHARED)),
+        (ASK_TAN, ("tans", "burns", "both", "unsure", *SHARED)),
+        (playback.text, ("yes", "no", "retake", "adjust", "unsure", *SHARED)),
+    ]
+    for _, _, _, intents in rig.classifier.calls:
+        assert all(description for description in intents.values())
+
+
+def test_classify_asks_the_written_playback_line_not_a_rewording():
+    samples = SAMPLES.model_copy(update={"hair_source": "eyebrows"})
+    rig = Rig(analyser=FakeFaceAnalyser(samples), classifier=ScriptedClassifier())
+    rig.to_playback()
+    rig.classify("hmm")
+    [(_, question, _, _)] = rig.classifier.calls
+    assert question == playback_text(_season(), "paper", "eyebrows")
+
+
+@pytest.mark.parametrize("label", ["no", "unsure"])
+def test_classify_after_a_no_at_playback_sends_the_retake_offer(label):
+    rig = Rig()
+    playback = rig.to_playback()
+    rig.answer(label)
+    rig.classify("let me redo the answers")
+    rig.answer(None)
+    rig.classify("hmm")
+
+    asked = [
+        (question, tuple(intents)) for _, question, _, intents in rig.classifier.calls
+    ]
+    intents = ("yes", "no", "retake", "adjust", "unsure", *SHARED)
+    # after "Sorry, I didn't catch that." the playback line is asked again
+    assert asked == [(OFFER_RETAKE, intents), (playback.text, intents)]
+
+
+def test_only_a_study_at_playback_can_have_offered_a_retake():
+    with pytest.raises(ValidationError):
+        ColourStudy(
+            step="q_jewellery",
+            readout=measure(SAMPLES),
+            retake_offered=True,
+            updated_at=NOW,
+        )
+
+
+def test_classify_with_no_study_asks_nothing():
+    rig = Rig(classifier=ScriptedClassifier(["yes"]))
+    assert rig.classify("yes") is None
+    assert rig.classifier.calls == []
+
+
+def test_classify_reads_a_failed_classifier_as_no_answer():
+    rig = Rig(classifier=ScriptedClassifier(error=ClassifierFailed("down")))
+    rig.start()
+    rig.selfie()
+    assert rig.classify("gold") is None
+
+
 # --- the two questions
 
 
-@pytest.mark.parametrize(
-    ("text", "jewellery"),
-    [
-        ("Gold, definitely", "gold"),
-        ("silver", "silver"),
-        ("both look fine", "both"),
-        ("gold and silver", "both"),
-        ("not sure", "unsure"),
-        ("I don't know", "unsure"),
-    ],
-)
-def test_the_jewellery_answer_moves_to_the_tan_question(text, jewellery):
+@pytest.mark.parametrize("jewellery", ["gold", "silver", "both", "unsure"])
+def test_the_jewellery_answer_moves_to_the_tan_question(jewellery):
     rig = Rig()
     rig.start()
     rig.selfie()
-    turn = rig.answer(text)
+    turn = rig.answer(jewellery)
     assert turn.step == "q_tan"
     assert turn.text == ASK_TAN
     assert rig.study().answers.jewellery == jewellery
 
 
-@pytest.mark.parametrize(
-    ("text", "tan"),
-    [
-        ("I tan easily", "tans"),
-        ("I burn", "burns"),
-        ("burn then tan", "both"),
-        ("no idea", "unsure"),
-    ],
-)
-def test_the_tan_answer_plays_the_season_back(text, tan):
+@pytest.mark.parametrize("tan", ["tans", "burns", "both", "unsure"])
+def test_the_tan_answer_plays_the_season_back(tan):
     rig = Rig()
     rig.start()
     rig.selfie()
     rig.answer("silver")
-    turn = rig.answer(text)
+    turn = rig.answer(tan)
     season = _season("silver", tan)
     assert turn.step == "playback"
     assert turn.season is season
@@ -261,26 +341,27 @@ def test_the_tan_answer_plays_the_season_back(text, tan):
     assert (study.step, study.season, study.answers.tan) == ("playback", season, tan)
 
 
-def test_an_answer_it_cannot_read_repeats_the_question():
+@pytest.mark.parametrize("label", [None, "yes", "help"])
+def test_an_answer_it_cannot_read_repeats_the_question(label):
     rig = Rig()
     rig.start()
     rig.selfie()
-    turn = rig.answer("purple")
+    turn = rig.answer(label)
     assert turn.step == "q_jewellery"
-    assert turn.text.endswith(ASK_JEWELLERY)
-    assert turn.text.startswith("Sorry")
+    assert turn.text == f"{NOT_CAUGHT} {ASK_JEWELLERY}"
     rig.answer("gold")
-    turn = rig.answer("what?")
+    turn = rig.answer(label)
     assert turn.step == "q_tan"
-    assert turn.text.endswith(ASK_TAN)
+    assert turn.text == f"{NOT_CAUGHT} {ASK_TAN}"
 
 
-def test_text_while_waiting_for_the_selfie_asks_for_it_again():
+@pytest.mark.parametrize("label", [None, "gold", "help"])
+def test_text_while_waiting_for_the_selfie_asks_for_it_again(label):
     rig = Rig()
     rig.start()
-    turn = rig.answer("gold")
+    turn = rig.answer(label)
     assert turn.step == "awaiting_selfie"
-    assert ASK_SELFIE in turn.text
+    assert turn.text == f"{STILL_NEED_SELFIE} {ASK_SELFIE}"
 
 
 def test_an_answer_with_no_study_says_so():
@@ -322,13 +403,12 @@ def test_a_study_read_from_the_eyebrows_says_so_at_playback():
     assert rig.study().readout.hair_source == "eyebrows"
 
 
-@pytest.mark.parametrize("text", ["yes", "Yes, that's right", "yep", "correct!"])
-def test_yes_saves_season_and_palette_and_clears_the_study(text):
+def test_yes_saves_season_and_palette_and_clears_the_study():
     rig = Rig()
     rig.run(rig.profiles.save(USER, Profile()))
     rig.to_playback()
     season = _season()
-    turn = rig.answer(text)
+    turn = rig.answer("yes")
 
     assert turn.step == "confirmed"
     assert turn.season is season
@@ -341,15 +421,13 @@ def test_yes_saves_season_and_palette_and_clears_the_study(text):
     assert rig.study() is None
 
 
-@pytest.mark.parametrize(
-    "text", ["no", "not really", "No, that's not right", "not sure"]
-)
-def test_no_offers_a_retake_or_adjusting_the_answers(text):
+@pytest.mark.parametrize("label", ["no", "unsure"])
+def test_no_offers_a_retake_or_adjusting_the_answers(label):
     rig = Rig()
     rig.to_playback()
-    turn = rig.answer(text)
+    turn = rig.answer(label)
     assert turn.step == "playback"
-    assert "retake" in turn.text and "adjust" in turn.text
+    assert turn.text == OFFER_RETAKE
     assert rig.run(rig.profiles.load(USER)).colour is None
     assert rig.study().step == "playback"
 
@@ -368,22 +446,25 @@ def test_adjust_keeps_the_readout_and_asks_again():
     rig = Rig()
     rig.to_playback()
     readout = rig.study().readout
-    turn = rig.answer("adjust my answers")
+    turn = rig.answer("adjust")
     assert turn.step == "q_jewellery"
     assert turn.text == ASK_JEWELLERY
     study = rig.study()
     assert study.readout == readout
     assert study.answers == StudyAnswers()
     rig.answer("silver")
-    assert rig.answer("burn").season is _season("silver", "burns")
+    assert rig.answer("burns").season is _season("silver", "burns")
 
 
 # --- cancel and restart
 
 
-def test_cancel_drops_the_study_at_any_step():
+@pytest.mark.parametrize(
+    "step", ["awaiting_selfie", "q_jewellery", "q_tan", "playback"]
+)
+def test_cancel_drops_the_study_at_any_step(step):
     rig = Rig()
-    rig.to_playback()
+    _put(rig, step)
     turn = rig.answer("cancel")
     assert turn.step is None
     assert rig.study() is None
@@ -394,13 +475,28 @@ def test_cancel_drops_the_study_at_any_step():
     assert rig.study() is None
 
 
-def test_restart_goes_back_to_the_selfie():
+@pytest.mark.parametrize(
+    "step", ["awaiting_selfie", "q_jewellery", "q_tan", "playback"]
+)
+def test_restart_goes_back_to_the_selfie(step):
     rig = Rig()
-    rig.start()
-    rig.selfie()
-    turn = rig.answer("start over")
+    _put(rig, step)
+    turn = rig.answer("restart")
     assert turn.step == "awaiting_selfie"
+    assert turn.text == ASK_SELFIE
     assert rig.study() == ColourStudy(step="awaiting_selfie", updated_at=NOW)
+
+
+def _put(rig, step):
+    rig.start()
+    if step == "awaiting_selfie":
+        return
+    rig.selfie()
+    if step in ("q_tan", "playback"):
+        rig.answer("gold")
+    if step == "playback":
+        rig.answer("tans")
+    assert rig.study().step == step
 
 
 def test_start_mid_study_restarts_it():

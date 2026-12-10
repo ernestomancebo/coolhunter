@@ -60,7 +60,7 @@ The colour study, also considered:
 
 - Conversation memory: as today (30 days, HMAC key, photo session, Listings as catalog product ids, messages, corrections, budget), now in Postgres and keyed by the user's anonymised key.
 - Profile (new port and Postgres adapter, same anonymised key, no expiry): sizes per garment class as the user states them, optional measurements, budget preference (max price or "middle band", with currency), match preference (exact | style), colour season, sub-season and palette colour names. Each fact records when it was last confirmed.
-- "forget me" deletes the profile, the conversations, the colour study, the conversation files and the selfies. Only a plain ask for the whole account wipes it ("forget me", "forget everything", "delete my data"); "forget my sizes" (or palette, budget), and also "forget everything about my budget", forgets one fact.
+- "forget me" deletes the profile, the conversations, the colour study, the conversation files and the selfies. Wiping the account takes two steps (ADR 0011): when the Router reads a message as a request to forget everything about the user, the shopper asks first ("delete everything about you?") and deletes only when the intent classifier reads a clear yes in reply, in the same conversation and within 10 minutes of the question; any other answer leaves the account alone. "Forget my sizes" (or palette, budget), and also "forget everything about my budget", forgets one fact and needs no confirmation.
 
 ### Router (agent routing architecture)
 
@@ -90,7 +90,7 @@ Top-level agents (the Router picks one) and their subagents:
 - Stylist: keeps the profile (records, confirms and forgets facts), and the colour study through its subagent:
   - Colorist (subagent of the Stylist): runs the colour study end to end (selfie, MediaPipe measurement, rules, follow-up questions, playback) and returns the confirmed season and palette to the Stylist, which saves them. (In D1 the Router sends colour study messages to the Colorist directly.)
 - Reviser: runs a revision: today's chat tools over the stored Listings (budget bands, max price, show more), searching again with the focus and filters.
-- Forget and help: code, no model.
+- Forget and help: code. The Router reads the forget and help intents; whether a reply to "delete everything?" is a yes is read by the intent classifier on AI Gateway decision models (ADR 0011); what happens next is code.
 
 Budget (call): results within budget rank first; over-budget ones show only as "nearest" when nothing fits, like the bands today.
 

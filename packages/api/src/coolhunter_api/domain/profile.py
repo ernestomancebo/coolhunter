@@ -216,6 +216,10 @@ PALETTES: Mapping[Season, tuple[str, ...]] = MappingProxyType(
 )
 
 
+# how long "delete everything?" waits for its answer
+FORGET_ANSWER_WINDOW = timedelta(minutes=10)
+
+
 def _aware(now: datetime) -> datetime:
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("now must carry a timezone")
@@ -367,7 +371,9 @@ class Profile(BaseModel):
 
     `pending_budget` is a budget still waiting for its currency: not a Fact, so
     it is in no summary and leaves the Profile empty. Saving or forgetting the
-    budget drops it.
+    budget drops it. `forget_asked_at` is when the shopper asked "delete
+    everything?" and still waits for the answer, and `forget_asked_in` the
+    conversation it asked in; not Facts either.
     """
 
     model_config = _MODEL
@@ -378,6 +384,8 @@ class Profile(BaseModel):
     match: MatchPreference | None = None
     colour: ColourFact | None = None
     pending_budget: PendingBudget | None = None
+    forget_asked_at: AwareDatetime | None = None
+    forget_asked_in: str | None = None
 
     @model_validator(mode="after")
     def _one_size_per_class(self) -> Profile:
@@ -434,6 +442,28 @@ class Profile(BaseModel):
         if kind == "budget":
             update["pending_budget"] = None
         return self.model_copy(update=update)
+
+    def ask_to_forget(self, now: datetime, conversation_id: str) -> Profile:
+        """Note that the user was asked "delete everything?" at `now`, in that
+        conversation."""
+        return self.model_copy(
+            update={"forget_asked_at": _aware(now), "forget_asked_in": conversation_id}
+        )
+
+    def awaits_forget_answer(self, now: datetime, conversation_id: str) -> bool:
+        """The user was asked "delete everything?" in this conversation under
+        FORGET_ANSWER_WINDOW ago."""
+        at = self.forget_asked_at
+        return (
+            at is not None
+            and self.forget_asked_in == conversation_id
+            and _aware(now) - at < FORGET_ANSWER_WINDOW
+        )
+
+    def drop_forget_request(self) -> Profile:
+        return self.model_copy(
+            update={"forget_asked_at": None, "forget_asked_in": None}
+        )
 
     def forget_size(self, garment_class: str) -> Profile:
         sizes = tuple(s for s in self.sizes if s.garment_class != garment_class)

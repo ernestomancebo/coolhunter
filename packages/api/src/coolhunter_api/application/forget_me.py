@@ -23,9 +23,19 @@ FORGOTTEN = (
     "Done: I've deleted your profile, your colour study, our conversations and "
     "every photo you sent. We start fresh."
 )
-# the shopper graph says FORGOTTEN; every wording must keep what was deleted
+CONFIRM_FORGET = (
+    "Delete everything: your profile, colour study, conversations and photo? Yes or no."
+)
+NOTHING_DELETED = "Nothing deleted. Tell me what to forget, if anything."
+# the shopper graph asks CONFIRM_FORGET first, and says FORGOTTEN only after a
+# clear yes; every wording must keep what is deleted
 PHRASES: tuple[Phrase, ...] = (
     Phrase(FORGOTTEN, ("deleted", "profile", "colour study", "conversations", "photo")),
+    Phrase(
+        CONFIRM_FORGET,
+        ("delete", "profile", "colour study", "conversations", "photo", "yes", "no"),
+    ),
+    Phrase(NOTHING_DELETED, ("nothing deleted",)),
 )
 
 
