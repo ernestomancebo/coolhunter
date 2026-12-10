@@ -1,0 +1,42 @@
+# Brings the production schema up to date after a merge to master (ADR 0012).
+# It runs the migrate entrypoint from the same image Vercel deploys, so the
+# migrations and their code are exactly the deployed ones. The container's own
+# start-up migration stays as a net: Vercel's Git integration deploys in
+# parallel, and whichever starts first migrates under the advisory lock.
+name: Release
+on:
+  push:
+    branches: [master]
+    paths:
+      - packages/api/migrations/**
+      - .github/workflows/release.yml
+  workflow_dispatch:
+concurrency:
+  group: release
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: packages/api/shopper.Dockerfile
+          load: true
+          tags: coolhunter-shopper:release
+          cache-from: type=gha
+      - name: Migrate the production database
+        env:
+          COOLHUNTER_DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+        run: |
+          if [ -z "$COOLHUNTER_DATABASE_URL_UNPOOLED" ]; then
+            echo "::error::Set DATABASE_URL_UNPOOLED in the production environment's secrets"
+            exit 1
+          fi
+          docker run --rm -e COOLHUNTER_DATABASE_URL_UNPOOLED coolhunter-shopper:release \
+            python -m coolhunter_api.entrypoints.migrate

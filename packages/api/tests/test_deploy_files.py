@@ -18,7 +18,7 @@ REQUIRED_IGNORES = [
     "docs",
     "tests",
     "packages/*/tests",
-    "__pycache__",
+    "**/__pycache__",
     "weights",
 ]
 

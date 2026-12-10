@@ -347,6 +347,30 @@ def test_two_processes_style_writers_on_one_file(tmp_path):
     assert len(asyncio.run(body()).messages) == 20
 
 
+def test_start_switches_to_wal_once_another_writer_lets_go(tmp_path):
+    # SQLite refuses the switch to WAL at once, without waiting out busy_timeout,
+    # while another connection holds the write lock on the file.
+    path = tmp_path / "c.db"
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("create table other (x)")
+    holder.execute("BEGIN IMMEDIATE")
+
+    async def body():
+        store = SqliteConversationStore(path)
+
+        async def let_go():
+            await asyncio.sleep(0.2)
+            holder.execute("COMMIT")
+
+        await asyncio.gather(store.start(), let_go())
+        await store.close()
+
+    asyncio.run(body())
+    holder.close()
+    with sqlite3.connect(path) as db:
+        assert db.execute("pragma journal_mode").fetchone()[0] == "wal"
+
+
 def test_no_blob_columns_and_no_bytes_stored(tmp_path):
     garments, listings = two_garments()
 

@@ -1,5 +1,6 @@
 """The ConversationStore port on SQLite: chat state as text, numbers and links only."""
 
+import asyncio
 import json
 import logging
 from collections.abc import Sequence
@@ -24,7 +25,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.sqlite import insert
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from coolhunter_api.application.ports import MAX_STORED_MESSAGES, ConversationState
@@ -104,13 +105,33 @@ _budgets = Table(
 _KEYED = (_garments, _listings, _messages, _corrections, _budgets)
 
 
+# Fifty milliseconds apart: about the five seconds busy_timeout waits for.
+_WAL_ATTEMPTS = 100
+_WAL_RETRY_SECONDS = 0.05
+
+
 def _pragmas(dbapi_connection, _record) -> None:
     cursor = dbapi_connection.cursor()
-    # busy_timeout first: switching to WAL needs a lock, and several workers
-    # opening a fresh file at once must wait for it instead of failing.
     cursor.execute("PRAGMA busy_timeout=5000")
-    cursor.execute("PRAGMA journal_mode=WAL")
     cursor.close()
+
+
+async def _use_wal(engine: AsyncEngine) -> None:
+    """Switch the file to WAL, which it keeps for every later connection.
+
+    SQLite refuses the switch at once, without waiting out busy_timeout, while
+    another connection holds the write lock (as a worker starting on the same
+    fresh file does), so the switch is retried here until that lock is let go.
+    """
+    for attempt in range(_WAL_ATTEMPTS):
+        try:
+            async with engine.connect() as connection:
+                await connection.exec_driver_sql("PRAGMA journal_mode=WAL")
+            return
+        except OperationalError as error:
+            if "locked" not in str(error) or attempt == _WAL_ATTEMPTS - 1:
+                raise
+            await asyncio.sleep(_WAL_RETRY_SECONDS)
 
 
 def _stamp(moment: datetime) -> str:
@@ -160,6 +181,7 @@ class SqliteConversationStore:
         engine = create_async_engine(f"sqlite+aiosqlite:///{self._path}")
         event.listen(engine.sync_engine, "connect", _pragmas)
         try:
+            await _use_wal(engine)
             async with engine.connect() as connection:
                 # The write lock first, so workers starting on a fresh file take turns.
                 await connection.exec_driver_sql("BEGIN IMMEDIATE")
