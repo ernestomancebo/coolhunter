@@ -7,6 +7,7 @@ import tarfile
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from test_screening import training_call
 
@@ -94,8 +95,21 @@ class BundleTest(unittest.TestCase):
             ):
                 (subset / name).parent.mkdir(parents=True, exist_ok=True)
                 (subset / name).write_text("x")
+            # A stand-in repo root: the real one's weights are not in git.
+            repo = root / "repo"
+            for name in (
+                "src/coolhunter_vision/training.py",
+                "README.md",
+                "pyproject.toml",
+                "uv.lock",
+                ".python-version",
+                "yolo11s-seg.pt",
+            ):
+                (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                (repo / name).write_text("x")
             bundle = root / "bundle.tar"
-            vast_clspw.stage_subset(bundle, subset)
+            with mock.patch.object(vast_clspw, "ROOT", repo):
+                vast_clspw.stage_subset(bundle, subset)
             with tarfile.open(bundle) as archive:
                 names = set(archive.getnames())
         prefix = "data/prepared/modanet"
