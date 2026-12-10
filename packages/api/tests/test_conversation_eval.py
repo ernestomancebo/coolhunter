@@ -1,0 +1,145 @@
+import asyncio
+from decimal import Decimal
+
+import pytest
+from coolhunter_api.application.colour_study import ASK_SELFIE
+from coolhunter_api.application.facts import ASK_CURRENCY
+from coolhunter_api.application.forget_me import (
+    CONFIRM_FORGET,
+    FORGOTTEN,
+    NOTHING_DELETED,
+)
+from coolhunter_api.application.ports import (
+    Intent,
+    StatedBudget,
+    StatedFacts,
+    StatedSize,
+)
+from coolhunter_api.entrypoints import conversation_eval
+from coolhunter_api.entrypoints.conversation_eval import SCENARIOS, Models
+from coolhunter_api.testing import (
+    ScriptedClassifier,
+    ScriptedIntentReader,
+    ScriptedStylist,
+)
+
+PROFILE = Intent(kind="profile")
+FORGET = Intent(kind="forget")
+UNDER_80 = Intent(
+    kind="profile",
+    facts=StatedFacts(budget=StatedBudget(kind="max_price", max_price=Decimal(80))),
+)
+SIZE_AND_BUDGET = Intent(
+    kind="profile",
+    facts=StatedFacts(
+        sizes=(StatedSize(garment_class="top", value="M"),),
+        budget=StatedBudget(kind="max_price", max_price=Decimal(100), currency="EUR"),
+    ),
+)
+
+
+def models(reads, choices=(), confirms=()):
+    return Models(
+        ScriptedIntentReader(reads),
+        ScriptedStylist(),
+        ScriptedClassifier(choices=choices, confirms=confirms),
+    )
+
+
+# what the AI Gateway models would read, scenario by scenario, when they read right;
+# the scripted fakes count their calls, so each run gets its own
+RIGHT = {
+    "colour_study": lambda: models(
+        [Intent(kind="colour_study")], choices=["gold", "tans", "yes"]
+    ),
+    "currency": lambda: models([UNDER_80, PROFILE], confirms=[True]),
+    "forget_yes": lambda: models([FORGET], confirms=[True]),
+    "forget_no": lambda: models([FORGET], confirms=[False]),
+    "stylist_size_and_budget": lambda: models([SIZE_AND_BUDGET]),
+}
+
+
+def scenario(name):
+    return next(s for s in SCENARIOS if s.name == name)
+
+
+def run(name, models):
+    return asyncio.run(conversation_eval.run_script(scenario(name).script, models))
+
+
+def test_the_scenarios_are_the_planned_ones():
+    assert [s.name for s in SCENARIOS] == list(RIGHT)
+
+
+@pytest.mark.parametrize("name", list(RIGHT))
+def test_each_scenario_passes_its_checks_when_the_models_read_right(name):
+    outcome = run(name, RIGHT[name]())
+    checks = scenario(name).checks(outcome)
+    assert checks and all(checks.values()), checks
+    turns = len(scenario(name).script.turns)
+    assert len(outcome.transcript) == 2 * turns
+    assert outcome.transcript[0].startswith("user: ")
+    assert outcome.transcript[1].startswith("shopper: ")
+
+
+def test_the_colour_study_runs_from_the_selfie_ask_to_the_saved_season():
+    outcome = run("colour_study", RIGHT["colour_study"]())
+    assert outcome.transcript[1] == f"shopper: {ASK_SELFIE}"
+    assert outcome.transcript[2] == "user: [selfie] "
+    assert str(conversation_eval.COLOUR_SEASON) in outcome.transcript[-1]
+
+
+def test_the_currency_scenario_asks_for_the_currency_first():
+    outcome = run("currency", RIGHT["currency"]())
+    assert ASK_CURRENCY in outcome.transcript[1]
+
+
+def test_forget_me_asks_then_deletes_on_yes_and_keeps_on_no():
+    yes = run("forget_yes", RIGHT["forget_yes"]())
+    no = run("forget_no", RIGHT["forget_no"]())
+    assert yes.transcript[1] == no.transcript[1] == f"shopper: {CONFIRM_FORGET}"
+    assert yes.transcript[-1] == f"shopper: {FORGOTTEN}"
+    assert no.transcript[-1] == f"shopper: {NOTHING_DELETED}"
+
+
+def test_an_answer_not_caught_fails_the_colour_study_checks():
+    unsure = models([Intent(kind="colour_study")], choices=[None])
+    checks = conversation_eval.colour_study_checks(run("colour_study", unsure))
+    assert checks == {
+        "every_answer_caught": False,
+        "season_saved": False,
+        "study_finished": False,
+    }
+
+
+def test_an_unsure_yes_deletes_nothing_and_fails_the_forget_checks():
+    outcome = run("forget_yes", models([FORGET], confirms=[None]))
+    assert conversation_eval.forget_yes_checks(outcome) == {
+        "profile_empty": False,
+        "conversation_deleted": False,
+        "files_deleted": False,
+    }
+
+
+def test_a_yes_misread_as_no_fails_the_forget_no_checks_only_where_it_should():
+    deleted = run("forget_no", RIGHT["forget_yes"]())
+    assert conversation_eval.forget_no_checks(deleted) == {
+        "facts_kept": False,
+        "request_dropped": True,
+        "conversation_kept": False,
+        "files_kept": False,
+    }
+
+
+def test_a_stylist_that_saves_nothing_fails_its_checks():
+    outcome = run("stylist_size_and_budget", models([PROFILE]))
+    assert conversation_eval.stylist_checks(outcome) == {
+        "size_saved": False,
+        "budget_saved": False,
+    }
+
+
+def test_a_currency_answer_read_as_something_else_stays_pending():
+    unread = models([UNDER_80, Intent(kind="help")], confirms=[None])
+    outcome = run("currency", unread)
+    assert conversation_eval.currency_checks(outcome)["nothing_pending"] is False

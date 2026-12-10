@@ -139,6 +139,11 @@ source_modules = [
     "coolhunter_api.platform",
 ]
 forbidden_modules = ["coolhunter_api.testing", "faker"]
+# The conversation eval runs the real graph on the in-memory stores and the fake
+# selfie inbox and face analyser; only `just evals` runs it, never the app.
+ignore_imports = [
+    "coolhunter_api.entrypoints.conversation_eval -> coolhunter_api.testing",
+]
 
 [[tool.importlinter.contracts]]
 name = "The fakes never import faker"
