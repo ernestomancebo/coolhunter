@@ -1,0 +1,53 @@
+"""Send the shopper's request spans to Logfire (project mancebo/coolhunter).
+
+Only with a write credential: the token Settings reads (COOLHUNTER_LOGFIRE_TOKEN,
+else LOGFIRE_TOKEN), else the git-ignored .logfire/ file `logfire init use` writes. Without one nothing is sent
+and nothing fails. Spans carry the route, method and status: no request or
+response bodies and no headers (the Clerk session token and the Vercel OIDC token
+travel in headers), and the health check is left out.
+
+The agents' spans come along. LangChain and LangGraph (the Router, the Stylist,
+the graph's nodes) export through LangSmith's OpenTelemetry mode into the same
+provider, never to LangSmith itself; their inputs and outputs (the chat text and
+the profile) are hidden unless LANGSMITH_HIDE_INPUTS / LANGSMITH_HIDE_OUTPUTS say
+"false". Each turn is one `invoke_agent` span (shopper_graph) and each decision
+model call one span (gateway_decisions).
+"""
+
+import os
+from collections.abc import MutableMapping
+
+import logfire
+from fastapi import FastAPI
+
+from coolhunter_api.platform.settings import Settings
+
+SERVICE = "coolhunter-shopper"
+
+# LangSmith's OpenTelemetry mode, with the content hidden; a value already set wins
+LANGCHAIN_TRACING = {
+    "LANGSMITH_TRACING": "true",
+    "LANGSMITH_OTEL_ENABLED": "true",
+    "LANGSMITH_OTEL_ONLY": "true",
+    "LANGSMITH_HIDE_INPUTS": "true",
+    "LANGSMITH_HIDE_OUTPUTS": "true",
+}
+
+
+def instrument(
+    app: FastAPI,
+    settings: Settings,
+    environ: MutableMapping[str, str] | None = None,
+) -> None:
+    env = os.environ if environ is None else environ
+    for name, value in LANGCHAIN_TRACING.items():
+        env.setdefault(name, value)
+    token = settings.logfire_token
+    logfire.configure(
+        token=token.get_secret_value() if token is not None else None,
+        service_name=SERVICE,
+        environment=env.get("VERCEL_ENV", "local"),
+        send_to_logfire="if-token-present",
+        console=False,
+    )
+    logfire.instrument_fastapi(app, excluded_urls="/healthz")

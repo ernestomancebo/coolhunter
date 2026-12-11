@@ -231,6 +231,7 @@ VERCEL_ALIASES = {
     "blob_read_write_token": "BLOB_READ_WRITE_TOKEN",
     "gateway_api_key": "AI_GATEWAY_API_KEY",
     "cron_secret": "CRON_SECRET",
+    "logfire_token": "LOGFIRE_TOKEN",
 }
 SHOPPER_SECRETS = [
     "database_url",
@@ -239,6 +240,7 @@ SHOPPER_SECRETS = [
     "blob_read_write_token",
     "gateway_api_key",
     "cron_secret",
+    "logfire_token",
 ]
 DATABASE_FIELDS = ["database_url", "database_url_unpooled"]
 

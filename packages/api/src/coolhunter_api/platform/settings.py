@@ -222,6 +222,11 @@ class Settings(BaseSettings):
     decision_timeout_seconds: float = Field(3.0, gt=0)
     decision_min_confidence: float = Field(0.6, ge=0, le=1)
     cron_secret: SecretStr | None = Field(None, validation_alias=_env("CRON_SECRET"))
+    # Logfire write token (project mancebo/coolhunter). Unset: the SDK falls back to
+    # the git-ignored .logfire/ file, and with neither nothing is sent.
+    logfire_token: SecretStr | None = Field(
+        None, validation_alias=_env("LOGFIRE_TOKEN")
+    )
 
     @field_validator("clerk_publishable_key")
     @classmethod
@@ -260,6 +265,7 @@ class Settings(BaseSettings):
         "blob_read_write_token",
         "gateway_api_key",
         "cron_secret",
+        "logfire_token",
     )
     @classmethod
     def _key_is_clean(cls, value: SecretStr | None) -> SecretStr | None:

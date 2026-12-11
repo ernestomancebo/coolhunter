@@ -47,6 +47,7 @@ from typing import Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
+from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from coolhunter_api.application.colour_study import ColourStudyFlow, StudyTurn
@@ -76,6 +77,7 @@ from coolhunter_api.application.ports import (
     StudyStep,
 )
 from coolhunter_api.domain.profile import Profile
+from coolhunter_api.infrastructure import turn_cost
 from coolhunter_api.platform.errors import ChatFailed
 
 Route = Literal["colorist", "stylist", "coming_soon", "forget", "help"]
@@ -474,6 +476,12 @@ def build_shopper_graph() -> CompiledStateGraph[
     return graph.compile()
 
 
+# one span per turn, as the OpenTelemetry GenAI conventions name an agent run (the
+# Logfire Agents page lists these); a no-op unless telemetry is set up
+AGENT_NAME = "coolhunter-shopper"
+_tracer = trace.get_tracer(__name__)
+
+
 async def run_turn(
     graph: CompiledStateGraph[TurnState, ShopperDeps, TurnInput, TurnOutput],
     deps: ShopperDeps,
@@ -488,17 +496,31 @@ async def run_turn(
     reply_message_id: str | None = None,
 ) -> TurnResult:
     """Run one turn. Raises ConversationNotFound and whatever the stores raise."""
-    out = await graph.ainvoke(
-        TurnInput(
-            user_key=user_key,
-            owner=owner,
-            conversation_id=conversation_id,
-            text=text,
-            selfie=selfie,
-            now=now,
-            user_message_id=user_message_id or uuid.uuid4().hex,
-            reply_message_id=reply_message_id or uuid.uuid4().hex,
-        ),
-        context=deps,
-    )
+    with (
+        _tracer.start_as_current_span(
+            f"invoke_agent {AGENT_NAME}",
+            attributes={
+                "gen_ai.operation.name": "invoke_agent",
+                "gen_ai.agent.name": AGENT_NAME,
+            },
+        ) as span,
+        turn_cost.counting() as spent,
+    ):
+        try:
+            out = await graph.ainvoke(
+                TurnInput(
+                    user_key=user_key,
+                    owner=owner,
+                    conversation_id=conversation_id,
+                    text=text,
+                    selfie=selfie,
+                    now=now,
+                    user_message_id=user_message_id or uuid.uuid4().hex,
+                    reply_message_id=reply_message_id or uuid.uuid4().hex,
+                ),
+                context=deps,
+            )
+        finally:
+            # what the turn's model calls cost on AI Gateway, failed turns included
+            span.set_attribute("operation.cost", spent())
     return TurnResult(text=out["reply"], parts=tuple(out["parts"]))
