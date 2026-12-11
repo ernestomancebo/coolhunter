@@ -37,3 +37,18 @@ secrets:
             echo "added   $name"
         fi
     done
+
+# Build the shopper image and push it to Vercel Container Registry as shopper:<commit>-manual-<UTC time>; needs Docker and `vercel link`
+push-image:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ -f .vercel/project.json ] || { echo "Run vercel link first" >&2; exit 1; }
+    # a unique tag per push: CI owns shopper:<commit sha>, and the checkout may hold uncommitted changes
+    tag="$(git rev-parse HEAD)-manual-$(date -u +%Y%m%dT%H%M%SZ)"
+    npx --yes vercel vcr login docker
+    npx --yes vercel vcr build docker . "shopper:${tag}" --push -- -f packages/api/shopper.Dockerfile
+    echo "pushed shopper:${tag}"
+
+# Push the shopper image, then deploy this checkout with the Vercel CLI (a preview; pass --prod for production)
+deploy *args: push-image
+    npx --yes vercel deploy "$@"

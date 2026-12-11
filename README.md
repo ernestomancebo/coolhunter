@@ -38,6 +38,27 @@ The database URL (`127.0.0.1:5433`, user and password `coolhunter`) and `COOLHUN
 
 The API reloads on changes under `packages/api/src` and `packages/core/src`; the web app uses Next.js hot reload. `purge` needs `up` running and prints the counts the API returns.
 
+## Images in Vercel Container Registry
+
+Every shopper image that reaches Vercel is also pushed to Vercel Container Registry (ADR 0013), as `vcr.vercel.com/<team-slug>/<project>/shopper:<tag>`. Vercel's deploys still build from `packages/api/shopper.Dockerfile`; the pushed images are the record of what ran, and you can pull one to run or inspect it.
+
+- **On every push**, to master or any other branch, the Release workflow pushes `shopper:<commit sha>` when the push touches the image (`packages/`, `pyproject.toml`, `uv.lock`), so a pull request's image is in the registry beside its Vercel preview deployment. On master only, if the push also touches `packages/api/migrations/`, it then migrates production from that same image. Other branches never migrate.
+- **Before a manual deploy**, either run the Release workflow by hand (Actions, Release, Run workflow, pick the branch): it pushes `shopper:<commit sha>`, and on master it also migrates. Or deploy from this machine with `just shopper::deploy` (a preview) or `just shopper::deploy --prod`, which pushes `shopper:<commit sha>-manual-<UTC time>` from your checkout, uncommitted changes included, and then runs `vercel deploy`. `just shopper::push-image` pushes without deploying. Both need Docker and `vercel link`.
+
+One-time setup for the workflow:
+
+1. Repository variables (Settings, Secrets and variables, Actions, Variables): `VERCEL_TEAM_ID` (`team_...`), `VERCEL_TEAM_SLUG` (the slug in the dashboard URL) and `VERCEL_PROJECT_NAME`.
+2. A Vercel OIDC policy that lets this repository push:
+
+   ```
+   vercel oidc-policies create --app vercel-container-registry --name push-shopper \
+     --issuer https://token.actions.githubusercontent.com \
+     --claim aud=https://github.com/<owner> --claim repository=<owner>/<repo> \
+     --access read-write --project <project>
+   ```
+
+List what is stored with `vercel vcr tag ls shopper`. The Hobby plan keeps at most 50 images per repository; delete old ones with `vercel vcr image delete shopper <image-id>`.
+
 ## Milestone 0
 
 Install Just and uv, then run these commands from the checkout. Run `just` to list recipes or `just train --help` to inspect options.

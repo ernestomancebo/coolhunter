@@ -1,42 +1,114 @@
-# Brings the production schema up to date after a merge to master (ADR 0012).
-# It runs the migrate entrypoint from the same image Vercel deploys, so the
-# migrations and their code are exactly the deployed ones. The container's own
-# start-up migration stays as a net: Vercel's Git integration deploys in
-# parallel, and whichever starts first migrates under the advisory lock.
+# Runs on every push, to master or any other branch (so a pull request's
+# branch gets its image too, beside Vercel's preview deployment), and by hand
+# from the Actions tab (Run workflow, on any branch) before a manual
+# `vercel deploy`.
+#
+# image: builds the shopper image and pushes it to Vercel Container Registry
+#   as shopper:<commit sha>, so every deployed commit has its image on record
+#   (ADR 0013). Vercel's own deploy still builds from the Dockerfile.
+# migrate: brings the production schema up to date (ADR 0012) by running the
+#   migrate entrypoint from the image just pushed, so the migrations and their
+#   code are exactly that commit's. It runs only on master, after a merge that
+#   touches packages/api/migrations/ or on a manual run. The container's own
+#   start-up migration stays as a net: Vercel's Git integration deploys in
+#   parallel, and whichever starts first migrates under the advisory lock.
+#
+# Needs repository variables VERCEL_TEAM_ID (team_...), VERCEL_TEAM_SLUG and
+# VERCEL_PROJECT_NAME, and a Vercel OIDC policy that lets this repository push
+# (README, "Images in Vercel Container Registry").
 name: Release
 on:
   push:
-    branches: [master]
-    paths:
-      - packages/api/migrations/**
-      - .github/workflows/release.yml
+    branches: ['**']
   workflow_dispatch:
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 permissions:
   contents: read
 jobs:
-  migrate:
+  changes:
     runs-on: ubuntu-latest
-    environment: production
+    outputs:
+      image: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.image == 'true' }}
+      migrations: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.migrations == 'true' }}
     steps:
       - uses: actions/checkout@v4
+      - id: filter
+        if: github.event_name == 'push'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            image:
+              - pyproject.toml
+              - uv.lock
+              - .python-version
+              - .dockerignore
+              - packages/core/**
+              - packages/api/**
+              - .github/workflows/release.yml
+            migrations:
+              - packages/api/migrations/**
+              - .github/workflows/release.yml
+  image:
+    needs: changes
+    if: needs.changes.outputs.image == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ref
+        env:
+          TEAM: ${{ vars.VERCEL_TEAM_SLUG }}
+          PROJECT: ${{ vars.VERCEL_PROJECT_NAME }}
+        run: |
+          if [ -z "$TEAM" ] || [ -z "$PROJECT" ]; then
+            echo "::error::Set the VERCEL_TEAM_SLUG and VERCEL_PROJECT_NAME repository variables"
+            exit 1
+          fi
+          echo "ref=vcr.vercel.com/$TEAM/$PROJECT/shopper:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - name: Log in to Vercel Container Registry
+        uses: vercel/vcr-action/login@v1
+        with:
+          team: ${{ vars.VERCEL_TEAM_ID }}
+      - name: Build and push
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: packages/api/shopper.Dockerfile
-          load: true
-          tags: coolhunter-shopper:release
+          platforms: linux/amd64
+          provenance: false
+          tags: ${{ steps.ref.outputs.ref }}
+          outputs: type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=3,force-compression=true
           cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: echo "Pushed ${{ steps.ref.outputs.ref }}" >> "$GITHUB_STEP_SUMMARY"
+  migrate:
+    needs: [changes, image]
+    if: needs.changes.outputs.migrations == 'true' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Log in to Vercel Container Registry
+        uses: vercel/vcr-action/login@v1
+        with:
+          team: ${{ vars.VERCEL_TEAM_ID }}
       - name: Migrate the production database
         env:
           COOLHUNTER_DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+          IMAGE: ${{ needs.image.outputs.ref }}
         run: |
           if [ -z "$COOLHUNTER_DATABASE_URL_UNPOOLED" ]; then
             echo "::error::Set DATABASE_URL_UNPOOLED in the production environment's secrets"
             exit 1
           fi
-          docker run --rm -e COOLHUNTER_DATABASE_URL_UNPOOLED coolhunter-shopper:release \
+          docker run --rm --platform linux/amd64 -e COOLHUNTER_DATABASE_URL_UNPOOLED "$IMAGE" \
             python -m coolhunter_api.entrypoints.migrate
