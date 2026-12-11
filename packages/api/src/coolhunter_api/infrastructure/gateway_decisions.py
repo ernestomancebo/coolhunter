@@ -188,8 +188,10 @@ class GatewayIntentClassifier:
                     span.set_status(Status(StatusCode.ERROR, type(failure).__name__))
                     continue
                 if cost is not None:
-                    # the turn's root span carries operation.cost, the sum of these
-                    span.set_attribute("gen_ai.usage.cost", cost)
+                    # the turn's root span carries operation.cost, the sum of these;
+                    # not operation.cost or gen_ai.usage.*, which Logfire and
+                    # pydantic-evals would add to it a second time
+                    span.set_attribute("decision.cost", cost)
                     turn_cost.add(cost)
             _log.info(
                 "decision_answered",

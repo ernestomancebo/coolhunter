@@ -58,7 +58,7 @@ dev = [
     "types-pyyaml>=6.0.12.20261122",
 ]
 evals = [
-    "logfire>=6.2.0",
+    "logfire[datasets]>=6.2.0",
     "pydantic-evals>=2.80.0",
 ]
 

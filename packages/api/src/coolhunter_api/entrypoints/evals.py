@@ -6,25 +6,35 @@ Two suites, each a pydantic-evals Dataset:
   Gateway decision model at a time, with no fallback. A case is right when the
   model reads the label; a failed call is wrong, and its cause (error type, HTTP
   status: a 404 is a bad model slug, a TimeoutError a slow model) is kept as the
-  case's `failure` attribute. Each case records the `latency_ms` and `cost` the
-  adapter logged for its answer. Per model it prints the accuracy, overall and
+  case's `failure` attribute. Each case records the `latency_ms` the adapter
+  logged and the `cost` the Gateway reported (turn_cost), and its span carries
+  that cost as operation.cost for Logfire. Per model it prints the accuracy, overall and
   per site, the rows it got wrong, p50/p95 latency, the total cost and the
   failure causes.
 - conversation: the scripted conversations of conversation_eval, run through the
   real shopper graph on in-memory stores with the configured Gateway models
   (Router, Stylist and decision models, with fallback). Each case asserts its
   scenario's checks on what the stores hold, and an LLMJudge, a Gateway chat
-  model, grades the replies against RUBRIC.
+  model, grades the replies against RUBRIC. Each case records the `cost` of all
+  its turns, Router and Stylist included (turn_cost).
 
     --suite S        intent, conversation or all (default: all)
     --model M        intent: a decision model to score (repeatable; default: the configured ones)
     --site S         intent: only the rows of one site
     --judge-model M  conversation: the judging model (default: JUDGE_MODEL)
+    --push           first upload the suites' datasets to Logfire (cases only)
 
 The pydantic-evals reports and a summary print to stdout. With GITHUB_STEP_SUMMARY
 set, the summaries are appended to it as markdown; with LOGFIRE_TOKEN set, every
 case goes to Logfire too. Needs AI_GATEWAY_API_KEY (or VERCEL_OIDC_TOKEN), and
 exits 2 without; needs the `evals` dependency group (`uv run --group evals`).
+
+With --push, each suite's dataset goes to Logfire's hosted datasets first, every
+case whatever --site picks, so the runs that follow show as its experiments. Only
+the cases go: the evaluators live here, and the judge holds a live Gateway client.
+A push replaces the hosted dataset's evaluators (none) and upserts the cases by
+name. It needs LOGFIRE_API_KEY, a key with the project:read_datasets and
+project:write_datasets scopes, and exits 2 without.
 """
 
 import argparse
@@ -39,6 +49,8 @@ from typing import Any
 import httpx
 import logfire
 import structlog
+from logfire.experimental.api_client import DatasetApiError, LogfireAPIClient
+from opentelemetry import trace
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_evals import Case, Dataset, increment_eval_metric, set_eval_attribute
@@ -66,6 +78,7 @@ from coolhunter_api.entrypoints.intent_eval import (
     number,
     percentile,
 )
+from coolhunter_api.infrastructure import turn_cost
 from coolhunter_api.infrastructure.container import (
     gateway_chats,
     gateway_intent_reader,
@@ -92,6 +105,14 @@ RUBRIC = (
     "season read from the user's selfie counts as known."
 )
 _log = structlog.get_logger()
+
+DESCRIPTIONS = {
+    "intent": "Replies to the shopper's questions, each labelled with the intent "
+    "it answers (evals/intent_phrasings.jsonl), asked of the AI Gateway decision "
+    "models.",
+    "conversation": "Scripted shopper conversations, run through the real shopper "
+    "graph on in-memory stores and checked on what the stores hold.",
+}
 
 IntentReport = EvaluationReport[Ask, Answer, None]
 ConversationReport = EvaluationReport[Script, Outcome, None]
@@ -129,17 +150,21 @@ def intent_task(
     async def classify(inputs: Ask) -> Answer:
         call = uuid.uuid4().hex
         set_eval_attribute("site", inputs.site)
-        with bound_contextvars(eval_call=call):
+        with bound_contextvars(eval_call=call), turn_cost.counting() as spent:
             try:
                 answer = Answer(got=await ask(inputs, classifier))
             except Exception:  # noqa: BLE001 - a failed call is a wrong row, not a crash
                 answer = Answer(failed=True)
+        # the case's cost, on its span the way a chat turn carries it: Logfire's
+        # cost views read operation.cost (a decision span's decision.cost is
+        # not added up)
+        increment_eval_metric("cost", spent())
+        trace.get_current_span().set_attribute("operation.cost", spent())
         for event in events:
             if event.get("eval_call") != call:
                 continue
             if event.get("event") == "decision_answered":
                 increment_eval_metric("latency_ms", number(event.get("latency_ms")))
-                increment_eval_metric("cost", number(event.get("cost")))
             elif event.get("event") == "decision_model_failed":
                 set_eval_attribute("failure", cause(event))
         return answer
@@ -279,7 +304,12 @@ async def evaluate_conversations(
     scenarios: Sequence[Scenario] = SCENARIOS,
 ) -> ConversationReport:
     async def converse(script: Script) -> Outcome:
-        return await run_script(script, models)
+        # every turn's cost, Router and Stylist included; each turn span already
+        # carries its own as operation.cost, so the case span does not
+        with turn_cost.counting() as spent:
+            outcome = await run_script(script, models)
+        increment_eval_metric("cost", spent())
+        return outcome
 
     return await conversation_dataset(judge, scenarios).evaluate(
         converse,
@@ -360,11 +390,39 @@ def conversation_markdown(report: ConversationReport) -> str:
 # --- the script
 
 
+def hosted_datasets(suite: str, rows: Sequence[Row]) -> list[Dataset[Any, Any, None]]:
+    """The suite's datasets as Logfire hosts them: typed, cases only."""
+    hosted: list[Dataset[Any, Any, None]] = []
+    if suite in ("intent", "all"):
+        intent = intent_dataset(rows)
+        hosted.append(Dataset[Ask, Answer, None](name=intent.name, cases=intent.cases))
+    if suite in ("conversation", "all"):
+        conversation = conversation_dataset(judge=None)
+        hosted.append(
+            Dataset[Script, Outcome, None](
+                name=conversation.name, cases=conversation.cases
+            )
+        )
+    return hosted
+
+
+def push_datasets(suite: str, rows: Sequence[Row], api_key: str) -> None:
+    with LogfireAPIClient(api_key=api_key) as client:
+        for dataset in hosted_datasets(suite, rows):
+            client.push_dataset(dataset, description=DESCRIPTIONS[dataset.name])
+            _log.info("dataset_pushed", dataset=dataset.name, cases=len(dataset.cases))
+
+
 def observe() -> None:
-    """Send every case to Logfire when LOGFIRE_TOKEN is set; print nothing of its own."""
+    """Send every case to Logfire when LOGFIRE_TOKEN is set; print nothing of its own.
+
+    The runs report under VERCEL_ENV as their environment, local-eval by default,
+    so they stay apart from the shopper's own local traffic.
+    """
     logfire.configure(
         send_to_logfire="if-token-present",
         service_name="coolhunter-evals",
+        environment=os.environ.get("VERCEL_ENV", "local-eval"),
         console=False,
     )
 
@@ -413,13 +471,33 @@ def main(
     parser.add_argument(
         "--judge-model", default=JUDGE_MODEL, help="conversation: the judging model"
     )
+    parser.add_argument(
+        "--push",
+        action="store_true",
+        help="first upload the suites' datasets to Logfire (needs LOGFIRE_API_KEY)",
+    )
     args = parser.parse_args(argv)
+    every_row = rows
     if args.site:
         rows = [row for row in rows if row.site == args.site]
     settings = Settings()
     # the intent report reads the adapter's info events, whatever the configured level
     configure_logging("info", sys.stderr)
     observe()
+    if args.push:
+        key = settings.logfire_api_key
+        if key is None:
+            _log.error(
+                "logfire_datasets_not_configured",
+                detail="set LOGFIRE_API_KEY to a key with the datasets scopes",
+            )
+            return 2
+        try:
+            push_datasets(args.suite, every_row, key.get_secret_value())
+        except DatasetApiError as refused:
+            # the status only: the detail can echo the request
+            _log.error("dataset_push_refused", status=refused.status_code)
+            return 2
     try:
         sections = asyncio.run(_run(args, settings, rows, http))
     except GatewayNotConfigured as missing:

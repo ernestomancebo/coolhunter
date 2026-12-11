@@ -440,9 +440,13 @@ def test_each_model_call_is_one_span_with_the_model_and_cost_never_the_text(
     assert failed.status.status_code == StatusCode.ERROR
     assert answered.name == f"decision {LUNA}"
     assert answered.attributes["gen_ai.request.model"] == LUNA
-    # the turn's root span carries operation.cost; this one would count twice
-    assert answered.attributes["gen_ai.usage.cost"] == 0.0001
-    assert "operation.cost" not in answered.attributes
+    # the turn's root span carries operation.cost; under operation.cost or
+    # gen_ai.usage.* this one would count twice (in Logfire, in pydantic-evals)
+    assert answered.attributes["decision.cost"] == 0.0001
+    assert not any(
+        name == "operation.cost" or name.startswith("gen_ai.usage.")
+        for name in answered.attributes
+    )
     assert answered.status.status_code != StatusCode.ERROR
     for span in (failed, answered):
         assert not any(

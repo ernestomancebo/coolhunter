@@ -4,7 +4,7 @@
  * the shopper API, which checks the same bearer.
  */
 import { timingSafeEqual } from "node:crypto";
-import { OIDC_HEADER } from "./backend";
+import { CORRELATION_HEADER, OIDC_HEADER, correlationId } from "./backend";
 import { problem, unauthorized } from "./problem";
 
 export type PurgeOptions = {
@@ -26,6 +26,7 @@ export async function purge(request: Request, options: PurgeOptions): Promise<Re
   const headers = new Headers({
     authorization: `Bearer ${options.secret}`,
     accept: "application/json",
+    [CORRELATION_HEADER]: correlationId(request),
   });
   const oidc = request.headers.get(OIDC_HEADER);
   if (oidc) headers.set(OIDC_HEADER, oidc);

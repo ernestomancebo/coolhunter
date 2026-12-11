@@ -26,8 +26,12 @@ phrasings *args:
 
 # Score the AI Gateway decision models on the labelled replies in evals/ (needs AI_GATEWAY_API_KEY); --model M, --site S
 intent-eval *args:
-    uv run --locked --group evals python -m coolhunter_api.entrypoints.evals --suite intent "$@"
+    VERCEL_ENV="${VERCEL_ENV:-local-eval}" uv run --locked --group evals python -m coolhunter_api.entrypoints.evals --suite intent "$@"
 
 # Run the pydantic-evals suites (needs AI_GATEWAY_API_KEY; LOGFIRE_TOKEN sends them to Logfire); --suite intent|conversation|all, --model M, --site S, --judge-model M
 evals *args:
-    uv run --locked --group evals python -m coolhunter_api.entrypoints.evals "$@"
+    VERCEL_ENV="${VERCEL_ENV:-local-eval}" uv run --locked --group evals python -m coolhunter_api.entrypoints.evals "$@"
+
+# Upload the eval datasets to Logfire, then run them there as experiments (needs LOGFIRE_API_KEY with the datasets scopes, plus what evals needs); --suite, --model, --site, --judge-model
+evals-push *args:
+    VERCEL_ENV="${VERCEL_ENV:-local-eval}" uv run --locked --group evals python -m coolhunter_api.entrypoints.evals --push "$@"
