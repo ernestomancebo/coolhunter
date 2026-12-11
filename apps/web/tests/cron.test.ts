@@ -43,4 +43,23 @@ describe("cron purge", () => {
     expect(init.method).toBe("POST");
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer s3cret");
   });
+
+  it("sends a new correlation id with the purge", async () => {
+    const fetchImpl = api();
+    await purge(cron("Bearer s3cret"), { secret: "s3cret", apiUrl: API, fetchImpl });
+    const [, init] = fetchImpl.mock.calls[0]! as [string, RequestInit];
+    expect(new Headers(init.headers).get("x-correlation-id")).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+  });
+
+  it("reuses a well-formed incoming correlation id", async () => {
+    const fetchImpl = api();
+    const request = new Request("http://web.test/api/cron/purge", {
+      headers: { authorization: "Bearer s3cret", "x-correlation-id": "abc-123" },
+    });
+    await purge(request, { secret: "s3cret", apiUrl: API, fetchImpl });
+    const [, init] = fetchImpl.mock.calls[0]! as [string, RequestInit];
+    expect(new Headers(init.headers).get("x-correlation-id")).toBe("abc-123");
+  });
 });

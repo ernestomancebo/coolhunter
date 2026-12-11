@@ -31,7 +31,7 @@ export const CORRELATION_HEADER = "x-correlation-id";
 /** What the API accepts as a correlation id (entrypoints/correlation.py). */
 const WELL_FORMED_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
-function correlationId(request: Request): string {
+export function correlationId(request: Request): string {
   const incoming = request.headers.get(CORRELATION_HEADER);
   return incoming && WELL_FORMED_ID.test(incoming) ? incoming : crypto.randomUUID();
 }
