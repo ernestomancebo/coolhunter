@@ -373,7 +373,7 @@ def build_shopper_graph() -> CompiledStateGraph[
         if selfie is not None:
             turn = await deps.study.selfie(user_key, selfie, state["owner"])
         elif step is None:
-            turn = await deps.study.start(user_key)
+            turn = await deps.study.begin(user_key, state["text"])
         else:
             turn = await deps.study.answer(user_key, state.get("study_choice"))
         parts = _study_parts(turn)

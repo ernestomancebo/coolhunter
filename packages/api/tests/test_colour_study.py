@@ -8,6 +8,7 @@ from coolhunter_api.application.colour_study import (
     ASK_TAN,
     NOT_CAUGHT,
     OFFER_RETAKE,
+    REDO_STUDY,
     STILL_NEED_SELFIE,
     ColourStudyFlow,
     playback_text,
@@ -19,7 +20,7 @@ from coolhunter_api.domain.colour import (
     measure,
     season_from,
 )
-from coolhunter_api.domain.profile import PALETTES, Profile, Season
+from coolhunter_api.domain.profile import PALETTES, ColourFact, Profile, Season
 from coolhunter_api.platform.errors import (
     InvalidPhoto,
     NoFaceFound,
@@ -77,6 +78,13 @@ class Rig:
     def selfie(self, pathname=SELFIE):
         return self.run(self.flow.selfie(USER, pathname, OWNER))
 
+    def begin(self, text):
+        return self.run(self.flow.begin(USER, text))
+
+    def save_season(self, season=Season.WARM_AUTUMN):
+        profile = Profile().set(ColourFact(season=season, confirmed_at=NOW), NOW)
+        self.run(self.profiles.save(USER, profile))
+
     def answer(self, label):
         return self.run(self.flow.answer(USER, label))
 
@@ -123,6 +131,53 @@ def test_start_asks_for_a_selfie_and_waits_for_it():
     assert turn.text == ASK_SELFIE
     assert "white paper" in ASK_SELFIE and "daylight" in ASK_SELFIE
     assert rig.study() == ColourStudy(step="awaiting_selfie", updated_at=NOW)
+
+
+# --- begin: a message asked for the study and none is going on
+
+
+def test_begin_without_a_season_starts_and_asks_nothing():
+    rig = Rig()
+    turn = rig.begin("find my colours")
+    assert turn.step == "awaiting_selfie"
+    assert turn.text == ASK_SELFIE
+    assert rig.classifier.calls == []
+
+
+def test_begin_with_a_season_saved_keeps_it_unless_asked_to_redo():
+    # "nice, what else?" right after confirming read as a colour study request
+    rig = Rig(classifier=ScriptedClassifier(confirms=[None]))
+    rig.save_season()
+    turn = rig.begin("nice, what else?")
+    assert turn.step is None
+    assert rig.study() is None
+    assert "Warm Autumn already" in turn.text
+    assert "redo" in turn.text
+    assert rig.classifier.calls == [("confirm", REDO_STUDY, "nice, what else?", None)]
+    assert rig.run(rig.profiles.load(USER)).colour.season == Season.WARM_AUTUMN
+
+
+def test_begin_with_a_season_saved_starts_over_on_a_clear_redo():
+    rig = Rig(classifier=ScriptedClassifier(confirms=[True]))
+    rig.save_season()
+    turn = rig.begin("let's redo my colours")
+    assert turn.step == "awaiting_selfie"
+    assert turn.text == ASK_SELFIE
+
+
+@pytest.mark.parametrize(
+    "classifier",
+    [
+        ScriptedClassifier(confirms=[False]),
+        ScriptedClassifier(error=ClassifierFailed("down")),
+    ],
+)
+def test_begin_keeps_the_season_on_a_no_or_a_failed_classifier(classifier):
+    rig = Rig(classifier=classifier)
+    rig.save_season()
+    turn = rig.begin("colours?")
+    assert turn.step is None
+    assert rig.study() is None
 
 
 # --- selfie

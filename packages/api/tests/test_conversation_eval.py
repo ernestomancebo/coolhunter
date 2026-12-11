@@ -52,6 +52,10 @@ RIGHT = {
     "colour_study": lambda: models(
         [Intent(kind="colour_study")], choices=["gold", "tans", "yes"]
     ),
+    # the Router may read "what else?" as a colour study request; a saved Season holds
+    "after_colour_study": lambda: models(
+        [Intent(kind="colour_study")], choices=["gold", "tans", "yes"], confirms=[None]
+    ),
     "currency": lambda: models([UNDER_80, PROFILE], confirms=[True]),
     "forget_yes": lambda: models([FORGET], confirms=[True]),
     "forget_no": lambda: models([FORGET], confirms=[False]),
@@ -143,3 +147,23 @@ def test_a_currency_answer_read_as_something_else_stays_pending():
     unread = models([UNDER_80, Intent(kind="help")], confirms=[None])
     outcome = run("currency", unread)
     assert conversation_eval.currency_checks(outcome)["nothing_pending"] is False
+
+
+def test_after_the_colour_study_what_else_keeps_the_season_and_asks_no_selfie():
+    outcome = run("after_colour_study", RIGHT["after_colour_study"]())
+    assert "already" in outcome.transcript[-1]
+    assert ASK_SELFIE not in outcome.transcript[-1]
+
+
+def test_a_redo_misread_from_what_else_fails_the_after_colour_study_checks():
+    misread = models(
+        [Intent(kind="colour_study")], choices=["gold", "tans", "yes"], confirms=[True]
+    )
+    checks = conversation_eval.after_colour_study_checks(
+        run("after_colour_study", misread)
+    )
+    assert checks == {
+        "every_answer_caught": True,
+        "season_kept": True,
+        "study_not_restarted": False,
+    }

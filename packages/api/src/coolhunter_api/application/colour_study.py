@@ -207,6 +207,20 @@ class StudyTurn(BaseModel):
     palette: tuple[str, ...] = ()
 
 
+# what the IntentClassifier asks of a colour study request when a Season is saved
+REDO_STUDY = (
+    "Does the user clearly ask to do the colour study again or redo their colours?"
+)
+
+
+def _already_line(season: Season) -> str:
+    colours = ", ".join(PALETTES[season][:PLAYBACK_COLOURS])
+    return (
+        f"You're a {season} already, so colours like {colours} come first when we "
+        "shop. If you'd like to redo the colour study, just say so."
+    )
+
+
 class ColourStudyFlow:
     def __init__(
         self,
@@ -230,6 +244,25 @@ class ColourStudyFlow:
         """Start, or start over: ask for a selfie and wait for it."""
         await self._await_selfie(user_key)
         return StudyTurn(text=self._say(ASK_SELFIE), step="awaiting_selfie")
+
+    async def begin(self, user_key: str, text: str) -> StudyTurn:
+        """A message asked for the study and none is going on.
+
+        With no Season saved it starts. With one saved, only a clear request to
+        redo it starts over: the Router can read "nice, what else?" right after a
+        confirmation as a study request, and a new selfie request then loops. A
+        no, an unclear reply or a failed classifier keeps the Season.
+        """
+        profile = await self._profiles.load(user_key)
+        if profile.colour is None:
+            return await self.start(user_key)
+        try:
+            redo = await self._classifier.confirm(REDO_STUDY, text)
+        except ClassifierFailed:
+            redo = None
+        if redo is True:
+            return await self.start(user_key)
+        return StudyTurn(text=_already_line(profile.colour.season), step=None)
 
     async def cancel(self, user_key: str) -> StudyTurn:
         await self._studies.clear(user_key)
