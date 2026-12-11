@@ -32,6 +32,7 @@ from coolhunter_api.application.ports import (
     StatedSize,
 )
 from coolhunter_api.domain.profile import (
+    FACT_KINDS,
     PALETTES,
     ColourFact,
     MatchPreference,
@@ -595,6 +596,47 @@ def _nothing_deleted(rig):
     assert rig.blobs.deleted_users == []
     assert rig.inbox.deleted_owners == []
     assert len(asyncio.run(rig.conversations.list_conversations(USER))) == 1
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        # how the Router reads "forget me" and "delete my data": every kind named
+        StatedFacts(forget=FACT_KINDS),
+        StatedFacts(forget=FACT_KINDS, forget_sizes=("top",)),
+    ],
+)
+def test_forget_naming_every_kind_asks_to_confirm_and_deletes_nothing(named):
+    rig = Rig(
+        [Intent(kind="profile", facts=MIXED_FACTS), Intent(kind="forget", facts=named)]
+    )
+    rig.turn(MIXED)
+    stylist_calls = len(rig.agent.calls)
+
+    result = rig.turn("forget me")
+
+    assert result.text == CONFIRM_FORGET
+    assert rig.profile().forget_asked_at == NOW
+    assert rig.profile().budget is not None
+    assert len(rig.profile().sizes) == 1
+    assert len(rig.agent.calls) == stylist_calls
+    _nothing_deleted(rig)
+
+
+def test_forget_naming_some_kinds_still_forgets_just_those():
+    rig = Rig(
+        [
+            Intent(kind="profile", facts=MIXED_FACTS),
+            Intent(kind="forget", facts=StatedFacts(forget=("budget",))),
+        ]
+    )
+    rig.turn(MIXED)
+
+    rig.turn("forget my budget")
+
+    assert rig.profile().forget_asked_at is None
+    assert rig.profile().budget is None
+    assert len(rig.profile().sizes) == 1
 
 
 def test_forget_with_nothing_named_asks_to_confirm_and_deletes_nothing():

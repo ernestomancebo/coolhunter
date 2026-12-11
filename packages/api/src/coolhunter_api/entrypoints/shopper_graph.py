@@ -76,7 +76,7 @@ from coolhunter_api.application.ports import (
     SelfieInbox,
     StudyStep,
 )
-from coolhunter_api.domain.profile import Profile
+from coolhunter_api.domain.profile import FACT_KINDS, Profile
 from coolhunter_api.infrastructure import turn_cost
 from coolhunter_api.platform.errors import ChatFailed
 
@@ -421,8 +421,12 @@ def build_shopper_graph() -> CompiledStateGraph[
                 pass
         intent = state["intent"]
         assert intent is not None
-        # named facts win: forgetting one fact never wipes the account
-        if intent.facts.forget or intent.facts.forget_sizes:
+        # named facts win: forgetting one fact never wipes the account. Every kind
+        # named is how the Router reads "forget me", so that one asks first.
+        named = intent.facts
+        if (named.forget or named.forget_sizes) and not set(FACT_KINDS) <= set(
+            named.forget
+        ):
             return await stylist(state, runtime)
         profile = await deps.profiles.load(user_key)
         await deps.profiles.save(
