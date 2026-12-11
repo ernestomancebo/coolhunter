@@ -15,6 +15,7 @@ from coolhunter_api.application.ports import (
     StatedFacts,
     StatedSize,
 )
+from coolhunter_api.domain.profile import FACT_KINDS
 from coolhunter_api.entrypoints import conversation_eval
 from coolhunter_api.entrypoints.conversation_eval import SCENARIOS, Models
 from coolhunter_api.testing import (
@@ -25,6 +26,8 @@ from coolhunter_api.testing import (
 
 PROFILE = Intent(kind="profile")
 FORGET = Intent(kind="forget")
+FORGET_BUDGET = Intent(kind="forget", facts=StatedFacts(forget=("budget",)))
+FORGET_EVERY_KIND = Intent(kind="forget", facts=StatedFacts(forget=FACT_KINDS))
 UNDER_80 = Intent(
     kind="profile",
     facts=StatedFacts(budget=StatedBudget(kind="max_price", max_price=Decimal(80))),
@@ -59,6 +62,9 @@ RIGHT = {
     "currency": lambda: models([UNDER_80, PROFILE], confirms=[True]),
     "forget_yes": lambda: models([FORGET], confirms=[True]),
     "forget_no": lambda: models([FORGET], confirms=[False]),
+    "forget_scoped": lambda: models([FORGET_BUDGET]),
+    # how the Router reads "delete my data": every fact kind named
+    "forget_data": lambda: models([FORGET_EVERY_KIND]),
     "stylist_size_and_budget": lambda: models([SIZE_AND_BUDGET]),
 }
 
@@ -167,3 +173,19 @@ def test_a_redo_misread_from_what_else_fails_the_after_colour_study_checks():
         "season_kept": True,
         "study_not_restarted": False,
     }
+
+
+def test_a_scoped_forget_read_as_forget_me_fails_the_scoped_checks():
+    outcome = run("forget_scoped", models([FORGET_EVERY_KIND]))
+    assert conversation_eval.forget_scoped_checks(outcome) == {
+        "budget_forgotten": False,
+        "size_kept": True,
+        "not_asked_to_delete_everything": False,
+        "conversation_kept": True,
+    }
+
+
+def test_delete_my_data_read_as_named_facts_fails_the_data_checks():
+    # the Stylist clearing every fact without asking: the bug this scenario guards
+    outcome = run("forget_data", models([FORGET_BUDGET]))
+    assert conversation_eval.forget_data_checks(outcome)["asked_first"] is False
