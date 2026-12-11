@@ -1,5 +1,6 @@
 import asyncio
 
+import pytest
 from coolhunter_api.infrastructure import turn_cost
 
 
@@ -42,3 +43,16 @@ def test_counts_do_not_leak_into_each_other():
             turn_cost.add(2.0)
         assert inner() == 2.0
         assert outer() == 1.0
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(0.25, 0.25), ("0.000020118", 0.000020118), (3, 3.0)],
+)
+def test_amount_reads_the_gateway_cost(value, expected):
+    assert turn_cost.amount(value) == expected
+
+
+@pytest.mark.parametrize("value", [None, "", "free", float("nan"), float("inf"), {}])
+def test_amount_is_none_when_the_cost_is_not_a_number(value):
+    assert turn_cost.amount(value) is None

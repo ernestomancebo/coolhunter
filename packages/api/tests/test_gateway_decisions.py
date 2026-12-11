@@ -321,7 +321,7 @@ def test_logs_name_the_model_and_latency_but_never_the_text():
     answered = next(e for e in logs if e["event"] == "decision_answered")
     assert answered["model"] == LUNA
     assert isinstance(answered["latency_ms"], int)
-    assert answered["cost"] == "0.0001"
+    assert answered["cost"] == 0.0001
     failed = next(e for e in logs if e["event"] == "decision_model_failed")
     assert failed["model"] == JEV
     assert failed["status"] == 500

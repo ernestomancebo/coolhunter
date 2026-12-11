@@ -80,14 +80,6 @@ def _confirmed(answer: dict[str, Any]) -> bool | None:
 _tracer = trace.get_tracer(__name__)
 
 
-def _number(value: Any) -> float | None:
-    """The Gateway's cost (a decimal string) as a float, or None when it is not one."""
-    try:
-        return float(value)
-    except TypeError, ValueError:
-        return None
-
-
 class GatewayIntentClassifier:
     """Classifies a reply to a question with Gateway decision models, with fallback."""
 
@@ -195,10 +187,10 @@ class GatewayIntentClassifier:
                     # the type only: an exception's message can carry a URL
                     span.set_status(Status(StatusCode.ERROR, type(failure).__name__))
                     continue
-                if _number(cost) is not None:
+                if cost is not None:
                     # the turn's root span carries operation.cost, the sum of these
-                    span.set_attribute("gen_ai.usage.cost", _number(cost))
-                turn_cost.add(cost)
+                    span.set_attribute("gen_ai.usage.cost", cost)
+                    turn_cost.add(cost)
             _log.info(
                 "decision_answered",
                 model=model,
@@ -210,7 +202,7 @@ class GatewayIntentClassifier:
 
     async def _post(
         self, model: str, text: str, ask: dict[str, Any]
-    ) -> tuple[dict[str, Any], Any]:
+    ) -> tuple[dict[str, Any], float | None]:
         response = await self._http.post(
             self._url,
             headers={"Authorization": f"Bearer {self._credential()}"},
@@ -229,8 +221,8 @@ class GatewayIntentClassifier:
                 raise _Unreadable
             if answer["name"] != ask["name"]:
                 raise _Unreadable
-            cost = ((body.get("provider_metadata") or {}).get("gateway") or {}).get(
-                "cost"
+            cost = turn_cost.amount(
+                ((body.get("provider_metadata") or {}).get("gateway") or {}).get("cost")
             )
         except (ValueError, KeyError, TypeError, AttributeError) as bad:
             raise _Unreadable from bad

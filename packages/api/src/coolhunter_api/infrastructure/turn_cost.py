@@ -31,16 +31,20 @@ def counting() -> Iterator[Callable[[], float]]:
         _spent.reset(token)
 
 
-def add(cost: Any) -> None:
-    """Add one response's cost to the turn being counted; non-numbers are ignored."""
-    bucket = _spent.get()
-    if bucket is None:
-        return
+def amount(cost: Any) -> float | None:
+    """A cost the Gateway reported (a number or a decimal string) as a float, or None."""
     try:
         value = float(cost)
     except TypeError, ValueError:
-        return
-    if math.isfinite(value):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def add(cost: Any) -> None:
+    """Add one response's cost to the turn being counted; non-numbers are ignored."""
+    bucket = _spent.get()
+    value = amount(cost)
+    if bucket is not None and value is not None:
         bucket.append(value)
 
 
