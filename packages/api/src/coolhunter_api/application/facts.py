@@ -99,7 +99,27 @@ def offer_line(facts: StatedFacts) -> str | None:
     return f"Want me to save {', '.join(stated)} to your profile?"
 
 
-def missing_line(profile: Profile, garment_class: str | None = None) -> str | None:
+def settled_line(profile: Profile) -> str:
+    """The Facts in one line after a reply that changed none, asking for what is missing.
+
+    It never asks "Change any of that?": a "no, all good" would get the same
+    question back, turn after turn.
+    """
+    summary = profile.summary()
+    known = (
+        f"Your profile: {summary}."
+        if summary
+        else "I don't have any of your details yet."
+    )
+    ask = missing_line(profile, lead="Next,")
+    return known if ask is None else f"{known} {ask}"
+
+
+def missing_line(
+    profile: Profile,
+    garment_class: str | None = None,
+    lead: str = "One thing first:",
+) -> str | None:
     """Ask in one line for the Facts a search can use and the Profile lacks.
 
     Size (for `garment_class` when given), budget and exact-or-style. A missing
@@ -124,7 +144,7 @@ def missing_line(profile: Profile, garment_class: str | None = None) -> str | No
         asked = " and ".join(wanted)
     else:
         asked = ", ".join(wanted[:-1]) + ", and " + wanted[-1]
-    return f"One thing first: tell me {asked}."
+    return f"{lead} tell me {asked}."
 
 
 class FactsResult(BaseModel):
@@ -192,8 +212,9 @@ class FactsTurn:
             and after.budget is not None
             else None
         )
+        closing = summary_line(after, reused) if changed else settled_line(after)
         return FactsResult(
-            text=f"{reply.text} {summary_line(after, reused)}",
+            text=f"{reply.text} {closing}",
             profile=after,
             changed=changed,
         )
