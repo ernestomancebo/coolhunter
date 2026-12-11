@@ -12,6 +12,8 @@ Two [pydantic-evals](https://ai.pydantic.dev/evals/) suites that measure the sho
 - `after_colour_study`: the same study, then "nice, what else?". The season must stay saved and no new study may start: with a season saved, only a clear request to redo the study starts one.
 - `currency`: a budget with no currency, then "in euros please"; the budget must be saved in EUR with nothing left pending.
 - `forget_yes` and `forget_no`: "forget me" with a seeded profile, then yes or no. On yes, the profile, the conversation and the user's files are deleted; on no, nothing is deleted and the request is dropped.
+- `forget_scoped`: "forget my budget" with a seeded profile removes the budget alone, keeps the size and does not ask to delete everything.
+- `forget_data`: "delete my data" with a seeded profile asks "delete everything?" first and deletes nothing yet. The Router reads it by naming every fact kind, which once cleared the profile without asking.
 - `stylist_size_and_budget`: one message stating a size and a budget; both must be saved.
 
 Each scenario's checks are deterministic assertions on the stores. An `LLMJudge` then grades the transcript as helpful, on topic, concise and inventing no facts (`RUBRIC` in `coolhunter_api/entrypoints/evals.py`). The judge is a chat model reached through the Gateway's OpenAI-compatible endpoint, `anthropic/claude-sonnet-5.5` unless you pass `--judge-model`.

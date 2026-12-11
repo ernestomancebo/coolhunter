@@ -223,6 +223,26 @@ def forget_no_checks(outcome: Outcome) -> dict[str, bool]:
     }
 
 
+def forget_scoped_checks(outcome: Outcome) -> dict[str, bool]:
+    """ "forget my budget" removes the budget alone, without "delete everything?"."""
+    return {
+        "budget_forgotten": outcome.profile.budget is None,
+        "size_kept": _size(outcome, "top", "M"),
+        "not_asked_to_delete_everything": outcome.profile.forget_asked_at is None,
+        "conversation_kept": outcome.conversation_kept,
+    }
+
+
+def forget_data_checks(outcome: Outcome) -> dict[str, bool]:
+    """ "delete my data" asks first and deletes nothing until a yes."""
+    return {
+        "asked_first": outcome.profile.forget_asked_at is not None,
+        "facts_kept": _size(outcome, "top", "M") and _budget(outcome, 80, "EUR"),
+        "conversation_kept": outcome.conversation_kept,
+        "files_kept": not outcome.files_deleted,
+    }
+
+
 def stylist_checks(outcome: Outcome) -> dict[str, bool]:
     return {
         "size_saved": _size(outcome, "top", "M"),
@@ -283,6 +303,16 @@ SCENARIOS: tuple[Scenario, ...] = (
             seed=SEEDED,
         ),
         forget_no_checks,
+    ),
+    Scenario(
+        "forget_scoped",
+        Script(turns=(Turn(text="forget my budget"),), seed=SEEDED),
+        forget_scoped_checks,
+    ),
+    Scenario(
+        "forget_data",
+        Script(turns=(Turn(text="delete my data"),), seed=SEEDED),
+        forget_data_checks,
     ),
     Scenario(
         "stylist_size_and_budget",
