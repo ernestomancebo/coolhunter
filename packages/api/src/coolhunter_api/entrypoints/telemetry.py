@@ -11,7 +11,8 @@ the graph's nodes) export through LangSmith's OpenTelemetry mode into the same
 provider, never to LangSmith itself; their inputs and outputs (the chat text and
 the profile) are hidden unless LANGSMITH_HIDE_INPUTS / LANGSMITH_HIDE_OUTPUTS say
 "false". Each turn is one `invoke_agent` span (shopper_graph) and each decision
-model call one span (gateway_decisions).
+model call one span (gateway_decisions). Each request span carries the
+correlation.id the web app sent (correlation).
 """
 
 import os
@@ -22,7 +23,8 @@ from fastapi import FastAPI
 
 from coolhunter_api.platform.settings import Settings
 
-SERVICE = "coolhunter-shopper"
+# the web app reports as its own service; X-Correlation-Id joins the two
+SERVICE = "coolhunter-shopper-api"
 
 # LangSmith's OpenTelemetry mode, with the content hidden; a value already set wins
 LANGCHAIN_TRACING = {

@@ -85,6 +85,41 @@ describe("forward", () => {
     expect(calls[0]!.init.body).toBeUndefined();
   });
 
+  it("keeps a well-formed correlation id from the request", async () => {
+    const { calls, fetchImpl } = recorder();
+    await forward(
+      new Request("http://web.test/api/conversations", { headers: { "x-correlation-id": "web-1.a_b" } }),
+      { session: signedIn, apiUrl: API, path: "/v1/conversations", fetchImpl },
+    );
+    expect(sent(calls[0]!.init).get("x-correlation-id")).toBe("web-1.a_b");
+  });
+
+  it.each([undefined, "", "has space", "a".repeat(129)])(
+    "makes a correlation id when the request has no usable one (%s)",
+    async (incoming) => {
+      const { calls, fetchImpl } = recorder();
+      const headers: Record<string, string> = incoming === undefined ? {} : { "x-correlation-id": incoming };
+      await forward(new Request("http://web.test/api/conversations", { headers }), {
+        session: signedIn,
+        apiUrl: API,
+        path: "/v1/conversations",
+        fetchImpl,
+      });
+      expect(sent(calls[0]!.init).get("x-correlation-id")).toMatch(/^[0-9a-f-]{36}$/);
+    },
+  );
+
+  it("passes the API's correlation id back", async () => {
+    const { fetchImpl } = recorder(() => Response.json({ ok: true }, { headers: { "x-correlation-id": "c-1" } }));
+    const response = await forward(new Request("http://web.test/api/conversations"), {
+      session: signedIn,
+      apiUrl: API,
+      path: "/v1/conversations",
+      fetchImpl,
+    });
+    expect(response.headers.get("x-correlation-id")).toBe("c-1");
+  });
+
   it("streams the chat response back with the UI message stream headers", async () => {
     const events = ['data: {"type":"start","messageId":"m1"}\n\n', "data: [DONE]\n\n"];
     const stream = new ReadableStream<Uint8Array>({

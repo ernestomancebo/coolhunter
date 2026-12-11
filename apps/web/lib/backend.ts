@@ -5,6 +5,10 @@
  * <Clerk session token>` and, on Vercel, the deployment's OIDC token, which it
  * uses for AI Gateway and Blob. Responses (the chat's SSE stream included) are
  * passed back unbuffered with the headers the AI SDK reads.
+ *
+ * Each forwarded request carries an X-Correlation-Id: the incoming one when it is
+ * well formed, else a new one. The API puts it on its request span and its logs,
+ * which ties this app's records to the API's.
  */
 import { problem, unauthorized } from "./problem";
 
@@ -22,6 +26,15 @@ export type ForwardOptions = {
 };
 
 export const OIDC_HEADER = "x-vercel-oidc-token";
+export const CORRELATION_HEADER = "x-correlation-id";
+
+/** What the API accepts as a correlation id (entrypoints/correlation.py). */
+const WELL_FORMED_ID = /^[A-Za-z0-9._-]{1,128}$/;
+
+function correlationId(request: Request): string {
+  const incoming = request.headers.get(CORRELATION_HEADER);
+  return incoming && WELL_FORMED_ID.test(incoming) ? incoming : crypto.randomUUID();
+}
 
 /** Response headers worth passing back; hop-by-hop and encoding headers are not. */
 const PASSED_BACK = [
@@ -31,6 +44,7 @@ const PASSED_BACK = [
   "x-accel-buffering",
   "www-authenticate",
   "location",
+  CORRELATION_HEADER,
 ] as const;
 
 const NO_BODY_METHODS = new Set(["GET", "HEAD", "DELETE"]);
@@ -45,6 +59,7 @@ export async function forward(request: Request, options: ForwardOptions): Promis
   const headers = new Headers({
     authorization: `Bearer ${token}`,
     accept: request.headers.get("accept") ?? "application/json",
+    [CORRELATION_HEADER]: correlationId(request),
   });
   const oidc = request.headers.get(OIDC_HEADER);
   if (oidc) headers.set(OIDC_HEADER, oidc);

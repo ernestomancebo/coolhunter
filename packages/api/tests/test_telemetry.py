@@ -23,7 +23,7 @@ def test_instrument_sends_only_with_a_credential_and_skips_the_health_check(
     # no token in Settings: the SDK falls back to the .logfire/ file
     assert configure["token"] is None
     assert configure["send_to_logfire"] == "if-token-present"
-    assert configure["service_name"] == "coolhunter-shopper"
+    assert configure["service_name"] == "coolhunter-shopper-api"
     assert configure["environment"] == "local"
     assert configure["console"] is False
     instrumented, options = calls["fastapi"]
