@@ -361,10 +361,15 @@ def conversation_markdown(report: ConversationReport) -> str:
 
 
 def observe() -> None:
-    """Send every case to Logfire when LOGFIRE_TOKEN is set; print nothing of its own."""
+    """Send every case to Logfire when LOGFIRE_TOKEN is set; print nothing of its own.
+
+    The runs report under VERCEL_ENV as their environment, local-eval by default,
+    so they stay apart from the shopper's own local traffic.
+    """
     logfire.configure(
         send_to_logfire="if-token-present",
         service_name="coolhunter-evals",
+        environment=os.environ.get("VERCEL_ENV", "local-eval"),
         console=False,
     )
 

@@ -32,6 +32,10 @@ CREDENTIALS = (
 )
 
 
+# the real one, before the fixture below swaps it out
+REAL_OBSERVE = evals.observe
+
+
 @pytest.fixture(autouse=True)
 def quiet(monkeypatch):
     # never bind structlog to pytest's captured stream (it is closed after the
@@ -255,3 +259,22 @@ def test_the_judge_is_a_gateway_model_with_the_rubric():
     assert judge.model.model_name == "openai/some-judge"
     assert str(judge.model.base_url).startswith(str(settings.gateway_base_url))
     assert judge.model_settings == {"extra_body": dict(evals.ZERO_DATA_RETENTION)}
+
+
+@pytest.mark.parametrize(
+    ("environ", "expected"),
+    [({}, "local-eval"), ({"VERCEL_ENV": "preview"}, "preview")],
+)
+def test_the_evals_report_to_logfire_under_their_environment(
+    monkeypatch, environ, expected
+):
+    seen: dict = {}
+    monkeypatch.setattr(evals.logfire, "configure", lambda **kw: seen.update(kw))
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+
+    REAL_OBSERVE()
+
+    assert seen["environment"] == expected
+    assert seen["service_name"] == "coolhunter-evals"
