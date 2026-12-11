@@ -26,4 +26,8 @@ phrasings *args:
 
 # Score the AI Gateway decision models on the labelled replies in evals/ (needs AI_GATEWAY_API_KEY); --model M, --site S
 intent-eval *args:
-    uv run --locked python -m coolhunter_api.entrypoints.intent_eval "$@"
+    uv run --locked --group evals python -m coolhunter_api.entrypoints.evals --suite intent "$@"
+
+# Run the pydantic-evals suites (needs AI_GATEWAY_API_KEY; LOGFIRE_TOKEN sends them to Logfire); --suite intent|conversation|all, --model M, --site S, --judge-model M
+evals *args:
+    uv run --locked --group evals python -m coolhunter_api.entrypoints.evals "$@"

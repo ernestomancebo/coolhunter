@@ -57,6 +57,10 @@ dev = [
     "types-pycocotools>=2.0.0.20261122",
     "types-pyyaml>=6.0.12.20261122",
 ]
+evals = [
+    "logfire>=6.2.0",
+    "pydantic-evals>=2.80.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "packages/core/tests", "packages/api/tests"]

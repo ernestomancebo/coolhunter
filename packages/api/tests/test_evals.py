@@ -1,0 +1,257 @@
+import asyncio
+import json
+from decimal import Decimal
+
+import httpx
+import pytest
+
+# the evals run only with the `evals` dependency group (uv sync --group evals)
+pytest.importorskip("pydantic_evals")
+
+from coolhunter_api.application.ports import (
+    ClassifierFailed,
+    Intent,
+    StatedBudget,
+    StatedFacts,
+    StatedSize,
+)
+from coolhunter_api.entrypoints import evals, intent_eval
+from coolhunter_api.entrypoints.conversation_eval import SCENARIOS, Models
+from coolhunter_api.platform.settings import Settings
+from coolhunter_api.testing import (
+    ScriptedClassifier,
+    ScriptedIntentReader,
+    ScriptedStylist,
+)
+from pydantic_evals.evaluators import LLMJudge
+
+CREDENTIALS = (
+    "AI_GATEWAY_API_KEY",
+    "COOLHUNTER_AI_GATEWAY_API_KEY",
+    "VERCEL_OIDC_TOKEN",
+)
+
+
+@pytest.fixture(autouse=True)
+def quiet(monkeypatch):
+    # never bind structlog to pytest's captured stream (it is closed after the
+    # test), and never configure Logfire from a test
+    monkeypatch.setattr(evals, "configure_logging", lambda *args: None)
+    monkeypatch.setattr(evals, "observe", lambda: None)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+
+def rows():
+    return intent_eval.load_rows()
+
+
+def decision_transport(cost="0.0001"):
+    """A Gateway that answers yes to every predicate and the first choice to every choice."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        [question] = body["questions"]
+        if question["type"] == "predicate":
+            answer = {"type": "predicate", "name": "yes", "probability": 0.95}
+        else:
+            first = question["choices"][0]["value"]
+            answer = {
+                "type": "choice",
+                "name": "intent",
+                "choice": first,
+                "confidence": 0.9,
+                "probabilities": [{"value": first, "probability": 0.9}],
+            }
+        return httpx.Response(
+            200,
+            json={
+                "model": body["model"],
+                "answers": [answer],
+                "usage": {},
+                "provider_metadata": {"gateway": {"cost": cost}},
+            },
+        )
+
+    return httpx.MockTransport(handler)
+
+
+def test_the_intent_dataset_has_one_case_per_labelled_row():
+    loaded = rows()
+    dataset = evals.intent_dataset(loaded)
+    assert len(dataset.cases) == len(loaded)
+    for case, row in zip(dataset.cases, loaded, strict=True):
+        assert case.inputs.reply == row.reply and case.inputs.site == row.site
+        assert case.inputs.intents == row.intents
+        assert case.expected_output == intent_eval.Answer(got=row.expected)
+
+
+def test_a_run_scores_each_row_against_the_classifier():
+    sample = [r for r in rows() if r.site == "colour_study.q_jewellery"]
+    classifier = ScriptedClassifier(choices=["gold"])
+    report = asyncio.run(evals.evaluate_intents(classifier, "m", sample))
+    right = sum(r.expected == "gold" for r in sample)
+    assert len(report.cases) == len(sample) and not report.failures
+    assert sum(c.assertions["answered_right"].value for c in report.cases) == right
+    assert f"accuracy {right}/{len(sample)}" in evals.intent_summary(report)
+
+
+def test_a_failed_call_is_a_wrong_case_not_a_crash():
+    sample = [r for r in rows() if r.site == "forget" and r.expected is None]
+    classifier = ScriptedClassifier(error=ClassifierFailed("down"))
+    report = asyncio.run(evals.evaluate_intents(classifier, "m", sample))
+    assert sample and not report.failures
+    assert not any(c.assertions["answered_right"].value for c in report.cases)
+    assert "got error" in evals.intent_summary(report)
+
+
+def gateway_classifier(transport):
+    settings = Settings(gateway_api_key="test-key", decision_models=("m-one",))
+    return evals.GatewayIntentClassifier.from_settings(
+        settings, http=httpx.AsyncClient(transport=transport)
+    )
+
+
+def test_each_case_records_its_latency_cost_and_site():
+    sample = [r for r in rows() if r.site == "currency"]
+    classifier = gateway_classifier(decision_transport(cost="0.0002"))
+    report = asyncio.run(evals.evaluate_intents(classifier, "m-one", sample))
+    for case in report.cases:
+        assert case.metrics["cost"] == pytest.approx(0.0002)
+        # a stubbed answer may take 0ms, which pydantic-evals keeps no metric for
+        assert case.metrics.get("latency_ms", 0) >= 0
+        assert case.attributes["site"] == "currency"
+        assert "failure" not in case.attributes
+    summary = evals.intent_summary(report)
+    assert f"({len(sample)} answered, 0 failed)" in summary
+    assert f"total cost {0.0002 * len(sample):.6f}" in summary
+
+
+def test_each_failed_case_records_why():
+    sample = [r for r in rows() if r.site == "currency"]
+    classifier = gateway_classifier(httpx.MockTransport(lambda r: httpx.Response(404)))
+    report = asyncio.run(evals.evaluate_intents(classifier, "m-bad", sample))
+    assert {c.attributes["failure"] for c in report.cases} == {
+        "HTTPStatusError status 404"
+    }
+    summary = evals.intent_summary(report)
+    assert f"failures: HTTPStatusError status 404 x{len(sample)}" in summary
+    assert "latency p50 n/a" in summary
+
+
+def test_the_script_prints_a_report_per_model_and_site(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", "test-key")
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    http = httpx.AsyncClient(transport=decision_transport())
+    code = evals.main(
+        [
+            "--suite",
+            "intent",
+            "--model",
+            "m-one",
+            "--model",
+            "m-two",
+            "--site",
+            "currency",
+        ],
+        http=http,
+    )
+    out = capsys.readouterr().out
+    assert code == 0
+    for text in ("m-one", "m-two", "currency", "accuracy", "p50", "p95", "cost"):
+        assert text in out
+    assert "colour_study.q_tan" not in out
+    # the stubbed gateway always says yes: the currency "no" rows are listed as wrong
+    assert "wrong:" in out and "expected False got True" in out
+    markdown = summary.read_text()
+    assert "### Intent: `m-one`" in markdown and "### Intent: `m-two`" in markdown
+    assert "| currency |" in markdown
+
+
+@pytest.mark.parametrize("suite", ["intent", "conversation", "all"])
+def test_the_script_exits_2_without_a_gateway_credential(monkeypatch, suite):
+    for name in CREDENTIALS:
+        monkeypatch.delenv(name, raising=False)
+    assert evals.main(["--suite", suite, "--model", "m-one"]) == 2
+
+
+def test_an_unknown_site_or_suite_is_refused():
+    with pytest.raises(SystemExit):
+        evals.main(["--site", "nowhere"])
+    with pytest.raises(SystemExit):
+        evals.main(["--suite", "nothing"])
+
+
+STYLIST = next(s for s in SCENARIOS if s.name == "stylist_size_and_budget")
+SIZE_AND_BUDGET = Intent(
+    kind="profile",
+    facts=StatedFacts(
+        sizes=(StatedSize(garment_class="top", value="M"),),
+        budget=StatedBudget(kind="max_price", max_price=Decimal(100), currency="EUR"),
+    ),
+)
+
+
+def stylist_models(intent):
+    return Models(
+        ScriptedIntentReader([intent]), ScriptedStylist(), ScriptedClassifier()
+    )
+
+
+def test_the_conversation_dataset_has_one_case_per_scenario():
+    dataset = evals.conversation_dataset(judge=None)
+    assert [c.name for c in dataset.cases] == [s.name for s in SCENARIOS]
+    assert [c.inputs for c in dataset.cases] == [s.script for s in SCENARIOS]
+
+
+def test_a_conversation_passes_its_checks_when_the_shopper_does_it():
+    report = asyncio.run(
+        evals.evaluate_conversations(
+            stylist_models(SIZE_AND_BUDGET), None, scenarios=[STYLIST]
+        )
+    )
+    [case] = report.cases
+    assert {name: r.value for name, r in case.assertions.items()} == {
+        "size_saved": True,
+        "budget_saved": True,
+    }
+    assert "-- stylist_size_and_budget: pass, 2/2 checks" in evals.conversation_summary(
+        report
+    )
+    assert "| stylist_size_and_budget | 2/2 | - |" in evals.conversation_markdown(
+        report
+    )
+
+
+def test_a_conversation_fails_its_checks_when_nothing_is_saved():
+    report = asyncio.run(
+        evals.evaluate_conversations(
+            stylist_models(Intent(kind="profile")), None, scenarios=[STYLIST]
+        )
+    )
+    summary = evals.conversation_summary(report)
+    assert "-- stylist_size_and_budget: FAIL, 0/2 checks" in summary
+    assert "failed: size_saved" in summary and "failed: budget_saved" in summary
+
+
+def test_a_conversation_that_raises_is_reported_as_an_error():
+    broken = Models(
+        ScriptedIntentReader([SIZE_AND_BUDGET]),
+        ScriptedStylist(error=RuntimeError("gateway down")),
+        ScriptedClassifier(),
+    )
+    report = asyncio.run(
+        evals.evaluate_conversations(broken, None, scenarios=[STYLIST])
+    )
+    assert "-- stylist_size_and_budget: ERROR" in evals.conversation_summary(report)
+    assert "| stylist_size_and_budget | error |" in evals.conversation_markdown(report)
+
+
+def test_the_judge_is_a_gateway_model_with_the_rubric():
+    settings = Settings(gateway_api_key="test-key")
+    judge = evals.gateway_judge(settings, "openai/some-judge")
+    assert isinstance(judge, LLMJudge)
+    assert judge.rubric == evals.RUBRIC and judge.include_input
+    assert judge.model.model_name == "openai/some-judge"
+    assert str(judge.model.base_url).startswith(str(settings.gateway_base_url))
+    assert judge.model_settings == {"extra_body": dict(evals.ZERO_DATA_RETENTION)}
