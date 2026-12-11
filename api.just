@@ -31,3 +31,7 @@ intent-eval *args:
 # Run the pydantic-evals suites (needs AI_GATEWAY_API_KEY; LOGFIRE_TOKEN sends them to Logfire); --suite intent|conversation|all, --model M, --site S, --judge-model M
 evals *args:
     VERCEL_ENV="${VERCEL_ENV:-local-eval}" uv run --locked --group evals python -m coolhunter_api.entrypoints.evals "$@"
+
+# Upload the eval datasets to Logfire, then run them there as experiments (needs LOGFIRE_API_KEY with the datasets scopes, plus what evals needs); --suite, --model, --site, --judge-model
+evals-push *args:
+    VERCEL_ENV="${VERCEL_ENV:-local-eval}" uv run --locked --group evals python -m coolhunter_api.entrypoints.evals --push "$@"

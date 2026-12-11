@@ -27,9 +27,10 @@ just api evals                                  # both suites
 just api evals --suite intent --model typesafe-ai/jev-1.14.0 --site currency
 just api evals --suite conversation --judge-model anthropic/claude-haiku-5.5
 just api intent-eval --model openai/gpt-6-luna-decisions   # the intent suite alone
+just api evals-push                             # upload the datasets to Logfire, then run both suites
 ```
 
-Without `--model`, the intent suite scores each model in `COOLHUNTER_DECISION_MODELS`. `--model` and `--site` apply to the intent suite only; the conversation suite always uses the configured models. The recipes run `uv run --group evals`, which installs `pydantic-evals` and `logfire`. These are a dependency group of the workspace, never dependencies of the API or the shopper image.
+Without `--model`, the intent suite scores each model in `COOLHUNTER_DECISION_MODELS`. `--model` and `--site` apply to the intent suite only; the conversation suite always uses the configured models. The recipes run `uv run --group evals`, which installs `pydantic-evals` and `logfire` (with its datasets client). These are a dependency group of the workspace, never dependencies of the API or the shopper image.
 
 ## Running from GitHub
 
@@ -39,7 +40,8 @@ Actions > **Evals** > **Run workflow**: pick the suite and, for the intent suite
 
 - The pydantic-evals report tables and a plain summary are printed to stdout (the job log on GitHub).
 - On GitHub, a markdown summary is added to the run's summary page (`GITHUB_STEP_SUMMARY`).
-- With `LOGFIRE_TOKEN` set, every experiment and case is sent to Logfire (service `coolhunter-evals`), where runs can be compared. Without it nothing is sent.
+- With `LOGFIRE_TOKEN` set (or the git-ignored `.logfire/` file), every experiment and case is sent to Logfire (service `coolhunter-evals`, environment `local-eval` unless `VERCEL_ENV` says otherwise), where runs can be compared. Without either nothing is sent.
+- `just api evals-push` (the `--push` flag) first uploads the `intent` and `conversation` datasets to Logfire's hosted datasets (AI Evaluations > Datasets & Experiments), so the runs that follow are listed as their experiments. It sends every case, whatever `--site` picks for the run, and only the cases: the evaluators stay in code, and the hosted copy's evaluators are cleared on each push. Cases are upserted by name, so a case removed here stays in Logfire until it is deleted there. It needs `LOGFIRE_API_KEY`, a project API key (Settings > API keys) with the `project:read_datasets` and `project:write_datasets` scopes, and exits 2 without one. The cases are scripted test data: no user's data is sent.
 
 ## Adding a case
 

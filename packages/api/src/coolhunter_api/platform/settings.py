@@ -227,6 +227,11 @@ class Settings(BaseSettings):
     logfire_token: SecretStr | None = Field(
         None, validation_alias=_env("LOGFIRE_TOKEN")
     )
+    # Logfire API key with the project:read_datasets and project:write_datasets
+    # scopes: only `just api evals-push` uses it, to upload the eval datasets
+    logfire_api_key: SecretStr | None = Field(
+        None, validation_alias=_env("LOGFIRE_API_KEY")
+    )
 
     @field_validator("clerk_publishable_key")
     @classmethod
@@ -266,6 +271,7 @@ class Settings(BaseSettings):
         "gateway_api_key",
         "cron_secret",
         "logfire_token",
+        "logfire_api_key",
     )
     @classmethod
     def _key_is_clean(cls, value: SecretStr | None) -> SecretStr | None:
