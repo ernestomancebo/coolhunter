@@ -189,6 +189,16 @@ def colour_study_checks(outcome: Outcome) -> dict[str, bool]:
     }
 
 
+def after_colour_study_checks(outcome: Outcome) -> dict[str, bool]:
+    """ "nice, what else?" after the confirmation must not start the study over."""
+    checks = colour_study_checks(outcome)
+    return {
+        "every_answer_caught": checks["every_answer_caught"],
+        "season_kept": checks["season_saved"],
+        "study_not_restarted": checks["study_finished"],
+    }
+
+
 def currency_checks(outcome: Outcome) -> dict[str, bool]:
     return {
         "budget_in_euros": _budget(outcome, 80, "EUR"),
@@ -233,6 +243,20 @@ SCENARIOS: tuple[Scenario, ...] = (
             )
         ),
         colour_study_checks,
+    ),
+    Scenario(
+        "after_colour_study",
+        Script(
+            turns=(
+                Turn(text="Can you find my colours?"),
+                Turn(selfie=True),
+                Turn(text="Gold, definitely"),
+                Turn(text="I tan pretty easily"),
+                Turn(text="Yes, that sounds like me"),
+                Turn(text="nice, what else?"),
+            )
+        ),
+        after_colour_study_checks,
     ),
     Scenario(
         "currency",

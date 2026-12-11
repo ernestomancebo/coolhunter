@@ -27,6 +27,7 @@ Vercel, the request's `x-vercel-oidc-token`. Without a session the routes answer
 | `COOLHUNTER_AUTHENTICATION_CLERK_SECRET_KEY` | runtime | Clerk secret key, passed to `clerkMiddleware({ secretKey })`. |
 | `CLERK_ENCRYPTION_KEY` | runtime | **Required** by Clerk whenever `secretKey` is passed to `clerkMiddleware` (it encrypts the key it hands to `auth()`). 32 random bytes as hex: `openssl rand -hex 32`. |
 | `COOLHUNTER_BLOB_STORE_ID` | runtime | The private Blob store, reached by OIDC (`VERCEL_OIDC_TOKEN`, provided by Vercel). Passed as `storeId` to `issueSignedToken`. |
+| `COOLHUNTER_BLOB_READ_WRITE_TOKEN` | local only | A development store's read-write token. When set, the selfie route signs with it in place of OIDC, which only exists on Vercel. Never set it on Vercel. |
 | `API_URL` | runtime | The shopper API (Vercel services binding). Defaults to `http://127.0.0.1:8010`. |
 | `CRON_SECRET` | runtime | Vercel Cron's bearer. The API checks the same value on `/internal/purge`. Unset: the cron route answers 404. |
 | `BLOB_WEBHOOK_PUBLIC_KEY` | optional | Not needed: the selfie route asks for no upload-completed callback and turns every callback away. |
@@ -61,10 +62,11 @@ pnpm lint         # eslint + tsc --noEmit
 pnpm build
 ```
 
-`pnpm build` needs no secrets: every page is rendered on demand. Locally, put the
-variables above in `.env.local` (git-ignored). `vercel env pull` brings nothing
-useful yet: the project's variables target Preview and Production only, not
-Development (see [Deploying](#deploying)).
+`pnpm build` needs no secrets: every page is rendered on demand. To run the
+whole shopper (Postgres, the API and this app) from the repo's root `.env`, use
+`just shopper::up`; the root README's "Run the shopper locally" lists the
+variables. `vercel env pull` brings nothing useful yet: the project's variables
+target Preview and Production only, not Development (see [Deploying](#deploying)).
 
 ## Deploying
 

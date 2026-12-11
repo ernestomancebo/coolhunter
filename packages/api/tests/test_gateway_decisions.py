@@ -321,7 +321,7 @@ def test_logs_name_the_model_and_latency_but_never_the_text():
     answered = next(e for e in logs if e["event"] == "decision_answered")
     assert answered["model"] == LUNA
     assert isinstance(answered["latency_ms"], int)
-    assert answered["cost"] == "0.0001"
+    assert answered["cost"] == 0.0001
     failed = next(e for e in logs if e["event"] == "decision_model_failed")
     assert failed["model"] == JEV
     assert failed["status"] == 500
@@ -404,3 +404,56 @@ def test_every_model_answering_malformed_raises_classifier_failed():
 
     with pytest.raises(ClassifierFailed):
         confirm(wire)
+
+
+# --- telemetry
+
+
+def _recording_tracer():
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    return provider.get_tracer("test"), exporter
+
+
+def test_each_model_call_is_one_span_with_the_model_and_cost_never_the_text(
+    monkeypatch,
+):
+    from coolhunter_api.infrastructure import gateway_decisions
+    from opentelemetry.trace import StatusCode
+
+    tracer, exporter = _recording_tracer()
+    monkeypatch.setattr(gateway_decisions, "_tracer", tracer)
+    wire = Wire(httpx.Response(500), ok(choice("exact")))
+
+    assert choose(wire) == "exact"
+
+    failed, answered = exporter.get_finished_spans()
+    assert failed.name == f"decision {JEV}"
+    assert failed.attributes["gen_ai.request.model"] == JEV
+    assert failed.status.status_code == StatusCode.ERROR
+    assert answered.name == f"decision {LUNA}"
+    assert answered.attributes["gen_ai.request.model"] == LUNA
+    # the turn's root span carries operation.cost; this one would count twice
+    assert answered.attributes["gen_ai.usage.cost"] == 0.0001
+    assert "operation.cost" not in answered.attributes
+    assert answered.status.status_code != StatusCode.ERROR
+    for span in (failed, answered):
+        assert not any(
+            REPLY in str(v) or QUESTION in str(v) for v in span.attributes.values()
+        )
+
+
+def test_the_answering_model_cost_adds_to_the_turn():
+    from coolhunter_api.infrastructure import turn_cost
+
+    wire = Wire(httpx.Response(500), ok(choice("exact")))
+    with turn_cost.counting() as total:
+        assert choose(wire) == "exact"
+        assert total() == 0.0001

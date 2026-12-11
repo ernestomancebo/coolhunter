@@ -326,7 +326,42 @@ def test_turn_does_not_save_when_nothing_changes():
 
     assert not result.changed
     assert profiles.saves == []
-    assert result.text == "Here's what I have. I don't have any of your details yet."
+    assert result.text == (
+        "Here's what I have. I don't have any of your details yet. Next, tell me "
+        "your size, your budget, and whether you want the exact item or the same style."
+    )
+
+
+def test_a_reply_that_changes_nothing_asks_for_what_is_missing_not_for_changes():
+    # "no, all good" after a summary: asking "Change any of that?" again loops forever
+    profiles = InMemoryProfileStore()
+    known = Profile().set(
+        SizeFact(garment_class="top", value="M", confirmed_at=THEN), THEN
+    )
+    asyncio.run(profiles.save(USER, known))
+    agent = ScriptedStylist([StylistReply(text="Great, I'll keep your sizes.")])
+    turn, _ = _turn(agent, profiles)
+
+    result = asyncio.run(turn(USER, "no, all good", Intent(kind="profile")))
+
+    assert not result.changed
+    assert "Change any of that?" not in result.text
+    assert result.text == (
+        "Great, I'll keep your sizes. Your profile: size M (top). Next, tell me "
+        "your budget and whether you want the exact item or the same style."
+    )
+
+
+def test_a_reply_that_changes_nothing_on_a_complete_profile_asks_nothing():
+    profiles = InMemoryProfileStore()
+    complete = _profile().set(MatchPreference(value="exact", confirmed_at=THEN), THEN)
+    asyncio.run(profiles.save(USER, complete))
+    agent = ScriptedStylist([StylistReply(text="Great.")])
+    turn, _ = _turn(agent, profiles)
+
+    result = asyncio.run(turn(USER, "no, all good", Intent(kind="profile")))
+
+    assert result.text == f"Great. Your profile: {complete.summary()}."
 
 
 def test_turn_forgets_one_fact():

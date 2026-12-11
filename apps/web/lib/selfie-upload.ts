@@ -35,6 +35,8 @@ export type SelfieTokenDeps = {
   userId: () => Promise<string | null>;
   issue: (options: IssueSignedTokenOptions) => Promise<IssuedSignedToken>;
   storeId: string | undefined;
+  /** Local runs: a development store's read-write token, used in place of OIDC. */
+  readWriteToken?: string;
   now?: () => number;
 };
 
@@ -52,7 +54,11 @@ export function selfieSignedToken(deps: SelfieTokenDeps) {
       allowedContentTypes,
       maximumSizeInBytes: MAX_SELFIE_BYTES,
       validUntil: now() + TOKEN_VALIDITY_MS,
-      ...(deps.storeId ? { storeId: deps.storeId } : {}),
+      ...(deps.readWriteToken
+        ? { token: deps.readWriteToken }
+        : deps.storeId
+          ? { storeId: deps.storeId }
+          : {}),
     });
     return {
       token,

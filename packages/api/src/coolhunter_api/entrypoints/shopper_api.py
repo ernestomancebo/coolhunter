@@ -38,6 +38,7 @@ from coolhunter_api.application.phrasebook import Phrase
 from coolhunter_api.application.ports import Clock, Conversation, ConversationTitle
 from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
 from coolhunter_api.container import ShopperContainer
+from coolhunter_api.entrypoints.correlation import CorrelationScope
 from coolhunter_api.entrypoints.guard import (
     BodyGuard,
     problem,
@@ -363,6 +364,7 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
     register_problem_handlers(app)
     app.add_exception_handler(Unauthorized, _unauthorized)
     app.add_middleware(OidcTokenScope)
+    app.add_middleware(CorrelationScope)
     app.add_middleware(BodyGuard, max_body=lambda scope: MAX_BODY_BYTES)
 
     @app.get("/healthz")

@@ -24,6 +24,11 @@ export function blobStoreId(env: NodeJS.ProcessEnv = process.env): string | unde
   return env.COOLHUNTER_BLOB_STORE_ID || undefined;
 }
 
+/** Local runs only: a development store's read-write token, since OIDC exists only on Vercel. */
+export function blobReadWriteToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return env.COOLHUNTER_BLOB_READ_WRITE_TOKEN || undefined;
+}
+
 export function cronSecret(env: NodeJS.ProcessEnv = process.env): string | undefined {
   return env.CRON_SECRET || undefined;
 }

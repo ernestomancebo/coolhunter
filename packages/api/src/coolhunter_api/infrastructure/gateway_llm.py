@@ -16,6 +16,7 @@ import httpx
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
+from coolhunter_api.infrastructure.turn_cost import GatewayCostCallback
 from coolhunter_api.infrastructure.vercel_oidc import (
     OIDC_TOKEN_ENV,
     TokenSource,
@@ -137,4 +138,6 @@ class GatewayChats:
             max_tokens=self._max_tokens,  # type: ignore[call-arg]
             extra_body=dict(ZERO_DATA_RETENTION),
             http_async_client=self._http,
+            # each reply's Gateway cost adds to the turn's (turn_cost)
+            callbacks=[GatewayCostCallback()],
         )

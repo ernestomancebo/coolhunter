@@ -2,8 +2,12 @@
 
 Importing this module only builds the FastAPI object: the container and its adapters
 are created in the lifespan, and nothing reaches the network before the first request.
+Telemetry is set up here, not in create_shopper_app, so the tests never send any.
 """
 
 from coolhunter_api.entrypoints.shopper_api import create_shopper_app
+from coolhunter_api.entrypoints.telemetry import instrument
+from coolhunter_api.platform.settings import Settings
 
 app = create_shopper_app()
+instrument(app, Settings())

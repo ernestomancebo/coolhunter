@@ -15,8 +15,11 @@ from typing import Any
 
 import httpx
 import structlog
+from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
 
 from coolhunter_api.application.ports import ClassifierFailed
+from coolhunter_api.infrastructure import turn_cost
 from coolhunter_api.infrastructure.gateway_llm import (
     ZERO_DATA_RETENTION,
     GatewayCredential,
@@ -72,6 +75,9 @@ def _confirmed(answer: dict[str, Any]) -> bool | None:
     if probability <= NO_BELOW:
         return False
     return None
+
+
+_tracer = trace.get_tracer(__name__)
 
 
 class GatewayIntentClassifier:
@@ -168,13 +174,23 @@ class GatewayIntentClassifier:
         text = _input(question, reply)
         for model in self._models:
             started = time.monotonic()
-            try:
-                async with asyncio.timeout(self._timeout):
-                    answer, cost = await self._post(model, text, ask)
-                result = parse(answer)
-            except Exception as failure:  # noqa: BLE001 - any failure moves to the next model
-                _log.warning("decision_model_failed", model=model, **_why(failure))
-                continue
+            # one span per model call: the model and the cost, never the text
+            with _tracer.start_as_current_span(
+                f"decision {model}", attributes={"gen_ai.request.model": model}
+            ) as span:
+                try:
+                    async with asyncio.timeout(self._timeout):
+                        answer, cost = await self._post(model, text, ask)
+                    result = parse(answer)
+                except Exception as failure:  # noqa: BLE001 - any failure moves to the next model
+                    _log.warning("decision_model_failed", model=model, **_why(failure))
+                    # the type only: an exception's message can carry a URL
+                    span.set_status(Status(StatusCode.ERROR, type(failure).__name__))
+                    continue
+                if cost is not None:
+                    # the turn's root span carries operation.cost, the sum of these
+                    span.set_attribute("gen_ai.usage.cost", cost)
+                    turn_cost.add(cost)
             _log.info(
                 "decision_answered",
                 model=model,
@@ -186,7 +202,7 @@ class GatewayIntentClassifier:
 
     async def _post(
         self, model: str, text: str, ask: dict[str, Any]
-    ) -> tuple[dict[str, Any], Any]:
+    ) -> tuple[dict[str, Any], float | None]:
         response = await self._http.post(
             self._url,
             headers={"Authorization": f"Bearer {self._credential()}"},
@@ -205,8 +221,8 @@ class GatewayIntentClassifier:
                 raise _Unreadable
             if answer["name"] != ask["name"]:
                 raise _Unreadable
-            cost = ((body.get("provider_metadata") or {}).get("gateway") or {}).get(
-                "cost"
+            cost = turn_cost.amount(
+                ((body.get("provider_metadata") or {}).get("gateway") or {}).get("cost")
             )
         except (ValueError, KeyError, TypeError, AttributeError) as bad:
             raise _Unreadable from bad

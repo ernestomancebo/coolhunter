@@ -9,6 +9,7 @@ Two [pydantic-evals](https://ai.pydantic.dev/evals/) suites that measure the sho
 **conversation**: whether whole conversations end in the right state and read well. Each case is a scripted conversation (`coolhunter_api/entrypoints/conversation_eval.py`) run through the real shopper graph with the configured models (Router, Stylist and the decision models, with fallback as deployed), on in-memory stores: nothing is saved anywhere and no photo is read (a fake analyser measures the "selfie"). The scenarios:
 
 - `colour_study`: asks for a colour study, sends a selfie and answers each question; the season must be saved and the study finished, with every answer caught.
+- `after_colour_study`: the same study, then "nice, what else?". The season must stay saved and no new study may start: with a season saved, only a clear request to redo the study starts one.
 - `currency`: a budget with no currency, then "in euros please"; the budget must be saved in EUR with nothing left pending.
 - `forget_yes` and `forget_no`: "forget me" with a seeded profile, then yes or no. On yes, the profile, the conversation and the user's files are deleted; on no, nothing is deleted and the request is dropped.
 - `stylist_size_and_budget`: one message stating a size and a budget; both must be saved.

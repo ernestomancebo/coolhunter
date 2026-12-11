@@ -885,3 +885,57 @@ def test_a_turn_stores_both_messages_under_the_ids_the_caller_gave():
         ("user-msg-1", "user"),
         ("reply-msg-1", "assistant"),
     ]
+
+
+# --- telemetry
+
+
+def _recording_tracer():
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    return provider.get_tracer("test"), exporter
+
+
+def test_each_turn_is_one_invoke_agent_span_for_the_agents_page(monkeypatch):
+    from coolhunter_api.entrypoints import shopper_graph
+
+    tracer, exporter = _recording_tracer()
+    monkeypatch.setattr(shopper_graph, "_tracer", tracer)
+    rig = Rig([Intent(kind="help")])
+
+    rig.turn("what can you do? my email is a@b.c")
+
+    (span,) = exporter.get_finished_spans()
+    assert span.name == "invoke_agent coolhunter-shopper"
+    assert span.attributes["gen_ai.operation.name"] == "invoke_agent"
+    assert span.attributes["gen_ai.agent.name"] == "coolhunter-shopper"
+    # the message itself is never an attribute
+    assert not any("a@b.c" in str(v) for v in span.attributes.values())
+
+
+def test_the_turn_span_carries_what_the_turn_cost(monkeypatch):
+    from coolhunter_api.entrypoints import shopper_graph
+    from coolhunter_api.infrastructure import turn_cost
+
+    tracer, exporter = _recording_tracer()
+    monkeypatch.setattr(shopper_graph, "_tracer", tracer)
+    rig = Rig([Intent(kind="help")])
+    read = rig.router.read
+
+    async def paid_read(text, context):
+        turn_cost.add(0.003)  # what a Router call through the Gateway reports
+        return await read(text, context)
+
+    monkeypatch.setattr(rig.router, "read", paid_read)
+
+    rig.turn("what can you do?")
+
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes["operation.cost"] == 0.003

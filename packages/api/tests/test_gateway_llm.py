@@ -19,7 +19,7 @@ KEY = "gw-test-key-123"
 TOKEN = "oidc.header.payload"
 
 
-def completion(content: str = "hello") -> dict:
+def completion(content: str = "hello", cost: float | None = None) -> dict:
     return {
         "id": "chatcmpl-1",
         "object": "chat.completion",
@@ -32,21 +32,27 @@ def completion(content: str = "hello") -> dict:
                 "finish_reason": "stop",
             }
         ],
-        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        "usage": {
+            "prompt_tokens": 1,
+            "completion_tokens": 1,
+            "total_tokens": 2,
+            **({} if cost is None else {"cost": cost}),
+        },
     }
 
 
 class Wire:
     """An httpx transport that records each request and answers one completion."""
 
-    def __init__(self, content: str = "hello") -> None:
+    def __init__(self, content: str = "hello", cost: float | None = None) -> None:
         self.requests: list[httpx.Request] = []
         self.content = content
+        self.cost = cost
 
     def client(self) -> httpx.AsyncClient:
         def handle(request: httpx.Request) -> httpx.Response:
             self.requests.append(request)
-            return httpx.Response(200, json=completion(self.content))
+            return httpx.Response(200, json=completion(self.content, self.cost))
 
         return httpx.AsyncClient(transport=httpx.MockTransport(handle))
 
@@ -223,3 +229,17 @@ def test_the_container_factories_build_the_shopper_adapters(clean_env):
 
     assert isinstance(container.gateway_intent_reader(settings, chats), IntentReader)
     assert isinstance(container.gateway_stylist(settings, chats), Stylist)
+
+
+def test_each_reply_adds_the_gateway_cost_to_the_turn():
+    from coolhunter_api.infrastructure import turn_cost
+
+    chat = chats(Wire(cost=0.002))()
+
+    async def two_calls():
+        with turn_cost.counting() as total:
+            await chat.ainvoke("hi")
+            await chat.ainvoke("again")
+            return total()
+
+    assert asyncio.run(two_calls()) == 0.004

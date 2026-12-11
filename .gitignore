@@ -29,3 +29,6 @@ wheels/
 # ml/: dataset contents stay local; their README.md cards are tracked
 /ml/datasets/*/*
 !/ml/datasets/*/README.md
+
+# Logfire SDK write credentials (per project, never committed)
+.logfire/
