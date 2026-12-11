@@ -3,7 +3,9 @@
 `run_turn` opens a count; the Gateway adapters add the cost each response reports
 (chat completions in usage.cost, decisions in provider_metadata.gateway.cost).
 The count lives in a context variable, so the tasks LangGraph starts for the
-graph's nodes add to the same total. Outside a count, adding does nothing.
+graph's nodes add to the same total. Counts nest: a cost also adds to every
+count around the one it lands in, so an eval case that runs several turns gets
+their sum. Outside a count, adding does nothing.
 """
 
 import math
@@ -15,8 +17,9 @@ from typing import Any
 from langchain_core.callbacks import AsyncCallbackHandler
 from langchain_core.outputs import LLMResult
 
-_spent: ContextVar[list[float] | None] = ContextVar(
-    "coolhunter_turn_cost", default=None
+# the open counts, outermost first
+_spent: ContextVar[tuple[list[float], ...]] = ContextVar(
+    "coolhunter_turn_cost", default=()
 )
 
 
@@ -24,7 +27,7 @@ _spent: ContextVar[list[float] | None] = ContextVar(
 def counting() -> Iterator[Callable[[], float]]:
     """Count the costs added inside the block; yields a function giving the total."""
     bucket: list[float] = []
-    token = _spent.set(bucket)
+    token = _spent.set((*_spent.get(), bucket))
     try:
         yield lambda: sum(bucket)
     finally:
@@ -42,10 +45,10 @@ def amount(cost: Any) -> float | None:
 
 def add(cost: Any) -> None:
     """Add one response's cost to the turn being counted; non-numbers are ignored."""
-    bucket = _spent.get()
     value = amount(cost)
-    if bucket is not None and value is not None:
-        bucket.append(value)
+    if value is not None:
+        for bucket in _spent.get():
+            bucket.append(value)
 
 
 class GatewayCostCallback(AsyncCallbackHandler):

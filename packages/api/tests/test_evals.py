@@ -4,6 +4,8 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
 
 # the evals run only with the `evals` dependency group (uv sync --group evals)
 pytest.importorskip("pydantic_evals")
@@ -17,6 +19,7 @@ from coolhunter_api.application.ports import (
 )
 from coolhunter_api.entrypoints import evals, intent_eval
 from coolhunter_api.entrypoints.conversation_eval import SCENARIOS, Models
+from coolhunter_api.infrastructure import turn_cost
 from coolhunter_api.platform.settings import Settings
 from coolhunter_api.testing import (
     ScriptedClassifier,
@@ -34,6 +37,14 @@ CREDENTIALS = (
 
 # the real one, before the fixture below swaps it out
 REAL_OBSERVE = evals.observe
+
+
+@pytest.fixture
+def traced():
+    """An SDK tracer provider, as Logfire installs in a real run: pydantic-evals
+    reads each case's cost from its decision spans. It exports nothing."""
+    if not isinstance(trace.get_tracer_provider(), TracerProvider):
+        trace.set_tracer_provider(TracerProvider())
 
 
 @pytest.fixture(autouse=True)
@@ -115,7 +126,36 @@ def gateway_classifier(transport):
     )
 
 
-def test_each_case_records_its_latency_cost_and_site():
+class _CaseSpans:
+    """Stands in for opentelemetry.trace in evals: records what lands on each case's span."""
+
+    def __init__(self):
+        self.costs: list[float] = []
+
+    def get_current_span(self):
+        spans = self
+
+        class _Span:
+            def set_attribute(self, name, value):
+                assert name == "operation.cost"
+                spans.costs.append(value)
+
+        return _Span()
+
+
+def test_each_case_span_carries_its_cost_for_logfire(monkeypatch, traced):
+    spans = _CaseSpans()
+    monkeypatch.setattr(evals, "trace", spans)
+    sample = [r for r in rows() if r.site == "currency"]
+    classifier = gateway_classifier(decision_transport(cost="0.0002"))
+
+    asyncio.run(evals.evaluate_intents(classifier, "m-one", sample))
+
+    assert spans.costs == [pytest.approx(0.0002)] * len(sample)
+
+
+def test_each_case_records_its_latency_cost_and_site(traced):
+    # counted once: from the decision span, not again from the log
     sample = [r for r in rows() if r.site == "currency"]
     classifier = gateway_classifier(decision_transport(cost="0.0002"))
     report = asyncio.run(evals.evaluate_intents(classifier, "m-one", sample))
@@ -225,6 +265,25 @@ def test_a_conversation_passes_its_checks_when_the_shopper_does_it():
     assert "| stylist_size_and_budget | 2/2 | - |" in evals.conversation_markdown(
         report
     )
+
+
+class _CostlyReader(ScriptedIntentReader):
+    """A Router whose every read costs what a Gateway chat completion reports."""
+
+    async def read(self, text, context):
+        turn_cost.add(0.003)
+        return await super().read(text, context)
+
+
+def test_a_conversation_records_what_its_turns_cost(traced):
+    models = Models(
+        _CostlyReader([SIZE_AND_BUDGET]), ScriptedStylist(), ScriptedClassifier()
+    )
+    report = asyncio.run(
+        evals.evaluate_conversations(models, None, scenarios=[STYLIST])
+    )
+    [case] = report.cases
+    assert case.metrics["cost"] == pytest.approx(0.003)
 
 
 def test_a_conversation_fails_its_checks_when_nothing_is_saved():

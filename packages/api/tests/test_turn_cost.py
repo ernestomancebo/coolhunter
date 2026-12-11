@@ -36,13 +36,19 @@ def test_tasks_started_inside_the_count_add_to_it():
     assert abs(asyncio.run(turn()) - 0.3) < 1e-12
 
 
-def test_counts_do_not_leak_into_each_other():
-    with turn_cost.counting() as outer:
+def test_an_inner_count_also_adds_to_the_count_around_it():
+    # an eval case counts the turns it runs; each turn counts its own
+    with turn_cost.counting() as case:
         turn_cost.add(1.0)
-        with turn_cost.counting() as inner:
+        with turn_cost.counting() as turn:
             turn_cost.add(2.0)
-        assert inner() == 2.0
-        assert outer() == 1.0
+        assert turn() == 2.0
+        with turn_cost.counting() as next_turn:
+            turn_cost.add(4.0)
+        assert next_turn() == 4.0
+        assert case() == 7.0
+    turn_cost.add(8.0)
+    assert case() == 7.0
 
 
 @pytest.mark.parametrize(
