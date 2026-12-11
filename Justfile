@@ -2,6 +2,7 @@ set positional-arguments
 
 mod api
 mod dataset
+mod shopper
 
 # Show the available workflows
 default:

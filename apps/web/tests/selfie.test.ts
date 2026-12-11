@@ -103,6 +103,24 @@ describe("selfieSignedToken", () => {
     expect(urlOptions).not.toHaveProperty("callbackUrl");
   });
 
+  it("signs with a read-write token when one is given (local runs, no OIDC)", async () => {
+    const issue = vi.fn(async () => TOKEN);
+    const getSignedToken = selfieSignedToken({
+      userId: async () => USER,
+      issue,
+      storeId: undefined,
+      readWriteToken: "vercel_blob_rw_store_secret",
+      now: () => 1_000_000,
+    });
+    await getSignedToken(`selfies/${USER}/${UUID}`);
+    expect(issue).toHaveBeenCalledWith(
+      expect.objectContaining({ token: "vercel_blob_rw_store_secret" }),
+    );
+    expect(issue).not.toHaveBeenCalledWith(
+      expect.objectContaining({ storeId: expect.anything() }),
+    );
+  });
+
   it("maps failures to statuses", () => {
     expect(uploadErrorStatus(new NotSignedIn())).toBe(401);
     expect(uploadErrorStatus(new NotASelfiePath())).toBe(403);

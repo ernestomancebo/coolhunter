@@ -1,7 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { issueSignedToken } from "@vercel/blob";
 import { type HandleUploadPresignedBody, handleUploadPresigned } from "@vercel/blob/client";
-import { blobStoreId, blobWebhookPublicKey } from "@/lib/env";
+import { blobReadWriteToken, blobStoreId, blobWebhookPublicKey } from "@/lib/env";
 import { problem } from "@/lib/problem";
 import {
   isTokenRequest,
@@ -16,6 +16,7 @@ const getSignedToken = selfieSignedToken({
   userId: async () => (await auth()).userId,
   issue: issueSignedToken,
   storeId: blobStoreId(),
+  readWriteToken: blobReadWriteToken(),
 });
 
 export async function POST(request: Request): Promise<Response> {
