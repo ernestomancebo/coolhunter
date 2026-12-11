@@ -693,7 +693,7 @@ dev = [
     { name = "types-pyyaml" },
 ]
 evals = [
-    { name = "logfire" },
+    { name = "logfire", extra = ["datasets"] },
     { name = "pydantic-evals" },
 ]
 
@@ -726,7 +726,7 @@ dev = [
     { name = "types-pyyaml", specifier = ">=6.0.12.20261122" },
 ]
 evals = [
-    { name = "logfire", specifier = ">=6.2.0" },
+    { name = "logfire", extras = ["datasets"], specifier = ">=6.2.0" },
     { name = "pydantic-evals", specifier = ">=2.80.0" },
 ]
 
@@ -1780,6 +1780,11 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/8b/66/8197c53f5a9598ac25013eebdc9f5ccced9fdd780ae35721467570b127e0/logfire-6.2.0-py3-none-any.whl", hash = "sha256:4578fd4c90962f24834844c2ced793619348668becf839696c7b6c659bf1f9fe", size = 3138, upload-time = "2026-12-05T18:35:23.684Z" },
 ]
 
+[package.optional-dependencies]
+datasets = [
+    { name = "logfire-sdk", extra = ["datasets"] },
+]
+
 [[package]]
 name = "logfire-api"
 version = "6.2.0"
@@ -1835,6 +1840,11 @@ wheels = [
 ]
 
 [package.optional-dependencies]
+datasets = [
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "pydantic-evals" },
+]
 fastapi = [
     { name = "opentelemetry-instrumentation-fastapi" },
 ]

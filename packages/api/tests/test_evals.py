@@ -17,7 +17,7 @@ from coolhunter_api.application.ports import (
     StatedFacts,
     StatedSize,
 )
-from coolhunter_api.entrypoints import evals, intent_eval
+from coolhunter_api.entrypoints import conversation_eval, evals, intent_eval
 from coolhunter_api.entrypoints.conversation_eval import SCENARIOS, Models
 from coolhunter_api.infrastructure import turn_cost
 from coolhunter_api.platform.settings import Settings
@@ -210,6 +210,91 @@ def test_the_script_prints_a_report_per_model_and_site(monkeypatch, capsys, tmp_
     markdown = summary.read_text()
     assert "### Intent: `m-one`" in markdown and "### Intent: `m-two`" in markdown
     assert "| currency |" in markdown
+
+
+def hosted_types(dataset):
+    """The input and output types Logfire reads to build the hosted schemas."""
+    from logfire.experimental.api_client import _get_dataset_type_args
+
+    return _get_dataset_type_args(dataset)[:2]
+
+
+class _HostedDatasets:
+    """Stands in for Logfire's LogfireAPIClient: records what is pushed."""
+
+    def __init__(self):
+        self.keys: list[str] = []
+        self.pushed: list = []
+
+    def __call__(self, *, api_key):
+        self.keys.append(api_key)
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def push_dataset(self, dataset, *, description):
+        assert description
+        self.pushed.append(dataset)
+        return {"name": dataset.name}
+
+
+@pytest.fixture
+def hosted(monkeypatch):
+    fake = _HostedDatasets()
+    monkeypatch.setattr(evals, "LogfireAPIClient", fake)
+    return fake
+
+
+def test_push_uploads_each_suite_dataset_then_runs_it(monkeypatch, hosted):
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", "test-key")
+    monkeypatch.setenv("LOGFIRE_API_KEY", "pylf_v1_us_datasets")
+    http = httpx.AsyncClient(transport=decision_transport())
+
+    code = evals.main(
+        ["--push", "--suite", "intent", "--model", "m-one", "--site", "currency"],
+        http=http,
+    )
+
+    assert code == 0
+    assert hosted.keys == ["pylf_v1_us_datasets"]
+    [intent] = hosted.pushed
+    assert intent.name == "intent"
+    # every labelled row, whatever --site picks for the run
+    assert len(intent.cases) == len(rows())
+    # the cases only: the evaluators live in code, and the judge holds a live client
+    assert intent.evaluators == []
+    assert hosted_types(intent) == (intent_eval.Ask, intent_eval.Answer)
+
+
+def test_push_uploads_the_conversation_scripts(monkeypatch, hosted):
+    monkeypatch.setenv("LOGFIRE_API_KEY", "pylf_v1_us_datasets")
+    for name in CREDENTIALS:
+        monkeypatch.delenv(name, raising=False)
+
+    # no Gateway credential: the datasets are pushed, the run itself exits 2
+    assert evals.main(["--push", "--suite", "conversation"]) == 2
+
+    [conversation] = hosted.pushed
+    assert conversation.name == "conversation"
+    assert [c.name for c in conversation.cases] == [s.name for s in SCENARIOS]
+    assert conversation.evaluators == []
+    assert hosted_types(conversation) == (
+        conversation_eval.Script,
+        conversation_eval.Outcome,
+    )
+
+
+def test_push_exits_2_without_a_datasets_key(monkeypatch, hosted):
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", "test-key")
+    monkeypatch.delenv("LOGFIRE_API_KEY", raising=False)
+    monkeypatch.delenv("COOLHUNTER_LOGFIRE_API_KEY", raising=False)
+
+    assert evals.main(["--push", "--suite", "intent"]) == 2
+    assert hosted.pushed == []
 
 
 @pytest.mark.parametrize("suite", ["intent", "conversation", "all"])
