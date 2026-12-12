@@ -1,0 +1,64 @@
+# Builds the shopper image and pushes it to Vercel Container Registry as
+# shopper:<commit sha> (ADR 0013), plus shopper:<extra_tag> when given (the
+# release version). Called by Deploy (every push) and Release (a release).
+# Logs in through GitHub OIDC, so the calling job needs no stored token; the
+# caller must allow id-token: write.
+name: Image
+on:
+  workflow_call:
+    inputs:
+      extra_tag:
+        description: A second tag for the same image, such as v1.2.3
+        type: string
+        default: ""
+    outputs:
+      ref:
+        description: The image reference tagged with the commit sha
+        value: ${{ jobs.image.outputs.ref }}
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ref
+        env:
+          TEAM: ${{ vars.VERCEL_TEAM_SLUG }}
+          PROJECT: ${{ vars.VERCEL_PROJECT_NAME }}
+          EXTRA_TAG: ${{ inputs.extra_tag }}
+        run: |
+          if [ -z "$TEAM" ] || [ -z "$PROJECT" ]; then
+            echo "::error::Set the VERCEL_TEAM_SLUG and VERCEL_PROJECT_NAME repository variables"
+            exit 1
+          fi
+          base="vcr.vercel.com/$TEAM/$PROJECT/shopper"
+          echo "ref=$base:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          {
+            echo "tags<<EOF"
+            echo "$base:$GITHUB_SHA"
+            if [ -n "$EXTRA_TAG" ]; then echo "$base:$EXTRA_TAG"; fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to Vercel Container Registry
+        uses: vercel/vcr-action/login@v1
+        with:
+          team: ${{ vars.VERCEL_TEAM_ID }}
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: packages/api/shopper.Dockerfile
+          platforms: linux/amd64
+          provenance: false
+          tags: ${{ steps.ref.outputs.tags }}
+          outputs: type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=3,force-compression=true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: echo "Pushed ${{ steps.ref.outputs.tags }}" >> "$GITHUB_STEP_SUMMARY"
