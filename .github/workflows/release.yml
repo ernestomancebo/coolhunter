@@ -1,0 +1,111 @@
+# Cuts releases and deploys them to production (ADR 0014).
+#
+# please: on every push to master, keeps one release pull request open
+#   (version bump and CHANGELOG, from the conventional commit titles since the
+#   last release). Merging that pull request tags vX.Y.Z and creates the GitHub
+#   release, and the jobs below run in this same workflow: a tag or release made
+#   with the workflow's own token cannot start another workflow.
+# image: pushes the release commit's image to Vercel Container Registry, tagged
+#   with the commit and with the version (image.yml).
+# migrate-production: brings the production schema up to date from that image
+#   (ADR 0012), before any new code serves traffic.
+# production: deploys the release commit to Vercel production with the CLI. A
+#   staging build cannot be promoted, since the Clerk publishable key is built
+#   into the web app, so production is built again from the tag.
+#
+# The pull request this opens is made with the workflow's own token, so CI does
+# not start on it: close and reopen it once to run the checks.
+#
+# Needs the repository variables and VERCEL_TOKEN secret of deploy.yml, and in
+# the GitHub environment "production" the secret
+# COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED of the production database. Add
+# required reviewers to that environment to gate each release by hand.
+name: Release
+on:
+  push:
+    branches: [master]
+concurrency:
+  group: release
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      released: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+  image:
+    needs: please
+    if: needs.please.outputs.released == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/image.yml
+    with:
+      extra_tag: ${{ needs.please.outputs.tag }}
+  migrate-production:
+    needs: image
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Log in to Vercel Container Registry
+        uses: vercel/vcr-action/login@v1
+        with:
+          team: ${{ vars.VERCEL_TEAM_ID }}
+      - name: Migrate the production database
+        env:
+          # the Neon integration's name first, then the plain one
+          COOLHUNTER_DATABASE_URL_UNPOOLED: ${{ secrets.COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED || secrets.DATABASE_URL_UNPOOLED }}
+          IMAGE: ${{ needs.image.outputs.ref }}
+        run: |
+          if [ -z "$COOLHUNTER_DATABASE_URL_UNPOOLED" ]; then
+            echo "::error::Set COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED in the production environment's secrets"
+            exit 1
+          fi
+          docker run --rm --platform linux/amd64 -e COOLHUNTER_DATABASE_URL_UNPOOLED "$IMAGE" \
+            python -m coolhunter_api.entrypoints.migrate
+  production:
+    needs: [please, migrate-production]
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_TEAM_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to production
+        id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          TAG: ${{ needs.please.outputs.tag }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "::error::Set the VERCEL_TOKEN secret and the VERCEL_PROJECT_ID repository variable"
+            exit 1
+          fi
+          npx --yes vercel@69 deploy --prod --yes --json --token="$VERCEL_TOKEN" \
+            --meta githubCommitRef="$TAG" --meta githubCommitSha="$GITHUB_SHA" > deployment.json
+          url=$(jq -r '.deployment.url // .url // empty' deployment.json)
+          if [ -z "$url" ]; then
+            echo "::error::vercel deploy returned no URL"
+            cat deployment.json
+            exit 1
+          fi
+          case "$url" in http*) ;; *) url="https://$url" ;; esac
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Production $TAG: $url" >> "$GITHUB_STEP_SUMMARY"
