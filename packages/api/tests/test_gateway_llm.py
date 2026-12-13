@@ -243,3 +243,83 @@ def test_each_reply_adds_the_gateway_cost_to_the_turn():
             return total()
 
     assert asyncio.run(two_calls()) == 0.004
+
+
+FALLBACK = "openai/gpt-6-luna"
+
+
+class FailingPrimary(Wire):
+    """Answers 500 to the primary model and a completion to any other."""
+
+    def client(self) -> httpx.AsyncClient:
+        def handle(request: httpx.Request) -> httpx.Response:
+            self.requests.append(request)
+            if json.loads(request.content)["model"] == MODEL:
+                return httpx.Response(500, json={"error": {"message": "down"}})
+            return httpx.Response(200, json=completion(self.content))
+
+        return httpx.AsyncClient(transport=httpx.MockTransport(handle))
+
+
+def test_by_default_deepseek_answers_and_luna_is_the_fallback(clean_env):
+    clean_env.setenv("COOLHUNTER_AI_GATEWAY_API_KEY", KEY)
+    settings = Settings(_env_file=None)
+
+    gateway = GatewayChats.from_settings(settings)
+
+    assert gateway.model == "deepseek/deepseek-v4.1-flash"
+    assert gateway.fallback_model == FALLBACK
+
+
+def test_a_failed_call_is_made_again_on_the_fallback_model():
+    wire = FailingPrimary(content="from the fallback")
+
+    reply = asyncio.run(chats(wire, fallback_model=FALLBACK)().ainvoke("hi"))
+
+    assert reply.content == "from the fallback"
+    assert [wire.body(n)["model"] for n in range(2)] == [MODEL, FALLBACK]
+    # the fallback is asked the same way: zero data retention, the same cap
+    assert wire.body(1)["providerOptions"] == ZERO_DATA_RETENTION["providerOptions"]
+    assert wire.body(1)["max_completion_tokens"] == MAX_TOKENS
+
+
+def test_structured_output_falls_back_too():
+    from pydantic import BaseModel
+
+    class Answer(BaseModel):
+        text: str
+
+    wire = FailingPrimary(content='{"text": "fine"}')
+    structured = chats(wire, fallback_model=FALLBACK)().with_structured_output(
+        Answer, method="json_schema", strict=True, include_raw=True
+    )
+
+    out = asyncio.run(structured.ainvoke("hi"))
+
+    assert out["parsed"] == Answer(text="fine")
+    assert wire.body(1)["model"] == FALLBACK
+
+
+def test_the_primary_gives_up_early_so_the_fallback_has_the_whole_deadline():
+    chat = chats(fallback_model=FALLBACK, timeout=45, primary_timeout=15)()
+
+    assert chat.runnable.request_timeout == 15
+    assert chat.fallbacks[0].request_timeout == 45
+    # a primary timeout longer than the deadline is cut to it
+    longer = chats(fallback_model=FALLBACK, timeout=10, primary_timeout=15)()
+    assert longer.runnable.request_timeout == 10
+
+
+def test_an_empty_fallback_setting_turns_the_fallback_off(clean_env):
+    clean_env.setenv("COOLHUNTER_AI_GATEWAY_API_KEY", KEY)
+    clean_env.setenv("COOLHUNTER_SHOPPER_FALLBACK_MODEL", "")
+    clean_env.setenv("COOLHUNTER_SHOPPER_MODEL", MODEL)
+    wire = FailingPrimary()
+
+    gateway = GatewayChats.from_settings(
+        Settings(_env_file=None), http_async_client=wire.client()
+    )
+
+    assert gateway.fallback_model is None
+    with pytest.raises(Exception, match="down"):
+        asyncio.run(gateway().ainvoke("hi"))

@@ -200,6 +200,12 @@ def test_the_prompt_says_a_missing_currency_is_left_out():
     assert "USD" not in SYSTEM_PROMPT
 
 
+def test_the_reply_mentions_a_budget_without_its_amount():
+    # the amount is scrubbed from the reply, so a model that writes it leaves
+    # "a budget of up to." behind (deepseek did, every run)
+    assert '"your budget" with no number' in SYSTEM_PROMPT
+
+
 def test_only_measurements_written_in_the_message_are_kept():
     measurements = {
         "height_cm": 180,
