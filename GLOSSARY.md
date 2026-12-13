@@ -74,6 +74,10 @@ _Avoid_: Caption, tag, attributes (a fixed list of fields)
 A request to the shopping search, built from a description and answered with listings.
 _Avoid_: Query (that is only the text sent), lookup
 
+**Hunt**:
+Something the person has asked the shopper to find for them over time: a title, an optional date, constraints such as budget and occasion, and a status of open or done. One hunt can lead to many searches. A yes to a clash is kept on the hunt, for one piece or search only.
+_Avoid_: Open item, task, wishlist (a wishlist holds things already found)
+
 **Listing**:
 One shopping result returned by a search, with a title, price, merchant, thumbnail and link. We neither own nor control it.
 _Avoid_: Product, item, result
@@ -111,8 +115,16 @@ One item of a profile, such as a size for one class or a budget, with when the u
 _Avoid_: Preference, setting, attribute
 
 **Colour study**:
-Working out a user's season from one selfie and a few questions, then asking the user to confirm it.
-_Avoid_: Colour analysis (only in the user's words), skin test
+Working out a user's season from one selfie and a few questions, then asking the user to confirm it. A user who says "coloring" means this.
+_Avoid_: Colour analysis, coloring (only in the user's words), skin test
+
+**Measurements**:
+A user's body measurements, such as chest, waist, hips and inseam, kept as facts. A user who says "measuring" means taking these, never the colour study.
+_Avoid_: Sizing (that is sizes)
+
+**Size**:
+The clothing size a user wears in one garment class, such as M in tops, kept as a fact. A user who says "sizing" means these.
+_Avoid_: Measurements (those are the body's)
 
 **Season**:
 One of 12 seasonal colour types, such as Soft Autumn, that sums up a user's colouring.

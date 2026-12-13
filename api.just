@@ -28,7 +28,11 @@ phrasings *args:
 intent-eval *args:
     VERCEL_ENV="${VERCEL_ENV:-local-eval}" uv run --locked --group evals python -m coolhunter_api.entrypoints.evals --suite intent "$@"
 
-# Run the pydantic-evals suites (needs AI_GATEWAY_API_KEY; LOGFIRE_TOKEN sends them to Logfire); --suite intent|conversation|all, --model M, --site S, --judge-model M
+# Benchmark models on the draft conversational shopper, one Logfire experiment per model (paid; needs AI_GATEWAY_API_KEY, LOGFIRE_TOKEN to host them); --agent-model M, --repeat K, --group G, --case C
+agent-eval *args:
+    VERCEL_ENV="${VERCEL_ENV:-local-eval}" uv run --locked --group evals python -m coolhunter_api.entrypoints.evals --suite agent "$@"
+
+# Run the pydantic-evals suites (needs AI_GATEWAY_API_KEY; LOGFIRE_TOKEN sends them to Logfire); --suite intent|conversation|all (agent only by name, see agent-eval), --model M, --site S, --judge-model M
 evals *args:
     VERCEL_ENV="${VERCEL_ENV:-local-eval}" uv run --locked --group evals python -m coolhunter_api.entrypoints.evals "$@"
 

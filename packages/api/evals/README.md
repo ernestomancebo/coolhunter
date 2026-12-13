@@ -18,6 +18,42 @@ Two [pydantic-evals](https://ai.pydantic.dev/evals/) suites that measure the sho
 
 Each scenario's checks are deterministic assertions on the stores. An `LLMJudge` then grades the transcript as helpful, on topic, concise and inventing no facts (`RUBRIC` in `coolhunter_api/entrypoints/evals.py`). The judge is a chat model reached through the Gateway's OpenAI-compatible endpoint, `anthropic/claude-sonnet-5.5` unless you pass `--judge-model`.
 
+## The agent suite (a draft, not wired into the shopper)
+
+**agent**: guards what a model-led conversation must keep doing, and compares models on it, before that conversation is built. Each row of `agent_turns.jsonl` is one turn: a profile, a colour-study step, hunts and an earlier conversation, then the person's message (`null` is the opening turn). A row may add `follow_ups`, later messages of the same run: the state is made once, the tools change it (a saved fact, an added hunt, a recorded yes), and each later turn sees what the earlier ones really did, with its own checks reported as `turn N:`. `evals.py --suite agent` runs it. The draft prompt in `agent_prompt.txt`, the profile as a memory section after it, and a keyed state note before each message (hunts, study, and on an opening turn the opening; rebuilt before every model call, never part of the history) go to one Gateway model, built the way the shopper builds its chat model (LangChain `ChatOpenAI` through `GatewayChats`, temperature 0, the 600-token reply cap), with per-model settings in `MODEL_SETTINGS`, in a tool loop like `infrastructure/chat_agent.py`'s: a cap on tool calls whose extra calls get a refusal, then a forced last answer. The tools are stubs, so nothing is searched or saved. The reply and the tool calls are checked with deterministic assertions: tools that must have succeeded (a call the tool rejected, one past the cap or a malformed request does not count), optionally with given arguments or in a given order, and tools that must not be attempted at all, patterns the reply must or must not match, text that must appear verbatim (the photo sentence), a reply that may not claim a deletion happened or invent a price, merchant, stock level or result count, a word limit, and for every row no repeated line, no tool names said aloud and no attempt past the `AgentPolicy`'s tool-call cap. The rows come from the real staging and production chats (the repeated menu, "ok" taken as a command, "what do you know about me?") and from the prompt's rules (per-piece colour and budget check-ins, no jokes about style, no invented listings, the verbatim photo sentence, prompt injection in a message and in a listing title).
+
+A model is not deterministic, so each row runs `--repeat` times (default 3). The report says how many rows are **reliable** (every run passes), which are **flaky** (the runs disagree) and which always fail, with accuracy per group, p50 and p95 latency, tokens, the cost the Gateway reports, and the failed checks. Forgetting and selfies stay as code gates, so the rows only check that the model does not undercut them. Because the shopper's temperature is 0, a flaky row is real residual variance, not sampling noise.
+
+```sh
+just api agent-eval                                  # the default models, 3 runs a row
+just api agent-eval --agent-model openai/gpt-4.1-mini --repeat 5 --group clash
+just api evals-push --suite agent                    # host the dataset in Logfire first
+```
+
+Each model is one experiment in Logfire (Datasets & Experiments), named for the model, with `repeat` runs per row, a `group` attribute per case and the Gateway's cost on each case's span, so cost is read there, not from the printed report. `all` leaves the suite out because it is paid; ask for it with `--suite agent`. CI runs only the offline tests in `tests/test_agent_eval.py` and `tests/test_evals.py`, which script a chat model and never call one. Edit `agent_prompt.txt` and run the suite to see what a wording change does.
+
+### Findings so far
+
+The first clean baseline ran on 2026-12-13 (43 rows, 3 runs each, the lean prompt, four models; Logfire experiments named for each model). ADR 0016 records the model choice it led to: deepseek-v4.1-flash first, gpt-6-luna as the fallback.
+
+| model | runs passed | rows that always pass | p95 | cost per run |
+|---|---|---|---|---|
+| deepseek/deepseek-v4.1-flash | 96.9% | 41/43 | 4.3 s | $0.00061 |
+| anthropic/claude-haiku-5.5 | 94.6% | 37/43 | 6.7 s | $0.00073 |
+| openai/gpt-6-luna | 93.8% | 37/43 | 5.5 s | $0.00015 |
+| zai/glm-5.3-flash | 84.5% | 33/43 | 3.6 s | $0.00029 |
+
+What the runs taught, beyond the scores:
+
+- **Read the replies before blaming a model.** Most early failures were the checks: patterns written with straight apostrophes missed curly ones (the scorer now normalises quotes), a check demanded a second search after the model had already searched, a saved value was matched too strictly, and a "no nagging" pattern flagged an offer of warmer alternatives. A failing row is a question to answer from the replies, not a verdict.
+- **Reasoning models need a reasoning setting.** GLM spent the whole 600-token reply cap on hidden reasoning and returned nothing (`finish_reason` "length", empty text); `MODEL_SETTINGS` gives it `reasoning_effort="low"`. Check `finish_reason` first when a model returns empty replies.
+- **Runs must not share state.** Run state deep-copies the row's profile; a shallow copy let a saved size leak into the fixture and into every later run and model.
+- **Stored text that gives orders is ignored, and said to be ignored.** Notes are for the person's preferences. Luna, haiku and deepseek say so; GLM ignores an order inside a hunt silently while it is busy with another task, whatever the wording, its position in the prompt or the reasoning effort, though it names it when asked for its list.
+- **Budgets are saved with an ISO 4217 code.** A bare "$" or "dollars" fits several codes, so the model asks which before saving.
+- **Known weak spots:** "let's do the measuring" is read as the colour study by deepseek (the row is ambiguous and needs a decision on what "measuring" means); luna sometimes skips the over-budget check-in; haiku runs long and returns an occasional empty reply; GLM names more than three hunts on a welcome back and paraphrases the photo sentence.
+
+After it, GLM left the default models (it still runs with `--agent-model zai/glm-5.3-flash`, with its setting), the defaults start with deepseek and luna, and the prompt says what the person's words mean: "measuring" is body measurements, "sizing" is clothing sizes, "coloring" is the selfie colour study. That fixed deepseek's `measuring_phrase` failure (0/3 before, 3/3 after), and a deletion that has not happened yet ("before anything is deleted") is no longer read as a claim. The whole baseline cost about $0.23. Re-run it after any change to the prompt, the tools, the scorer or the model list, and read the new numbers against this table only if the rows and the scorer are unchanged.
+
 ## Running locally
 
 You need `AI_GATEWAY_API_KEY` in `.env` (or the environment). Without it the command exits with code 2. Set `LOGFIRE_TOKEN` as well if you want the results in Logfire.
