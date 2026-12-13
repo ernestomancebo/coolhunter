@@ -262,22 +262,38 @@ def build_shopper_graph() -> CompiledStateGraph[
     async def listen(state: TurnState, runtime: Ctx) -> TurnState:
         deps = runtime.context
         user_key, conversation_id = state["user_key"], state["conversation_id"]
-        history = await deps.conversations.load_messages(user_key, conversation_id)
+        # Each store call is several round trips to the database, so the four are
+        # in flight together: the turn waits for the slowest, not their sum. The
+        # history read cannot see the new message as the last assistant reply.
+        try:
+            async with asyncio.TaskGroup() as group:
+                loading = group.create_task(
+                    deps.conversations.load_messages(user_key, conversation_id)
+                )
+                group.create_task(
+                    deps.conversations.append_message(
+                        user_key,
+                        conversation_id,
+                        ConversationMessage(
+                            id=state["user_message_id"],
+                            role="user",
+                            text=state["text"],
+                            created_at=state["now"],
+                        ),
+                    )
+                )
+                studying = group.create_task(deps.studies.load(user_key))
+                profiling = group.create_task(deps.profiles.load(user_key))
+        except ExceptionGroup as failed:
+            raise failed.exceptions[0] from None
+        history, study, profile = (
+            loading.result(),
+            studying.result(),
+            profiling.result(),
+        )
         last_reply = next(
             (m.text for m in reversed(history) if m.role == "assistant"), None
         )
-        await deps.conversations.append_message(
-            user_key,
-            conversation_id,
-            ConversationMessage(
-                id=state["user_message_id"],
-                role="user",
-                text=state["text"],
-                created_at=state["now"],
-            ),
-        )
-        study = await deps.studies.load(user_key)
-        profile = await deps.profiles.load(user_key)
         return {
             "last_reply": last_reply,
             "study_step": None if study is None else study.step,
