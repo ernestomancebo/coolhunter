@@ -1,6 +1,6 @@
 """Run the shopper's evals with pydantic-evals: `python -m coolhunter_api.entrypoints.evals`.
 
-Two suites, each a pydantic-evals Dataset:
+Three suites, each a pydantic-evals Dataset:
 
 - intent: every labelled reply in evals/intent_phrasings.jsonl, asked of one AI
   Gateway decision model at a time, with no fallback. A case is right when the
@@ -18,8 +18,18 @@ Two suites, each a pydantic-evals Dataset:
   model, grades the replies against RUBRIC. Each case records the `cost` of all
   its turns, Router and Stylist included (turn_cost).
 
-    --suite S        intent, conversation or all (default: all)
+- agent: a draft of a conversational shopper (see agent_eval): every row of
+  evals/agent_turns.jsonl is one turn, run --repeat times against each model in
+  --agent-model with the draft prompt and stub tools, and checked with
+  deterministic assertions. Each model is one Logfire experiment. It is the
+  paid benchmark, so `all` leaves it out: ask for it with --suite agent.
+
+    --suite S        intent, conversation, agent or all (intent and conversation; default: all)
     --model M        intent: a decision model to score (repeatable; default: the configured ones)
+    --agent-model M  agent: a chat model to score (repeatable; default: agent_eval.DEFAULT_MODELS)
+    --repeat K       agent: runs per row (default 3)
+    --group G        agent: only the rows of one group
+    --case C         agent: only one row
     --site S         intent: only the rows of one site
     --judge-model M  conversation: the judging model (default: JUDGE_MODEL)
     --push           first upload the suites' datasets to Logfire (cases only)
@@ -41,6 +51,7 @@ import argparse
 import asyncio
 import os
 import sys
+import time
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable, Sequence
@@ -49,6 +60,7 @@ from typing import Any
 import httpx
 import logfire
 import structlog
+from langchain_core.language_models.chat_models import BaseChatModel
 from logfire.experimental.api_client import DatasetApiError, LogfireAPIClient
 from opentelemetry import trace
 from pydantic_ai.models.openai import OpenAIChatModel
@@ -60,6 +72,7 @@ from structlog.contextvars import bound_contextvars, merge_contextvars
 from structlog.testing import capture_logs
 
 from coolhunter_api.application.ports import IntentClassifier
+from coolhunter_api.entrypoints import agent_eval
 from coolhunter_api.entrypoints.conversation_eval import (
     SCENARIOS,
     Models,
@@ -93,7 +106,7 @@ from coolhunter_api.infrastructure.gateway_llm import (
 from coolhunter_api.platform.logging import configure_logging
 from coolhunter_api.platform.settings import Settings
 
-SUITES = ("intent", "conversation", "all")
+SUITES = ("intent", "conversation", "agent", "all")
 CONCURRENCY = 8
 JUDGE_MODEL = "anthropic/claude-sonnet-5.5"
 RUBRIC = (
@@ -112,10 +125,14 @@ DESCRIPTIONS = {
     "models.",
     "conversation": "Scripted shopper conversations, run through the real shopper "
     "graph on in-memory stores and checked on what the stores hold.",
+    "agent": "Turns for a draft conversational shopper: a profile, hunts and "
+    "a conversation, then a message, checked on the tool calls and reply the model "
+    "gives (evals/agent_turns.jsonl).",
 }
 
 IntentReport = EvaluationReport[Ask, Answer, None]
 ConversationReport = EvaluationReport[Script, Outcome, None]
+AgentReport = EvaluationReport[agent_eval.AgentCase, agent_eval.Outcome, None]
 
 
 # --- the intent suite
@@ -344,6 +361,95 @@ def gateway_judge(settings: Settings, model: str) -> LLMJudge:
     )
 
 
+# --- the agent suite
+
+
+def behaved(
+    ctx: EvaluatorContext[agent_eval.AgentCase, agent_eval.Outcome, None],
+) -> dict[str, bool]:
+    """The row's assertions, each its own; a failed call is one failed assertion."""
+    return agent_eval.score(ctx.inputs, ctx.output, agent_eval.AgentPolicy())
+
+
+def agent_dataset(
+    cases: Sequence[agent_eval.AgentCase],
+) -> Dataset[agent_eval.AgentCase, agent_eval.Outcome, None]:
+    return Dataset(
+        name="agent",
+        cases=[Case(name=case.name, inputs=case) for case in cases],
+        evaluators=[behaved],
+    )
+
+
+def agent_task(
+    chat: BaseChatModel, prompt: str
+) -> Callable[[agent_eval.AgentCase], Awaitable[agent_eval.Outcome]]:
+    async def converse(case: agent_eval.AgentCase) -> agent_eval.Outcome:
+        set_eval_attribute("group", case.group)
+        started = time.perf_counter()
+        with turn_cost.counting() as spent:
+            outcome = await agent_eval.answer(chat, case, prompt=prompt)
+        # the turn's own time, not the wait for a free slot in max_concurrency
+        increment_eval_metric("latency_ms", (time.perf_counter() - started) * 1000)
+        increment_eval_metric("input_tokens", outcome.input_tokens)
+        increment_eval_metric("output_tokens", outcome.output_tokens)
+        increment_eval_metric("cost", spent())
+        if outcome.failure is not None:
+            set_eval_attribute("failure", outcome.failure)
+        # Logfire prices a case from operation.cost on its span, as for the intent suite
+        trace.get_current_span().set_attribute("operation.cost", spent())
+        return outcome
+
+    return converse
+
+
+async def evaluate_agent(
+    chat: BaseChatModel,
+    model: str,
+    cases: Sequence[agent_eval.AgentCase],
+    prompt: str,
+    repeat: int,
+) -> AgentReport:
+    return await agent_dataset(cases).evaluate(
+        agent_task(chat, prompt),
+        name=model,
+        task_name="converse",
+        max_concurrency=CONCURRENCY,
+        progress=False,
+        repeat=repeat,
+        metadata={"model": model, "repeat": repeat},
+    )
+
+
+def agent_runs(report: AgentReport) -> list[agent_eval.Run]:
+    """The report's cases as the runs agent_eval's summary reads."""
+    runs = [
+        agent_eval.Run(
+            case=case.inputs,
+            index=position,
+            reply=case.output.reply,
+            calls=case.output.calls,
+            verdicts={
+                name: bool(result.value) for name, result in case.assertions.items()
+            },
+            failure=case.output.failure,
+            latency_ms=number(case.metrics.get("latency_ms")),
+            input_tokens=case.output.input_tokens,
+            output_tokens=case.output.output_tokens,
+        )
+        for position, case in enumerate(report.cases, start=1)
+    ]
+    runs += [
+        agent_eval.Run(case=failure.inputs, index=0, failure=failure.error_message)
+        for failure in report.failures
+    ]
+    return runs
+
+
+def agent_markdown(model: str, text: str) -> str:
+    return f"### Agent: `{model}`\n\n```\n{text}\n```"
+
+
 def _verdicts(case: ReportCase[Script, Outcome, None]) -> tuple[int, list[str]]:
     """How many assertions passed, and the failed ones with their reasons."""
     failed = [
@@ -403,6 +509,13 @@ def hosted_datasets(suite: str, rows: Sequence[Row]) -> list[Dataset[Any, Any, N
                 name=conversation.name, cases=conversation.cases
             )
         )
+    if suite == "agent":
+        agent = agent_dataset(agent_eval.load_cases())
+        hosted.append(
+            Dataset[agent_eval.AgentCase, agent_eval.Outcome, None](
+                name=agent.name, cases=agent.cases
+            )
+        )
     return hosted
 
 
@@ -449,6 +562,27 @@ async def _run(
         report = await evaluate_conversations(models, judge)
         text = f"{report.render(include_reasons=True)}\n{conversation_summary(report)}"
         sections.append((text, conversation_markdown(report)))
+    if args.suite == "agent":
+        sections += await _run_agent(args, settings)
+    return sections
+
+
+async def _run_agent(
+    args: argparse.Namespace, settings: Settings
+) -> list[tuple[str, str]]:
+    """One Logfire experiment per model, then the models side by side."""
+    cases = agent_eval.select(agent_eval.load_cases(), args.group, args.case)
+    prompt = agent_eval.load_prompt()
+    sections: list[tuple[str, str]] = []
+    runs_by_model: dict[str, list[agent_eval.Run]] = {}
+    for model in args.agent_model or agent_eval.DEFAULT_MODELS:
+        chat: BaseChatModel = agent_eval.gateway_chat(settings, model)
+        report = await evaluate_agent(chat, model, cases, prompt, args.repeat)
+        runs_by_model[model] = agent_runs(report)
+        text = agent_eval.summary(model, runs_by_model[model], args.repeat)
+        sections.append((text, agent_markdown(model, text)))
+    table = agent_eval.comparison(runs_by_model, args.repeat)
+    sections.append((table, table))
     return sections
 
 
@@ -471,12 +605,31 @@ def main(
     parser.add_argument(
         "--judge-model", default=JUDGE_MODEL, help="conversation: the judging model"
     )
+    agent_cases = agent_eval.load_cases()
+    parser.add_argument(
+        "--agent-model",
+        action="append",
+        help="agent: a chat model to score (repeatable)",
+    )
+    parser.add_argument("--repeat", type=int, default=agent_eval.DEFAULT_REPEAT)
+    parser.add_argument(
+        "--group",
+        choices=sorted({case.group for case in agent_cases}),
+        help="agent: only the rows of this group",
+    )
+    parser.add_argument(
+        "--case",
+        choices=sorted(case.name for case in agent_cases),
+        help="agent: only this row",
+    )
     parser.add_argument(
         "--push",
         action="store_true",
         help="first upload the suites' datasets to Logfire (needs LOGFIRE_API_KEY)",
     )
     args = parser.parse_args(argv)
+    if args.repeat < 1:
+        parser.error("--repeat must be at least 1")
     every_row = rows
     if args.site:
         rows = [row for row in rows if row.site == args.site]

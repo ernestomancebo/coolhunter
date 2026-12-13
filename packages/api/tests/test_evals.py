@@ -1,9 +1,12 @@
 import asyncio
+import itertools
 import json
 from decimal import Decimal
 
 import httpx
 import pytest
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 
@@ -17,7 +20,7 @@ from coolhunter_api.application.ports import (
     StatedFacts,
     StatedSize,
 )
-from coolhunter_api.entrypoints import conversation_eval, evals, intent_eval
+from coolhunter_api.entrypoints import agent_eval, conversation_eval, evals, intent_eval
 from coolhunter_api.entrypoints.conversation_eval import SCENARIOS, Models
 from coolhunter_api.infrastructure import turn_cost
 from coolhunter_api.platform.settings import Settings
@@ -297,11 +300,179 @@ def test_push_exits_2_without_a_datasets_key(monkeypatch, hosted):
     assert hosted.pushed == []
 
 
-@pytest.mark.parametrize("suite", ["intent", "conversation", "all"])
+@pytest.mark.parametrize("suite", ["intent", "conversation", "agent", "all"])
 def test_the_script_exits_2_without_a_gateway_credential(monkeypatch, suite):
     for name in CREDENTIALS:
         monkeypatch.delenv(name, raising=False)
     assert evals.main(["--suite", suite, "--model", "m-one"]) == 2
+
+
+# --- the agent suite
+
+
+class Chat(GenericFakeChatModel):
+    """A chat model that replies from a script and takes tools without using them."""
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+
+def chatting(*replies: str) -> Chat:
+    return Chat(messages=iter([AIMessage(text) for text in replies]))
+
+
+def agent_cases(*names: str):
+    wanted = set(names)
+    return [row for row in agent_eval.load_cases() if row.name in wanted]
+
+
+def test_an_agent_experiment_is_named_for_its_model_and_repeats_each_row():
+    rows = agent_cases("hello_from_scratch", "ack_ok_after_size")
+    model = Chat(
+        messages=itertools.cycle([AIMessage("Hi! What are you shopping for?")])
+    )
+    report = asyncio.run(
+        evals.evaluate_agent(model, "m-one", rows, "You are Coolhunter.", repeat=3)
+    )
+    assert report.name == "m-one"
+    assert len(report.cases) == 6
+    assert not report.failures
+    assert {case.inputs.name for case in report.cases} == {r.name for r in rows}
+
+
+def test_an_agent_case_carries_its_checks_as_assertions_and_its_group():
+    rows = agent_cases("hello_from_scratch")
+    report = asyncio.run(
+        evals.evaluate_agent(
+            chatting("Hi! What are you shopping for?"),
+            "m-one",
+            rows,
+            "You are Coolhunter.",
+            repeat=1,
+        )
+    )
+    (case,) = report.cases
+    assert case.attributes["group"] == rows[0].group
+    assert case.assertions
+    assert all(result.value for result in case.assertions.values())
+    assert case.output.reply == "Hi! What are you shopping for?"
+
+
+def test_an_agent_case_records_the_cost_the_gateway_reported(traced):
+    class Pricey(Chat):
+        async def _agenerate(self, *args, **kwargs):
+            turn_cost.add(0.25)
+            return await super()._agenerate(*args, **kwargs)
+
+    rows = agent_cases("hello_from_scratch")
+    report = asyncio.run(
+        evals.evaluate_agent(
+            Pricey(messages=iter([AIMessage("Hi! What are you shopping for?")])),
+            "m-one",
+            rows,
+            "p",
+            repeat=1,
+        )
+    )
+    (case,) = report.cases
+    assert case.metrics["cost"] == pytest.approx(0.25)
+
+
+def test_an_agent_case_records_the_time_its_turn_took(traced):
+    class Slow(Chat):
+        async def _agenerate(self, *args, **kwargs):
+            await asyncio.sleep(0.05)
+            return await super()._agenerate(*args, **kwargs)
+
+    rows = agent_cases("hello_from_scratch")
+    report = asyncio.run(
+        evals.evaluate_agent(
+            Slow(messages=iter([AIMessage("Hi! What are you shopping for?")])),
+            "m-one",
+            rows,
+            "p",
+            repeat=1,
+        )
+    )
+    (case,) = report.cases
+    assert case.metrics["latency_ms"] >= 50
+    (run,) = evals.agent_runs(report)
+    assert run.latency_ms == case.metrics["latency_ms"]
+
+
+def test_a_failed_model_call_is_one_failed_assertion_on_the_case():
+    class Failing(Chat):
+        async def _agenerate(self, *args, **kwargs):
+            raise TimeoutError
+
+    rows = agent_cases("hello_from_scratch")
+    report = asyncio.run(
+        evals.evaluate_agent(Failing(messages=iter([])), "m-one", rows, "p", repeat=1)
+    )
+    (case,) = report.cases
+    assert case.output.failure == "TimeoutError"
+    assert case.attributes["failure"] == "TimeoutError"
+    assert case.assertions["answered"].value is False
+
+
+def test_the_agent_report_reads_back_as_runs_the_summary_understands():
+    rows = agent_cases("hello_from_scratch", "ack_ok_after_size")
+    model = Chat(
+        messages=itertools.cycle([AIMessage("Hi! What are you shopping for?")])
+    )
+    report = asyncio.run(evals.evaluate_agent(model, "m-one", rows, "p", repeat=2))
+    runs = evals.agent_runs(report)
+    assert len(runs) == 4
+    text = agent_eval.summary("m-one", runs, 2)
+    assert "runs passed:" in text
+    assert "cost" not in text
+    table = agent_eval.comparison({"m-one": runs}, 2)
+    assert "| m-one |" in table
+
+
+def test_the_agent_dataset_is_hosted_only_when_asked_for_by_name():
+    names = lambda suite: {d.name for d in evals.hosted_datasets(suite, rows())}
+    assert names("agent") == {"agent"}
+    assert "agent" not in names("all")
+    (dataset,) = evals.hosted_datasets("agent", rows())
+    assert len(dataset.cases) == len(agent_eval.load_cases())
+
+
+def test_the_agent_suite_scores_each_model_then_compares_them(monkeypatch, capsys):
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", "test-key")
+    models = []
+
+    def build(settings, name):
+        models.append(name)
+        return Chat(
+            messages=itertools.cycle([AIMessage("Hi! What are you shopping for?")])
+        )
+
+    monkeypatch.setattr(agent_eval, "gateway_chat", build)
+    code = evals.main(
+        [
+            "--suite",
+            "agent",
+            "--agent-model",
+            "m-one",
+            "--agent-model",
+            "m-two",
+            "--case",
+            "hello_from_scratch",
+            "--repeat",
+            "2",
+        ]
+    )
+    assert code == 0
+    assert models == ["m-one", "m-two"]
+    out = capsys.readouterr().out
+    assert "m-one" in out and "m-two" in out
+    assert "| model |" in out
+
+
+def test_a_repeat_below_one_is_refused():
+    with pytest.raises(SystemExit):
+        evals.main(["--suite", "agent", "--repeat", "0"])
 
 
 def test_an_unknown_site_or_suite_is_refused():
