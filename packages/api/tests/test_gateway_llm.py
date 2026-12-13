@@ -323,3 +323,28 @@ def test_an_empty_fallback_setting_turns_the_fallback_off(clean_env):
     assert gateway.fallback_model is None
     with pytest.raises(Exception, match="down"):
         asyncio.run(gateway().ainvoke("hi"))
+
+
+def test_the_turn_notes_the_fallback_when_it_answers():
+    from coolhunter_api.infrastructure import turn_cost
+
+    class NamedFailingPrimary(FailingPrimary):
+        def client(self) -> httpx.AsyncClient:
+            def handle(request: httpx.Request) -> httpx.Response:
+                self.requests.append(request)
+                model = json.loads(request.content)["model"]
+                if model == MODEL:
+                    return httpx.Response(500, json={"error": {"message": "down"}})
+                # the Gateway names the model that answered
+                return httpx.Response(200, json={**completion(), "model": model})
+
+            return httpx.AsyncClient(transport=httpx.MockTransport(handle))
+
+    chat = chats(NamedFailingPrimary(), fallback_model=FALLBACK)()
+
+    async def turn():
+        with turn_cost.noting_models() as answered:
+            await chat.ainvoke("hi")
+            return answered()
+
+    assert asyncio.run(turn()) == (FALLBACK,)

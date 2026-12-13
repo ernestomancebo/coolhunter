@@ -593,3 +593,10 @@ def test_the_evals_report_to_logfire_under_their_environment(
 
     assert seen["environment"] == expected
     assert seen["service_name"] == "coolhunter-evals"
+
+
+def test_the_rubric_says_files_deleted_is_not_about_the_selfie():
+    # the judge read files_deleted=false as "the selfie was not deleted" and
+    # marked the colour study down for every model
+    assert "files_deleted is about something else" in evals.RUBRIC
+    assert "selfie is deleted as soon as it is measured" in evals.RUBRIC
