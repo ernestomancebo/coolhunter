@@ -192,10 +192,15 @@ def test_prod_runs_as_a_non_root_user_before_cmd():
 
 
 def test_cmd_migrates_then_serves_the_shopper_on_port():
-    cmd = _one(_stages()["prod"], "CMD ")
-    migrate = cmd.index("python -m coolhunter_api.entrypoints.migrate && ")
+    cmd = _one(_stages()["prod"], "CMD ").replace("\\", "")  # exec form escapes quotes
+    migrate = cmd.index("python -m coolhunter_api.entrypoints.migrate || exit 1")
     serve = cmd.index("exec uvicorn coolhunter_api.entrypoints.shopper_main:app")
     assert migrate < serve
+    # Staging and production migrate in CI before they deploy (ADR 0012, 0014) and
+    # set COOLHUNTER_MIGRATE_ON_START=false to skip a slow start; the default keeps
+    # previews, local runs and compose migrating before they serve.
+    assert 'COOLHUNTER_MIGRATE_ON_START:-true}" != "false"' in cmd
+    assert cmd.index("COOLHUNTER_MIGRATE_ON_START") < migrate
     assert "--host 0.0.0.0" in cmd
     assert "--port ${PORT:-8000}" in cmd
     assert "--proxy-headers" in cmd
