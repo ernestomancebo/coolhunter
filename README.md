@@ -68,7 +68,7 @@ One-time setup:
      --access read-write --project <project>
    ```
 
-3. A Vercel custom environment `staging` (`vercel environments add staging`) with the domain `staging.coolhunter.app`. Set the same test values for `staging` and Preview: the Neon `COOLHUNTER_STORAGE_*` variables of the test branch, `COOLHUNTER_BLOB_STORE_ID` and the Blob webhook key of the test store, the Clerk development `pk_test` and `sk_test` pair, `COOLHUNTER_CLERK_AUTHORIZED_PARTIES`, `COOLHUNTER_USER_KEY_SECRET`, `CRON_SECRET`, `LOGFIRE_TOKEN` and `PORT=8000`. Production keeps its own values.
+3. A Vercel custom environment `staging` (`vercel environments add staging`) with the domain `staging.coolhunter.app`. Set the same test values for `staging` and Preview: the Neon `COOLHUNTER_STORAGE_*` variables of the test branch, `COOLHUNTER_BLOB_STORE_ID` and the Blob webhook key of the test store, the Clerk development `pk_test` and `sk_test` pair, `COOLHUNTER_CLERK_AUTHORIZED_PARTIES` (`https://staging.coolhunter.app,https://coolhunter-*-<team-slug>.vercel.app`; a `*` stands for part of one host label, so previews with generated names sign in), `COOLHUNTER_USER_KEY_SECRET`, `CRON_SECRET`, `LOGFIRE_TOKEN` and `PORT=8000`. Production keeps its own values.
 4. A first release: tag the commit that production runs as `v0.1.0`, so the first release pull request lists only what comes after it.
 
 ## Milestone 0

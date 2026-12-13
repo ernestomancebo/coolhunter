@@ -408,3 +408,41 @@ def test_the_user_key_is_the_hmac_of_the_owner():
     assert key != user_key(USER, "other-secret")
     assert key != user_key("user_other", "secret")
     assert USER not in key and len(key) == 64
+
+
+PREVIEW = "https://coolhunter-*-team.vercel.app"
+
+
+@pytest.mark.parametrize(
+    "azp",
+    [
+        "https://coolhunter-g9nuaexws-team.vercel.app",
+        "https://coolhunter-Ab-12-team.vercel.app",
+    ],
+)
+def test_an_origin_matching_a_wildcard_party_is_accepted(azp):
+    v = verifier(Jwks(jwk(KEY, "k1")), authorized_parties=[APP, PREVIEW])
+    assert verify(v, sign(azp=azp)).authorized_party == azp
+
+
+@pytest.mark.parametrize(
+    "azp",
+    [
+        "https://coolhunter--team.vercel.app",
+        "https://coolhunter-a.b-team.vercel.app",
+        "https://coolhunter-a-team.vercel.app.evil.com",
+        "https://evil.com/coolhunter-a-team.vercel.app",
+        "https://coolhunter-a-team.vercel.app:8443",
+        "http://coolhunter-a-team.vercel.app",
+        "https://xcoolhunter-a-team.vercel.app",
+    ],
+)
+def test_an_origin_outside_a_wildcard_party_is_rejected(azp):
+    v = verifier(Jwks(jwk(KEY, "k1")), authorized_parties=[PREVIEW])
+    rejected(v, sign(azp=azp))
+
+
+@pytest.mark.parametrize("party", ["*", "*.vercel.app", "https*://a.test", "a-*.test"])
+def test_a_wildcard_that_is_not_inside_an_origin_cannot_be_built(party):
+    with pytest.raises(ValueError, match="authorized party pattern"):
+        verifier(Jwks(jwk(KEY, "k1")), authorized_parties=[party])
