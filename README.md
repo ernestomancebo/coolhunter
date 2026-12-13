@@ -54,6 +54,8 @@ The test stack is one Clerk development instance, one Neon branch and one Blob s
 
 **Images.** Every push that touches the image (`packages/`, `pyproject.toml`, `uv.lock`) pushes `vcr.vercel.com/<team-slug>/<project>/shopper:<commit sha>` to Vercel Container Registry (ADR 0013); a release also tags it `shopper:vX.Y.Z`. Vercel's deploys still build from `packages/api/shopper.Dockerfile`; the pushed images are the record of what ran, and migrations run from them. List them with `vercel vcr tag ls shopper`; the Hobby plan keeps at most 50 per repository, and `vercel vcr image delete shopper <image-id>` prunes.
 
+**Start-up migration.** The image migrates the database before it serves, which adds seconds to every cold start. Staging and production already migrate in CI before they deploy, so set `COOLHUNTER_MIGRATE_ON_START=false` in those two Vercel environments (not Preview, local or compose, which keep the default). A manual `vercel deploy` to either of them then needs the migration run first: the Deploy workflow on master for staging, or the Release workflow's migrate step for production.
+
 **By hand.** Run the Deploy workflow from the Actions tab on any branch (on master it also migrates staging, which is how a new test database gets its schema the first time), or deploy from this machine with `just shopper::deploy` (a preview) or `just shopper::deploy --prod`, which pushes `shopper:<commit sha>-manual-<UTC time>` from your checkout, uncommitted changes included, and then runs `vercel deploy`. `just shopper::push-image` pushes without deploying. Both need Docker and `vercel link`.
 
 One-time setup:

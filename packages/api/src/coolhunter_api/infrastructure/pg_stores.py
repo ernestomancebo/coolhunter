@@ -52,6 +52,15 @@ _DRIVER = "postgresql+psycopg"
 _SCHEMES = {"postgres", "postgresql", _DRIVER}
 # Neon's pooled endpoint is PgBouncer in transaction mode: no prepared statements.
 _CONNECT_ARGS = {"prepare_threshold": None}
+# Connections are kept and reused: opening one is several round trips (TCP, TLS,
+# auth), and every database call over the wire costs the region's round trip.
+# Neon suspends an idle compute after 5 minutes, which closes its connections, so
+# a connection older than that is replaced when it is next taken from the pool.
+# A ping on every checkout would be one more round trip per database call.
+_POOL_SIZE = 5
+_POOL_MAX_OVERFLOW = 5
+_POOL_RECYCLE_SECONDS = 240
+_POOL_TIMEOUT_SECONDS = 10
 _TITLE: TypeAdapter[str] = TypeAdapter(ConversationTitle)
 
 metadata = MetaData()
@@ -134,7 +143,10 @@ def create_engine(url: str) -> AsyncEngine:
     return create_async_engine(
         psycopg_url(url),
         connect_args=dict(_CONNECT_ARGS),
-        pool_pre_ping=True,  # Neon closes idle connections when it scales to zero
+        pool_size=_POOL_SIZE,
+        max_overflow=_POOL_MAX_OVERFLOW,
+        pool_recycle=_POOL_RECYCLE_SECONDS,
+        pool_timeout=_POOL_TIMEOUT_SECONDS,
     )
 
 

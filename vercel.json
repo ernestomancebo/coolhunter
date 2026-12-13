@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": { "**": false }
   },
+  "regions": ["pdx1"],
   "services": {
     "web": {
       "root": "apps/web",

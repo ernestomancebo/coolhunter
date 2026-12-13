@@ -168,6 +168,57 @@ def _parts(result, kind):
     return [p for p in result.parts if p["type"] == kind]
 
 
+class _Gauge:
+    """How many store calls are in flight at once."""
+
+    def __init__(self):
+        self.inflight = 0
+        self.peak = 0
+
+    async def call(self, result):
+        self.inflight += 1
+        self.peak = max(self.peak, self.inflight)
+        await asyncio.sleep(0.01)
+        self.inflight -= 1
+        return result
+
+
+class _OverlapConversations(InMemoryConversationHistory):
+    def __init__(self, gauge):
+        super().__init__()
+        self._gauge = gauge
+
+    async def load_messages(self, *args):
+        return await self._gauge.call(await super().load_messages(*args))
+
+    async def append_message(self, *args):
+        return await self._gauge.call(await super().append_message(*args))
+
+
+class _OverlapStudies(InMemoryColourStudyStore):
+    def __init__(self, gauge):
+        super().__init__()
+        self._gauge = gauge
+
+    async def load(self, *args):
+        return await self._gauge.call(await super().load(*args))
+
+
+def test_a_turn_listens_with_its_store_calls_in_flight_together():
+    # each database call is several round trips, so the four of `listen` must not queue
+    gauge = _Gauge()
+    rig = Rig(
+        [Intent(kind="help")],
+        conversations=_OverlapConversations(gauge),
+        studies=_OverlapStudies(gauge),
+    )
+
+    rig.turn("hi")
+
+    assert gauge.peak >= 3
+    assert [m.role for m in rig.messages()] == ["user", "assistant"]
+
+
 # --- routing, as a pure rule ------------------------------------------------------
 
 

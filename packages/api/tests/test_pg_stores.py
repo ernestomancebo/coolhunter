@@ -618,6 +618,31 @@ def test_the_engine_turns_off_prepared_statements_for_the_pooler(monkeypatch):
         asyncio.run(engine.dispose())
 
 
+def test_the_engine_pools_connections_and_recycles_them_before_neon_suspends(
+    monkeypatch,
+):
+    from coolhunter_api.infrastructure import pg_stores
+
+    made = {}
+    real = pg_stores.create_async_engine
+
+    def spy(url, **kwargs):
+        made.update(kwargs)
+        return real(url, **kwargs)
+
+    monkeypatch.setattr(pg_stores, "create_async_engine", spy)
+    engine = pg_stores.create_engine("postgres://u:p@h/db?sslmode=require")
+    try:
+        # a ping on every checkout costs a round trip per database call; a
+        # connection older than Neon's 5-minute idle suspend is replaced instead
+        assert not made.get("pool_pre_ping", False)
+        assert made["pool_recycle"] < 300
+        assert made["pool_size"] >= 1
+        assert engine.pool.size() == made["pool_size"]
+    finally:
+        asyncio.run(engine.dispose())
+
+
 def test_a_failing_database_raises_upstream_error_without_the_url():
     from coolhunter_api.infrastructure.pg_stores import SqlProfileStore, create_engine
     from coolhunter_api.platform.errors import UpstreamError

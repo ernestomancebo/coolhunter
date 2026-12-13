@@ -99,3 +99,9 @@ def test_no_build_keys_at_the_top_level():
         "functions",
     }
     assert top & forbidden == set()
+
+
+def test_functions_run_beside_the_database():
+    # The Neon project is in AWS us-west-2 (Oregon); pdx1 is Portland. In iad1 each
+    # database round trip took about 67 ms and a chat turn made over 30 of them.
+    assert _config()["regions"] == ["pdx1"]
