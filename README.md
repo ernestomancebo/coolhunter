@@ -38,16 +38,27 @@ The database URL (`127.0.0.1:5433`, user and password `coolhunter`) and `COOLHUN
 
 The API reloads on changes under `packages/api/src` and `packages/core/src`; the web app uses Next.js hot reload. `purge` needs `up` running and prints the counts the API returns.
 
-## Images in Vercel Container Registry
+## Deploying
 
-Every shopper image that reaches Vercel is also pushed to Vercel Container Registry (ADR 0013), as `vcr.vercel.com/<team-slug>/<project>/shopper:<tag>`. Vercel's deploys still build from `packages/api/shopper.Dockerfile`; the pushed images are the record of what ran, and you can pull one to run or inspect it.
+Three kinds of deployment, all made by GitHub Actions with the Vercel CLI (ADR 0014). `vercel.json` turns off Vercel's own Git deployments, so nothing deploys from a merge by itself.
 
-- **On every push**, to master or any other branch, the Release workflow pushes `shopper:<commit sha>` when the push touches the image (`packages/`, `pyproject.toml`, `uv.lock`), and on any branch but master it then deploys that commit as a Vercel preview with the CLI and links it on the commit and the pull request (the `preview` environment). `vercel.json` limits the Git integration to master, so production still deploys from Vercel's side and a branch deploys once. On master only, if the push also touches `packages/api/migrations/`, it then migrates production from that same image. Other branches never migrate.
-- **Before a manual deploy**, either run the Release workflow by hand (Actions, Release, Run workflow, pick the branch): it pushes `shopper:<commit sha>`, and on master it also migrates. Or deploy from this machine with `just shopper::deploy` (a preview) or `just shopper::deploy --prod`, which pushes `shopper:<commit sha>-manual-<UTC time>` from your checkout, uncommitted changes included, and then runs `vercel deploy`. `just shopper::push-image` pushes without deploying. Both need Docker and `vercel link`.
+| Push | Vercel environment | Data stack | Workflow |
+|---|---|---|---|
+| Any branch or pull request | Preview | test | Deploy: `preview` |
+| Merge to master | `staging`, at `staging.coolhunter.app` | test | Deploy: `migrate-staging`, `staging` |
+| Merge of the release pull request | Production, at `www.coolhunter.app` | production | Release: `migrate-production`, `production` |
 
-One-time setup for the workflow:
+The test stack is one Clerk development instance, one Neon branch and one Blob store, shared by previews and staging. Production has its own of each, and different `COOLHUNTER_USER_KEY_SECRET` and `CRON_SECRET` values.
 
-1. Repository variables (Settings, Secrets and variables, Actions, Variables): `VERCEL_TEAM_ID` (`team_...`), `VERCEL_TEAM_SLUG` (the slug in the dashboard URL), `VERCEL_PROJECT_NAME` and `VERCEL_PROJECT_ID` (`prj_...`, from `vercel project inspect`). For previews, a `VERCEL_TOKEN` repository secret (a Vercel access token scoped to the team). For the production migration, `COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED` in the `production` environment's secrets.
+**Releasing.** Pull request titles use a conventional prefix (`feat:`, `fix:`, `docs:`, `chore:` and so on); the `pr-title` check enforces it, and a squash merge keeps the title as the commit. After each merge to master, release-please keeps one release pull request open, with the next version and the CHANGELOG. It is made with the workflow's own token, so CI does not start: close and reopen it once. Merging it tags `vX.Y.Z`, migrates the production database and deploys production from that commit. Production is built again, not promoted from staging, because the Clerk publishable key is built into the web app. Add required reviewers to the `production` GitHub environment to approve each release by hand. The Python package versions are not bumped (`uv.lock` pins them); the tag and `apps/web/package.json` carry the version.
+
+**Images.** Every push that touches the image (`packages/`, `pyproject.toml`, `uv.lock`) pushes `vcr.vercel.com/<team-slug>/<project>/shopper:<commit sha>` to Vercel Container Registry (ADR 0013); a release also tags it `shopper:vX.Y.Z`. Vercel's deploys still build from `packages/api/shopper.Dockerfile`; the pushed images are the record of what ran, and migrations run from them. List them with `vercel vcr tag ls shopper`; the Hobby plan keeps at most 50 per repository, and `vercel vcr image delete shopper <image-id>` prunes.
+
+**By hand.** Run the Deploy workflow from the Actions tab on any branch (on master it also migrates staging, which is how a new test database gets its schema the first time), or deploy from this machine with `just shopper::deploy` (a preview) or `just shopper::deploy --prod`, which pushes `shopper:<commit sha>-manual-<UTC time>` from your checkout, uncommitted changes included, and then runs `vercel deploy`. `just shopper::push-image` pushes without deploying. Both need Docker and `vercel link`.
+
+One-time setup:
+
+1. Repository variables (Settings, Secrets and variables, Actions, Variables): `VERCEL_TEAM_ID` (`team_...`), `VERCEL_TEAM_SLUG` (the slug in the dashboard URL), `VERCEL_PROJECT_NAME` and `VERCEL_PROJECT_ID` (`prj_...`, from `vercel project inspect`). Repository secret `VERCEL_TOKEN` (a Vercel access token scoped to the team). In the `production` and `staging` environments' secrets, `COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED` of that environment's database.
 2. A Vercel OIDC policy that lets this repository push:
 
    ```
@@ -57,7 +68,8 @@ One-time setup for the workflow:
      --access read-write --project <project>
    ```
 
-List what is stored with `vercel vcr tag ls shopper`. The Hobby plan keeps at most 50 images per repository; delete old ones with `vercel vcr image delete shopper <image-id>`.
+3. A Vercel custom environment `staging` (`vercel environments add staging`) with the domain `staging.coolhunter.app`. Set the same test values for `staging` and Preview: the Neon `COOLHUNTER_STORAGE_*` variables of the test branch, `COOLHUNTER_BLOB_STORE_ID` and the Blob webhook key of the test store, the Clerk development `pk_test` and `sk_test` pair, `COOLHUNTER_CLERK_AUTHORIZED_PARTIES` (`https://staging.coolhunter.app,https://coolhunter-*-<team-slug>.vercel.app`; a `*` stands for part of one host label, so previews with generated names sign in), `COOLHUNTER_USER_KEY_SECRET`, `CRON_SECRET`, `LOGFIRE_TOKEN` and `PORT=8000`. Production keeps its own values.
+4. A first release: tag the commit that production runs as `v0.1.0`, so the first release pull request lists only what comes after it.
 
 ## Milestone 0
 

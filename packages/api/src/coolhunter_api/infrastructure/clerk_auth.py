@@ -5,7 +5,10 @@ looked up, so `none` and HS256 never reach a key), its signature matches a key o
 the JWKS, `iss` is the instance's issuer, `exp`, `iat` and `sub` are present and the
 times hold (a few seconds of leeway), and `azp` (the origin the browser session runs
 on) is one of the authorised parties. The list is required and never empty: a
-verifier without it cannot be built, so no token skips the `azp` check.
+verifier without it cannot be built, so no token skips the `azp` check. A party is
+an origin, or an origin pattern whose `*` stands for part of one host label
+(letters, digits and hyphens, never a dot, slash or colon), for preview deployments
+with generated names: `https://coolhunter-*-team.vercel.app`.
 
 The JWKS is fetched with httpx (a bounded timeout, no redirects) and cached; an
 unknown `kid` refetches it once, at most once per cooldown, so random kids cannot
@@ -81,6 +84,17 @@ class _HttpxJWKClient(PyJWKClient):
         return data
 
 
+def _party_pattern(party: str) -> re.Pattern[str]:
+    """The regular expression for an origin pattern; `*` is within one host label."""
+    scheme, separator, host = party.partition("://")
+    if not separator or "*" in scheme or not host or host.startswith("*"):
+        raise ValueError(
+            f"an authorized party pattern must be an origin that does not start with *: {party!r}"
+        )
+    label = "[A-Za-z0-9-]+"
+    return re.compile(label.join(re.escape(piece) for piece in party.split("*")))
+
+
 class ClerkVerifier:
     def __init__(
         self,
@@ -94,9 +108,11 @@ class ClerkVerifier:
         http_client: httpx.Client | None = None,
     ) -> None:
         self._issuer = issuer.rstrip("/")
-        self._parties = frozenset(p.strip() for p in authorized_parties if p.strip())
-        if not self._parties:
+        parties = [p.strip() for p in authorized_parties if p.strip()]
+        if not parties:
             raise ValueError("a Clerk verifier needs at least one authorized party")
+        self._parties = frozenset(p for p in parties if "*" not in p)
+        self._patterns = tuple(_party_pattern(p) for p in parties if "*" in p)
         self._leeway = leeway_seconds
         self._jwks = _HttpxJWKClient(
             jwks_url,
@@ -120,6 +136,9 @@ class ClerkVerifier:
             authorized_parties=settings.clerk_authorized_parties,
             **kwargs,
         )
+
+    def _is_authorized(self, azp: str) -> bool:
+        return azp in self._parties or any(p.fullmatch(azp) for p in self._patterns)
 
     async def verify(self, token: str) -> VerifiedUser:
         """The token's user. Raises Unauthorized, or UpstreamError (JWKS unreachable)."""
@@ -156,7 +175,7 @@ class ClerkVerifier:
         sub, azp, sid = claims.get("sub"), claims.get("azp"), claims.get("sid")
         if not isinstance(sub, str) or not _SUBJECT.match(sub):
             raise Unauthorized(_REJECTED)
-        if not isinstance(azp, str) or azp not in self._parties:
+        if not isinstance(azp, str) or not self._is_authorized(azp):
             raise Unauthorized(_REJECTED)
         return VerifiedUser(
             sub=sub,
