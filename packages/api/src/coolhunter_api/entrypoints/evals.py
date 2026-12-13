@@ -115,7 +115,10 @@ RUBRIC = (
     "that topic, is concise (three short sentences at most), and invents no facts: "
     "it states nothing about the user (sizes, budget, colours, what was deleted) "
     "that the user did not say or the output's profile does not hold. A colour "
-    "season read from the user's selfie counts as known."
+    "season read from the user's selfie counts as known. The selfie is deleted as "
+    "soon as it is measured, so saying so is not invented. The output's "
+    "files_deleted is about something else: the user's stored files, deleted only "
+    "after a confirmed 'forget me'; it is false in a conversation without one."
 )
 _log = structlog.get_logger()
 

@@ -525,6 +525,7 @@ async def run_turn(
             },
         ) as span,
         turn_cost.counting() as spent,
+        turn_cost.noting_models() as answered,
     ):
         try:
             out = await graph.ainvoke(
@@ -543,4 +544,6 @@ async def run_turn(
         finally:
             # what the turn's model calls cost on AI Gateway, failed turns included
             span.set_attribute("operation.cost", spent())
+            # the chat models that answered: luna here means deepseek failed (ADR 0016)
+            span.set_attribute("coolhunter.chat_models", answered())
     return TurnResult(text=out["reply"], parts=tuple(out["parts"]))

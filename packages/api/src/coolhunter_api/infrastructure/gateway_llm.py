@@ -10,9 +10,10 @@ Nothing here logs; a prompt may carry profile data.
 """
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 import httpx
+from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
@@ -84,6 +85,8 @@ class GatewayCredential:
 class GatewayChats:
     """Hands out the Gateway chat model, built for the current credential.
 
+    With a `fallback_model`, a call that fails on `model`, or runs past
+    `primary_timeout`, is made again on the fallback, which has the whole `timeout`.
     The API key wins when set. Otherwise `token_source` gives the OIDC token on each
     call (by default the current request's token, else the VERCEL_OIDC_TOKEN variable
     of `environ`). With the default source and no token at build time, building fails
@@ -97,18 +100,23 @@ class GatewayChats:
         model: str,
         api_key: str | None,
         timeout: float,
+        fallback_model: str | None = None,
+        primary_timeout: float | None = None,
         max_tokens: int = MAX_TOKENS,
         token_source: TokenSource | None = None,
         environ: Mapping[str, str] | None = None,
         http_async_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.model = model
+        self.fallback_model = fallback_model or None
+        # the first model must leave the fallback time inside the same deadline
+        self._primary_timeout = min(primary_timeout or timeout, timeout)
         self._base_url = base_url
         self._timeout = timeout
         self._max_tokens = max_tokens
         self._http = http_async_client
         self._credential = GatewayCredential(api_key, token_source, environ)
-        self._built: tuple[str, ChatOpenAI] | None = None
+        self._built: tuple[str, BaseChatModel] | None = None
 
     @classmethod
     def from_settings(cls, settings: Settings, **kwargs: Any) -> GatewayChats:
@@ -116,23 +124,34 @@ class GatewayChats:
         return cls(
             base_url=str(settings.gateway_base_url),
             model=settings.shopper_model,
+            fallback_model=settings.shopper_fallback_model,
+            primary_timeout=settings.shopper_primary_timeout_seconds,
             api_key=key.get_secret_value() if key else None,
             timeout=settings.chat_timeout_seconds,
             **kwargs,
         )
 
-    def __call__(self) -> ChatOpenAI:
+    def __call__(self) -> BaseChatModel:
         credential = self._credential()
         if self._built is None or self._built[0] != credential:
-            self._built = (credential, self._build(credential))
+            self._built = (credential, self._chat(credential))
         return self._built[1]
 
-    def _build(self, credential: str) -> ChatOpenAI:
+    def _chat(self, credential: str) -> BaseChatModel:
+        if self.fallback_model is None:
+            return self._build(credential, self.model, self._timeout)
+        primary = self._build(credential, self.model, self._primary_timeout)
+        fallback = self._build(credential, self.fallback_model, self._timeout)
+        # RunnableWithFallbacks forwards every model method (with_structured_output,
+        # bind_tools) to both models, so callers use it as a chat model
+        return cast(BaseChatModel, primary.with_fallbacks([fallback]))
+
+    def _build(self, credential: str, model: str, timeout: float) -> ChatOpenAI:
         return ChatOpenAI(
             base_url=self._base_url,
-            model=self.model,
+            model=model,
             api_key=SecretStr(credential),
-            timeout=self._timeout,
+            timeout=timeout,
             max_retries=0,  # llm_guard retries transient errors itself
             temperature=0,
             max_tokens=self._max_tokens,  # type: ignore[call-arg]

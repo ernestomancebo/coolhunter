@@ -62,3 +62,21 @@ def test_amount_reads_the_gateway_cost(value, expected):
 @pytest.mark.parametrize("value", [None, "", "free", float("nan"), float("inf"), {}])
 def test_amount_is_none_when_the_cost_is_not_a_number(value):
     assert turn_cost.amount(value) is None
+
+
+def test_models_are_noted_once_each_in_the_order_they_answered():
+    with turn_cost.noting_models() as answered:
+        for name in ("deepseek/deepseek-v4.1-flash", "openai/gpt-6-luna", None, ""):
+            turn_cost.note_model(name)
+        turn_cost.note_model("deepseek/deepseek-v4.1-flash")
+
+    assert answered() == ("deepseek/deepseek-v4.1-flash", "openai/gpt-6-luna")
+
+
+def test_outside_a_note_noting_a_model_does_nothing():
+    turn_cost.note_model("openai/gpt-6-luna")
+
+    with turn_cost.noting_models() as answered:
+        pass
+
+    assert answered() == ()

@@ -1024,6 +1024,7 @@ def test_the_turn_span_carries_what_the_turn_cost(monkeypatch):
 
     async def paid_read(text, context):
         turn_cost.add(0.003)  # what a Router call through the Gateway reports
+        turn_cost.note_model("openai/gpt-6-luna")  # the fallback answered it
         return await read(text, context)
 
     monkeypatch.setattr(rig.router, "read", paid_read)
@@ -1032,3 +1033,4 @@ def test_the_turn_span_carries_what_the_turn_cost(monkeypatch):
 
     (span,) = exporter.get_finished_spans()
     assert span.attributes["operation.cost"] == 0.003
+    assert span.attributes["coolhunter.chat_models"] == ("openai/gpt-6-luna",)

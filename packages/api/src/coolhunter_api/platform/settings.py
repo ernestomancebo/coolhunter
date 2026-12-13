@@ -214,7 +214,12 @@ class Settings(BaseSettings):
     gateway_api_key: SecretStr | None = Field(
         None, validation_alias=_env("AI_GATEWAY_API_KEY")
     )
-    shopper_model: str = Field("openai/gpt-4.1-mini", min_length=1)
+    # The shopper's chat model (Router and Stylist), and the model a call falls back
+    # to when the first fails or runs past shopper_primary_timeout_seconds (ADR 0016).
+    # An empty COOLHUNTER_SHOPPER_FALLBACK_MODEL turns the fallback off.
+    shopper_model: str = Field("deepseek/deepseek-v4.1-flash", min_length=1)
+    shopper_fallback_model: str | None = "openai/gpt-6-luna"
+    shopper_primary_timeout_seconds: float = Field(15, gt=0)
     # AI Gateway decision models, tried in order by the intent classifier
     decision_models: tuple[str, ...] = Field(
         ("typesafe-ai/jev-1.14.0", "openai/gpt-6-luna-decisions"), min_length=1

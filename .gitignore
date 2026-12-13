@@ -32,3 +32,5 @@ wheels/
 
 # Logfire SDK write credentials (per project, never committed)
 .logfire/
+.vercel
+.env*
