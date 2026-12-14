@@ -25,7 +25,7 @@ purge:
 smoke-catalog:
     uv run --locked python -m coolhunter_api.entrypoints.cli smoke-catalog
 
-# Stop the local Postgres and Redis; its data is kept
+# Stop the local Postgres and Redis; Postgres data is kept, the catalog cache is not (persistence is off)
 down:
     docker compose -f compose.shopper.yaml stop
 

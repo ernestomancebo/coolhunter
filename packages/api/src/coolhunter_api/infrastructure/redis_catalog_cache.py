@@ -18,7 +18,7 @@ from coolhunter_api.domain.catalog import (
     Gone,
     ProductRef,
 )
-from coolhunter_api.infrastructure.redis_stores import _FAILURES, _log_failure
+from coolhunter_api.infrastructure.redis_stores import FAILURES, log_failure
 
 
 class RedisCatalogCache:
@@ -49,8 +49,8 @@ class RedisCatalogCache:
                         ex=self._ttl,
                     )
                 await pipe.execute()
-        except _FAILURES as error:
-            _log_failure("catalog set", error)
+        except FAILURES as error:
+            log_failure("catalog set", error)
 
     async def _read(
         self, refs: Sequence[ProductRef], country: str
@@ -58,8 +58,8 @@ class RedisCatalogCache:
         keys = [self._key(country, r.product_id) for r in refs]
         try:
             raws = await self._client.mget(keys)
-        except _FAILURES as error:
-            _log_failure("catalog mget", error)
+        except FAILURES as error:
+            log_failure("catalog mget", error)
             return [None] * len(refs)
         return [self._parse(raw, ref) for raw, ref in zip(raws, refs, strict=True)]
 

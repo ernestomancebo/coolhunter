@@ -40,7 +40,7 @@ Each of these keeps its current reply.
   - Waiting for Shopify to fix it: blocks search.
 - **Where product details are cached** (owner's decision, 2026-12-13).
   - **A shared Redis, keys expiring after 5 minutes, persistence off (chosen):** the shopper runs as several short-lived Vercel containers, so a cache inside one process misses whenever the card lookup lands on another container than the search. One Redis serves every container, and the finder's search warms the cards wherever they load.
-  - The in-process cache alone: no new processor and no network hop, but its hit rate falls with every extra container. It stays as the fallback when no Redis URL is set (local runs, tests).
+  - The in-process cache alone: no new processor and no network hop, but its hit rate falls with every extra container. It stays as the fallback when no Redis URL is set (tests and any run without the URL); local `just shopper::up` uses the compose Redis.
   - No cache: every card render is a Shopify lookup (about 0.24 s, and a rate-limit risk).
 
 ## Spike (2026-12-13)

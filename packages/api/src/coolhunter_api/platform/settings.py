@@ -312,6 +312,15 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("catalog_redis_url")
+    @classmethod
+    def _is_redis_url(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not value.get_secret_value().startswith(
+            ("redis://", "rediss://")
+        ):
+            raise ValueError("must be a redis:// or rediss:// URL")
+        return value
+
     @field_validator("database_url", "database_url_unpooled")
     @classmethod
     def _is_postgres_dsn(cls, value: SecretStr | None) -> SecretStr | None:

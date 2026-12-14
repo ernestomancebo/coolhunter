@@ -564,3 +564,14 @@ def test_settings_reads_catalog_redis_url(clean_env):
     assert settings.catalog_redis_url.get_secret_value().startswith("rediss://")
     for rendered in (repr(settings), str(settings), settings.model_dump_json()):
         assert "pw-789" not in rendered
+
+
+@pytest.mark.parametrize(
+    "url", ["http://host:6379/0", "postgres://u:pw-789@h/db", "host:6379"]
+)
+def test_catalog_redis_url_must_be_a_redis_scheme(clean_env, url):
+    clean_env.setenv("COOLHUNTER_CATALOG_REDIS_URL", url)
+    with pytest.raises(ValidationError) as caught:
+        Settings(_env_file=None)
+    assert "pw-789" not in str(caught.value)
+    assert "host:6379" not in str(caught.value)
