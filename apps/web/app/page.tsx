@@ -4,6 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { HeroCarousel } from "@/components/landing/hero-carousel";
 import { SiteFooter } from "@/components/landing/site-footer";
+import { LANDING_IMAGES } from "@/lib/landing-images";
 
 export const metadata: Metadata = {
   title: "Coolhunter: your personal shopper and stylist",
@@ -16,6 +17,7 @@ export const metadata: Metadata = {
     url: "https://www.coolhunter.app",
     siteName: "Coolhunter",
     type: "website",
+    images: LANDING_IMAGES.slice(0, 1).map((image) => ({ url: `https://www.coolhunter.app${image.src}` })),
   },
 };
 
