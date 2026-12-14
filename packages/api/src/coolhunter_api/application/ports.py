@@ -42,6 +42,7 @@ from coolhunter_api.domain.photo import Box, Person, Photo
 from coolhunter_api.domain.profile import (
     BudgetPreference,
     ColourFact,
+    CountryFact,
     Fact,
     FactKind,
     MatchPreference,
@@ -679,6 +680,7 @@ class StatedFacts(BaseModel):
     budget: StatedBudget | None = None
     match: Literal["exact", "style"] | None = None
     season: Season | None = None
+    country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
     confirm: tuple[FactKind, ...] = ()
     forget: tuple[FactKind, ...] = ()
     # garment classes whose size to forget
@@ -692,6 +694,7 @@ class StatedFacts(BaseModel):
             or self.budget is not None
             or self.match is not None
             or self.season is not None
+            or self.country is not None
         )
 
     @property
@@ -717,6 +720,8 @@ class StatedFacts(BaseModel):
             facts.append(MatchPreference(value=self.match, confirmed_at=now))
         if self.season is not None:
             facts.append(ColourFact(season=self.season, confirmed_at=now))
+        if self.country is not None:
+            facts.append(CountryFact(code=self.country, confirmed_at=now))
         return tuple(facts)
 
 

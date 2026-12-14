@@ -27,13 +27,14 @@ from coolhunter_api.domain.garment import CLASS_NAMES
 
 _MODEL = ConfigDict(frozen=True, extra="forbid")
 
-FactKind = Literal["sizes", "measurements", "budget", "match", "colour"]
+FactKind = Literal["sizes", "measurements", "budget", "match", "colour", "country"]
 FACT_KINDS: tuple[FactKind, ...] = (
     "sizes",
     "measurements",
     "budget",
     "match",
     "colour",
+    "country",
 )
 
 # (call) how long a Fact holds before the shopper asks whether it still does;
@@ -45,6 +46,7 @@ STALENESS: Mapping[FactKind, timedelta | None] = MappingProxyType(
         "budget": timedelta(days=90),
         "match": timedelta(days=180),
         "colour": None,
+        "country": None,
     }
 )
 
@@ -350,7 +352,23 @@ class ColourFact(BaseModel):
         return PALETTES[self.season]
 
 
-Fact = SizeFact | Measurements | BudgetPreference | MatchPreference | ColourFact
+class CountryFact(BaseModel):
+    """The country the user wants things shipped to, as an ISO 3166-1 alpha-2 code."""
+
+    model_config = _MODEL
+
+    code: str = Field(pattern=r"^[A-Z]{2}$")
+    confirmed_at: AwareDatetime
+
+
+Fact = (
+    SizeFact
+    | Measurements
+    | BudgetPreference
+    | MatchPreference
+    | ColourFact
+    | CountryFact
+)
 
 _FIELD: Mapping[type, FactKind] = MappingProxyType(
     {
@@ -358,6 +376,7 @@ _FIELD: Mapping[type, FactKind] = MappingProxyType(
         BudgetPreference: "budget",
         MatchPreference: "match",
         ColourFact: "colour",
+        CountryFact: "country",
     }
 )
 
@@ -373,7 +392,8 @@ class Profile(BaseModel):
     it is in no summary and leaves the Profile empty. Saving or forgetting the
     budget drops it. `forget_asked_at` is when the shopper asked "delete
     everything?" and still waits for the answer, and `forget_asked_in` the
-    conversation it asked in; not Facts either.
+    conversation it asked in; not Facts either. `country_asked_at` is when the
+    shopper asked which country to ship to; setting any Fact clears it.
     """
 
     model_config = _MODEL
@@ -383,9 +403,11 @@ class Profile(BaseModel):
     budget: BudgetPreference | None = None
     match: MatchPreference | None = None
     colour: ColourFact | None = None
+    country: CountryFact | None = None
     pending_budget: PendingBudget | None = None
     forget_asked_at: AwareDatetime | None = None
     forget_asked_in: str | None = None
+    country_asked_at: AwareDatetime | None = None
 
     @model_validator(mode="after")
     def _one_size_per_class(self) -> Profile:
@@ -414,12 +436,16 @@ class Profile(BaseModel):
                 sizes = tuple(
                     stamped if s.garment_class == cls else s for s in self.sizes
                 )
-            return self.model_copy(update={"sizes": sizes})
+            return self.model_copy(update={"sizes": sizes, "country_asked_at": None})
         kind = _FIELD[type(stamped)]
-        update: dict[str, object] = {kind: stamped}
+        update: dict[str, object] = {kind: stamped, "country_asked_at": None}
         if kind == "budget":
             update["pending_budget"] = None
         return self.model_copy(update=update)
+
+    def ask_country(self, now: datetime) -> Profile:
+        """Note that the user was asked which country to ship to, at `now`."""
+        return self.model_copy(update={"country_asked_at": _aware(now)})
 
     def await_currency(self, pending: PendingBudget) -> Profile:
         """Keep a budget stated without a currency until the user names one."""
@@ -512,6 +538,8 @@ class Profile(BaseModel):
             )
         if self.colour is not None:
             parts.append(str(self.colour.season))
+        if self.country is not None:
+            parts.append(f"ships to {self.country.code}")
         return ", ".join(parts)
 
 

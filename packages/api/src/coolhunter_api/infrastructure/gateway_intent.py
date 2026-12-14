@@ -8,6 +8,7 @@ schema at all reads as `help`. The model sees no id and no profile:
 only the message, quoted as data, and the IntentContext.
 """
 
+import re
 from collections.abc import Callable, Iterable, Sequence
 from decimal import Decimal
 from typing import Any, Literal
@@ -63,6 +64,7 @@ Facts: fill only what the message itself states; never guess, leave the rest emp
 - measurements: in centimetres (inches times 2.54).
 - budget: max_price, or middle_band for "the middle band"; currency: the ISO code only if the message names the currency, else null. A bare "$" or "dollars" names none.
 - match: exact (the exact item) or style (the same style).
+- country: the country they want things shipped to or live in, as an ISO 3166-1 alpha-2 code, only if the message names it.
 - confirm: kinds the user says still hold. forget, forget_sizes: kinds or garment classes to remove.
 persons: the person numbers named, as on the numbered photo. garments: garments named, in the user's words. query: what to search for, in the user's words, or null.
 
@@ -111,6 +113,7 @@ class FactsReading(BaseModel):
     budget: _Budget | None
     match: Literal["exact", "style"] | None
     season: Season | None
+    country: str | None
     confirm: list[FactKind]
     forget: list[FactKind]
     forget_sizes: list[GarmentClass]  # type: ignore[valid-type]
@@ -174,6 +177,12 @@ def _budget(read: _Budget | None, text: str) -> StatedBudget | None:
         return None
 
 
+def _country(read: str | None) -> str | None:
+    """An ISO alpha-2 code, upper-cased; anything else (a name, "usa") is dropped."""
+    code = (read or "").strip().upper()
+    return code if re.fullmatch(r"[A-Z]{2}", code) else None
+
+
 def stated_facts(read: FactsReading, text: str) -> StatedFacts:
     """The Facts that survive the domain's own checks, each one on its own.
 
@@ -185,6 +194,7 @@ def stated_facts(read: FactsReading, text: str) -> StatedFacts:
         budget=_budget(read.budget, text),
         match=read.match,
         season=read.season,
+        country=_country(read.country),
         confirm=_unique(read.confirm),
         forget=_unique(read.forget),
         forget_sizes=_unique(read.forget_sizes),

@@ -68,6 +68,7 @@ def facts(**given: Any) -> dict:
         "budget": None,
         "match": None,
         "season": None,
+        "country": None,
         "confirm": [],
         "forget": [],
         "forget_sizes": [],

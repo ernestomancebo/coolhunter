@@ -77,6 +77,7 @@ def facts(**given: Any) -> dict:
         "measurements": None,
         "budget": None,
         "match": None,
+        "country": None,
         "season": None,
         "confirm": [],
         "forget": [],
@@ -435,3 +436,13 @@ def test_the_real_gateway_request_is_strict_json_schema_with_zero_retention():
     response_format = body["response_format"]
     assert response_format["type"] == "json_schema"
     assert response_format["json_schema"]["strict"] is True
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [("es", "ES"), ("GB", "GB"), ("Spain", None), ("usa", None), ("", None)],
+)
+def test_reading_maps_country(said, kept):
+    chat = FakeChat(outcomes=[answer(kind="profile", facts=facts(country=said))])
+
+    assert read(chat).facts.country == kept
