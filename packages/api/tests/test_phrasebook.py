@@ -202,3 +202,25 @@ def test_refresh_everything_writes_every_line_again():
 
     assert out == {tan.text: ["Tan, or burn?"]}
     assert calls == [(tan.text, 5)]
+
+
+def test_phrasebook_has_the_exhausted_and_ask_what_lines():
+    from coolhunter_api.application.phrasebook import Phrasebook
+    from coolhunter_api.entrypoints import shopper_graph as g
+
+    known = {p.text: p for p in _all_phrases()}
+    book = Phrasebook.load()
+    assert g.EXHAUSTED == (
+        "That's everything I found for {what}. Want me to try different words?"
+    )
+    assert g.ASK_WHAT == (
+        "What are you looking for? A garment, a colour or a style is enough."
+    )
+    for line in (g.EXHAUSTED, g.ASK_WHAT):
+        phrasings = book.phrasings(line)
+        assert line in known
+        assert len(phrasings) == 3
+        for wording in (line, *phrasings):
+            assert known[line].missing(wording) == ()
+    for wording in (g.EXHAUSTED, *book.phrasings(g.EXHAUSTED)):
+        assert "{what}" in wording and "{country}" not in wording

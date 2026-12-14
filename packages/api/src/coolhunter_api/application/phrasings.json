@@ -174,6 +174,16 @@
     "I can't reach the search providers right now. Do try again shortly.",
     "Search providers are slow to answer just now, so please try again shortly."
   ],
+  "That's everything I found for {what}. Want me to try different words?": [
+    "That's everything I could find for {what}. Shall I try different words?",
+    "I've shown you everything I found for {what}. Want to try different words?",
+    "That's everything for {what}. Should I search again with different words?"
+  ],
+  "What are you looking for? A garment, a colour or a style is enough.": [
+    "What are you after? A garment, a colour or a style will do.",
+    "Tell me what to look for: a garment, a colour or a style is enough.",
+    "What should I search for? Just a garment, a colour or a style is fine."
+  ],
   "We're not doing a colour study right now. Ask me to find your colours to start one.": [
     "There's no colour study going on right now. Ask me to find your colours to start one.",
     "We're not in a colour study at the moment. Just ask me to find your colours to begin.",

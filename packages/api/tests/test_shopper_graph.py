@@ -50,8 +50,10 @@ from coolhunter_api.domain.profile import (
 )
 from coolhunter_api.entrypoints.shopper_graph import (
     ASK_COUNTRY,
+    ASK_WHAT,
     CATALOG_BUSY,
     COMING_SOON,
+    EXHAUSTED,
     HELP,
     HELP_BEFORE_SEARCH,
     NONE_FOUND_PLAIN,
@@ -1358,7 +1360,7 @@ def test_a_country_stated_in_the_find_is_searched_not_asked_or_saved():
     assert rig.profile().country is None
 
 
-def test_without_a_router_query_the_reply_does_not_echo_the_message():
+def test_without_any_router_reading_it_asks_what_and_never_searches_the_message():
     text = "find me something like https://example.test/look " + "really " * 50
     catalog = FakeCatalog([_page(1)])
     rig = Rig([Intent(kind="find")], catalog=catalog)
@@ -1366,10 +1368,72 @@ def test_without_a_router_query_the_reply_does_not_echo_the_message():
 
     result = rig.turn(text)
 
-    assert catalog.searches[0][0] == text
+    assert result.text == ASK_WHAT
+    assert catalog.searches == []
     assert "https://" not in result.text and "really" not in result.text
+    assert _products(result) == []
+
+
+def test_a_search_built_from_the_typed_words_does_not_echo_the_message():
+    catalog = FakeCatalog([_page(1)])
+    rig = Rig([Intent(kind="find", garments=("jacket",))], catalog=catalog)
+    _with_country(rig)
+
+    result = rig.turn("jacket")
+
+    assert catalog.searches[0][0] == "jacket"
     assert "your search" in result.text
-    assert _products(result)[0]["data"]["query"] == text
+    assert _products(result)[0]["data"]["query"] == "jacket"
+
+
+def test_more_after_the_last_page_says_that_is_everything():
+    catalog = FakeCatalog([_page(1, cursor=None), _page(2)])
+    rig = Rig([LINEN, MORE], catalog=catalog)
+    _with_country(rig)
+
+    rig.turn("find me a white linen shirt")
+    result = rig.turn("show me more")
+
+    assert result.text == EXHAUSTED.format(what="white linen shirt")
+    assert len(catalog.searches) == 1
+    assert _products(result) == []
+
+
+def test_a_revise_after_a_stated_country_searches_it_and_does_not_ask():
+    catalog = FakeCatalog([_page(1), _page(2)])
+    budget = StatedBudget(kind="max_price", max_price=Decimal(50), currency="GBP")
+    cheaper = Intent(kind="revise", facts=StatedFacts(budget=budget))
+    rig = Rig(
+        [LINEN.model_copy(update={"facts": StatedFacts(country="GB")}), cheaper],
+        catalog=catalog,
+    )
+
+    rig.turn("a white linen shirt, I'm in the UK")
+    result = rig.turn("under 50")
+
+    assert result.text != ASK_COUNTRY
+    assert [s[1].country for s in catalog.searches] == ["GB", "GB"]
+    assert rig.profile().country_asked_at is None
+
+
+def test_finder_replies_offer_to_save_stated_facts():
+    size = StatedFacts(sizes=(StatedSize(garment_class="top", value="L"),))
+    offer = offer_line(size)
+    assert offer is not None
+    found = SHIRT_TOP.model_copy(update={"facts": size})
+
+    results = Rig([found], catalog=FakeCatalog([_page(1)]))
+    _with_country(results)
+    assert results.turn("a linen shirt in L").text.endswith(f" {offer}")
+    assert results.profile().sizes == ()
+
+    empty = Rig([found], catalog=FakeCatalog([CatalogPage(products=(), cursor=None)]))
+    _with_country(empty)
+    assert empty.turn("a linen shirt in L").text.endswith(f" {offer}")
+
+    asks = Rig([found], catalog=FakeCatalog([_page(1)]))
+    reply = asks.turn("a linen shirt in L").text
+    assert reply == f"{ASK_COUNTRY} {offer}"
 
 
 def test_no_results_names_colour_and_gender():

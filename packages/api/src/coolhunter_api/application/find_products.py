@@ -1,7 +1,8 @@
 """Turn an intent and a profile into a ranked handful of catalog products.
 
 The profile's sizes and the season's palette only rank; the shopper's own words
-(colour, gender, budget) filter. Nothing here logs a title, query or price.
+(colour, gender, budget, a size for the garment) filter. Nothing here logs a
+title, query or price.
 """
 
 import re
@@ -56,15 +57,75 @@ class Busy:
     pass
 
 
-Found = Results | NoResults | NeedCountry | Busy
+@dataclass(frozen=True)
+class Exhausted:
+    """ "More" after the last page: nothing is left to fetch."""
+
+    search: LastSearch
 
 
-def _country(profile: Profile) -> str | None:
+@dataclass(frozen=True)
+class NeedQuery:
+    """A find with nothing to search for: no query, garment or colour was read."""
+
+
+Found = Results | NoResults | NeedCountry | Busy | Exhausted | NeedQuery
+
+
+def _country(intent: Intent, profile: Profile) -> str | None:
+    """The country this search ships to: stated, saved, or read off a currency."""
+    if intent.facts.country is not None:
+        return intent.facts.country
     if profile.country is not None:
         return profile.country.code
-    if profile.budget is not None:
-        return country_for_currency(profile.budget.currency)
+    currencies = (
+        None if profile.budget is None else profile.budget.currency,
+        None if intent.facts.budget is None else intent.facts.budget.currency,
+    )
+    for currency in currencies:
+        if currency is not None and (code := country_for_currency(currency)):
+            return code
     return None
+
+
+# the words a garment class is searched by when the Router read no query
+_CLASS_WORDS = {
+    "bag": "bag",
+    "belt": "belt",
+    "footwear": "shoes",
+    "outer": "coat",
+    "dress": "dress",
+    "sunglasses": "sunglasses",
+    "pants": "trousers",
+    "top": "top",
+    "shorts": "shorts",
+    "skirt": "skirt",
+    "headwear": "hat",
+    "scarf/tie": "scarf",
+}
+_ARTICLE = re.compile(r"^(?:the|a|an|my|some)\s+", re.IGNORECASE)
+
+
+def _query(intent: Intent) -> str | None:
+    """The Router's query, else its colour and garment reading; never the raw message."""
+    if intent.query:
+        return intent.query
+    ask = intent.search
+    garment = next((_ARTICLE.sub("", g).strip() for g in intent.garments), "")
+    if not garment and ask.garment_class is not None:
+        garment = _CLASS_WORDS.get(ask.garment_class, "")
+    words = " ".join(w for w in (ask.colour or "", garment) if w)
+    return words or None
+
+
+def _sizes(intent: Intent, profile: Profile, garment_class: str) -> tuple[str, ...]:
+    """A size the message states for the class wins over the profile's, as budget does."""
+    stated = tuple(
+        s.value for s in intent.facts.sizes if s.garment_class == garment_class
+    )
+    if stated:
+        return stated
+    return tuple(s.value for s in profile.sizes if s.garment_class == garment_class)
 
 
 def _max_price(intent: Intent, profile: Profile) -> tuple[Decimal | None, str | None]:
@@ -108,17 +169,28 @@ class FindProducts:
         self._catalog = catalog
 
     async def __call__(
-        self, intent: Intent, text: str, profile: Profile, last: LastSearch | None
+        self, intent: Intent, profile: Profile, last: LastSearch | None
     ) -> Found:
         ask = intent.search
         revising = intent.kind == "revise" and last is not None
         more = revising and ask.more
         if last is not None and more:
+            if last.cursor is None:
+                # the last page was shown: asking again would start over at page 1
+                return Exhausted(search=last)
             # the cursor belongs to the filters it came with: send them as they were
             return await self._run(last.query, last.filters, last.cursor, profile)
-        # a country the message states is this search's first choice; the Stylist
-        # path, not this use case, saves it
-        country = intent.facts.country or _country(profile)
+
+        if last is not None and revising:
+            # a revise searches where the last search did, unless it states a country
+            country: str | None = intent.facts.country or last.filters.country
+        else:
+            query = _query(intent)
+            if query is None:
+                return NeedQuery()
+            # a country the message states is this search's first choice; the
+            # Stylist path, not this use case, saves it
+            country = _country(intent, profile)
         if country is None:
             return NeedCountry()
         max_price, currency = _max_price(intent, profile)
@@ -136,14 +208,11 @@ class FindProducts:
             colours = base.colours
             gender = base.gender
         else:
-            query = intent.query or text
             cursor = None
             sizes = colours = ()
             gender = None
         if ask.garment_class is not None:
-            sizes = tuple(
-                s.value for s in profile.sizes if s.garment_class == ask.garment_class
-            )
+            sizes = _sizes(intent, profile, ask.garment_class)
         if ask.colour is not None:
             colours = (ask.colour,)
         if ask.gender is not None:

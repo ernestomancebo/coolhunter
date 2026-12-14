@@ -43,7 +43,10 @@ part, {"type": "data-<name>", "data": {...}}:
 (ShopperDeps.catalog_enabled, with FindProducts wired); otherwise they are
 coming soon, worded as before search existed. The finder's reply is built in
 code from the phrasebook: counts, the garment words, the size, the max price
-and its currency, and the country; never an item's price, shop or title.
+and its currency, and the country; never an item's price, shop or title. Facts
+the message states are offered for saving after it. A find with nothing to
+search for asks what, and "more" after the last page says that was everything;
+neither calls the catalog, and a message is never searched as typed.
 
 The graph's fixed lines (PHRASES) are said through the Phrasebook in ShopperDeps.
 """
@@ -71,9 +74,11 @@ from coolhunter_api.application.facts import (
 )
 from coolhunter_api.application.find_products import (
     Busy,
+    Exhausted,
     FindProducts,
     LastSearch,
     NeedCountry,
+    NeedQuery,
     NoResults,
     Results,
 )
@@ -151,9 +156,11 @@ ASK_COUNTRY = (
     "Which country should I search shops that ship to? Tell me, then ask for it again."
 )
 CATALOG_BUSY = "Search providers aren't answering right now. Please try again shortly."
+EXHAUSTED = "That's everything I found for {what}. Want me to try different words?"
+ASK_WHAT = "What are you looking for? A garment, a colour or a style is enough."
 _SLOTS = ("{count}", "{what}", "{country}", "{applied}")
-# {what} when the search words are a message as the user typed it, not the
-# Router's reading: the reply never quotes a whole message back
+# {what} when the search words match a message as the user typed it: the reply
+# never quotes a whole message back
 SEARCH_WORDS = "your search"
 _GENDER_WORDS = {"Female": "for women", "Male": "for men", "Unisex": "unisex"}
 OUTFIT_PHOTO_SOON = (
@@ -190,6 +197,8 @@ PHRASES: tuple[Phrase, ...] = (
     Phrase(NONE_FOUND_PLAIN, ("{what}", "{country}", "other words")),
     Phrase(ASK_COUNTRY, ("Which country should I search shops that ship to?",)),
     Phrase(CATALOG_BUSY, ("try again shortly",)),
+    Phrase(EXHAUSTED, ("{what}", "everything", "different words")),
+    Phrase(ASK_WHAT, ("garment", "colour", "style")),
     Phrase(OUTFIT_PHOTO_SOON, ("outfit photo", "next update", "find your colours")),
     Phrase(NOT_UNDERSTOOD, ("try again",)),
 )
@@ -591,7 +600,7 @@ def build_shopper_graph() -> CompiledStateGraph[
         # loaded here: the route may have just dropped a "delete everything?"
         profile = await deps.profiles.load(user_key)
         try:
-            found = await find(intent, state["text"], profile, state.get("last_search"))
+            found = await find(intent, profile, state.get("last_search"))
         except UpstreamError as error:
             # the catalog failed: said as busy; logged by kind, never with its data
             _log.warning("catalog_search_failed", error_type=type(error).__name__)
@@ -600,26 +609,37 @@ def build_shopper_graph() -> CompiledStateGraph[
         typed = {state["text"], *state.get("user_texts", ())}
 
         def what(search: LastSearch) -> str:
-            # a message searched as typed (the Router read no query) is not echoed
+            # words that match a typed message (the Router read no query) are not echoed
             if search.query == intent.query or search.query not in typed:
                 return search.query
             return SEARCH_WORDS
 
+        offer = offer_line(intent.facts)
+
+        def offered(reply: str) -> str:
+            # stated facts are offered for saving, never saved here
+            return reply if offer is None else f"{reply} {offer}"
+
         match found:
+            case NeedQuery():
+                return {"reply": say(ASK_WHAT)}
             case NeedCountry():
                 await deps.profiles.save(user_key, profile.ask_country(state["now"]))
-                return {"reply": say(ASK_COUNTRY)}
+                return {"reply": offered(say(ASK_COUNTRY))}
             case Busy():
                 return {"reply": say(CATALOG_BUSY)}
+            case Exhausted():
+                line = say(EXHAUSTED)
+                return {"reply": _fill(line, found.search, what(found.search))}
             case NoResults():
                 filtered = _applied(found.search.filters)
                 line = say(NONE_FOUND if filtered else NONE_FOUND_PLAIN)
                 reply = _fill(line, found.search, what(found.search))
-                return {"reply": reply, "parts": [_products_part(found)]}
+                return {"reply": offered(reply), "parts": [_products_part(found)]}
             case Results():
                 line = say(FOUND_FRESH if found.fresh_restart else FOUND)
                 reply = _fill(line, found.search, what(found.search), len(found.items))
-                return {"reply": reply, "parts": [_products_part(found)]}
+                return {"reply": offered(reply), "parts": [_products_part(found)]}
 
     async def coming_soon(state: TurnState, runtime: Ctx) -> TurnState:
         if state["selfie"] is not None:
