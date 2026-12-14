@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ProductCards } from "@/components/data-parts";
-import { parseProductsPart, productsUrl, toCards } from "@/lib/products";
+import { parseProductsPart, productsUrl, stateFor, toCards } from "@/lib/products";
 
 const URL_WITH_GSID = "https://shop.example.com/products/tee?variant=2&_gsid=abc123&utm_source=x";
 
@@ -74,6 +74,16 @@ describe("toCards", () => {
     expect(cards![1]).toMatchObject({ kind: "card", title: "Second" });
   });
 
+  it("lines up by index even when the response ids differ from the request", () => {
+    const cards = toCards(part.items, {
+      products: [
+        { ...FOUND, product_id: "gid://shopify/p/test-2", variant_id: "other", title: "First slot" },
+        { ...FOUND, product_id: "gid://shopify/p/test-1", variant_id: "gid://shopify/v/test-1a", title: "Second slot" },
+      ],
+    });
+    expect(cards!.map((c) => (c.kind === "card" ? c.title : null))).toEqual(["First slot", "Second slot"]);
+  });
+
   it("marks gone items", () => {
     const cards = toCards(part.items, {
       products: [FOUND, { product_id: "p2", variant_id: "x", gone: true }],
@@ -92,6 +102,24 @@ describe("toCards", () => {
     expect(toCards(part.items, { products: [FOUND] })).toBeNull();
     expect(toCards(part.items, { nope: 1 })).toBeNull();
     expect(toCards(part.items, null)).toBeNull();
+  });
+});
+
+describe("stateFor", () => {
+  const part = parseProductsPart(PART)!;
+  const body = { products: [FOUND, FOUND] };
+
+  it("is ready for a matching 200", () => {
+    expect(stateFor(200, body, part.items)).toMatchObject({ status: "ready" });
+  });
+  it("is busy for 503", () => {
+    expect(stateFor(503, null, part.items)).toEqual({ status: "error", reason: "busy" });
+  });
+  it.each([404, 422, 500, 502])("is a plain failure for %s", (status) => {
+    expect(stateFor(status, null, part.items)).toEqual({ status: "error", reason: "failed" });
+  });
+  it("is a plain failure for a 200 that does not match", () => {
+    expect(stateFor(200, { products: [] }, part.items)).toEqual({ status: "error", reason: "failed" });
   });
 });
 
@@ -121,7 +149,8 @@ describe("ProductCards", () => {
   });
 
   it("says so when the cards cannot load", () => {
-    expect(render({ status: "error" })).toContain("Couldn&#x27;t load these items. Try again shortly.");
+    expect(render({ status: "error", reason: "failed" })).toContain("Couldn&#x27;t load these items. Try again shortly.");
+    expect(render({ status: "error", reason: "busy" })).toContain("Shopify is busy, try again in a moment.");
   });
 
   it("renders nothing while loading", () => {

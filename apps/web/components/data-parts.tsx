@@ -3,7 +3,7 @@
 import type { DataMessagePartProps } from "@assistant-ui/react";
 import { useEffect, useState } from "react";
 import { swatch } from "@/lib/colours";
-import { parseProductsPart, productsUrl, toCards, type ProductCard } from "@/lib/products";
+import { parseProductsPart, productsUrl, stateFor, type ProductsState } from "@/lib/products";
 import { isStudyStep, SELFIE_HINT, STEP_LABELS, STUDY_STEPS } from "@/lib/study";
 
 type StudyData = { step: unknown };
@@ -82,15 +82,13 @@ export function ProfilePart({ data }: DataMessagePartProps<ProfileData>) {
   );
 }
 
-export type ProductsState =
-  | { status: "loading" }
-  | { status: "error" }
-  | { status: "ready"; cards: ProductCard[] };
-
 /** The cards, or the reason there are none. */
 export function ProductCards({ state }: { state: ProductsState }) {
   if (state.status === "loading") return null;
   if (state.status === "error") {
+    if (state.reason === "busy") {
+      return <p className="my-2 text-sm text-neutral-500">Shopify is busy, try again in a moment.</p>;
+    }
     return <p className="my-2 text-sm text-neutral-500">Couldn&apos;t load these items. Try again shortly.</p>;
   }
   return (
@@ -124,7 +122,9 @@ export function ProductCards({ state }: { state: ProductsState }) {
 export function ProductsPart({ data }: DataMessagePartProps<unknown>) {
   const part = parseProductsPart(data);
   const url = part ? productsUrl(part) : null;
-  const [state, setState] = useState<ProductsState>({ status: "loading" });
+  const [loaded, setLoaded] = useState<{ url: string; state: ProductsState } | null>(null);
+  // Another url means another set of items: show loading until its answer arrives.
+  const state: ProductsState = loaded && loaded.url === url ? loaded.state : { status: "loading" };
 
   useEffect(() => {
     if (!part || !url) return;
@@ -132,10 +132,10 @@ export function ProductsPart({ data }: DataMessagePartProps<unknown>) {
     (async () => {
       try {
         const response = await fetch(url, { signal: controller.signal });
-        const cards = response.ok ? toCards(part.items, await response.json()) : null;
-        setState(cards ? { status: "ready", cards } : { status: "error" });
+        const body = response.status === 200 ? await response.json() : null;
+        setLoaded({ url, state: stateFor(response.status, body, part.items) });
       } catch {
-        if (!controller.signal.aborted) setState({ status: "error" });
+        if (!controller.signal.aborted) setLoaded({ url, state: { status: "error", reason: "failed" } });
       }
     })();
     return () => controller.abort();

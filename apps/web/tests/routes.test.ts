@@ -31,15 +31,31 @@ describe("routes", () => {
   describe("/api/products", () => {
     afterEach(() => vi.unstubAllGlobals());
 
-    it("forwards to /v1/products with the query string intact", async () => {
-      const upstream = vi.fn(async () => Response.json({ products: [] }));
+    const call = async (query: string, status = 200) => {
+      const upstream = vi.fn(async () => Response.json({ products: [] }, { status }));
       vi.stubGlobal("fetch", upstream);
       const { GET } = await import("@/app/api/products/route");
-      const response = await GET(new Request("http://app/api/products?ids=p1%3Av1%2Cp2&country=ES"));
-      expect(response.status).toBe(200);
+      const response = await GET(new Request(`http://app/api/products${query}`));
       const [url, init] = upstream.mock.calls[0] as unknown as [string, RequestInit];
+      return { response, url, init };
+    };
+
+    it("forwards to /v1/products with ids and country intact", async () => {
+      const { response, url, init } = await call("?ids=p1%3Av1%2Cp2&country=ES");
+      expect(response.status).toBe(200);
       expect(url.endsWith("/v1/products?ids=p1%3Av1%2Cp2&country=ES")).toBe(true);
       expect(init.method).toBe("GET");
+    });
+
+    it("drops any other parameter", async () => {
+      const { url } = await call("?ids=p1&country=US&debug=1");
+      expect(url.endsWith("/v1/products?ids=p1&country=US")).toBe(true);
+      expect(url).not.toContain("debug");
+    });
+
+    it.each([503, 404])("passes %s through", async (status) => {
+      const { response } = await call("?ids=p1&country=US", status);
+      expect(response.status).toBe(status);
     });
   });
 });
