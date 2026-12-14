@@ -38,6 +38,10 @@ Each of these keeps its current reply.
   - **Our own thin MCP client on httpx (chosen):** it speaks MCP's JSON-RPC and accepts Shopify's result as it is.
   - The official `mcp` SDK or `langchain-mcp-adapters`: both reject every `tools/call` result, because Shopify omits `content`, which the MCP spec requires (see Spike).
   - Waiting for Shopify to fix it: blocks search.
+- **Where product details are cached** (owner's decision, 2026-12-13).
+  - **A shared Redis, keys expiring after 5 minutes, persistence off (chosen):** the shopper runs as several short-lived Vercel containers, so a cache inside one process misses whenever the card lookup lands on another container than the search. One Redis serves every container, and the finder's search warms the cards wherever they load.
+  - The in-process cache alone: no new processor and no network hop, but its hit rate falls with every extra container. It stays as the fallback when no Redis URL is set (local runs, tests).
+  - No cache: every card render is a Shopify lookup (about 0.24 s, and a rate-limit risk).
 
 ## Spike (2026-12-13)
 
@@ -103,7 +107,7 @@ web ProductsPart → /api/products?ids → API GET /v1/products → CatalogSearc
   - help text and the "coming soon" wording change to match;
   - `data-products` is passed through `ui_stream`.
 - **Display.**
-  - API `GET /v1/products?ids=` is signed in with Clerk and takes at most 24 ids. It calls `lookup` through an in-process cache: 5-minute TTL, LRU, about 2,000 entries. The finder warms the cache, so a card's first render is a cache hit.
+  - API `GET /v1/products?ids=` is signed in with Clerk and takes at most 24 ids. It calls `lookup` through the shared catalog cache: Redis when `COOLHUNTER_CATALOG_REDIS_URL` is set, keys expiring after 5 minutes, otherwise the in-process cache (5-minute TTL, LRU, about 2,000 entries). Either way entries are keyed by ships-to country and product id. The finder warms the cache, so a card's first render is a cache hit.
   - The web route `app/api/products/route.ts` proxies it, the way the chat route does.
   - `ProductsPart` in `components/data-parts.tsx` shows image, title, the variant's price and currency, seller name, and "Open in shop" linking to the variant `url` as given. A `Gone` item shows "no longer available".
 - **Settings.**
@@ -114,12 +118,12 @@ web ProductsPart → /api/products?ids → API GET /v1/products → CatalogSearc
 
 ### Catalog data at rest
 
-The rule: **no Shopify product data at rest.** Only our references to it are kept, and they go wherever the conversation goes.
+The rule: **no standing store of Shopify product data.** Only our references to it are kept, and they go wherever the conversation goes. Product details live only in a cache that forgets them within 5 minutes, inside Shopify's 10-minute limit on prices.
 
 | What | Where | Catalog data? | Deleted when |
 |---|---|---|---|
 | `data-products` part: query, filters, cursor, ids | message `parts` (Postgres) | ids only | the conversation is deleted, purged after 30 idle days, or on "forget me": the existing paths |
-| product details: title, image URL, price, availability, seller, URL | in-process cache | yes | after 5 min, or when the container stops; never on disk, in Postgres or in Blob |
+| product details: title, image URL, price, availability, seller, URL | shared Redis (`COOLHUNTER_CATALOG_REDIS_URL`), keys `catalog:{country}:{product_id}`; in-process when unset | yes | after 5 min (every key is written with a 300 s expiry), or on eviction; the instance runs with persistence off, so nothing reaches disk; never in Postgres or Blob |
 | images | not stored: the browser loads Shopify's CDN URLs | no | n/a |
 | Logfire spans | Logfire | no: counts, latency, error code | Logfire retention |
 | spike output | scratchpad, never committed | yes | when the spike ends |
@@ -127,7 +131,8 @@ The rule: **no Shopify product data at rest.** Only our references to it are kep
 
 Tests pin this down:
 - the part holds only the query, filters, cursor and ids;
-- cache entries expire after 5 min;
+- cache entries expire after 5 min, and every Redis write carries a 300 s expiry;
+- a Redis failure reads as a miss and never fails the turn or the cards;
 - spans carry no product fields;
 - the purge and forget-me tests cover a conversation that holds a `data-products` part.
 
@@ -146,6 +151,7 @@ An id that no longer resolves shows "no longer available" and is not saved again
 - It names the new recipient: search words, filters and the ships-to country go to Shopify, never the user key, a name or an email.
 - It records the caching terms, the table above, and why the reply never states prices.
 - It also records the MCP binding finding.
+- It records the cache decision: product details are held in a shared Redis with a 5-minute expiry and persistence off, which makes the Redis provider a processor of catalog data (titles, prices, images, sellers, URLs; never a user key, name, email or query). The privacy notice names that provider when search ships. The provider must offer persistence off and a region next to the API (`pdx1`, AWS us-west-2, per ADR 0015); the owner picks it. It records the rejected options (in-process only, no cache) and the fallback (in-process when no URL is set).
 
 ## Rollout
 

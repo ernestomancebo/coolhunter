@@ -5,18 +5,18 @@
 **Goal:** The live shopper answers "find me X" and "show more / under 50" with up to 6 Shopify Global Catalog product cards. Each search applies the person's size, budget, colours and ships-to country.
 
 **Architecture:**
-- A `CatalogSearch` port, with our own thin MCP JSON-RPC client for Shopify behind it, wrapped by an in-process 5-minute cache.
+- A `CatalogSearch` port, with our own thin MCP JSON-RPC client for Shopify behind it, wrapped by a 5-minute cache: a shared Redis when `COOLHUNTER_CATALOG_REDIS_URL` is set, in-process otherwise.
 - A pure `FindProducts` use case builds the filters and ranks the results.
 - A `finder` node in the routed graph takes `find`/`revise` while `catalog_enabled` is on.
 - Messages keep only ids, in a `data-products` part. The web app fetches the cards through `GET /v1/products`.
 
-**Tech Stack:** Python 3.14, Pydantic, httpx, LangGraph, FastAPI, pytest/respx; Next.js, assistant-ui, vitest.
+**Tech Stack:** Python 3.14, Pydantic, httpx, redis-py (asyncio), LangGraph, FastAPI, pytest/respx/fakeredis; Next.js, assistant-ui, vitest.
 
 **Spec:** `docs/superpowers/specs/2026-12-13-shopify-catalog-search-design.md`
 
 ## Global Constraints
 
-- **No Shopify product data at rest.** Message parts hold only `query`, `filters`, `cursor` and `items: [{product_id, variant_id}]`. Product details live only in the in-process cache, with a 5-minute TTL.
+- **No standing store of Shopify product data.** Message parts hold only `query`, `filters`, `cursor` and `items: [{product_id, variant_id}]`. Product details live only in the catalog cache, keyed by `(country, product_id)`, for at most 5 minutes: in the shared Redis (every write carries `EX 300`, the instance has persistence off) or, with no Redis URL, in process memory.
 - **The reply text never names a price, shop or item.** It is built in code from the phrasebook.
 - **Endpoint and tools:** `https://catalog.shopify.com/api/ucp/mcp`, JSON-RPC 2.0 `tools/call` with `search_catalog` and `lookup_catalog`. Arguments are `{"meta": {"ucp-agent": {"profile": <url>}}, "catalog": {...}}`.
 - **Token:** `POST https://api.shopify.com/auth/access_token` with `{client_id, client_secret, grant_type: "client_credentials"}`, sent as `Authorization: Bearer`, cached and refreshed after 55 min. With no key configured, no header is sent.
@@ -34,7 +34,7 @@
 2. **A revise with no earlier search in the conversation.** It runs as a fresh find with the revise's words. Task 6 tests it.
 3. **A message that states a budget in another currency than the country's**, for example "under 80 GBP" while ships-to is US. The price filter is sent with that currency in `context.currency` and the reply names the currency. Task 5 tests it.
 4. **A cursor that Shopify no longer accepts** on "show more". The finder runs the search again without the cursor and says these are fresh results. Task 6 tests it.
-5. **`/v1/products` with ids from another user's conversation.** Ids are public catalog ids, so the endpoint takes only syntactically valid `gid://shopify/p/…` ids (at most 24, otherwise 422). Task 8 tests it.
+5. **`/v1/products` with ids from another user's conversation.** Ids are public catalog ids, so the endpoint takes only syntactically valid `gid://shopify/p/…` ids (at most 24, otherwise 422). Task 7 tests it.
 
 ---
 
@@ -315,7 +315,42 @@
 - [ ] **Step 2: Run** `uv run pytest packages/api/tests/test_shopper_api.py -q`. Expected: FAIL, then implement, then PASS.
 - [ ] **Step 3: Commit** `feat: serve product cards from a short-lived catalog lookup`
 
-### Task 8: Product cards in the web app
+### Task 8: Shared Redis catalog cache
+
+The owner's decision (2026-12-13): the shopper runs as several short-lived Vercel containers, so the in-process cache misses whenever a card lookup lands on another container than its search. One Redis serves them all. The in-process `CachedCatalog` stays as the fallback.
+
+**Files:**
+- Create: `packages/api/src/coolhunter_api/infrastructure/redis_catalog_cache.py`
+- Modify: `packages/api/src/coolhunter_api/platform/settings.py` (`catalog_redis_url`)
+- Modify: `packages/api/src/coolhunter_api/infrastructure/container.py` (`cached_catalog` picks Redis or in-process)
+- Modify: `compose.shopper.yaml` (a local `redis` service with persistence off), `.env.example` (the env name only), `shopper.just` (if the local `up` needs it)
+- Test: `packages/api/tests/test_redis_catalog_cache.py`, `test_settings.py`, `test_container.py`
+
+**Interfaces:**
+- Consumes: Task 5's `CachedCatalog` contract and its tests' cases; the `redis_stores.RedisCache` failure pattern (`_FAILURES`, log the exception type only).
+- Produces: `RedisCatalogCache(inner: CatalogSearch, client: Redis, ttl_seconds: int = 300, prefix: str = "catalog:")`, implementing `CatalogSearch` with `CachedCatalog`'s semantics:
+  - `search` passes through, then writes each product as `SET {prefix}{country}:{product_id} <product JSON> EX ttl_seconds` in one pipeline.
+  - `lookup` reads every ref with one `MGET`. A hit for a variant ref must contain that variant; misses go to `inner.lookup` once; results keep ref order; found products are written back with the same expiry; `Gone` is never written.
+  - Any Redis failure (`redis.RedisError`, `OSError`, `asyncio.TimeoutError`) counts as a miss or a dropped write, logs only the exception type, and never fails the search or the lookup. A value that no longer parses counts as a miss.
+  - No LRU of its own: the instance's `maxmemory-policy` (`allkeys-lru`) and the expiry bound it.
+- Produces: setting `catalog_redis_url: SecretStr | None = None` (env `COOLHUNTER_CATALOG_REDIS_URL`; empty means unset). It is separate from the vision API's `redis_url`, which the shopper never reads.
+- Produces: the container's `cached_catalog` Singleton (ruling R3) is a `RedisCatalogCache` when `catalog_redis_url` is set, and `CachedCatalog` otherwise. The Redis client uses `_REDIS_TIMEOUT_SECONDS` and is closed with the other clients.
+
+- [ ] **Step 1: Write failing tests** with `fakeredis.aioredis.FakeRedis` and `FakeCatalog`:
+  - every case of `test_catalog_cache.py` that is not about LRU, rewritten for `RedisCatalogCache` (served from cache after search, per country, variant hit only when the variant is present, `Gone` not written, ref order kept);
+  - `test_every_write_carries_the_expiry`: after a search and a lookup, every `catalog:*` key has a TTL in (0, 300];
+  - `test_redis_down_reads_as_miss`: a client whose calls raise `redis.ConnectionError` still returns the inner results for search and lookup;
+  - `test_unparseable_value_is_a_miss`;
+  - `test_values_hold_no_user_data`: the stored JSON holds only the `CatalogProduct` fields;
+  - `test_settings_reads_catalog_redis_url` (empty string → None);
+  - `test_container_picks_redis_when_url_set` and `..._in_process_when_unset`.
+- [ ] **Step 2: Run** `uv run pytest packages/api/tests/test_redis_catalog_cache.py packages/api/tests/test_settings.py packages/api/tests/test_container.py -q`. Expected: FAIL, then implement, then PASS.
+- [ ] **Step 3: Local Redis.** Add a `redis` service to `compose.shopper.yaml` running `redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru`. Add `COOLHUNTER_CATALOG_REDIS_URL=` to `.env.example` (name only). Run the full suite: `uv run pytest -q`.
+- [ ] **Step 4: Commit** `feat: share the catalog cache across containers through Redis`
+
+**Owner steps (not code, before staging):** pick the hosted Redis. It must offer persistence off (no RDB/AOF snapshots) and a region in AWS us-west-2, next to the API (ADR 0015). Set `COOLHUNTER_CATALOG_REDIS_URL` on Vercel for staging and production. The privacy notice names the provider as a processor of catalog data when search ships.
+
+### Task 9: Product cards in the web app
 
 **Files:**
 - Create: `apps/web/app/api/products/route.ts`
@@ -336,7 +371,7 @@
 - [ ] **Step 2: Run** `pnpm -C apps/web test` and `pnpm -C apps/web typecheck`. Expected: FAIL, then implement, then PASS.
 - [ ] **Step 3: Commit** `feat: show catalog product cards in the chat`
 
-### Task 9: ADR, docs and deletion coverage
+### Task 10: ADR, docs and deletion coverage
 
 **Files:**
 - Create: `docs/adr/0017-search-the-shopify-global-catalog-keep-ids-refetch-for-display.md`
@@ -353,12 +388,12 @@
 - [ ] **Step 4: Update the docs.**
   - `product.md`: searching moves to "today" (words only, behind the rollout), and the photo stays "coming".
   - `agent.md`: the finder node in the architecture diagram, plus run-policy lines (one catalog call per turn, 8 s, no retry) and the data rule.
-  - `app.md`: `/v1/products`, `/api/products`, the agent profile path and the env names.
+  - `app.md`: `/v1/products`, `/api/products`, the agent profile path, the env names (including `COOLHUNTER_CATALOG_REDIS_URL`) and the local Redis service.
   - `GLOSSARY.md`: "catalog product".
 - [ ] **Step 5: Check** with `python3 /private/tmp/claude-501/s/264397671690/scratchpad/doccheck.py links README.md docs/*.md docs/adr/README.md` (recreate the link check if the scratchpad was cleared). Expected: ok.
 - [ ] **Step 6: Commit** `docs: record the Shopify catalog decision and document search`
 
-### Task 10: End-to-end check (owner-visible, no code)
+### Task 11: End-to-end check (owner-visible, no code)
 
 - [ ] Locally, with `COOLHUNTER_CATALOG_ENABLED=true`:
   - "find me a white linen shirt under 80 dollars" shows 6 cards;
@@ -367,4 +402,5 @@
   - in a fresh account, "find me jeans" asks for the country.
 - [ ] Reopen the chat after 6 min. The network tab shows a fresh `/api/products` lookup, and the prices render.
 - [ ] Logfire: the `catalog search_catalog` span carries only `tool`, `count` and `status`.
+- [ ] Redis: after a search, `redis-cli --scan --pattern 'catalog:*'` lists keys whose `TTL` is at most 300, and `CONFIG GET save` / `CONFIG GET appendonly` show persistence off.
 - [ ] Close bead `coolhunter-vision-yma` with the decision (`bd close coolhunter-vision-yma --reason "…"`).
