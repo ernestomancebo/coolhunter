@@ -75,7 +75,8 @@ class CachedCatalog:
             fetched = iter(await self._inner.lookup(missing, country))
             for i, hit in enumerate(found):
                 if hit is None:
-                    result = next(fetched)
+                    # a short answer leaves the missing refs gone
+                    result = next(fetched, None) or Gone(ref=refs[i])
                     if isinstance(result, CatalogProduct):
                         self._put(country, result)
                     found[i] = result

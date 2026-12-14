@@ -965,10 +965,68 @@ def test_products_busy_is_503(clean_env):
 
 
 def test_products_404_when_disabled(clean_env):
-    rig = Rig()
+    off = Rig()
+    on = Rig(catalog_enabled=True)
 
-    assert _products(rig, _PID).status_code == 404
-    assert rig.catalog.lookups == []
+    response = _products(off, _PID)
+
+    assert response.status_code == 404
+    assert response.json()["type"] == "not-found"
+    assert off.catalog.lookups == []
+    assert _products(on, _PID).status_code == 200
+
+
+def test_products_a_variant_of_another_product_is_gone(clean_env):
+    rig = Rig(catalog_enabled=True)
+    other = "gid://shopify/p/test-2"
+    # a catalog that wrongly answers with product 1 for a variant ref of product 2
+    rig.catalog._known = {other: _PAGE.products[0]}
+
+    response = _products(rig, f"{other}:{_PID}/v1")
+
+    assert response.json()["products"] == [
+        {"product_id": other, "variant_id": f"{_PID}/v1", "gone": True}
+    ]
+
+
+def test_products_a_short_lookup_marks_the_missing_gone(clean_env):
+    rig = Rig(catalog_enabled=True)
+
+    async def short(refs, country):
+        return ()
+
+    rig.catalog.lookup = short
+
+    response = _products(rig, _PID)
+
+    assert response.status_code == 200
+    assert response.json()["products"][0]["gone"] is True
+
+
+def test_products_accepts_a_real_format_variant_id(clean_env):
+    rig = Rig(catalog_enabled=True)
+    variant = "gid://shopify/ProductVariant/123"
+    product = _PAGE.products[0].model_copy(
+        update={
+            "variants": (
+                _PAGE.products[0].variants[0].model_copy(update={"id": variant}),
+            )
+        }
+    )
+    rig.catalog._known = {_PID: product}
+
+    response = _products(rig, f"{_PID}:{variant}")
+
+    assert response.status_code == 200
+    assert response.json()["products"][0]["variant_id"] == variant
+    assert response.json()["products"][0]["gone"] is False
+
+
+def test_products_bounds_the_query_params(clean_env):
+    rig = Rig(catalog_enabled=True)
+
+    assert _products(rig, "x" * 8193).status_code == 422
+    assert _products(rig, _PID, country="USA").status_code == 422
 
 
 def test_search_then_products_hits_cache(clean_env):

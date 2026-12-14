@@ -297,6 +297,16 @@ def test_lookup_matches_a_variant_ref_only_by_its_variant():
     assert run(wire, lambda c: c.lookup([ref], "US")) == (Gone(ref=ref),)
 
 
+def test_lookup_never_resolves_a_variant_to_another_product():
+    # product 1 asked, but the variant belongs to product 2
+    ref = ProductRef(
+        product_id="gid://shopify/p/test-1",
+        variant_id="gid://shopify/ProductVariant/test-2",
+    )
+    wire = Wire(ok(result([product(2)])))
+    assert run(wire, lambda c: c.lookup([ref], "US")) == (Gone(ref=ref),)
+
+
 def test_lookup_marks_a_not_found_product_gone():
     ref = ProductRef(product_id="gid://shopify/p/test-1", variant_id=None)
     not_found = {

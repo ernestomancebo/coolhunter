@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any
 
 import structlog
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from starlette.exceptions import HTTPException
@@ -285,7 +285,11 @@ def _card(ref: ProductRef, found: CatalogProduct | Gone) -> dict[str, Any]:
             (v for v in found.variants if v.id == ref.variant_id),
             found.variants[0] if ref.variant_id is None and found.variants else None,
         )
-    if not isinstance(found, CatalogProduct) or variant is None:
+    if (
+        not isinstance(found, CatalogProduct)
+        or found.id != ref.product_id
+        or variant is None
+    ):
         return {
             "product_id": ref.product_id,
             "variant_id": ref.variant_id,
@@ -403,7 +407,10 @@ def v1_router() -> APIRouter:
 
     @router.get("/products")
     async def products(
-        request: Request, user: CurrentUser, ids: str = "", country: str = ""
+        request: Request,
+        user: CurrentUser,
+        ids: Annotated[str, Query(max_length=8192)] = "",
+        country: Annotated[str, Query(max_length=2)] = "",
     ):
         catalog = _wiring(request).catalog
         if catalog is None:
@@ -412,8 +419,12 @@ def v1_router() -> APIRouter:
             raise InvalidChatRequest("not a country code")
         refs = _product_refs(ids)
         found = await catalog.lookup(refs, country) if refs else ()
+        # a short answer leaves the missing refs gone, never a 500
+        gone = [Gone(ref=r) for r in refs[len(found) :]]
         return {
-            "products": [_card(r, f) for r, f in zip(refs, found, strict=True)],
+            "products": [
+                _card(r, f) for r, f in zip(refs, (*found, *gone), strict=True)
+            ]
         }
 
     return router

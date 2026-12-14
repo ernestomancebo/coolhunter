@@ -162,9 +162,9 @@ class ShopifyCatalog:
                 if ref.variant_id is not None
                 else by_product.get(ref.product_id)
             )
-            found.append(
-                match if match is not None and asked not in missing else Gone(ref=ref)
-            )
+            # a variant of another product is not the product asked for
+            ok = match is not None and match.id == ref.product_id
+            found.append(match if ok and asked not in missing else Gone(ref=ref))
         return tuple(found)
 
     async def check_tools(self) -> None:
