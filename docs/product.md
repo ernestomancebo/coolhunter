@@ -40,4 +40,4 @@ No dates are promised. In rough order:
 
 ## Privacy
 
-Coolhunter keeps your profile until you change or delete it, and deletes a conversation after 30 days without activity. A selfie is deleted as soon as it is measured, and it never goes to a model. Saying "forget me" deletes everything it keeps about you, after you confirm. What goes to a hosted model, and under which terms, is set out in [ADR 0007](adr/0007-chat-text-goes-to-a-hosted-model-and-memory-is-kept-30-days.md), [ADR 0008](adr/0008-selfie-passes-through-private-blob.md) and [ADR 0009](adr/0009-hosted-multi-user-shopper.md).
+Coolhunter keeps your profile until you change or delete it, deletes an idle conversation after 30 days and never keeps a selfie; [Memory](agent.md#memory) lists what it keeps and for how long. Saying "forget me" deletes everything it keeps about you, after you confirm. What goes to a hosted model, and under which terms, is set out in [ADR 0007](adr/0007-chat-text-goes-to-a-hosted-model-and-memory-is-kept-30-days.md), [ADR 0008](adr/0008-selfie-passes-through-private-blob.md) and [ADR 0009](adr/0009-hosted-multi-user-shopper.md).

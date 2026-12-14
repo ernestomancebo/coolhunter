@@ -44,7 +44,7 @@ docs/                  the area pages, ADRs, design specs and plans
 .github/workflows/     CI, evals, image, deploy and release workflows
 .devcontainer/         Linux development container with the versions CI uses
 Justfile               root recipes: setup, tests, training and the vision experiments
-api.just               shopper API recipes: serve, evals, phrasings
+api.just               API recipes: serve and dev (the older photo-matching API), shopper evals, phrasings
 dataset.just           dataset recipes: pull, group, freeze, prepare, prove
 shopper.just           shopper recipes: up, purge, down and deploy
 ```

@@ -18,16 +18,18 @@ street photo -> segmenter -> garment crops -> embedder -> class-filtered similar
              -> ranked candidates per garment
 ```
 
+This is the first design. The photo-matching API later moved to a vision model that describes each garment and a shopping search, and it uses the embeddings only to re-rank the listings ([ADR 0002](adr/0002-describe-garments-and-search-shopping-instead-of-an-embedded-catalog.md)).
+
 This vision work is not live on coolhunter.app. It is the basis for the planned outfit-photo matching described in [the Product page](product.md).
 
 - It is similarity search (image embeddings and an exact FAISS `IndexFlatIP`), not RAG. No LLM generation is involved.
 - Decisions already made: single person first (multi-person and pose are deferred); match the outfit, not a brand; no RAG.
-- Where the code is: `src/coolhunter_vision/` (CLI, dataset preparation, training, metrics), `scripts/` (Vast.ai launchers), `tests/`, `packages/core/` (the `coolhunter_core` package: retrieval, segmentation, outfit association and the matcher), and `ml/` (dataset cards and experiments, see [ml/README.md](../ml/README.md)). Specs and plans are in `docs/superpowers/`. Recipes are in the [Justfile](../Justfile); run `just` to list them.
+- Where the code is: `src/coolhunter_vision/` (CLI, dataset preparation, training, metrics), `scripts/` (Vast.ai launchers) and `ml/` (dataset cards and experiments, see [ml/README.md](../ml/README.md)). The rest is in the [repository map](../README.md#repository-map). Run `just` to list the recipes.
 - Tools: Just, uv, the Vast CLI and pytest (`just test`, or `uv run --locked pytest`).
 
 Use Just for the local garment segmentation workflow. Recipes forward arguments to the installed `coolhunter-vision` CLI. The CLI runs the checksum-verified shell downloader and the Python preparation, training, and validation code.
 
-Large files are not in git. `runs/`, `data/` and `*.pt` are gitignored, and so is everything under `ml/datasets/` except the dataset cards. Code, tests, docs and dataset cards are committed. To get the rest, copy it from the previous owner or rebuild it with `just dataset::pull`, `just dataset::prepare`, `just oceans-snaps` and the Kaggle downloads.
+Large files are not in git. `runs/`, `data/` and `*.pt` are gitignored, and so is everything under `ml/datasets/` except the dataset cards. Code, tests, docs and dataset cards are committed. The large files stay on the machine that made them. To get them on another machine, rebuild them with `just dataset::pull`, `just dataset::prepare`, `just oceans-snaps` and the Kaggle downloads.
 
 ## Data
 
@@ -209,7 +211,7 @@ Result: training and scoring at 960 px (arm C) raised mask AP from 54.81 to 57.7
 
 ### Full 960 px run
 
-This trains arm C (`yolo11s-seg`, 960 px) on all the training photos: up to 100 epochs, stopping early after 20 without improvement, batch 8, seed 0. A rough estimate from the screen is 23 to 27 hours for all 100 epochs on an RTX 5070 Ti. The launcher commands and its limits are under [Training on Vast.ai](#training-on-vastai).
+This trains arm C (`yolo11s-seg`, 960 px) on all the training photos: up to 100 epochs, stopping early after 20 without improvement, batch 8, seed 0. A rough estimate from the screen is 23 to 27 hours for all 100 epochs on an RTX 5070 Ti. The launcher commands and its limits are under [Launch the full 960 px run](#launch-the-full-960-px-run).
 
 ### The final model
 
@@ -224,7 +226,7 @@ Weights and outputs:
 - `runs/final/evaluate-epoch75/` (metrics, predictions, failure images).
 - `runs/vast-full-shoes-2/` holds `results.csv`, `resume.pt` (epoch 75) and `best.pt`. Its launcher log is `runs/vast-full-shoes-2.launcher.log`.
 
-To hand it over, copy `runs/final/` (and `runs/vast-full-shoes-2/` if the training history is wanted) and `data/prepared/`. The embedder evaluation expects `runs/vast-full-shoes-2/best.pt` by default.
+These files are local only. To use the model on another machine, copy `runs/final/` (and `runs/vast-full-shoes-2/` for the training history) and `data/prepared/`, or train it again with `just vast-full`. The embedder evaluation expects `runs/vast-full-shoes-2/best.pt` by default.
 
 Two scores must never be mixed. Ultralytics' in-training validation score for the same epoch-75 weights is 0.68476 (`metrics/mAP50-95(M)` in `runs/vast-full-shoes-2/results.csv`). The project scorer (`src/coolhunter_vision/metrics.py`, pycocotools, cleaned validation masks) gives 0.6580. That is a gap of about 2.7 points. When comparing runs, use the same labels and the same scorer for all of them.
 
@@ -247,11 +249,11 @@ Training runs on rented GPUs. The launchers are in `scripts/`:
 - `plateau_watch.py`: stops a run once validation plateaus and releases the machine.
 - `vast_validation_replay.py` and `validation_snapshot.py`: validation helpers.
 
-They need the Vast CLI, `VAST_AI_API_KEY` in `.env`, and the key pair `~/.ssh/id_vast_ai`. Every rental needs the owner's explicit approval first. The offer price limit is under Full 960 px run below. The screen commands are under [Screen model size and resolution](#screen-model-size-and-resolution).
+They need the Vast CLI, `VAST_AI_API_KEY` in `.env`, and the key pair `~/.ssh/id_vast_ai`. Every rental needs the owner's explicit approval first. The offer price limit is under [Launch the full 960 px run](#launch-the-full-960-px-run). The screen commands are under [Screen model size and resolution](#screen-model-size-and-resolution).
 
 ### Benchmark CUDA
 
-The launcher uses the approved prepared ModaNet dataset and a snapshot of `runs/train/weights/last.pt`. It requires the Vast CLI, `VAST_AI_API_KEY` in `.env`, and the SSH key pair at `~/.ssh/id_vast_ai`. It rents one on-demand instance at up to $0.20 per hour with 32 GB of disk, uses a 48-minute deadline, and destroys its instance after retrieving the results or on error.
+The launcher uses the approved prepared ModaNet dataset and a snapshot of `runs/train/weights/last.pt`. It rents one on-demand instance with 32 GB of disk, uses a 48-minute deadline, and destroys its instance after retrieving the results or on error.
 
 ```sh
 uv run --locked python scripts/vast_benchmark.py
@@ -270,7 +272,7 @@ uv run --locked python scripts/vast_resume.py --offer OFFER_ID \
 
 The launcher copies each completed epoch's resumable checkpoint back to the output directory. It releases the instance after training and evaluation, or when the 24-hour limit is reached. Keep the launcher running to allow checkpoint transfers and cleanup. `progress.log` shows the latest remote status, and `resume.pt` contains the most recent downloaded checkpoint.
 
-### Full 960 px run
+### Launch the full 960 px run
 
 ```sh
 just vast-full --budget DOLLARS --dry-run
@@ -323,4 +325,4 @@ Design docs: [embedder evaluation](superpowers/specs/2026-12-02-embedder-eval-de
 ## Other research notes
 
 - [Improving ModaNet mask AP beyond class weighting](imbalance-research.md): what the project has measured on the resolution screen and class weighting, and what to try next for class imbalance.
-- [Keiki setup](keiki-setup.md): how to connect the Coolhunter agent on Keiki to a local API.
+- [Keiki setup](keiki-setup.md): how to connect the Coolhunter agent on Keiki to a local photo-matching API. The Keiki channel is not live; [the Product page](product.md#coming-next) lists it as later and deferred.

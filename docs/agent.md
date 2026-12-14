@@ -1,6 +1,6 @@
 # The shopper agent
 
-This page covers two agents. The **live shopper** is the one on [coolhunter.app](https://www.coolhunter.app) today. It is a routed LangGraph graph: code picks one agent for each message, and the models only read messages and write short replies. It calls no tools. The **model-led agent** is designed and evaluated, but it is not live. In that design one model leads the conversation and uses tools. Everything on this page describes the live shopper, except the last section and any part marked "designed, not live".
+This page covers two agents. The **live shopper** is the one on [coolhunter.app](https://www.coolhunter.app) today. It is a routed LangGraph graph: code picks one step for each message, and the models only read messages and write short replies. It calls no tools. The **model-led agent** is designed and evaluated, but it is not live. In that design one model leads the conversation and uses tools. Everything on this page describes the live shopper, except the last section and any part marked "designed, not live".
 
 For how a turn travels through the web app and the API, see [app.md](app.md). The words used here (Router, Stylist, Colorist, profile, fact, colour study, hunt) mean what [GLOSSARY.md](../GLOSSARY.md) says.
 
@@ -81,12 +81,12 @@ These limits are in code. Defaults are from `packages/api/src/coolhunter_api/pla
 
 | Setting | Default | What it governs | Part of the system |
 |---|---|---|---|
-| `chat_timeout_seconds` | 45 | The deadline for one Router reading or one Stylist reply, and the fallback model's timeout | Live shopper: chat model (`GatewayChats`, `GatewayIntentReader`, `GatewayStylist`). Also the older chat agent |
+| `chat_timeout_seconds` | 45 | The deadline for one Router reading or one Stylist reply, and the fallback model's timeout | Live shopper: chat model (`GatewayChats`, `GatewayIntentReader`, `GatewayStylist`). Also the [older chat agent](app.md#other-entry-point-the-photo-matching-api) |
 | `shopper_primary_timeout_seconds` | 15 | How long the primary chat model has before the call is made again on the fallback | Live shopper: chat model (`GatewayChats`) |
 | `decision_timeout_seconds` | 3.0 | The deadline for each decision model, before the next one is tried | Live shopper: decisions (`GatewayIntentClassifier`) |
 | `decision_min_confidence` | 0.6 | The lowest confidence at which a choice (such as a study answer) counts; below it, no answer is read | Live shopper: decisions (`GatewayIntentClassifier`) |
-| `chat_max_tool_calls` | 6 | The most tool calls in one turn; extra calls get a refusal, then the model must answer | Only the older photo-matching API's chat agent (`LangGraphChatAgent` in `infrastructure/chat_agent.py`, used by `entrypoints/api.py` when chat is on). Not the live shopper, which calls no tools |
-| `monthly_search_cap` | 250 | Shopping searches per month | Older photo-matching API (`SearchListings`, `SearchBudget`, its chat tools). The live shopper does not search |
+| `chat_max_tool_calls` | 6 | The most tool calls in one turn; extra calls get a refusal, then the model must answer | Only the [older photo-matching API](app.md#other-entry-point-the-photo-matching-api)'s chat agent (`LangGraphChatAgent` in `infrastructure/chat_agent.py`, used by `entrypoints/api.py` when chat is on). Not the live shopper, which calls no tools |
+| `monthly_search_cap` | 250 | Shopping searches per month | [Older photo-matching API](app.md#other-entry-point-the-photo-matching-api) (`SearchListings`, `SearchBudget`, its chat tools). The live shopper does not search |
 | `upload_max_bytes` | 10 MiB (10 × 1024 × 1024 bytes) | The largest upload | Live shopper: the selfie inbox (`BlobSelfieInbox`). Also the older API's photos |
 | `upload_max_pixels` | 40,000,000 | The largest image, in pixels | Live shopper: the selfie measurement (`MediaPipeFaceAnalyser`). Also the older API's photos |
 | `conversation_retention_days` | 30 | How long an idle conversation or colour study is kept | Live shopper: the daily purge (`PurgeExpired`). Also the older API's chat store |

@@ -5,7 +5,7 @@ The photos and metadata are not committed; this card is.
 
 - Source: OCEANS (oceans.tokyo.jp), street snaps section (`/snap/list`, `/snap/detail/{id}`),
   published by linkties Co., Ltd.
-- Fetch more: `just oceans-snaps --limit 30` (see the root README). It continues from what is already here
+- Fetch more: `just oceans-snaps --limit 30` (see [OCEANS street snaps](../../../docs/experiments.md#oceans-street-snaps-private-evaluation-only)). It continues from what is already here
   and takes the newest snaps, so later runs return different ids than the trial below.
 - Collected: 2026-12-02 with `ml/experiments/oceans_snaps/snaps.py` (3 s between page requests,
   1.5 s between images, stops on the first server error, resumable).

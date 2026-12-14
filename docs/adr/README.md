@@ -19,7 +19,7 @@ An ADR (architecture decision record) is a short note on one decision: what we c
 | [0013](0013-shopper-images-pushed-to-vercel-container-registry.md) | Every shopper image that reaches Vercel is also pushed to Vercel Container Registry, tagged by commit | Each deployed commit's image is kept in the registry, so it can be pulled later. | Amended by [0014](0014-staging-on-merge-production-on-release.md) |
 | [0014](0014-staging-on-merge-production-on-release.md) | Every merge to master deploys staging, and a release-please release deploys production | Staging follows master and production changes only when a release is published. | |
 | [0015](0015-api-runs-beside-the-database.md) | The API runs in pdx1, beside the Neon database, and a chat turn overlaps its database calls | The API moves next to the database to cut round trips, and a turn overlaps its database calls. | |
-| [0016](0016-model-led-shopper-runs-on-deepseek-with-luna-as-fallback.md) | The shopper runs on deepseek-v4.1-flash, with gpt-6-luna as its fallback | The model-led agent runs on deepseek-v4.1-flash and falls back to gpt-6-luna, as the first eval baseline showed. | |
+| [0016](0016-model-led-shopper-runs-on-deepseek-with-luna-as-fallback.md) | The shopper runs on deepseek-v4.1-flash, with gpt-6-luna as its fallback | The model-led agent will run on deepseek-v4.1-flash with gpt-6-luna as fallback, as the first eval baseline showed; the live shopper already uses the same pair. | |
 
 Write an ADR when a decision is hard to reverse, would surprise a reader without its context, or is the result of a real trade-off.
 Leave out choices that are easy to change, and record a change of mind as a new ADR that names the one it amends or replaces.
