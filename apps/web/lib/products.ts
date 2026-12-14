@@ -96,12 +96,16 @@ export function toCards(items: ProductRef[], response: unknown): ProductCard[] |
 
 export type ProductsState =
   | { status: "loading" }
-  | { status: "error"; reason: "busy" | "failed" }
+  | { status: "error"; reason: "busy" | "unavailable" | "failed" }
   | { status: "ready"; cards: ProductCard[] };
 
-/** What a response of this status and body means for the cards. 503 is the catalog being busy. */
+/**
+ * What a response of this status and body means for the cards. 503 is the catalog being
+ * busy; 404 is the catalog switched off, so the items are not coming back.
+ */
 export function stateFor(status: number, body: unknown, items: ProductRef[]): ProductsState {
   if (status === 503) return { status: "error", reason: "busy" };
+  if (status === 404) return { status: "error", reason: "unavailable" };
   const cards = status === 200 ? toCards(items, body) : null;
   return cards ? { status: "ready", cards } : { status: "error", reason: "failed" };
 }

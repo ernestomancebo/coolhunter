@@ -89,6 +89,9 @@ export function ProductCards({ state }: { state: ProductsState }) {
     if (state.reason === "busy") {
       return <p className="my-2 text-sm text-neutral-500">Search providers are busy, try again in a moment.</p>;
     }
+    if (state.reason === "unavailable") {
+      return <p className="my-2 text-sm text-neutral-500">These items aren&apos;t available any more.</p>;
+    }
     return <p className="my-2 text-sm text-neutral-500">Couldn&apos;t load these items. Try again shortly.</p>;
   }
   return (

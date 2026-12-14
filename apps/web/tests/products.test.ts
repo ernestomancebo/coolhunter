@@ -134,7 +134,10 @@ describe("stateFor", () => {
   it("is busy for 503", () => {
     expect(stateFor(503, null, part.items)).toEqual({ status: "error", reason: "busy" });
   });
-  it.each([404, 422, 500, 502])("is a plain failure for %s", (status) => {
+  it("is unavailable for 404: the catalog is off", () => {
+    expect(stateFor(404, null, part.items)).toEqual({ status: "error", reason: "unavailable" });
+  });
+  it.each([422, 500, 502])("is a plain failure for %s", (status) => {
     expect(stateFor(status, null, part.items)).toEqual({ status: "error", reason: "failed" });
   });
   it("is a plain failure for a 200 that does not match", () => {
@@ -170,6 +173,12 @@ describe("ProductCards", () => {
   it("says so when the cards cannot load", () => {
     expect(render({ status: "error", reason: "failed" })).toContain("Couldn&#x27;t load these items. Try again shortly.");
     expect(render({ status: "error", reason: "busy" })).toContain("Search providers are busy, try again in a moment.");
+  });
+
+  it("says the items are gone, without asking to try again, when the catalog is off", () => {
+    const html = render({ status: "error", reason: "unavailable" });
+    expect(html).toContain("These items aren&#x27;t available any more.");
+    expect(html.toLowerCase()).not.toContain("try again");
   });
 
   it("renders nothing while loading", () => {
