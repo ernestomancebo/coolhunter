@@ -14,6 +14,8 @@ import it.
 
 ## Experiments
 
+The research is written up in [docs/experiments.md](../docs/experiments.md).
+
 - `experiments/embedder_eval/`: compares image embedders for catalog retrieval; see its README.md.
 
 ## Where things are today

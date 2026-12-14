@@ -119,7 +119,7 @@
 
 **Files:**
 - Move: `embedder_eval/pipeline.py` -> `coolhunter_core/matcher.py`; `test_embedder_pipeline.py` and `test_outfit_matcher.py` -> `packages/core/tests/test_matcher.py` (two files may stay two: `test_matcher.py`, `test_outfit_matcher.py`); `tests/outfit_golden_whole.json` moves next to the tests that read it
-- Modify: `run.py` (imports `Matcher`, `OutfitMatcher`, `STRATEGIES` from core; drop the "pipeline puts outfit_assembly on sys.path" dependency), remaining `outfit_assembly` and `attributes` modules, `Justfile` (nothing but test), `ml/README.md`, `docs/HANDOFF.md` section 1 layout line, `ml/experiments/embedder_eval/README.md` and `outfit_assembly` docs where they name moved modules
+- Modify: `run.py` (imports `Matcher`, `OutfitMatcher`, `STRATEGIES` from core; drop the "pipeline puts outfit_assembly on sys.path" dependency), remaining `outfit_assembly` and `attributes` modules, `Justfile` (nothing but test), `ml/README.md`, `docs/experiments.md` overview layout line, `ml/experiments/embedder_eval/README.md` and `outfit_assembly` docs where they name moved modules
 
 **Interfaces:**
 - Produces: `coolhunter_core.matcher` (`mask_box`, `SingleRetriever`, `RrfRetriever`, `Matcher`, `OutfitMatcher`; signatures and the output dict unchanged).
@@ -129,7 +129,7 @@
 - [ ] **Step 3: Suites.** Both suites and ruff green; total equals BASELINE + 1.
 - [ ] **Step 4: Smoke.** `uv run --locked python ml/experiments/embedder_eval/run.py --help` and `--help` for each subcommand (`a sheets score match street-build street-score outfit-build outfit-score strategy-bench presence-build presence-score`); `uv run --locked python ml/experiments/outfit_assembly/assign.py --help` and `presence.py --help`; `uv run --locked coolhunter-vision --help`. All exit 0.
 - [ ] **Step 5: Equivalence.** Re-run the four baseline commands from Task 0 into `after-<n>-<strategy>.json` and compare with the baselines (`diff`, or a JSON load and compare ignoring nothing). They must be identical. The run must load from cache (no embedding progress lines) and take about the baseline wall time. Any difference: stop and report, do not commit.
-- [ ] **Step 6: Docs.** Update the layout lines (`ml/README.md` "Planned" `api/` bullet stays; add the `packages/core` description; HANDOFF section 1 layout) so they name `packages/core`.
+- [ ] **Step 6: Docs.** Update the layout lines (`ml/README.md` "Planned" `api/` bullet stays; add the `packages/core` description; experiments.md overview layout) so they name `packages/core`.
 - [ ] **Step 7: Commit** moved and changed paths explicitly: "Move the matcher into the core package and drop the path edits".
 
 ---
@@ -139,7 +139,7 @@
 Scope (my call, owner to confirm): switch the runner to pytest, which collects the existing `unittest.TestCase` classes unchanged, and use Faker to upgrade the shared fakes. The existing tests are not rewritten into plain functions wholesale; new tests and the tests that use the fakes move to pytest style with fixtures. Converting the rest can follow later, file by file.
 
 **Files:**
-- Modify: root `pyproject.toml` (dev dependency group: `pytest`, `faker`; `[tool.pytest.ini_options]`), `packages/core/pyproject.toml` (optional extra `testing = ["faker"]`), `Justfile` (`test` recipe), `README.md` and `docs/HANDOFF.md` where they name the unittest command, `uv.lock`
+- Modify: root `pyproject.toml` (dev dependency group: `pytest`, `faker`; `[tool.pytest.ini_options]`), `packages/core/pyproject.toml` (optional extra `testing = ["faker"]`), `Justfile` (`test` recipe), `README.md` and `docs/experiments.md` where they name the unittest command, `uv.lock`
 - Create: `packages/core/tests/conftest.py`, `tests/conftest.py`, `packages/core/tests/test_testing.py`
 - Modify: `packages/core/src/coolhunter_core/testing.py` and the tests that use the fakes
 
@@ -152,7 +152,7 @@ Scope (my call, owner to confirm): switch the runner to pytest, which collects t
 - [ ] **Step 3: Tests for the new helpers (write first, see them fail)** in `packages/core/tests/test_testing.py`: `test_rows_are_deterministic_for_a_seed` (two `Faker` instances seeded alike give identical rows), `test_rows_are_unique_and_match_the_class_mapping` (ids unique; every `our_class == ARTICLE_TYPE_TO_CLASS[article_type]`; `classes=["top"]` restricts every row to top), `test_person_box_inside_image` (box within `width` x `height`, `x1<x2`, `y1<y2`, `conf` in (0, 1]), `test_testing_imports_without_faker` (importing `coolhunter_core.testing` in a subprocess with `faker` blocked via `sys.modules["faker"] = None` succeeds).
 - [ ] **Step 4: Implement** `fake_catalog_rows`, `fake_person` and the fixtures. The existing swatch catalog keeps its meaning (its colours are what the mean-colour embedder sees), so Faker supplies only metadata (ids, article types, colours, genders, names), never pixels.
 - [ ] **Step 5: Use them.** Replace hand-written row dicts and person boxes in the tests that build them (`test_matcher`, `test_outfit_matcher`, `test_street_set`, `test_street_score`, `test_embedder_run`, `test_presence_*`) where a helper fits; leave a test as it is when its values are asserted literally. Convert the tests you touch to pytest style (plain functions, fixtures, `pytest.raises`, `tmp_path`).
-- [ ] **Step 6: Verify.** `uv run --locked ruff check && uv run --locked pytest` passes with at least N tests (N plus the new ones); run `uv run --locked pytest` twice and confirm the same result both times (seeded Faker, no order dependence); `just test` runs pytest; the unittest commands are gone from `Justfile`, `README.md`, `docs/HANDOFF.md`.
+- [ ] **Step 6: Verify.** `uv run --locked ruff check && uv run --locked pytest` passes with at least N tests (N plus the new ones); run `uv run --locked pytest` twice and confirm the same result both times (seeded Faker, no order dependence); `just test` runs pytest; the unittest commands are gone from `Justfile`, `README.md`, `docs/experiments.md`.
 - [ ] **Step 7: Commit** explicit paths: "Run the tests with pytest and build the fake catalog data with Faker".
 
 ---

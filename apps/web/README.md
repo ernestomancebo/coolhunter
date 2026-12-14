@@ -64,8 +64,8 @@ pnpm build
 
 `pnpm build` needs no secrets: every page is rendered on demand. To run the
 whole shopper (Postgres, the API and this app) from the repo's root `.env`, use
-`just shopper::up`; the root README's "Run the shopper locally" lists the
-variables. `vercel env pull` brings nothing useful yet: the project's variables
+`just shopper::up`; [Run the shopper locally](../../docs/app.md#run-the-shopper-locally)
+lists the variables. `vercel env pull` brings nothing useful yet: the project's variables
 target Preview and Production only, not Development (see [Deploying](#deploying)).
 
 ## Deploying
