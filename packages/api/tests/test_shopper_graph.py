@@ -54,6 +54,7 @@ from coolhunter_api.entrypoints.shopper_graph import (
     COMING_SOON,
     HELP,
     HELP_BEFORE_SEARCH,
+    NONE_FOUND_PLAIN,
     NOT_UNDERSTOOD,
     OUTFIT_PHOTO_SOON,
     SEARCH_SOON,
@@ -1339,3 +1340,58 @@ def test_help_says_searching_in_words_works_when_the_catalog_is_on():
     assert result.text == HELP
     assert "search" in HELP and "in words" in HELP and "photo" in HELP
     assert "in words" in COMING_SOON and "next update" in COMING_SOON
+
+
+def test_a_country_stated_in_the_find_is_searched_not_asked_or_saved():
+    catalog = FakeCatalog([_page(1)])
+    rig = Rig(
+        [LINEN.model_copy(update={"facts": StatedFacts(country="GB")})],
+        catalog=catalog,
+    )
+
+    result = rig.turn("find me a white linen shirt, I'm in the UK")
+
+    assert result.text != ASK_COUNTRY
+    assert catalog.searches[0][1].country == "GB"
+    assert "GB" in result.text
+    # saving it is the Stylist path's job
+    assert rig.profile().country is None
+
+
+def test_without_a_router_query_the_reply_does_not_echo_the_message():
+    text = "find me something like https://example.test/look " + "really " * 50
+    catalog = FakeCatalog([_page(1)])
+    rig = Rig([Intent(kind="find")], catalog=catalog)
+    _with_country(rig)
+
+    result = rig.turn(text)
+
+    assert catalog.searches[0][0] == text
+    assert "https://" not in result.text and "really" not in result.text
+    assert "your search" in result.text
+    assert _products(result)[0]["data"]["query"] == text
+
+
+def test_no_results_names_colour_and_gender():
+    catalog = FakeCatalog([CatalogPage(products=(), cursor=None)])
+    ask = SearchAsk(colour="white", gender="Female")
+    rig = Rig([LINEN.model_copy(update={"search": ask})], catalog=catalog)
+    _with_country(rig)
+
+    result = rig.turn("a white linen shirt for women")
+
+    assert "in white" in result.text and "for women" in result.text
+    assert "drop" in result.text
+
+
+def test_no_results_with_only_the_country_suggests_rewording():
+    catalog = FakeCatalog([CatalogPage(products=(), cursor=None)])
+    rig = Rig([LINEN], catalog=catalog)
+    _with_country(rig)
+
+    result = rig.turn("find me a white linen shirt")
+
+    assert result.text == NONE_FOUND_PLAIN.format(
+        what="white linen shirt", country="US"
+    )
+    assert "drop" not in result.text

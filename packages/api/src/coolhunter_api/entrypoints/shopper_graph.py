@@ -96,6 +96,7 @@ from coolhunter_api.application.ports import (
     SelfieInbox,
     StudyStep,
 )
+from coolhunter_api.domain.catalog import CatalogFilters
 from coolhunter_api.domain.profile import FACT_KINDS, Profile
 from coolhunter_api.infrastructure import turn_cost
 from coolhunter_api.platform.errors import ChatFailed, UpstreamError
@@ -142,11 +143,19 @@ NONE_FOUND = (
     "Nothing came up for {what} from shops that ship to {country}{applied}. "
     "Shall I drop a filter and look again?"
 )
+NONE_FOUND_PLAIN = (
+    "Nothing came up for {what} from shops that ship to {country}. Could you "
+    "describe it in other words?"
+)
 ASK_COUNTRY = (
     "Which country should I search shops that ship to? Tell me, then ask for it again."
 )
 CATALOG_BUSY = "The shops aren't answering right now. Please try again shortly."
 _SLOTS = ("{count}", "{what}", "{country}", "{applied}")
+# {what} when the search words are a message as the user typed it, not the
+# Router's reading: the reply never quotes a whole message back
+SEARCH_WORDS = "your search"
+_GENDER_WORDS = {"Female": "for women", "Male": "for men", "Unisex": "unisex"}
 OUTFIT_PHOTO_SOON = (
     "Shopping from an outfit photo arrives in the next update. If that was a "
     "selfie for your colours, ask me to find your colours first and send it then."
@@ -178,6 +187,7 @@ PHRASES: tuple[Phrase, ...] = (
     Phrase(FOUND, _SLOTS),
     Phrase(FOUND_FRESH, (*_SLOTS, "moved on", "new")),
     Phrase(NONE_FOUND, ("{what}", "{country}", "{applied}", "drop")),
+    Phrase(NONE_FOUND_PLAIN, ("{what}", "{country}", "other words")),
     Phrase(ASK_COUNTRY, ("Which country should I search shops that ship to?",)),
     Phrase(CATALOG_BUSY, ("try again shortly",)),
     Phrase(OUTFIT_PHOTO_SOON, ("outfit photo", "next update", "find your colours")),
@@ -311,6 +321,8 @@ class TurnState(TurnInput, total=False):
     forgotten: bool
     # the conversation's newest catalog search, from its data-products part
     last_search: LastSearch | None
+    # what the user typed in this conversation's earlier messages
+    user_texts: tuple[str, ...]
 
 
 Ctx = Runtime[ShopperDeps]
@@ -364,21 +376,29 @@ def _products_part(found: Results | NoResults) -> DataPart:
     )
 
 
-def _fill(line: str, search: LastSearch, count: int = 0) -> str:
-    """A finder line with its slots filled: never an item's price, shop or title."""
-    filters = search.filters
+def _applied(filters: CatalogFilters) -> str:
+    """The filters beyond the country, as ", in white, in size M, up to 50 USD"."""
     applied: list[str] = []
+    if filters.colours:
+        applied.append(f"in {' or '.join(filters.colours)}")
     if filters.sizes:
         applied.append(f"in size {' or '.join(filters.sizes)}")
+    if filters.gender is not None:
+        applied.append(_GENDER_WORDS[filters.gender])
     if filters.max_price is not None:
         price = format(filters.max_price, "f")
         currency = f" {filters.currency}" if filters.currency else ""
         applied.append(f"up to {price}{currency}")
+    return "".join(f", {a}" for a in applied)
+
+
+def _fill(line: str, search: LastSearch, what: str, count: int = 0) -> str:
+    """A finder line with its slots filled: never an item's price, shop or title."""
     return line.format(
         count=f"{count} match" if count == 1 else f"{count} matches",
-        what=search.query,
-        country=filters.country,
-        applied="".join(f", {a}" for a in applied),
+        what=what,
+        country=search.filters.country,
+        applied=_applied(search.filters),
     )
 
 
@@ -449,6 +469,7 @@ def build_shopper_graph() -> CompiledStateGraph[
                 state["now"], conversation_id
             ),
             "last_search": last_search(history),
+            "user_texts": tuple(m.text for m in history if m.role == "user"),
         }
 
     async def route(state: TurnState, runtime: Ctx) -> TurnState:
@@ -576,6 +597,14 @@ def build_shopper_graph() -> CompiledStateGraph[
             _log.warning("catalog_search_failed", error_type=type(error).__name__)
             found = Busy()
         say = deps.phrases.say
+        typed = {state["text"], *state.get("user_texts", ())}
+
+        def what(search: LastSearch) -> str:
+            # a message searched as typed (the Router read no query) is not echoed
+            if search.query == intent.query or search.query not in typed:
+                return search.query
+            return SEARCH_WORDS
+
         match found:
             case NeedCountry():
                 await deps.profiles.save(user_key, profile.ask_country(state["now"]))
@@ -583,11 +612,13 @@ def build_shopper_graph() -> CompiledStateGraph[
             case Busy():
                 return {"reply": say(CATALOG_BUSY)}
             case NoResults():
-                reply = _fill(say(NONE_FOUND), found.search)
+                filtered = _applied(found.search.filters)
+                line = say(NONE_FOUND if filtered else NONE_FOUND_PLAIN)
+                reply = _fill(line, found.search, what(found.search))
                 return {"reply": reply, "parts": [_products_part(found)]}
             case Results():
                 line = say(FOUND_FRESH if found.fresh_restart else FOUND)
-                reply = _fill(line, found.search, len(found.items))
+                reply = _fill(line, found.search, what(found.search), len(found.items))
                 return {"reply": reply, "parts": [_products_part(found)]}
 
     async def coming_soon(state: TurnState, runtime: Ctx) -> TurnState:

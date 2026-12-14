@@ -99,6 +99,20 @@ def test_phrasebook_has_finder_lines():
         assert "drop" in wording
 
 
+def test_phrasebook_has_the_plain_none_found_line():
+    from coolhunter_api.application.phrasebook import Phrasebook
+    from coolhunter_api.entrypoints import shopper_graph as g
+
+    known = {p.text: p for p in _all_phrases()}
+    phrasings = Phrasebook.load().phrasings(g.NONE_FOUND_PLAIN)
+    assert g.NONE_FOUND_PLAIN in known
+    assert len(phrasings) == 3
+    for wording in (g.NONE_FOUND_PLAIN, *phrasings):
+        assert known[g.NONE_FOUND_PLAIN].missing(wording) == ()
+        assert "{what}" in wording and "{country}" in wording
+        assert "{applied}" not in wording and "drop" not in wording
+
+
 # --- the lines said through a phrasebook
 
 

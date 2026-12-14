@@ -72,6 +72,11 @@
     "Fair enough. Would you rather retake the selfie or adjust your answers?",
     "All good. Do you want to retake the selfie, or go back and adjust your answers?"
   ],
+  "Nothing came up for {what} from shops that ship to {country}. Could you describe it in other words?": [
+    "I couldn't find anything for {what} from shops that ship to {country}. Could you put it in other words?",
+    "No luck for {what} from shops that ship to {country}. Want to try describing it in other words?",
+    "Nothing turned up for {what} from shops shipping to {country}. Could you say it in other words?"
+  ],
   "Nothing came up for {what} from shops that ship to {country}{applied}. Shall I drop a filter and look again?": [
     "I couldn't find anything for {what} from shops that ship to {country}{applied}. Want me to drop a filter and look again?",
     "No luck for {what} from shops that ship to {country}{applied}. Shall I drop a filter and try again?",

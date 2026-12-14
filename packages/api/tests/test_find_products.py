@@ -312,3 +312,34 @@ def test_every_palette_colour_mapped():
     names = {c for palette in PALETTES.values() for c in palette}
     assert names <= set(SHOPIFY_COLOURS)
     assert all(SHOPIFY_COLOURS[n] for n in names)
+
+
+@sync
+async def test_a_country_stated_in_the_message_comes_first():
+    catalog = FakeCatalog()
+    stated = _find(facts=StatedFacts(country="GB"))
+
+    found = await FindProducts(catalog)(
+        stated, "jeans, I'm in the UK", _profile(None), None
+    )
+
+    assert isinstance(found, NoResults)
+    assert catalog.searches[0][1].country == "GB"
+    # ahead of the saved country too
+    await FindProducts(catalog)(stated, "jeans", _profile("US"), None)
+    assert catalog.searches[1][1].country == "GB"
+
+
+@sync
+async def test_more_keeps_the_last_filters_whatever_country_is_stated():
+    catalog = FakeCatalog()
+    last = LastSearch(
+        query="wool coat", filters=CatalogFilters(country="US"), cursor="c1"
+    )
+    more = Intent(
+        kind="revise", search=SearchAsk(more=True), facts=StatedFacts(country="GB")
+    )
+
+    await FindProducts(catalog)(more, "more", _profile(None), last)
+
+    assert catalog.searches[0] == ("wool coat", last.filters, "c1")

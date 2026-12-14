@@ -116,7 +116,9 @@ class FindProducts:
         if last is not None and more:
             # the cursor belongs to the filters it came with: send them as they were
             return await self._run(last.query, last.filters, last.cursor, profile)
-        country = _country(profile)
+        # a country the message states is this search's first choice; the Stylist
+        # path, not this use case, saves it
+        country = intent.facts.country or _country(profile)
         if country is None:
             return NeedCountry()
         max_price, currency = _max_price(intent, profile)
