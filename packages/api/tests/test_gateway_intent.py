@@ -14,6 +14,7 @@ from coolhunter_api.application.ports import (
     StatedMeasurements,
     StatedSize,
 )
+from coolhunter_api.domain.garment import CLASS_NAMES
 from coolhunter_api.domain.profile import Season
 from coolhunter_api.infrastructure.gateway_intent import (
     SYSTEM_PROMPT,
@@ -463,6 +464,21 @@ def test_reading_maps_search_fields():
     assert read(chat).search == SearchAsk(
         garment_class="top", colour="white", gender="Female", more=True
     )
+
+
+def test_the_schema_gives_the_model_the_garment_classes():
+    chat = FakeChat(outcomes=[answer()])
+
+    read(chat)
+
+    ((schema, _),) = chat.calls
+    defs = schema.model_json_schema()["$defs"]["SearchReading"]["properties"]
+    options = defs["garment_class"]["anyOf"]
+    assert {"type": "null"} in options
+    enum = next(o for o in options if "enum" in o or "$ref" in o)
+    if "$ref" in enum:
+        enum = schema.model_json_schema()["$defs"][enum["$ref"].split("/")[-1]]
+    assert tuple(enum["enum"]) == CLASS_NAMES
 
 
 def test_an_intent_without_a_search_asks_for_nothing():

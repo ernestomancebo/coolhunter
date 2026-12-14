@@ -128,7 +128,7 @@ class SearchReading(BaseModel):
 
     model_config = _MODEL
 
-    garment_class: str | None
+    garment_class: GarmentClass | None  # type: ignore[valid-type]
     colour: str | None
     gender: Literal["Female", "Male", "Unisex"] | None
     more: bool
@@ -209,7 +209,7 @@ def _search(read: SearchReading) -> SearchAsk:
         garment_class=read.garment_class if read.garment_class in CLASS_NAMES else None,
         colour=None if _URL.search(colour) else clip(colour, MAX_COLOUR_CHARS) or None,
         gender=read.gender,
-        more=bool(read.more),
+        more=read.more,
     )
 
 
