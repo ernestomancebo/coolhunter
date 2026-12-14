@@ -11,6 +11,7 @@ browser ─Clerk session─▶ proxy.ts (clerkMiddleware)
    │                          │
    ├─ /api/chat ──────────────┼─▶ POST  ${API_URL}/v1/chat     (SSE, passed back unbuffered)
    ├─ /api/conversations[/{id}[/messages]] ─▶ /v1/conversations… (list, open, rename/archive, delete, history)
+   ├─ /api/products?ids&country ─▶ GET ${API_URL}/v1/products (signed in; only ids and country forwarded)
    ├─ /api/selfie ── presigned PUT URL for selfies/{userId}/{uuid} in the private Blob store
    └─ /api/cron/purge (Vercel Cron, Bearer CRON_SECRET) ─▶ POST ${API_URL}/internal/purge
 ```

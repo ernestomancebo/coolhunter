@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import pytest
 from coolhunter_api.application.forget_me import FORGOTTEN, ForgetMe
 from coolhunter_api.application.ports import ColourStudy, ConversationMessage
-from coolhunter_api.domain.profile import MatchPreference, Profile
+from coolhunter_api.domain.profile import CountryFact, MatchPreference, Profile
 from coolhunter_api.platform.errors import UpstreamError
 from coolhunter_api.testing import (
     FakeSelfieInbox,
@@ -98,6 +98,11 @@ def test_forget_me_removes_products_parts():
 
     async def run():
         conversation = await rig.fill(ME)
+        saved = await rig.profiles.load(ME)
+        await rig.profiles.save(
+            ME, saved.set(CountryFact(code="GB", confirmed_at=NOW), NOW)
+        )
+        assert (await rig.profiles.load(ME)).country is not None
         await rig.conversations.append_message(
             ME,
             conversation.id,
@@ -122,6 +127,7 @@ def test_forget_me_removes_products_parts():
 
     gone, kept = asyncio.run(run())
 
+    assert asyncio.run(rig.profiles.load(ME)).country is None
     assert asyncio.run(rig.conversations.list_conversations(ME)) == ()
     assert gone.id not in rig.conversations._messages
     assert [m.parts for m in rig.conversations._messages[kept.id] if m.parts] == [

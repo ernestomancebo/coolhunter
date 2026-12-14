@@ -35,7 +35,7 @@ The browser only talks to the web app. The Clerk session token, the backend URL 
 - **Private Vercel Blob.** Holds selfies. The browser uploads straight to a presigned, one-path URL; the API reads the file once and deletes it, and a daily purge sweeps any left behind ([ADR 0008](adr/0008-selfie-passes-through-private-blob.md)).
 - **AI Gateway.** The one door to the hosted models.
 - **Shopify Global Catalog.** Searched by the finder and looked up for the cards over its MCP endpoint. Search words, filters and the country go there, never the user key, name or email ([ADR 0017](adr/0017-search-the-shopify-global-catalog-keep-ids-refetch-for-display.md)). The cards show the shop's own url under "Open in shop", untouched.
-- **Catalog cache.** A Redis shared by the API containers, keys expiring after 5 minutes, persistence off. With no Redis URL the API uses an in-process cache.
+- **Catalog cache.** A Redis shared by the API containers, keys expiring after 5 minutes, persistence off. A hosted provider (us-west-2) holds product details (title, price, image, seller, shop link) for those 5 minutes; keys carry the country and product id, and it never receives your account or what you typed. With no Redis URL the API uses an in-process cache.
 - **Logfire.** Receives the API's request spans.
 - **Vercel Cron.** Calls `/api/cron/purge` daily at 04:00 (`vercel.json`); the web app forwards it to the API's `/internal/purge`, which needs `CRON_SECRET`.
 
