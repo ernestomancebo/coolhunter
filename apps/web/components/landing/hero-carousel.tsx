@@ -58,7 +58,7 @@ export function HeroCarousel({ images = LANDING_IMAGES }: Props) {
   }, [moving, count]);
 
   return (
-    <div className="absolute inset-0 -z-10 overflow-hidden bg-neutral-900">
+    <div className="absolute inset-0 -z-10 overflow-hidden bg-neutral-900 lg:left-[42%]">
       {images.length > 0
         ? images.map((image, index) => (
             <Image
@@ -88,7 +88,9 @@ export function HeroCarousel({ images = LANDING_IMAGES }: Props) {
             />
           ))}
       {/* keeps white text at AA contrast over any photo */}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/45 to-black/30" />
+      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/45 to-black/30 lg:hidden" />
+      {/* from lg the text sits beside the photo: fade its left edge into the panel */}
+      <div className="absolute inset-y-0 left-0 hidden w-1/3 bg-gradient-to-r from-neutral-950 to-transparent lg:block" />
       {showsPauseButton(reduced, count) && (
         <button
           type="button"

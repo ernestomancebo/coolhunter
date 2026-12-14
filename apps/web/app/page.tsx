@@ -43,11 +43,12 @@ export default async function Landing() {
 
   return (
     <>
-      <section className="relative isolate flex min-h-dvh flex-col justify-end px-6 pt-24 pb-20 text-white sm:justify-center sm:pb-24">
+      <section className="relative isolate flex min-h-dvh flex-col justify-end px-6 pt-24 pb-20 text-white sm:justify-center sm:pb-24 lg:bg-neutral-950 lg:px-0">
         <HeroCarousel />
-        <div className="mx-auto w-full max-w-5xl">
+        {/* from lg the photo takes the right 58%, so the text never covers a face */}
+        <div className="mx-auto w-full max-w-5xl lg:mx-0 lg:w-[42%] lg:max-w-none lg:px-12 xl:px-16">
           <p className="mb-4 text-sm font-medium tracking-[0.2em] uppercase text-white/80">Coolhunter</p>
-          <h1 className="max-w-3xl text-4xl leading-tight font-semibold text-balance sm:text-6xl">
+          <h1 className="max-w-3xl text-4xl leading-tight font-semibold text-balance sm:text-6xl lg:text-5xl xl:text-6xl">
             Coolhunter, your personal shopper and stylist.
           </h1>
           <p className="mt-5 max-w-xl text-lg text-white/90 sm:text-xl">Get results that match you, always.</p>
