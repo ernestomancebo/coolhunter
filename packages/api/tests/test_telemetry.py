@@ -90,3 +90,51 @@ def test_a_choice_already_in_the_environment_is_kept(monkeypatch):
     )
 
     assert environ["LANGSMITH_HIDE_INPUTS"] == "false"
+
+
+def _request(path):
+    from starlette.requests import Request
+
+    return Request({"type": "http", "method": "GET", "path": path, "headers": []})
+
+
+def test_products_spans_drop_the_ids_and_the_country():
+    attributes = {
+        "values": {"ids": "gid://shopify/p/test-1", "country": "US", "user": "u"},
+        "errors": [],
+    }
+
+    mapped = telemetry.request_attributes(_request("/v1/products"), attributes)
+
+    assert mapped == {"values": {"user": "u"}, "errors": []}
+    # the attributes logfire passes are left as they were
+    assert attributes["values"]["ids"] == "gid://shopify/p/test-1"
+
+
+def test_products_validation_errors_drop_the_input_they_echo():
+    attributes = {
+        "values": {},
+        "errors": [{"loc": ["query", "ids"], "msg": "too long", "input": "x" * 9000}],
+    }
+
+    mapped = telemetry.request_attributes(_request("/v1/products"), attributes)
+
+    assert mapped["errors"] == [{"loc": ["query", "ids"], "msg": "too long"}]
+
+
+def test_other_routes_keep_their_attributes():
+    attributes = {"values": {"conversation_id": "c1", "country": "US"}, "errors": []}
+
+    assert telemetry.request_attributes(_request("/v1/chat"), attributes) == attributes
+
+
+def test_instrument_passes_the_attributes_mapper(monkeypatch):
+    calls = {}
+    monkeypatch.setattr(logfire, "configure", lambda **kw: None)
+    monkeypatch.setattr(
+        logfire, "instrument_fastapi", lambda app, **kw: calls.update(kw)
+    )
+
+    telemetry.instrument(FastAPI(), Settings(_env_file=None, logfire_token=None), {})
+
+    assert calls["request_attributes_mapper"] is telemetry.request_attributes

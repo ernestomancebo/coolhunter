@@ -35,10 +35,14 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from coolhunter_api.application.catalog_cache import CachedCatalog
 from coolhunter_api.application.conversation_key import user_key
 from coolhunter_api.application.phrasebook import Phrase
-from coolhunter_api.application.ports import Clock, Conversation, ConversationTitle
+from coolhunter_api.application.ports import (
+    CatalogSearch,
+    Clock,
+    Conversation,
+    ConversationTitle,
+)
 from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
 from coolhunter_api.container import ShopperContainer
 from coolhunter_api.domain.catalog import (
@@ -118,8 +122,9 @@ class Wiring:
     purge: PurgeExpired
     clock: Clock
     user_key_secret: str
-    # the finder's cache, shared so a search warms the cards; None while the catalog is off
-    catalog: CachedCatalog | None = None
+    # the finder's cache (in-process or Redis), shared so a search warms the cards;
+    # None while the catalog is off
+    catalog: CatalogSearch | None = None
 
 
 @dataclass(frozen=True, slots=True)
