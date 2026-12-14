@@ -25,11 +25,13 @@ flowchart LR
     route -->|profile, or a currency answer| stylist
     route -->|forget| forget
     route -->|help| help
-    route -->|find, pick, revise, correction, outfit photo| coming_soon
+    route -->|find or revise, with catalog search on| finder
+    route -->|pick, correction, outfit photo, or find or revise with catalog search off| coming_soon
     route -->|message not understood| respond
     colorist --> respond
     stylist --> respond
     forget --> respond
+    finder --> respond
     help --> respond
     coming_soon --> respond
     respond --> reply([reply])
@@ -42,9 +44,10 @@ What each node does:
 - **colorist** runs the colour study (`ColourStudyFlow` in `application/colour_study.py`): it starts one, measures a selfie, or acts on the answer the study read. It uses no chat model. The selfie is measured in the API with MediaPipe and deleted at once.
 - **stylist** keeps the profile (`FactsTurn` in `application/facts.py`). The Stylist model reads the profile, the Router's reading and the message. It returns a short reply and the facts to set, confirm or forget. Code keeps only facts the message really states, removes links and amounts from the reply and caps its length (`infrastructure/stylist.py`).
 - **forget** asks "delete everything?", or acts on the answer. A request to forget one fact goes to the stylist instead. See [Human in the loop](#human-in-the-loop).
+- **finder** searches the Shopify Global Catalog (`FindProducts` in `application/find_products.py`), only while `catalog_enabled` is on. It reads the Router's search fields, applies the profile's size, budget and colours and the ships-to country, keeps 6 products and stores their ids. If there is no country it asks once. The reply is a phrasebook line built in code. A "show more" reads the latest `data-products` part of the conversation and uses its cursor. If the catalog is busy, finds nothing or fails, the shopper says so; none of these crashes the turn.
 - **help** says what the shopper can do today.
-- **coming_soon** answers searches, picks, revisions and corrections: searching for clothes is not built yet. It offers to save any facts the message stated. An outfit photo is deleted unread.
-- **respond** stores the reply in the conversation, with the data parts the chat app draws (the study step, the palette, the profile summary). After "forget me" has deleted everything, it stores nothing.
+- **coming_soon** answers picks and corrections, and searches and revisions while `catalog_enabled` is off: it says they arrive in the next update. It offers to save any facts the message stated. An outfit photo is deleted unread.
+- **respond** stores the reply in the conversation, with the data parts the chat app draws (the study step, the palette, the profile summary, the search's product ids). After "forget me" has deleted everything, it stores nothing.
 
 The four reads in **route**:
 
@@ -64,13 +67,13 @@ Otherwise `choose_route` decides, in this order:
 - A reply that names the missing currency goes to the stylist.
 - While the study has asked a question, the study's label decides: "help" and "forget" go to their nodes, and any other label answers the study. With no label, the message is routed as the Router read it.
 - While the study waits for a selfie, only "cancel" and "restart" go to the colorist.
-- Otherwise the Router's intent decides: `colour_study` to the colorist, `profile` to the stylist, `forget`, `help`, and `find`, `pick`, `revise` or `correction` to coming_soon.
+- Otherwise the Router's intent decides: `colour_study` to the colorist, `profile` to the stylist, `forget`, `help`, `find` and `revise` to the finder while `catalog_enabled` is on, and `pick`, `correction` (and `find` and `revise` while it is off) to coming_soon.
 
 Open investigation: during a colour study, an off-topic message may be routed to the Colorist ([#32](https://github.com/ernestomancebo/coolhunter/issues/32)).
 
 Other things that hold for every turn:
 
-- **No tools.** No node calls a tool. The model calls are the Router's reading, the Stylist's reply and the decisions.
+- **No model tools.** No model calls a tool. The finder's catalog call is made by code. The model calls are the Router's reading (which also reads the search fields), the Stylist's reply and the decisions.
 - **Fixed lines.** The shopper's fixed lines (help, coming soon, the study's questions, "delete everything?") are said through the `Phrasebook` (`application/phrasebook.py`). Other wordings are written offline with the shopper model, reviewed and checked in. Nothing is generated at runtime, and every wording must keep the line's key words.
 - **LangGraph is an adapter.** Each node is a thin function that calls a use case. The use cases reach the nodes through the graph's runtime context (`ShopperDeps`), so one compiled graph serves every request. The `domain` and `application` layers never import LangGraph ([ADR 0003](adr/0003-langgraph-is-an-adapter-over-use-cases.md)).
 - **No checkpointer.** The graph compiles without one. Everything that lasts lives in the stores (see [Memory](#memory)).
@@ -86,7 +89,7 @@ These limits are in code. Defaults are from `packages/api/src/coolhunter_api/pla
 | `decision_timeout_seconds` | 3.0 | The deadline for each decision model, before the next one is tried | Live shopper: decisions (`GatewayIntentClassifier`) |
 | `decision_min_confidence` | 0.6 | The lowest confidence at which a choice (such as a study answer) counts; below it, no answer is read | Live shopper: decisions (`GatewayIntentClassifier`) |
 | `chat_max_tool_calls` | 6 | The most tool calls in one turn; extra calls get a refusal, then the model must answer | Only the [older photo-matching API](app.md#other-entry-point-the-photo-matching-api)'s chat agent (`LangGraphChatAgent` in `infrastructure/chat_agent.py`, used by `entrypoints/api.py` when chat is on). Not the live shopper, which calls no tools |
-| `monthly_search_cap` | 250 | Shopping searches per month | [Older photo-matching API](app.md#other-entry-point-the-photo-matching-api) (`SearchListings`, `SearchBudget`, its chat tools). The live shopper does not search |
+| `monthly_search_cap` | 250 | Shopping searches per month | [Older photo-matching API](app.md#other-entry-point-the-photo-matching-api) (`SearchListings`, `SearchBudget`, its chat tools). The live shopper's catalog search does not use it |
 | `upload_max_bytes` | 10 MiB (10 × 1024 × 1024 bytes) | The largest upload | Live shopper: the selfie inbox (`BlobSelfieInbox`). Also the older API's photos |
 | `upload_max_pixels` | 40,000,000 | The largest image, in pixels | Live shopper: the selfie measurement (`MediaPipeFaceAnalyser`). Also the older API's photos |
 | `conversation_retention_days` | 30 | How long an idle conversation or colour study is kept | Live shopper: the daily purge (`PurgeExpired`). Also the older API's chat store |
@@ -94,6 +97,11 @@ These limits are in code. Defaults are from `packages/api/src/coolhunter_api/pla
 | `YES_ABOVE` / `NO_BELOW` (constants, `infrastructure/gateway_decisions.py`) | 0.8 / 0.2 | A yes/no answer counts as yes at 0.8 or more, as no at 0.2 or less, and as unsure in between | Live shopper: decisions |
 | `FORGET_ANSWER_WINDOW` (constant, `domain/profile.py`) | 10 minutes | How long "delete everything?" waits for its answer | Live shopper: forget me |
 | `SELFIE_MAX_AGE` (constant, `application/purge.py`) | 1 day | When an upload that no turn took is swept | Live shopper: the daily purge |
+| `catalog_enabled` | off | Whether `find` and `revise` go to the finder | Live shopper: the finder |
+| Catalog call (constants) | 1 per turn, 8 s, no retry | One Shopify call per turn, with a search limit of 24, 6 shown and at most 24 ids per `/v1/products` request. The one exception: a "show more" whose cursor Shopify rejects is searched once more without it | Live shopper: the finder (`ShopifyCatalog`) |
+| Catalog cache (constants) | 300 s | How long product details are cached, in the shared Redis (`COOLHUNTER_CATALOG_REDIS_URL`) or, with none set, in the process | Live shopper: the cards |
+
+**The catalog data rule.** The shopper keeps no Shopify product data at rest. A `data-products` part holds only the query, filters, cursor and `{product_id, variant_id}` ids. Product details live only in the cache, keys `catalog:{country}:{product_id}`, each written with a 300 s expiry. A cache failure reads as a miss, and the log carries only the exception type; a Redis that is down can add about 2 to 4 seconds per call, outside the 8-second catalog budget. Logfire spans carry counts, latency and an error code, never a title, price, URL or query. The reply never names a price, shop or item. See [ADR 0017](adr/0017-search-the-shopify-global-catalog-keep-ids-refetch-for-display.md).
 
 The agent eval's tool loop has its own cap of 4 tool calls (`AgentPolicy.max_tool_calls` in `entrypoints/agent_eval.py`). It does not read `chat_max_tool_calls`.
 
@@ -136,9 +144,9 @@ The live shopper keeps three things, in Postgres. Rows are stored under an HMAC 
 
 | What | Where | How long |
 |---|---|---|
-| The **profile**: sizes, measurements, budget, exact item or same style, and the season. It also notes a budget that waits for its currency and a pending "delete everything?" | `Profile` in `domain/profile.py`, `SqlProfileStore` | Until the person changes or deletes it |
+| The **profile**: sizes, measurements, budget, exact item or same style, the season and the ships-to country (which never goes stale; only "forget my country" clears it). It also notes a budget that waits for its currency and a pending "delete everything?" | `Profile` in `domain/profile.py`, `SqlProfileStore` | Until the person changes or deletes it |
 | The **colour study** in progress: the step, the answers and the measured numbers, never the photo | `ColourStudy` in `application/ports.py`, `SqlColourStudyStore` | Cleared when the season is confirmed or the study is cancelled; deleted after 30 days idle |
-| The **conversations**: text messages and the data parts of each reply | `SqlConversationHistory` | Deleted, with their files in Blob, after 30 days idle |
+| The **conversations**: text messages and the data parts of each reply, including a search's ids but no product details | `SqlConversationHistory` | Deleted, with their files in Blob, after 30 days idle |
 
 The daily purge (`PurgeExpired` in `application/purge.py`) deletes conversations and colour studies idle for longer than `conversation_retention_days`, and sweeps uploads older than a day that no turn took. Vercel Cron starts it once a day ([app.md](app.md)). A selfie is never kept: the colour study measures it and deletes it at once.
 

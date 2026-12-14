@@ -158,3 +158,42 @@ def test_a_conversation_whose_files_fail_is_kept_and_the_error_surfaces():
         asyncio.run(DeleteConversation(conversations, blobs)(ALICE, "t-1"))
 
     assert asyncio.run(conversations.get_conversation(ALICE, "t-1")) is not None
+
+
+PRODUCTS_PART = {
+    "type": "data-products",
+    "data": {
+        "query": "linen shirt",
+        "filters": {"country": "US"},
+        "cursor": None,
+        "items": [
+            {"product_id": "gid://shopify/p/test-1", "variant_id": "gid://x/v/1"}
+        ],
+    },
+}
+
+
+def test_purge_removes_conversation_with_products_part():
+    rig = Rig()
+
+    async def go():
+        await rig.conversations.create_conversation(ALICE, OLD, conversation_id="old")
+        await rig.conversations.append_message(
+            ALICE,
+            "old",
+            ConversationMessage(
+                id="m",
+                role="assistant",
+                text="Found 3.",
+                parts=(PRODUCTS_PART,),
+                created_at=OLD,
+            ),
+        )
+        return await rig.purge()
+
+    purged = asyncio.run(go())
+
+    assert purged.conversations == 1
+    assert rig.ids(ALICE) == []
+    assert asyncio.run(rig.conversations.get_conversation(ALICE, "old")) is None
+    assert "old" not in rig.conversations._messages
