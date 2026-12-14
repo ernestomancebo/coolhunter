@@ -328,3 +328,88 @@ def test_userinfo_is_never_echoed(monkeypatch, photo, capsys):
     err = capsys.readouterr().err
     assert err == "error: cannot reach http://api.test:9000\n"
     assert "alice" not in err and "hunter2" not in err
+
+
+# --- smoke-catalog
+
+
+@pytest.fixture(autouse=True)
+def _no_global_logfire(monkeypatch):
+    # a configured global Logfire would leak into other test modules
+    monkeypatch.setattr(cli, "_quiet_telemetry", lambda: None)
+
+
+def _catalog_wire(monkeypatch, products: int):
+    from coolhunter_api.infrastructure import container
+
+    seen = []
+
+    def answer(request):
+        body = json.loads(request.content)
+        seen.append(body)
+        if body["method"] == "tools/list":
+            tools = [
+                {
+                    "name": name,
+                    "inputSchema": {"properties": {"catalog": {}, "meta": {}}},
+                }
+                for name in ("search_catalog", "lookup_catalog")
+            ]
+            return httpx.Response(
+                200, json={"jsonrpc": "2.0", "id": 1, "result": {"tools": tools}}
+            )
+        count = products if body["params"]["name"] == "search_catalog" else 1
+        items = [
+            {
+                "id": f"gid://shopify/p/test-{n}",
+                "title": "Fake product title",
+                "media": [],
+                "variants": [],
+            }
+            for n in range(count)
+        ]
+        content = {"products": items, "pagination": {"has_next_page": False}}
+        return httpx.Response(
+            200,
+            json={"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": content}},
+        )
+
+    def client(timeout, closers):
+        made = httpx.AsyncClient(transport=httpx.MockTransport(answer), timeout=timeout)
+        closers.append(made.aclose)
+        return made
+
+    monkeypatch.setattr(container, "_http_client", client)
+    return seen
+
+
+def test_smoke_catalog_prints_counts_only(monkeypatch, clean_env, capsys):
+    seen = _catalog_wire(monkeypatch, products=3)
+    assert cli.main(["smoke-catalog"]) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines() == ["tools ok", "products 3", "lookup 1"]
+    assert "Fake product" not in out
+    assert [body["method"] for body in seen] == [
+        "tools/list",
+        "tools/call",
+        "tools/call",
+    ]
+    assert seen[2]["params"]["arguments"]["catalog"]["ids"] == [
+        "gid://shopify/p/test-0"
+    ]
+
+
+def test_smoke_catalog_reports_a_missing_tool(monkeypatch, clean_env, capsys):
+    from coolhunter_api.infrastructure import container
+
+    def answer(request):
+        return httpx.Response(
+            200, json={"jsonrpc": "2.0", "id": 1, "result": {"tools": []}}
+        )
+
+    def client(timeout, closers):
+        return httpx.AsyncClient(transport=httpx.MockTransport(answer))
+
+    monkeypatch.setattr(container, "_http_client", client)
+    assert cli.main(["smoke-catalog"]) == 1
+    assert "search_catalog" in capsys.readouterr().err

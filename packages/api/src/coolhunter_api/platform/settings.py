@@ -172,6 +172,18 @@ class Settings(BaseSettings):
     chat_timeout_seconds: float = Field(45, gt=0)
     chat_max_tool_calls: int = Field(6, ge=1)
 
+    # Shopify Global Catalog over its UCP MCP endpoint. Off by default. With no key
+    # the catalog is called without a token; the profile names this agent.
+    catalog_enabled: bool = False
+    shopify_catalog_url: AnyHttpUrl = AnyHttpUrl(
+        "https://catalog.shopify.com/api/ucp/mcp"
+    )
+    shopify_agent_profile_url: AnyHttpUrl = AnyHttpUrl(
+        "https://www.coolhunter.app/.well-known/ucp/profile.json"
+    )
+    shopify_api_key: SecretStr | None = None
+    shopify_client_secret: SecretStr | None = None
+
     # Service
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     host: IPvAnyAddress = IPvAnyAddress("127.0.0.1")
@@ -277,6 +289,8 @@ class Settings(BaseSettings):
         "cron_secret",
         "logfire_token",
         "logfire_api_key",
+        "shopify_api_key",
+        "shopify_client_secret",
     )
     @classmethod
     def _key_is_clean(cls, value: SecretStr | None) -> SecretStr | None:

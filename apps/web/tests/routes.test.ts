@@ -3,12 +3,12 @@ import { isApiPath, isPublicPath } from "@/lib/routes";
 import { conversationPath } from "@/lib/api-route";
 
 describe("routes", () => {
-  it.each(["/sign-in", "/sign-in/factor-one", "/sign-up", "/waitlist", "/api/cron/purge"])(
+  it.each(["/sign-in", "/sign-in/factor-one", "/sign-up", "/waitlist", "/api/cron/purge", "/.well-known/ucp/profile.json"])(
     "%s is public",
     (path) => expect(isPublicPath(path)).toBe(true),
   );
 
-  it.each(["/", "/api/chat", "/api/conversations", "/api/selfie", "/api/cron", "/sign-inx", "/waitlisted"])(
+  it.each(["/", "/api/chat", "/api/conversations", "/api/selfie", "/api/cron", "/sign-inx", "/waitlisted", "/.well-known", "/well-known/x"])(
     "%s needs a session",
     (path) => expect(isPublicPath(path)).toBe(false),
   );

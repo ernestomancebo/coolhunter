@@ -58,6 +58,13 @@ class SearchCapExhausted(AppError):
     slug = "search-cap-exhausted"
 
 
+class CatalogBusy(AppError):
+    """The product catalog is rate limiting us or ran out of time."""
+
+    status = 503
+    slug = "catalog-busy"
+
+
 class UpstreamError(AppError):
     """An outside service failed."""
 

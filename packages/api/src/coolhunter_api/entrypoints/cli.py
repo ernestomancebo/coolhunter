@@ -1,6 +1,8 @@
-"""The `coolhunter-api` command line: serve the API, or match a photo against it."""
+"""The `coolhunter-api` command line: serve the API, match a photo against it, or
+check the Shopify catalog."""
 
 import argparse
+import asyncio
 import json
 import logging
 import os
@@ -143,6 +145,56 @@ def _match(args: argparse.Namespace) -> int:
     return 0
 
 
+_SMOKE_QUERY = "white linen shirt"
+_SMOKE_COUNTRY = "US"
+
+
+async def _smoke_catalog_calls() -> list[str]:
+    from coolhunter_api.domain.catalog import CatalogFilters, CatalogProduct, ProductRef
+    from coolhunter_api.infrastructure.container import ShopperAdaptersContainer
+
+    adapters = ShopperAdaptersContainer(settings=Settings())
+    try:
+        catalog = adapters.catalog()
+        await catalog.check_tools()
+        page = await catalog.search(
+            _SMOKE_QUERY, CatalogFilters(country=_SMOKE_COUNTRY)
+        )
+        lines = ["tools ok", f"products {len(page.products)}"]
+        refs = [ProductRef(product_id=p.id, variant_id=None) for p in page.products[:1]]
+        found = await catalog.lookup(refs, _SMOKE_COUNTRY)
+        hits = sum(isinstance(item, CatalogProduct) for item in found)
+        lines.append(f"lookup {hits}")
+        return lines
+    finally:
+        for close in adapters.closers():
+            await close()
+
+
+def _quiet_telemetry() -> None:
+    """Configure Logfire to send and print nothing, so its spans make no noise."""
+    import logfire
+
+    logfire.configure(send_to_logfire=False, console=False)
+
+
+def _smoke_catalog() -> int:
+    """Call the live catalog once each way; print counts only, never product data."""
+    from coolhunter_api.platform.errors import AppError
+
+    _quiet_telemetry()
+    try:
+        lines = asyncio.run(_smoke_catalog_calls())
+    except AppError as error:
+        print(f"error: {error.slug}", file=sys.stderr)
+        return 1
+    except RuntimeError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    print("\n".join(lines))
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="coolhunter-api")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -153,6 +205,9 @@ def _parser() -> argparse.ArgumentParser:
     match.add_argument("--timeout", type=float, default=300)
     match.add_argument("--pretty", action="store_true", help="indent the JSON")
     match.add_argument("--summary", action="store_true", help="one line per garment")
+    commands.add_parser(
+        "smoke-catalog", help="check the Shopify catalog: tools, one search, one lookup"
+    )
     return parser
 
 
@@ -160,6 +215,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "serve":
         return _serve()
+    if args.command == "smoke-catalog":
+        return _smoke_catalog()
     return _match(args)
 
 

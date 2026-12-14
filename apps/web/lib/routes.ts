@@ -1,5 +1,14 @@
-/** Paths anyone may open: signing in, the waitlist, and the cron (it has its own secret). */
-const PUBLIC = [/^\/sign-in(\/.*)?$/, /^\/sign-up(\/.*)?$/, /^\/waitlist(\/.*)?$/, /^\/api\/cron\/.+$/];
+/**
+ * Paths anyone may open: signing in, the waitlist, the cron (it has its own secret)
+ * and /.well-known/ (the UCP agent profile Shopify's catalog reads).
+ */
+const PUBLIC = [
+  /^\/sign-in(\/.*)?$/,
+  /^\/sign-up(\/.*)?$/,
+  /^\/waitlist(\/.*)?$/,
+  /^\/api\/cron\/.+$/,
+  /^\/\.well-known\/.+$/,
+];
 
 export function isPublicPath(pathname: string): boolean {
   return PUBLIC.some((pattern) => pattern.test(pathname));

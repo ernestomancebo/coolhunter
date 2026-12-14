@@ -20,6 +20,10 @@ purge:
         | curl --fail-with-body --silent --show-error -H @- http://localhost:3000/api/cron/purge
     echo
 
+# Check the Shopify Global Catalog live: its tools, one search, one lookup; prints counts only
+smoke-catalog:
+    uv run --locked python -m coolhunter_api.entrypoints.cli smoke-catalog
+
 # Stop the local Postgres; its data is kept
 down:
     docker compose -f compose.shopper.yaml stop
