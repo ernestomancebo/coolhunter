@@ -1,0 +1,134 @@
+# The full-stack app
+
+The shopper is a web chat in front of a Python API. This page shows how one chat turn travels through them, how to run the app on your machine, how it is tested, and how it is deployed and released. For how the agent decides, see [agent.md](agent.md).
+
+## How the app serves the chat
+
+```mermaid
+sequenceDiagram
+    actor B as Browser
+    participant W as Next.js route /api/chat
+    participant A as FastAPI /v1/chat
+    participant G as LangGraph turn
+    participant P as Neon Postgres
+    participant S as Private Blob
+    participant M as AI Gateway
+    B->>W: message (Clerk session)
+    W->>W: check the session, else 401
+    W->>A: POST /v1/chat with the Clerk token
+    A->>G: run the turn
+    G->>P: read and write the conversation
+    G->>S: read the selfie once, then delete it
+    G->>M: model calls
+    G-->>A: reply parts
+    A-->>W: SSE stream
+    W-->>B: stream passed back unbuffered
+```
+
+The browser only talks to the web app. The Clerk session token, the backend URL and the Blob credentials stay on the server.
+
+- **Web app.** Next.js (App Router) with assistant-ui, in `apps/web`. Its routes are `/api/chat`, `/api/conversations`, `/api/selfie` and `/api/cron/purge`. Every call it proxies carries the Clerk session token, and without a session it answers 401 and never calls the API. Routes and environment are in [apps/web/README.md](../apps/web/README.md).
+- **Clerk.** Signs users in. Sign-up is restricted by a waitlist.
+- **Shopper API.** FastAPI, in `packages/api`. `POST /v1/chat` runs one turn and streams the reply as server-sent events. `/v1/conversations` lists, opens, renames, archives and deletes conversations. It runs as a container beside the database, so a turn does not cross the internet to reach its data ([ADR 0015](adr/0015-api-runs-beside-the-database.md)).
+- **The turn.** The LangGraph turn decides what the shopper says and which tools it calls. It is described in [agent.md](agent.md).
+- **Neon Postgres.** Stores conversations and messages. Every row is stored under a key derived from the Clerk user id, and a user never sees another user's conversation.
+- **Private Vercel Blob.** Holds selfies. The browser uploads straight to a presigned, one-path URL; the API reads the file once and deletes it, and a daily purge sweeps any left behind ([ADR 0008](adr/0008-selfie-passes-through-private-blob.md)).
+- **AI Gateway.** The one door to the hosted models.
+- **Logfire.** Receives the API's request spans.
+- **Vercel Cron.** Calls `/api/cron/purge` daily at 04:00 (`vercel.json`); the web app forwards it to the API's `/internal/purge`, which needs `CRON_SECRET`.
+
+`vercel.json` describes one Vercel project with two services. `web` is public; `api` is a container with no public route of its own. The live site is `https://www.coolhunter.app`.
+
+## Run it locally
+
+### Develop in a container
+
+`.devcontainer/` gives a Linux environment with the versions CI uses: Python 3.14 through uv 0.13.1, Node 24 with pnpm, just, and a throwaway Postgres. Open the repo in VS Code and choose **Reopen in Container**, or use any tool that reads `devcontainer.json`. The first start installs every dependency, including the CUDA build of PyTorch that Linux gets from the lock file, so give Docker about 15 GB of disk.
+
+Inside the container, `just test` runs the whole suite, the Postgres tests included: `COOLHUNTER_TEST_DATABASE_URL` points at the `db` service. The Python environment and `apps/web/node_modules` live in Docker volumes, so they never mix with the ones on your Mac. Training stays on the host or on Vast.ai, since the container has no GPU.
+
+### Run the shopper locally
+
+One command runs the whole shopper on this machine: Postgres in Docker, the API on `http://127.0.0.1:8010` and the web app on `http://localhost:3000`. It uses development instances of Clerk, Vercel Blob and AI Gateway, never the production ones. You need Docker, uv, pnpm and just.
+
+```sh
+just shopper::secrets   # once: adds the generated secrets to .env
+just shopper::up        # Postgres, migrations, models, then the API and the web app; Ctrl-C stops them
+just shopper::purge     # in another terminal: run the daily purge now, through the web app's cron route
+just shopper::down      # stop Postgres; its data stays in the shopper-pg volume
+```
+
+`up` reads `.env` at the repo root for both the API and the web app, so `apps/web/.env.local` isn't needed. It stops and names any variable that's missing, without printing values. Put these in `.env`:
+
+| Name | Where it comes from |
+| --- | --- |
+| `NEXT_PUBLIC_COOLHUNTER_AUTHENTICATION_CLERK_PUBLISHABLE_KEY` | A Clerk **development** instance: Dashboard, API keys (`pk_test_...`). The API derives the issuer from it |
+| `COOLHUNTER_AUTHENTICATION_CLERK_SECRET_KEY` | The same instance (`sk_test_...`) |
+| `COOLHUNTER_BLOB_READ_WRITE_TOKEN` | A separate **development** Blob store (Vercel, Storage, create a private store, `.env.local` tab). OIDC only exists on Vercel, so local runs use this token, in the web app and the API |
+| `AI_GATEWAY_API_KEY` | A development AI Gateway key (Vercel, AI Gateway, API keys), ideally with its own budget |
+| `COOLHUNTER_USER_KEY_SECRET`, `CRON_SECRET`, `CLERK_ENCRYPTION_KEY` | Generated by `just shopper::secrets` (32 random bytes each) |
+| `COOLHUNTER_SERPAPI_KEY` | Optional: shopping search. Without it, search is unavailable |
+| `LOGFIRE_TOKEN` | Optional: a Logfire write token, so the API's request spans go there (service `coolhunter-shopper-api`). Without it, the API uses the git-ignored `.logfire/` file that `logfire init use` writes, if there is one; otherwise nothing is sent |
+| `LOGFIRE_API_KEY` | Optional: a Logfire project API key with the `project:read_datasets` and `project:write_datasets` scopes, only for `just api evals-push`, which uploads the eval datasets ([evals/README](../packages/api/evals/README.md)) |
+
+The database URL (`127.0.0.1:5433`, user and password `coolhunter`) and `COOLHUNTER_CLERK_AUTHORIZED_PARTIES=http://localhost:3000` have local defaults in `shopper.just`; a value in `.env` overrides them. Changing `COOLHUNTER_USER_KEY_SECRET` orphans every local row.
+
+The API reloads on changes under `packages/api/src` and `packages/core/src`; the web app uses Next.js hot reload. `purge` needs `up` running and prints the counts the API returns.
+
+
+## Test
+
+Run everything from the repo root with [just](https://just.systems).
+
+```sh
+just test            # pytest: the root tests and the core and api package tests
+just lint-imports    # import-linter checks the api layer rules
+```
+
+The Postgres tests need a throwaway database. Set `COOLHUNTER_TEST_DATABASE_URL` to one; without it they skip. Inside the dev container it is already set.
+
+For the web app, run these in `apps/web`:
+
+```sh
+pnpm test    # vitest
+pnpm lint    # eslint and tsc --noEmit
+```
+
+CI (`.github/workflows/ci.yml`) runs these checks for the parts a change touches: pre-commit, the root and core tests, the api tests with `lint-imports` and a Postgres service, and the web app's `pnpm lint` and `pnpm test`.
+
+Evals of the agent and its decision models are separate and paid. See [packages/api/evals/README.md](../packages/api/evals/README.md).
+
+## Deploy and release
+
+Three kinds of deployment, all made by GitHub Actions with the Vercel CLI ([ADR 0014](adr/0014-staging-on-merge-production-on-release.md)). `vercel.json` turns off Vercel's own Git deployments, so nothing deploys from a merge by itself.
+
+| Push | Vercel environment | Data stack | Workflow |
+|---|---|---|---|
+| Any branch or pull request | Preview | test | Deploy: `preview` |
+| Merge to master | `staging`, at `staging.coolhunter.app` | test | Deploy: `migrate-staging`, `staging` |
+| Merge of the release pull request | Production, at `www.coolhunter.app` | production | Release: `migrate-production`, `production` |
+
+The test stack is one Clerk development instance, one Neon branch and one Blob store, shared by previews and staging. Production has its own of each, and different `COOLHUNTER_USER_KEY_SECRET` and `CRON_SECRET` values.
+
+**Releasing.** Pull request titles use a conventional prefix (`feat:`, `fix:`, `docs:`, `chore:` and so on); the `pr-title` check enforces it, and a squash merge keeps the title as the commit. After each merge to master, release-please keeps one release pull request open, with the next version and the CHANGELOG. It is made with the workflow's own token, so CI does not start: close and reopen it once. Merging it tags `vX.Y.Z`, migrates the production database and deploys production from that commit. Production is built again, not promoted from staging, because the Clerk publishable key is built into the web app. Add required reviewers to the `production` GitHub environment to approve each release by hand. The Python package versions are not bumped (`uv.lock` pins them); the tag and `apps/web/package.json` carry the version.
+
+**Images.** Every push that touches the image (`packages/`, `pyproject.toml`, `uv.lock`) pushes `vcr.vercel.com/<team-slug>/<project>/shopper:<commit sha>` to Vercel Container Registry ([ADR 0013](adr/0013-shopper-images-pushed-to-vercel-container-registry.md)); a release also tags it `shopper:vX.Y.Z`. Vercel's deploys still build from `packages/api/shopper.Dockerfile`; the pushed images are the record of what ran, and migrations run from them. List them with `vercel vcr tag ls shopper`; the Hobby plan keeps at most 50 per repository, and `vercel vcr image delete shopper <image-id>` prunes.
+
+**Start-up migration** ([ADR 0012](adr/0012-migrations-run-in-a-release-job.md)). The image migrates the database before it serves, which adds seconds to every cold start. Staging and production already migrate in CI before they deploy, so set `COOLHUNTER_MIGRATE_ON_START=false` in those two Vercel environments (not Preview, local or compose, which keep the default). A manual `vercel deploy` to either of them then needs the migration run first: the Deploy workflow on master for staging, or the Release workflow's migrate step for production.
+
+**By hand.** Run the Deploy workflow from the Actions tab on any branch (on master it also migrates staging, which is how a new test database gets its schema the first time), or deploy from this machine with `just shopper::deploy` (a preview) or `just shopper::deploy --prod`, which pushes `shopper:<commit sha>-manual-<UTC time>` from your checkout, uncommitted changes included, and then runs `vercel deploy`. `just shopper::push-image` pushes without deploying. Both need Docker and `vercel link`.
+
+One-time setup:
+
+1. Repository variables (Settings, Secrets and variables, Actions, Variables): `VERCEL_TEAM_ID` (`team_...`), `VERCEL_TEAM_SLUG` (the slug in the dashboard URL), `VERCEL_PROJECT_NAME` and `VERCEL_PROJECT_ID` (`prj_...`, from `vercel project inspect`). Repository secret `VERCEL_TOKEN` (a Vercel access token scoped to the team). In the `production` and `staging` environments' secrets, `COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED` of that environment's database.
+2. A Vercel OIDC policy that lets this repository push:
+
+   ```
+   vercel oidc-policies create --app vercel-container-registry --name push-shopper \
+     --issuer https://token.actions.githubusercontent.com \
+     --claim aud=https://github.com/<owner> --claim repository=<owner>/<repo> \
+     --access read-write --project <project>
+   ```
+
+3. A Vercel custom environment `staging` (`vercel environments add staging`) with the domain `staging.coolhunter.app`. Set the same test values for `staging` and Preview: the Neon `COOLHUNTER_STORAGE_*` variables of the test branch, `COOLHUNTER_BLOB_STORE_ID` and the Blob webhook key of the test store, the Clerk development `pk_test` and `sk_test` pair, `COOLHUNTER_CLERK_AUTHORIZED_PARTIES` (`https://staging.coolhunter.app,https://coolhunter-*-<team-slug>.vercel.app`; a `*` stands for part of one host label, so previews with generated names sign in), `COOLHUNTER_USER_KEY_SECRET`, `CRON_SECRET`, `LOGFIRE_TOKEN` and `PORT=8000`. Production keeps its own values.
+4. A first release: tag the commit that production runs as `v0.1.0`, so the first release pull request lists only what comes after it.
