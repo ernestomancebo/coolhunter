@@ -26,6 +26,13 @@ from coolhunter_api.application.ports import (
     Vector,
     is_selfie_of,
 )
+from coolhunter_api.domain.catalog import (
+    CatalogFilters,
+    CatalogPage,
+    CatalogProduct,
+    Gone,
+    ProductRef,
+)
 from coolhunter_api.domain.colour import RegionSamples
 from coolhunter_api.domain.conversation import (
     Budget,
@@ -437,6 +444,34 @@ class FakeShoppingSearch:
         if query in self._fail_for:
             raise SearchFailed("fake search failure")
         return self._by_query.get(query, self._default)
+
+
+class FakeCatalog:
+    """Answers searches with the given pages in order, then empty pages."""
+
+    def __init__(
+        self,
+        pages: Sequence[CatalogPage] = (),
+        known: Mapping[str, CatalogProduct] | None = None,
+    ) -> None:
+        self._pages = list(pages)
+        self._known = dict(known or {})
+        self.searches: list[tuple[str, CatalogFilters, str | None]] = []
+        self.lookups: list[tuple[ProductRef, ...]] = []
+
+    async def search(
+        self, query: str, filters: CatalogFilters, cursor: str | None = None
+    ) -> CatalogPage:
+        self.searches.append((query, filters, cursor))
+        if self._pages:
+            return self._pages.pop(0)
+        return CatalogPage(products=(), cursor=None)
+
+    async def lookup(
+        self, refs: Sequence[ProductRef], country: str
+    ) -> tuple[CatalogProduct | Gone, ...]:
+        self.lookups.append(tuple(refs))
+        return tuple(self._known.get(ref.product_id) or Gone(ref=ref) for ref in refs)
 
 
 class FakeThumbnailFetcher:

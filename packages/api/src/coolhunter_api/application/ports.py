@@ -20,6 +20,13 @@ from pydantic import (
     model_validator,
 )
 
+from coolhunter_api.domain.catalog import (
+    CatalogFilters,
+    CatalogPage,
+    CatalogProduct,
+    Gone,
+    ProductRef,
+)
 from coolhunter_api.domain.colour import ColourReadout, RegionSamples, StudyAnswers
 from coolhunter_api.domain.conversation import (
     Budget,
@@ -121,6 +128,29 @@ class ShoppingSearch(Protocol):
 
     async def search(self, query: str, gl: str, hl: str) -> tuple[Listing, ...]:
         """Search listings for a query. Raises SearchFailed."""
+        ...
+
+
+@runtime_checkable
+class CatalogSearch(Protocol):
+    async def search(
+        self, query: str, filters: CatalogFilters, cursor: str | None = None
+    ) -> CatalogPage:
+        """One page of catalog products for a query. Holds no product data at rest.
+
+        Raises UpstreamError on a transport failure and CatalogBusy on a rate
+        limit or timeout.
+        """
+        ...
+
+    async def lookup(
+        self, refs: Sequence[ProductRef], country: str
+    ) -> tuple[CatalogProduct | Gone, ...]:
+        """The current product for each ref, in ref order; Gone when it is unknown.
+
+        Raises UpstreamError on a transport failure and CatalogBusy on a rate
+        limit or timeout.
+        """
         ...
 
 
