@@ -139,7 +139,7 @@ just oceans-snaps --limit 30
   kept as `unsupported` with a group name, and labels the table has not seen are listed as `unknown`.
   Our model has no "other" or "accessory" class, so unsupported items are never scored against it.
 
-Licence: none granted. Use for private evaluation only, never train on them, never redistribute or publish, and ask the publisher before collecting more. 100 snaps are fetched. `people.jsonl` tags each `single`, `multi` or `none` (`just oceans-people`): 89 are single and 11 are multi. Garment labels are photo-level Japanese categories plus brand.
+100 snaps are fetched. `people.jsonl` tags each `single`, `multi` or `none` (`just oceans-people`): 89 are single and 11 are multi. Garment labels are photo-level Japanese categories plus brand.
 
 ### Catalog images
 
@@ -224,7 +224,7 @@ Weights and outputs:
 - `runs/final/evaluate-epoch75/` (metrics, predictions, failure images).
 - `runs/vast-full-shoes-2/` holds `results.csv`, `resume.pt` (epoch 75) and `best.pt`. Its launcher log is `runs/vast-full-shoes-2.launcher.log`.
 
-None of this is in git. To hand it over, copy `runs/final/` (and `runs/vast-full-shoes-2/` if the training history is wanted) and `data/prepared/`. The embedder evaluation expects `runs/vast-full-shoes-2/best.pt` by default.
+To hand it over, copy `runs/final/` (and `runs/vast-full-shoes-2/` if the training history is wanted) and `data/prepared/`. The embedder evaluation expects `runs/vast-full-shoes-2/best.pt` by default.
 
 Two scores must never be mixed. Ultralytics' in-training validation score for the same epoch-75 weights is 0.68476 (`metrics/mAP50-95(M)` in `runs/vast-full-shoes-2/results.csv`). The project scorer (`src/coolhunter_vision/metrics.py`, pycocotools, cleaned validation masks) gives 0.6580. That is a gap of about 2.7 points. When comparing runs, use the same labels and the same scorer for all of them.
 
@@ -247,7 +247,7 @@ Training runs on rented GPUs. The launchers are in `scripts/`:
 - `plateau_watch.py`: stops a run once validation plateaus and releases the machine.
 - `vast_validation_replay.py` and `validation_snapshot.py`: validation helpers.
 
-They need the Vast CLI, `VAST_AI_API_KEY` in `.env`, and the key pair `~/.ssh/id_vast_ai`. Rules used so far: offers under $0.20 per hour, and every rental needs the owner's explicit approval first. The screen commands are under [Screen model size and resolution](#screen-model-size-and-resolution).
+They need the Vast CLI, `VAST_AI_API_KEY` in `.env`, and the key pair `~/.ssh/id_vast_ai`. Every rental needs the owner's explicit approval first. The offer price limit is under Full 960 px run below. The screen commands are under [Screen model size and resolution](#screen-model-size-and-resolution).
 
 ### Benchmark CUDA
 
@@ -299,7 +299,7 @@ If you must pull a file from a running instance, use `scripts/vast_pull.py --ins
 
 ### Confirm the instance is released
 
-The launcher prints `Released instance ID.` and writes `billing-estimate.json`. It destroys the instance when training ends, fails, is interrupted, hits `--max-hours`, or has had no successful poll for an hour. If release keeps failing it prints `vastai destroy instance ID`. Run that if told to, then `vastai show instances` must list nothing. Billing in the Vast console is the final check; the estimates the launcher writes are not metered. Keep the launching computer awake and online until the release message.
+The launcher prints `Released instance ID.` and writes `billing-estimate.json`. It destroys the instance when training ends, fails, is interrupted, hits `--max-hours`, or has had no successful poll for an hour. If release keeps failing it prints `vastai destroy instance ID`. Run that if told to, then `vastai show instances` must list nothing. Billing in the Vast console is the final check; the estimates the launcher writes are not metered.
 
 ## Embedders and retrieval
 
@@ -312,7 +312,7 @@ Code and reference: [`ml/experiments/embedder_eval/README.md`](../ml/experiments
 | A: type agreement and perturbation | `just embedder-eval-a` | Cuts ModaNet validation garments with their masks, searches the whole catalog, and checks that the neighbours have the right class. Also perturbs catalog images and checks article type and colour. |
 | B: blind outfit sheets | `just embedder-eval-sheets`, `just embedder-eval-score` | Cuts street photos with our segmenter and shows each embedder's nearest items behind a letter. You rate the sheets by hand; a key reveals the embedder at scoring. Sheets use single-person OCEANS snaps by default. |
 | One photo to ranked items | `just embedder-match` | Prints JSON with the ranked catalog items for each detected garment. |
-| Street test set | `just street-build`, `just street-judge`, `just street-score` | Builds queries, collects hand judgments for about 40 garments on a local page, then scores. |
+| Street test set | `just street-build`, `just street-judge`, `just street-score` | Builds queries, collects hand judgments on a local page (80 garments were judged), then scores. |
 
 Street set: level 1 (automatic fine article type) and level 2 (hand judgments) are never merged. The split is the 89 single snap ids ordered by `sha1(str(id))`: the first 25 are dev, the other 64 are test. The metrics (Recall, hit, mAP, NDCG at K, perturbation retrieval) are in `retrieval_metrics.py`. Results go to `ml/experiments/embedder_eval/results/`. Do not open `key.json` files before rating. The photos and catalog images stay local.
 
