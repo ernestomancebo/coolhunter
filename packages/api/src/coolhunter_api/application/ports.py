@@ -748,6 +748,18 @@ class IntentContext(BaseModel):
     last_reply: str | None = None
 
 
+class SearchAsk(BaseModel):
+    """What a find or revise message asks of a catalog search, each part optional."""
+
+    model_config = _MODEL
+
+    garment_class: str | None = None
+    colour: str | None = None
+    gender: Literal["Female", "Male", "Unisex"] | None = None
+    # "show me more" of the last results
+    more: bool = False
+
+
 class Intent(BaseModel):
     """The Router's reading of one message."""
 
@@ -760,6 +772,7 @@ class Intent(BaseModel):
     # garments in the user's words ("the jacket")
     garments: tuple[str, ...] = ()
     query: str | None = None
+    search: SearchAsk = SearchAsk()
 
 
 @runtime_checkable
