@@ -21,7 +21,7 @@ One chat turn is one run of the graph built by `build_shopper_graph` in `package
 flowchart LR
     msg([user message]) --> listen
     listen --> route
-    route -->|colour study, or a study answer| colorist
+    route -->|colour study, a study answer, or a selfie| colorist
     route -->|profile, or a currency answer| stylist
     route -->|forget| forget
     route -->|help| help
@@ -53,10 +53,13 @@ The four reads in **route**:
 3. **The currency check** runs only while a budget waits for its currency. A decision model says whether the reply names a currency.
 4. **The forget check** runs only while "delete everything?" waits for its answer in this conversation. A decision model says whether the reply is a clear yes or a clear no.
 
-The decision models are described in [ADR 0011](adr/0011-intent-decisions-on-gateway-decision-models.md). The models only read. `choose_route` decides in plain code, in this order:
+The decision models are described in [ADR 0011](adr/0011-intent-decisions-on-gateway-decision-models.md). The models only read. The decision is plain code. First `route` checks two cases:
 
 - An answer to "delete everything?" decides the turn.
 - If the Router failed, the shopper says it did not understand. An image that came with the message is deleted unread.
+
+Otherwise `choose_route` decides, in this order:
+
 - An image goes to the colorist only while the study waits for a selfie. Any other image is an outfit photo and goes to coming_soon.
 - A reply that names the missing currency goes to the stylist.
 - While the study has asked a question, the study's label decides: "help" and "forget" go to their nodes, and any other label answers the study. With no label, the message is routed as the Router read it.
@@ -97,7 +100,7 @@ The agent eval's tool loop has its own cap of 4 tool calls (`AgentPolicy.max_too
 **The cost of each turn.** `run_turn` opens one span per turn, named `invoke_agent coolhunter-shopper` (the OpenTelemetry GenAI name for an agent run). When the turn ends, failed turns included, it sets two attributes:
 
 - `operation.cost`: what the turn's model calls cost on AI Gateway, summed (`infrastructure/turn_cost.py`). `GatewayCostCallback` adds the cost the Gateway reports with each chat completion. The decision models add theirs too; each decision call also has its own span, `decision <model>`, with a `decision.cost` attribute.
-- `coolhunter.chat_models`: the chat models that answered, each once. A turn that lists the fallback model is a turn where the primary model failed.
+- `coolhunter.chat_models`: the chat models that answered, each once. A turn that lists the fallback model is a turn where the primary model failed or ran past 15 seconds.
 
 ## Models, chosen by evals
 
