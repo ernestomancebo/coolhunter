@@ -278,6 +278,12 @@ def _catalog(settings: Settings, closers: list[Any]) -> ShopifyCatalog:
     )
 
 
+def _catalog_redis(settings: Settings, closers: list[Any]) -> Redis | None:
+    # The shared catalog cache is optional: no URL leaves the in-process cache.
+    url = settings.catalog_redis_url
+    return _redis(url.get_secret_value(), closers) if url is not None else None
+
+
 class ShopperAdaptersContainer(containers.DeclarativeContainer):
     settings = providers.Dependency(instance_of=Settings)
 
@@ -316,3 +322,6 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
     )
     face_analyser = providers.Singleton(_face_analyser, settings=settings)
     catalog = providers.Singleton(_catalog, settings=settings, closers=closers)
+    catalog_redis = providers.Singleton(
+        _catalog_redis, settings=settings, closers=closers
+    )

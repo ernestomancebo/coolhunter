@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from datetime import timedelta
 
 from dependency_injector import containers, providers
+from redis.asyncio import Redis
 
 from coolhunter_api.application.catalog_cache import CachedCatalog
 from coolhunter_api.application.colour_study import ColourStudyFlow
@@ -21,6 +22,8 @@ from coolhunter_api.application.forget_me import ForgetMe
 from coolhunter_api.application.match_outfit import MatchOutfit
 from coolhunter_api.application.phrasebook import Phrasebook
 from coolhunter_api.application.ports import (
+    CatalogSearch,
+    Clock,
     Describer,
     Embedder,
     GarmentFinder,
@@ -35,6 +38,7 @@ from coolhunter_api.infrastructure.container import (
     AdaptersContainer,
     ShopperAdaptersContainer,
 )
+from coolhunter_api.infrastructure.redis_catalog_cache import RedisCatalogCache
 from coolhunter_api.platform.container import PlatformContainer
 
 
@@ -54,6 +58,15 @@ def _versions(
 
 def _when_enabled(enabled: bool, use_case: DescribePeople) -> DescribePeople | None:
     return use_case if enabled else None
+
+
+def _cached_catalog(
+    inner: CatalogSearch, clock: Clock, redis: Redis | None
+) -> CatalogSearch:
+    # the shared Redis when configured, so every container sees one cache
+    if redis is not None:
+        return RedisCatalogCache(inner, redis)
+    return CachedCatalog(inner, clock)
 
 
 class ApplicationContainer(containers.DeclarativeContainer):
@@ -165,7 +178,10 @@ class ShopperContainer(containers.DeclarativeContainer):
     )
     # the one catalog cache: the finder's searches warm it, the cards read it
     cached_catalog = providers.Singleton(
-        CachedCatalog, inner=adapters.catalog, clock=platform.clock
+        _cached_catalog,
+        inner=adapters.catalog,
+        clock=platform.clock,
+        redis=adapters.catalog_redis,
     )
     find_products = providers.Singleton(FindProducts, catalog=cached_catalog)
     forget_me = providers.Singleton(

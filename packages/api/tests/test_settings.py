@@ -553,3 +553,14 @@ def test_shopify_secrets_are_secret(clean_env):
     for rendered in (repr(settings), str(settings), settings.model_dump_json()):
         assert "shop-id-123" not in rendered
         assert "shop-secret-456" not in rendered
+
+
+def test_settings_reads_catalog_redis_url(clean_env):
+    assert Settings(_env_file=None).catalog_redis_url is None
+    clean_env.setenv("COOLHUNTER_CATALOG_REDIS_URL", "")
+    assert Settings(_env_file=None).catalog_redis_url is None
+    clean_env.setenv("COOLHUNTER_CATALOG_REDIS_URL", "rediss://user:pw-789@host:6379/0")
+    settings = Settings(_env_file=None)
+    assert settings.catalog_redis_url.get_secret_value().startswith("rediss://")
+    for rendered in (repr(settings), str(settings), settings.model_dump_json()):
+        assert "pw-789" not in rendered
