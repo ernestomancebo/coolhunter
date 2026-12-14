@@ -45,8 +45,8 @@ docs/                  the area pages, ADRs, design specs and plans
 .devcontainer/         Linux development container with the versions CI uses
 Justfile               root recipes: setup, tests, training and the vision experiments
 api.just               shopper API recipes: serve, evals, phrasings
-dataset.just           dataset recipes: pull, group, freeze, prepare, verify
-shopper.just           run, purge and deploy the whole shopper
+dataset.just           dataset recipes: pull, group, freeze, prepare, prove
+shopper.just           shopper recipes: up, purge, down and deploy
 ```
 
 ## Reference
