@@ -1,6 +1,7 @@
 """Seeded in-memory fakes for every port. Faker is only used by helpers that receive it."""
 
 import asyncio
+import functools
 import hashlib
 import math
 from collections.abc import Mapping, Sequence
@@ -958,3 +959,13 @@ class InMemoryConversationBlobs:
             raise self._error
         self.deleted_users.append(user_key)
         self._files.pop(user_key, None)
+
+
+def sync(fn):
+    """Run an async test function to completion (the repo has no async plugin)."""
+
+    @functools.wraps(fn)
+    def run():
+        asyncio.run(fn())
+
+    return run

@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from types import MappingProxyType
 
-# (call) ranking only: a palette never filters a search
+# ranking only: a palette never filters a search
 SHOPIFY_COLOURS: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
         "apricot": ("apricot", "orange", "peach"),

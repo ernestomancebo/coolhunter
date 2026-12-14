@@ -1,5 +1,3 @@
-import asyncio
-import functools
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -34,17 +32,9 @@ from coolhunter_api.domain.profile import (
     SizeFact,
 )
 from coolhunter_api.platform.errors import CatalogBusy, UpstreamError
-from coolhunter_api.testing import FakeCatalog
+from coolhunter_api.testing import FakeCatalog, sync
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
-
-
-def _sync(fn):
-    @functools.wraps(fn)
-    def run():
-        asyncio.run(fn())
-
-    return run
 
 
 def _variant(pid: str, n: int, size: str, colour: str = "Grey", ok: bool = True):
@@ -92,7 +82,7 @@ def _find(**kw) -> Intent:
     return Intent(**kw)
 
 
-@_sync
+@sync
 async def test_need_country_without_country_or_single_country_currency():
     found = await FindProducts(FakeCatalog())(_find(), "coat", _profile(None), None)
     assert found == NeedCountry()
@@ -105,7 +95,7 @@ async def test_need_country_without_country_or_single_country_currency():
     assert found == NeedCountry()
 
 
-@_sync
+@sync
 async def test_country_from_gbp_budget():
     gbp = BudgetPreference(
         kind="max_price", max_price=Decimal(90), currency="GBP", confirmed_at=NOW
@@ -119,7 +109,7 @@ async def test_country_from_gbp_budget():
     assert catalog.searches[0][1].max_price == Decimal(90)
 
 
-@_sync
+@sync
 async def test_message_budget_wins_over_profile():
     usd = BudgetPreference(
         kind="max_price", max_price=Decimal(200), currency="USD", confirmed_at=NOW
@@ -135,7 +125,7 @@ async def test_message_budget_wins_over_profile():
     assert (filters.max_price, filters.currency) == (Decimal(80), "GBP")
 
 
-@_sync
+@sync
 async def test_size_filter_from_garment_class():
     catalog = FakeCatalog()
     intent = _find(
@@ -148,7 +138,7 @@ async def test_size_filter_from_garment_class():
     assert filters.gender == "Female"
 
 
-@_sync
+@sync
 async def test_palette_ranks_but_does_not_filter():
     plain = _product(1, colour="Grey")
     coral = _product(2, colour="Coral")
@@ -161,7 +151,7 @@ async def test_palette_ranks_but_does_not_filter():
     assert catalog.searches[0][1].colours == ()
 
 
-@_sync
+@sync
 async def test_in_size_variant_ranked_first():
     out = _product(1, sizes=("S",), colour="Coral")
     inside = _product(2, sizes=("S", "M"), colour="Grey")
@@ -178,7 +168,7 @@ async def test_in_size_variant_ranked_first():
     assert found.items[0].variant_id == f"{inside.id}/v1"
 
 
-@_sync
+@sync
 async def test_best_variant_prefers_available_in_size():
     pid = "gid://shopify/p/test-1"
     product = CatalogProduct(
@@ -200,7 +190,7 @@ async def test_best_variant_prefers_available_in_size():
     assert found.items[0].variant_id == f"{pid}/v2"
 
 
-@_sync
+@sync
 async def test_more_uses_last_cursor():
     last = LastSearch(
         query="wool coat", filters=CatalogFilters(country="GB"), cursor="c1"
@@ -215,7 +205,46 @@ async def test_more_uses_last_cursor():
     assert not found.fresh_restart
 
 
-@_sync
+@sync
+async def test_more_sends_last_filters_verbatim():
+    filters = CatalogFilters(country="GB", sizes=("M",), colours=("red",))
+    last = LastSearch(query="wool coat", filters=filters, cursor="c1")
+    catalog = FakeCatalog()
+    intent = _find(
+        kind="revise",
+        search=SearchAsk(more=True, colour="black", garment_class="outer"),
+    )
+    profile = _profile("US", size=("outer", "L"))
+    await FindProducts(catalog)(intent, "more", profile, last)
+    assert catalog.searches == [("wool coat", filters, "c1")]
+
+
+@sync
+async def test_revise_price_without_currency_uses_last_currency():
+    filters = CatalogFilters(country="GB", max_price=Decimal(90), currency="GBP")
+    last = LastSearch(query="coat", filters=filters, cursor="c1")
+    intent = _find(
+        kind="revise",
+        facts=StatedFacts(budget=StatedBudget(kind="max_price", max_price=Decimal(50))),
+    )
+    catalog = FakeCatalog()
+    await FindProducts(catalog)(intent, "cheaper", _profile(), last)
+    sent = catalog.searches[0][1]
+    assert (sent.max_price, sent.currency) == (Decimal(50), "GBP")
+
+
+@sync
+async def test_palette_matches_whole_words_only():
+    tailored = _product(1, colour="Grey", title="Test tailored coat")
+    red = _product(2, colour="Grey", title="Test red coat")
+    catalog = FakeCatalog(pages=[_page(tailored, red)])
+    found = await FindProducts(catalog)(
+        _find(), "coat", _profile(season=Season.BRIGHT_SPRING), None
+    )
+    assert [p.id for p in found.shown] == [red.id, tailored.id]
+
+
+@sync
 async def test_revise_without_more_reuses_query_with_new_price():
     last = LastSearch(
         query="wool coat", filters=CatalogFilters(country="GB"), cursor="c1"
@@ -232,7 +261,7 @@ async def test_revise_without_more_reuses_query_with_new_price():
     assert (query, cursor, filters.max_price) == ("wool coat", None, Decimal(50))
 
 
-@_sync
+@sync
 async def test_revise_without_last_is_find():
     catalog = FakeCatalog()
     await FindProducts(catalog)(
@@ -250,7 +279,7 @@ class _StaleCursor(FakeCatalog):
         return await super().search(query, filters, cursor)
 
 
-@_sync
+@sync
 async def test_stale_cursor_restarts():
     last = LastSearch(query="coat", filters=CatalogFilters(country="GB"), cursor="old")
     catalog = _StaleCursor(pages=[_page(_product(1))])
@@ -267,12 +296,12 @@ class _Busy(FakeCatalog):
         raise CatalogBusy("busy")
 
 
-@_sync
+@sync
 async def test_busy():
     assert await FindProducts(_Busy())(_find(), "coat", _profile(), None) == Busy()
 
 
-@_sync
+@sync
 async def test_keeps_six():
     catalog = FakeCatalog(pages=[_page(*(_product(n) for n in range(10)))])
     found = await FindProducts(catalog)(_find(), "coat", _profile(), None)

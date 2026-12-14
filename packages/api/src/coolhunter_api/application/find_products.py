@@ -4,6 +4,7 @@ The profile's sizes and the season's palette only rank; the shopper's own words
 (colour, gender, budget) filter. Nothing here logs a title, query or price.
 """
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -88,10 +89,9 @@ def _in_size(variant: CatalogVariant, sizes: set[str]) -> bool:
 
 
 def _on_palette(product: CatalogProduct, words: tuple[str, ...]) -> bool:
-    texts = [product.title.casefold()] + [
-        v.options.get("Color", "").casefold() for v in product.variants
-    ]
-    return any(w in text for w in words for text in texts)
+    texts = [product.title] + [v.options.get("Color", "") for v in product.variants]
+    tokens = {t for text in texts for t in re.findall(r"[a-z]+", text.lower())}
+    return any(w in tokens for w in words)
 
 
 def _best_variant(product: CatalogProduct, sizes: set[str]) -> CatalogVariant | None:
@@ -110,21 +110,26 @@ class FindProducts:
     async def __call__(
         self, intent: Intent, text: str, profile: Profile, last: LastSearch | None
     ) -> Found:
-        country = _country(profile)
-        if country is None:
-            return NeedCountry()
         ask = intent.search
         revising = intent.kind == "revise" and last is not None
         more = revising and ask.more
+        if last is not None and more:
+            # the cursor belongs to the filters it came with: send them as they were
+            return await self._run(last.query, last.filters, last.cursor, profile)
+        country = _country(profile)
+        if country is None:
+            return NeedCountry()
         max_price, currency = _max_price(intent, profile)
 
         if last is not None and revising:
             query = last.query
             base = last.filters
-            cursor = last.cursor if more else None
+            cursor = None
             stated_price = intent.facts.budget
-            if more or stated_price is None or stated_price.max_price is None:
+            if stated_price is None or stated_price.max_price is None:
                 max_price, currency = base.max_price, base.currency
+            elif stated_price.currency is None:
+                currency = base.currency or currency
             sizes = base.sizes
             colours = base.colours
             gender = base.gender
@@ -150,6 +155,12 @@ class FindProducts:
             colours=colours,
             gender=gender,
         )
+        return await self._run(query, filters, cursor, profile)
+
+    async def _run(
+        self, query: str, filters: CatalogFilters, cursor: str | None, profile: Profile
+    ) -> Found:
+        sizes = filters.sizes
         fresh_restart = False
         try:
             try:
