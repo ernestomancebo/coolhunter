@@ -30,7 +30,7 @@ The browser only talks to the web app. The Clerk session token, the backend URL 
 - **Web app.** Next.js (App Router) with assistant-ui, in `apps/web`. Its routes are `/api/chat`, `/api/conversations`, `/api/selfie` and `/api/cron/purge`. Every call it proxies carries the Clerk session token, and without a session it answers 401 and never calls the API. Routes and environment are in [apps/web/README.md](../apps/web/README.md).
 - **Clerk.** Signs users in. Sign-up is restricted by a waitlist.
 - **Shopper API.** FastAPI, in `packages/api`. `POST /v1/chat` runs one turn and streams the reply as server-sent events. `/v1/conversations` lists, opens, renames, archives and deletes conversations. It runs as a container beside the database, so a turn does not cross the internet to reach its data ([ADR 0015](adr/0015-api-runs-beside-the-database.md)).
-- **The turn.** The LangGraph turn decides what the shopper says and which tools it calls. It is described in [agent.md](agent.md).
+- **The turn.** The LangGraph turn decides what the shopper says. How it does that is in [agent.md](agent.md).
 - **Neon Postgres.** Stores conversations and messages. Every row is stored under a key derived from the Clerk user id, and a user never sees another user's conversation.
 - **Private Vercel Blob.** Holds selfies. The browser uploads straight to a presigned, one-path URL; the API reads the file once and deletes it, and a daily purge sweeps any left behind ([ADR 0008](adr/0008-selfie-passes-through-private-blob.md)).
 - **AI Gateway.** The one door to the hosted models.
@@ -94,7 +94,7 @@ pnpm test    # vitest
 pnpm lint    # eslint and tsc --noEmit
 ```
 
-CI (`.github/workflows/ci.yml`) runs these checks for the parts a change touches: pre-commit, the root and core tests, the api tests with `lint-imports` and a Postgres service, and the web app's `pnpm lint` and `pnpm test`.
+CI (`.github/workflows/ci.yml`) runs pre-commit on every change. The test jobs run only when the change touches their part, chosen by the workflow's `changes` filter: the root tests, the core tests, the api tests with `lint-imports` and a Postgres service, and the web app's `pnpm lint` and `pnpm test`.
 
 Evals of the agent and its decision models are separate and paid. See [packages/api/evals/README.md](../packages/api/evals/README.md).
 
