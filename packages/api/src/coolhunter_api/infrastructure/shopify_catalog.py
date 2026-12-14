@@ -8,6 +8,7 @@ Nothing here keeps product data, and the spans carry only the tool, a count and 
 status: never a query, title, price or URL.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -144,18 +145,27 @@ class ShopifyCatalog:
             "filters": {"ships_to": {"country": country}},
         }
         content = await self._call_tool("lookup_catalog", catalog, _product_count)
-        products = _products(content) if content is not None else ()
-        by_id: dict[str, CatalogProduct] = {}
-        for item in products:
-            by_id.setdefault(item.id, item)
+        if content is None:
+            return tuple(Gone(ref=ref) for ref in refs)
+        by_product: dict[str, CatalogProduct] = {}
+        by_variant: dict[str, CatalogProduct] = {}
+        for item in _products(content):
+            by_product.setdefault(item.id, item)
             for variant in item.variants:
-                by_id.setdefault(variant.id, item)
-        return tuple(
-            by_id.get(ref.variant_id or "")
-            or by_id.get(ref.product_id)
-            or Gone(ref=ref)
-            for ref in refs
-        )
+                by_variant.setdefault(variant.id, item)
+        missing = _not_found(content, catalog["ids"])
+        found: list[CatalogProduct | Gone] = []
+        for ref, asked in zip(refs, catalog["ids"], strict=True):
+            # a variant ref matches only its variant, never its product
+            match = (
+                by_variant.get(ref.variant_id)
+                if ref.variant_id is not None
+                else by_product.get(ref.product_id)
+            )
+            found.append(
+                match if match is not None and asked not in missing else Gone(ref=ref)
+            )
+        return tuple(found)
 
     async def check_tools(self) -> None:
         """Raise RuntimeError naming any tool or argument the catalog no longer offers."""
@@ -262,12 +272,32 @@ class ShopifyCatalog:
         return result if isinstance(result, dict) else {}
 
 
+_GID = re.compile(r"gid://shopify/[A-Za-z]+/[A-Za-z0-9_-]+")
+_ID_PATH = re.compile(r"\bids\[(\d+)\]")
+
+
+def _not_found(content: Mapping[str, Any], asked: Sequence[str]) -> set[str]:
+    """The asked-for ids a not_found message names, by id or by its ids[n] path."""
+    missing: set[str] = set()
+    for message in content.get("messages") or ():
+        if not isinstance(message, dict) or message.get("code") != "not_found":
+            continue
+        for value in message.values():
+            if not isinstance(value, str):
+                continue
+            missing.update(gid for gid in _GID.findall(value) if gid in asked)
+            for index in _ID_PATH.findall(value):
+                if int(index) < len(asked):
+                    missing.add(asked[int(index)])
+    return missing
+
+
 def _raise_tool_error(tool: str, body: Mapping[str, Any]) -> None:
     """A result with isError: busy when its text names a rate limit or timeout."""
     texts = [
-        part.get("text")
+        text
         for part in body.get("content") or ()
-        if isinstance(part, dict) and isinstance(part.get("text"), str)
+        if isinstance(part, dict) and isinstance(text := part.get("text"), str)
     ]
     said = " ".join(texts).lower()
     if any(word in said for word in ("rate", "timeout", "timed out")):

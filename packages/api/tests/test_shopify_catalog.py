@@ -263,6 +263,52 @@ def test_lookup_marks_missing_as_gone_in_order():
     assert found[3] == Gone(ref=refs[3])
 
 
+def test_lookup_marks_a_not_found_variant_gone_even_when_its_product_returns():
+    refs = [
+        ProductRef(
+            product_id="gid://shopify/p/test-1",
+            variant_id="gid://shopify/ProductVariant/test-1",
+        ),
+        ProductRef(
+            product_id="gid://shopify/p/test-1",
+            variant_id="gid://shopify/ProductVariant/test-2",
+        ),
+    ]
+    not_found = {
+        "type": "info",
+        "code": "not_found",
+        "content": "gid://shopify/ProductVariant/test-2",
+    }
+    wire = Wire(ok(result([product(1)], messages=[not_found])))
+    found = run(wire, lambda c: c.lookup(refs, "US"))
+
+    assert isinstance(found[0], CatalogProduct)
+    assert found[0].id == "gid://shopify/p/test-1"
+    assert found[1] == Gone(ref=refs[1])
+
+
+def test_lookup_matches_a_variant_ref_only_by_its_variant():
+    # the product comes back without the asked-for variant and no message says why
+    ref = ProductRef(
+        product_id="gid://shopify/p/test-1",
+        variant_id="gid://shopify/ProductVariant/test-7",
+    )
+    wire = Wire(ok(result([product(1)])))
+    assert run(wire, lambda c: c.lookup([ref], "US")) == (Gone(ref=ref),)
+
+
+def test_lookup_marks_a_not_found_product_gone():
+    ref = ProductRef(product_id="gid://shopify/p/test-1", variant_id=None)
+    not_found = {
+        "type": "info",
+        "code": "not_found",
+        "path": "$.ids[0]",
+        "content": "gid://shopify/p/test-1",
+    }
+    wire = Wire(ok(result([product(1)], messages=[not_found])))
+    assert run(wire, lambda c: c.lookup([ref], "US")) == (Gone(ref=ref),)
+
+
 def test_lookup_of_nothing_makes_no_call():
     wire = Wire(ok(result([])))
     assert run(wire, lambda c: c.lookup([], "US")) == ()
@@ -451,7 +497,7 @@ def test_check_tools_names_missing_property():
         run(wire, lambda c: c.check_tools())
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def catalog_spans(monkeypatch):
     """A local Logfire instance: the global one stays unconfigured for other tests."""
     import logfire

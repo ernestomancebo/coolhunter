@@ -335,8 +335,14 @@ def test_userinfo_is_never_echoed(monkeypatch, photo, capsys):
 
 @pytest.fixture(autouse=True)
 def _no_global_logfire(monkeypatch):
-    # a configured global Logfire would leak into other test modules
+    # a configured global Logfire would leak into other test modules; the catalog's
+    # spans go to a local instance instead
+    import logfire
+    from coolhunter_api.infrastructure import shopify_catalog
+
     monkeypatch.setattr(cli, "_quiet_telemetry", lambda: None)
+    local = logfire.configure(local=True, send_to_logfire=False, console=False)
+    monkeypatch.setattr(shopify_catalog, "logfire", local)
 
 
 def _catalog_wire(monkeypatch, products: int):
