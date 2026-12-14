@@ -1,6 +1,6 @@
 # Product
 
-Coolhunter is a personal shopper you chat with. It remembers your sizes, budget and colours, and it is live at [https://www.coolhunter.app](https://www.coolhunter.app).
+Coolhunter is a personal shopper you chat with. It remembers your sizes, budget and colours, and it is live at [https://www.coolhunter.app](https://www.coolhunter.app). The public landing page is at `/`, and the privacy notice at `/privacy`; how they are served is in [app.md](app.md).
 
 The words used here (profile, fact, colour study, hunt) mean what [GLOSSARY.md](../GLOSSARY.md) says they mean.
 
