@@ -87,7 +87,7 @@ export function ProductCards({ state }: { state: ProductsState }) {
   if (state.status === "loading") return null;
   if (state.status === "error") {
     if (state.reason === "busy") {
-      return <p className="my-2 text-sm text-neutral-500">Shopify is busy, try again in a moment.</p>;
+      return <p className="my-2 text-sm text-neutral-500">Search providers are busy, try again in a moment.</p>;
     }
     return <p className="my-2 text-sm text-neutral-500">Couldn&apos;t load these items. Try again shortly.</p>;
   }

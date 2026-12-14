@@ -150,7 +150,7 @@ describe("ProductCards", () => {
 
   it("says so when the cards cannot load", () => {
     expect(render({ status: "error", reason: "failed" })).toContain("Couldn&#x27;t load these items. Try again shortly.");
-    expect(render({ status: "error", reason: "busy" })).toContain("Shopify is busy, try again in a moment.");
+    expect(render({ status: "error", reason: "busy" })).toContain("Search providers are busy, try again in a moment.");
   });
 
   it("renders nothing while loading", () => {

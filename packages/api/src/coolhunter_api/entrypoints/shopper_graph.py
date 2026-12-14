@@ -150,7 +150,7 @@ NONE_FOUND_PLAIN = (
 ASK_COUNTRY = (
     "Which country should I search shops that ship to? Tell me, then ask for it again."
 )
-CATALOG_BUSY = "The shops aren't answering right now. Please try again shortly."
+CATALOG_BUSY = "Search providers aren't answering right now. Please try again shortly."
 _SLOTS = ("{count}", "{what}", "{country}", "{applied}")
 # {what} when the search words are a message as the user typed it, not the
 # Router's reading: the reply never quotes a whole message back
