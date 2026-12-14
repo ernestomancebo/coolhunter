@@ -10,11 +10,13 @@ from datetime import timedelta
 
 from dependency_injector import containers, providers
 
+from coolhunter_api.application.catalog_cache import CachedCatalog
 from coolhunter_api.application.colour_study import ColourStudyFlow
 from coolhunter_api.application.describe_garment import DescribeGarment
 from coolhunter_api.application.describe_people import DescribePeople
 from coolhunter_api.application.facts import FactsTurn
 from coolhunter_api.application.find_garments import FindGarments
+from coolhunter_api.application.find_products import FindProducts
 from coolhunter_api.application.forget_me import ForgetMe
 from coolhunter_api.application.match_outfit import MatchOutfit
 from coolhunter_api.application.phrasebook import Phrasebook
@@ -161,6 +163,11 @@ class ShopperContainer(containers.DeclarativeContainer):
         classifier=adapters.intent_classifier,
         phrases=phrases,
     )
+    # the one catalog cache: the finder's searches warm it, the cards read it
+    cached_catalog = providers.Singleton(
+        CachedCatalog, inner=adapters.catalog, clock=platform.clock
+    )
+    find_products = providers.Singleton(FindProducts, catalog=cached_catalog)
     forget_me = providers.Singleton(
         ForgetMe,
         profiles=adapters.profiles,

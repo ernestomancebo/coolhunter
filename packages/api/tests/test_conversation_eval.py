@@ -11,6 +11,7 @@ from coolhunter_api.application.forget_me import (
 )
 from coolhunter_api.application.ports import (
     Intent,
+    SearchAsk,
     StatedBudget,
     StatedFacts,
     StatedSize,
@@ -40,6 +41,15 @@ SIZE_AND_BUDGET = Intent(
     ),
 )
 
+FIND_LINEN = Intent(kind="find", query="white linen shirt")
+SHOW_MORE = Intent(kind="revise", search=SearchAsk(more=True))
+UNDER_50_USD = Intent(
+    kind="revise",
+    facts=StatedFacts(
+        budget=StatedBudget(kind="max_price", max_price=Decimal(50), currency="USD")
+    ),
+)
+
 
 def models(reads, choices=(), confirms=()):
     return Models(
@@ -66,6 +76,9 @@ RIGHT = {
     # how the Router reads "delete my data": every fact kind named
     "forget_data": lambda: models([FORGET_EVERY_KIND]),
     "stylist_size_and_budget": lambda: models([SIZE_AND_BUDGET]),
+    "find_linen_shirt": lambda: models([FIND_LINEN]),
+    "show_more": lambda: models([FIND_LINEN, SHOW_MORE]),
+    "under_50_dollars": lambda: models([FIND_LINEN, UNDER_50_USD]),
 }
 
 
@@ -189,3 +202,35 @@ def test_delete_my_data_read_as_named_facts_fails_the_data_checks():
     # the Stylist clearing every fact without asking: the bug this scenario guards
     outcome = run("forget_data", models([FORGET_BUDGET]))
     assert conversation_eval.forget_data_checks(outcome)["asked_first"] is False
+
+
+def test_a_find_keeps_its_query_and_the_page_cursor():
+    outcome = run("show_more", RIGHT["show_more"]())
+    first, second = outcome.products
+    assert "linen" in first["query"]
+    assert outcome.catalog_cursors == (None, first["cursor"])
+    assert second["cursor"] != first["cursor"]
+
+
+def test_a_find_misread_as_help_fails_the_finder_checks():
+    outcome = run("find_linen_shirt", models([Intent(kind="help")]))
+    assert conversation_eval.find_checks(outcome) == {
+        "products_part": False,
+        "query_has_linen": False,
+    }
+
+
+def test_more_read_as_a_new_find_fails_the_show_more_checks():
+    outcome = run("show_more", models([FIND_LINEN]))
+    assert conversation_eval.show_more_checks(outcome) == {
+        "two_searches": True,
+        "reused_cursor": False,
+    }
+
+
+def test_a_new_price_not_read_fails_the_under_50_checks():
+    outcome = run("under_50_dollars", models([FIND_LINEN, SHOW_MORE]))
+    assert conversation_eval.under_50_checks(outcome) == {
+        "two_searches": True,
+        "max_price_50": False,
+    }

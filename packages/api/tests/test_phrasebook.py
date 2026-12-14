@@ -76,6 +76,29 @@ def test_the_shopper_container_reads_the_checked_in_phrasings():
     assert ShopperContainer().phrases().phrasings(ASK_TAN)
 
 
+def test_phrasebook_has_finder_lines():
+    from coolhunter_api.application.phrasebook import Phrasebook
+    from coolhunter_api.entrypoints import shopper_graph as g
+
+    lines = (g.FOUND, g.FOUND_FRESH, g.NONE_FOUND, g.ASK_COUNTRY, g.CATALOG_BUSY)
+    known = {p.text: p for p in _all_phrases()}
+    book = Phrasebook.load()
+    for line in lines:
+        assert line in known
+        assert book.phrasings(line)
+    assert "Which country should I search shops that ship to?" in g.ASK_COUNTRY
+    assert "try again shortly" in g.CATALOG_BUSY
+    # every wording of a line filled in code keeps its slots, so it fills the same
+    for line in (g.FOUND, g.FOUND_FRESH, g.NONE_FOUND):
+        for wording in (line, *book.phrasings(line)):
+            assert known[line].missing(wording) == ()
+            assert {"{count}", "{what}", "{country}"} & set(known[line].must_say)
+    for wording in (g.FOUND_FRESH, *book.phrasings(g.FOUND_FRESH)):
+        assert "moved on" in wording and "new" in wording
+    for wording in (g.NONE_FOUND, *book.phrasings(g.NONE_FOUND)):
+        assert "drop" in wording
+
+
 # --- the lines said through a phrasebook
 
 

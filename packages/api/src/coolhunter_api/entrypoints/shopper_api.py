@@ -220,6 +220,9 @@ def _build(container: ShopperContainer) -> Wiring:
         inbox=adapters.selfie_inbox(),
         classifier=adapters.intent_classifier(),
         phrases=container.phrases(),
+        # off: the catalog is never built, and find and revise are coming soon
+        find_products=container.find_products() if settings.catalog_enabled else None,
+        catalog_enabled=settings.catalog_enabled,
     )
     secret = settings.user_key_secret
     assert secret is not None

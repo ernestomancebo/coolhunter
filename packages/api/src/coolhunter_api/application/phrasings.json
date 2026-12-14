@@ -20,6 +20,11 @@
     "So far I can save your sizes, your budget, and whether you prefer the exact item or the same style; find your colours from one selfie; and forget a single detail, or wipe everything if you say \"forget me\". Clothes shopping arrives next.",
     "A quick rundown: I can keep your sizes, your budget, and your choice between the exact item and the same style; find your colours from a single selfie; and forget one detail, or say \"forget me\" to delete everything. Shopping for clothes comes next."
   ],
+  "Here's what I can do today: search shops for clothes you describe in words, with your sizes, budget and colours applied; keep your sizes, your budget, and whether you want the exact item or the same style; find your colours with a colour study from one selfie; and forget one detail, or say \"forget me\" to delete everything. Shopping from a photo and picking between results come next.": [
+    "Today I can search shops for clothes you describe in words, with your sizes, budget and colours applied; keep your sizes, your budget, and whether you want the exact item or the same style; find your colours from one selfie; and forget one detail, or delete everything if you say \"forget me\". Shopping from a photo and picking between results come next.",
+    "Here's what works now: describe clothes in words and I'll search shops for them, with your sizes, budget and colours applied. I can also keep your sizes, your budget, and whether you want the exact item or the same style; find your colours from a single selfie; and forget a detail, or everything when you say \"forget me\". Shopping from a photo and picking between results are next.",
+    "A quick rundown: I search shops for clothes you describe in words, applying your sizes, budget and colours; I keep your sizes, your budget, and your choice of the exact item or the same style; I find your colours from one selfie; and I forget one detail, or everything if you say \"forget me\". Shopping from a photo and picking between results come next."
+  ],
   "I couldn't find a face in that photo. Could you send another, facing the camera in daylight?": [
     "I couldn't spot a face in that photo. Could you send another one, facing the camera in daylight?",
     "There's no face I can find in that photo. Mind sending another, looking at the camera in daylight?",
@@ -33,6 +38,11 @@
     "Something about that file wouldn't open. Could you send it again as a JPEG or PNG?",
     "I can't open that one, sorry. Could you try again with a JPEG or PNG?",
     "That photo didn't open on my side. Could you resend it as a JPEG or PNG?"
+  ],
+  "I found {count} for {what}, from shops that ship to {country}{applied}.": [
+    "Here are {count} for {what}, from shops that ship to {country}{applied}.",
+    "I've got {count} for {what}, all from shops that ship to {country}{applied}.",
+    "Found {count} for {what}, from shops that ship to {country}{applied}."
   ],
   "I still need your selfie.": [
     "I'm still waiting on your selfie.",
@@ -62,6 +72,11 @@
     "Fair enough. Would you rather retake the selfie or adjust your answers?",
     "All good. Do you want to retake the selfie, or go back and adjust your answers?"
   ],
+  "Nothing came up for {what} from shops that ship to {country}{applied}. Shall I drop a filter and look again?": [
+    "I couldn't find anything for {what} from shops that ship to {country}{applied}. Want me to drop a filter and look again?",
+    "No luck for {what} from shops that ship to {country}{applied}. Shall I drop a filter and try again?",
+    "Nothing turned up for {what} from shops shipping to {country}{applied}. Should I drop a filter and search again?"
+  ],
   "Nothing deleted. Tell me what to forget, if anything.": [
     "Okay, nothing deleted. If there's something to forget, just tell me what.",
     "Nothing deleted, then. Tell me what to forget, if anything.",
@@ -82,6 +97,11 @@
     "I can't search for clothes yet; that arrives in the next update. Meanwhile I can keep your sizes, budget and exact-or-style preference, and find your colours.",
     "Shopping search is on its way in the next update. Right now I can hold on to your sizes, budget and exact-or-style preference, and find your colours.",
     "Searching for clothes comes with the next update. For the moment I can keep your sizes, your budget and your exact-or-style preference, and find your colours."
+  ],
+  "Shopping from an outfit photo and picking between results arrive in the next update. For now, describe what you're after in words and I'll search shops for it.": [
+    "Shopping from an outfit photo and picking between results are coming in the next update. For now, tell me in words what you're after and I'll search shops for it.",
+    "Outfit photo shopping and picking between results arrive in the next update. Until then, describe what you want in words and I'll search shops for it.",
+    "The next update brings shopping from an outfit photo and picking between results. Meanwhile, describe what you're looking for in words and I'll search shops for it."
   ],
   "Shopping from an outfit photo arrives in the next update. If that was a selfie for your colours, ask me to find your colours first and send it then.": [
     "Shopping from an outfit photo is coming in the next update. If that was a selfie for your colours, ask me to find your colours first, then send it.",
@@ -139,12 +159,27 @@
     "The photo is too big, sorry. Could you send a smaller version?",
     "That one's too large. Could you send me a smaller one?"
   ],
+  "The earlier list had moved on, so these are new: {count} for {what}, from shops that ship to {country}{applied}.": [
+    "The earlier list had moved on, so here are new ones: {count} for {what}, from shops that ship to {country}{applied}.",
+    "That earlier list had moved on, so these are new: {count} for {what}, from shops shipping to {country}{applied}.",
+    "The old list had moved on, so I started a new one: {count} for {what}, from shops that ship to {country}{applied}."
+  ],
+  "The shops aren't answering right now. Please try again shortly.": [
+    "The shops aren't responding at the moment. Please try again shortly.",
+    "I can't reach the shops right now. Do try again shortly.",
+    "The shops are slow to answer just now, so please try again shortly."
+  ],
   "We're not doing a colour study right now. Ask me to find your colours to start one.": [
     "There's no colour study going on right now. Ask me to find your colours to start one.",
     "We're not in a colour study at the moment. Just ask me to find your colours to begin.",
     "No colour study is running right now. If you'd like one, ask me to find your colours.",
     "We haven't started a colour study. Ask me to find your colours and we'll begin.",
     "There isn't a colour study underway. Ask me to find your colours whenever you're ready."
+  ],
+  "Which country should I search shops that ship to? Tell me, then ask for it again.": [
+    "Which country should I search shops that ship to? Let me know, then ask for it again.",
+    "Which country should I search shops that ship to? Tell me, and then ask me again.",
+    "Which country should I search shops that ship to? Once you've said, ask for it again."
   ],
   "Which currency is that in — USD, CAD, EUR or another?": [
     "Which currency is that, USD, CAD, EUR or another?",

@@ -1,6 +1,6 @@
 """One shopper chat turn as a LangGraph graph (ADR 0003): the use cases hold the logic.
 
-    listen -> route -> colorist | stylist | coming_soon | forget | help -> respond
+    listen -> route -> colorist | stylist | finder | coming_soon | forget | help -> respond
 
 `listen` reads the conversation's last assistant message, the Colour study step,
 whether a budget waits for its currency and whether "delete everything?" waits
@@ -34,21 +34,33 @@ part, {"type": "data-<name>", "data": {...}}:
   and once the user confirms (confirmed true).
 - data-profile {"summary"}: after the Profile changed (Facts saved or forgotten,
   a season confirmed, "forget me"); "" for an empty Profile.
+- data-products {"query", "filters", "cursor", "items": [{"product_id",
+  "variant_id"}]}: after a catalog search (items empty when nothing matched).
+  Only our references to the catalog: no title, price, shop or URL is stored.
+  last_search() reads the newest one back for "show me more" and "under 50".
+
+`find` and `revise` reach the finder only while the catalog is on
+(ShopperDeps.catalog_enabled, with FindProducts wired); otherwise they are
+coming soon, worded as before search existed. The finder's reply is built in
+code from the phrasebook: counts, the garment words, the size, the max price
+and its currency, and the country; never an item's price, shop or title.
 
 The graph's fixed lines (PHRASES) are said through the Phrasebook in ShopperDeps.
 """
 
 import asyncio
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, TypedDict
 
+import structlog
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from opentelemetry import trace
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
 from coolhunter_api.application.colour_study import ColourStudyFlow, StudyTurn
 from coolhunter_api.application.facts import (
@@ -56,6 +68,14 @@ from coolhunter_api.application.facts import (
     CURRENCY_ANSWER,
     FactsTurn,
     offer_line,
+)
+from coolhunter_api.application.find_products import (
+    Busy,
+    FindProducts,
+    LastSearch,
+    NeedCountry,
+    NoResults,
+    Results,
 )
 from coolhunter_api.application.forget_me import (
     CONFIRM_FORGET,
@@ -78,24 +98,55 @@ from coolhunter_api.application.ports import (
 )
 from coolhunter_api.domain.profile import FACT_KINDS, Profile
 from coolhunter_api.infrastructure import turn_cost
-from coolhunter_api.platform.errors import ChatFailed
+from coolhunter_api.platform.errors import ChatFailed, UpstreamError
 
 # the kinds that, all named, read as "forget me"; country joined later and is optional
 _FORGET_ALL_KINDS = frozenset(FACT_KINDS) - {"country"}
 
-Route = Literal["colorist", "stylist", "coming_soon", "forget", "help"]
+Route = Literal["colorist", "stylist", "finder", "coming_soon", "forget", "help"]
 DataPart = dict[str, JsonValue]
+_log = structlog.get_logger()
 
 HELP = (
+    "Here's what I can do today: search shops for clothes you describe in words, "
+    "with your sizes, budget and colours applied; keep your sizes, your budget, "
+    "and whether you want the exact item or the same style; find your colours "
+    'with a colour study from one selfie; and forget one detail, or say "forget '
+    'me" to delete everything. Shopping from a photo and picking between results '
+    "come next."
+)
+COMING_SOON = (
+    "Shopping from an outfit photo and picking between results arrive in the next "
+    "update. For now, describe what you're after in words and I'll search shops "
+    "for it."
+)
+# help and "coming soon" while the catalog is off: search is not live yet
+HELP_BEFORE_SEARCH = (
     "Here's what I can do today: keep your sizes, your budget, and whether you "
     "want the exact item or the same style; find your colours with a colour "
     'study from one selfie; and forget one detail, or say "forget me" to '
     "delete everything. Shopping for clothes comes next."
 )
-COMING_SOON = (
+SEARCH_SOON = (
     "Searching for clothes arrives in the next update. For now I can keep your "
     "sizes, budget and exact-or-style preference, and find your colours."
 )
+# the finder's lines; the slots are filled in code (_fill), never with an item's
+# price, shop or title
+FOUND = "I found {count} for {what}, from shops that ship to {country}{applied}."
+FOUND_FRESH = (
+    "The earlier list had moved on, so these are new: {count} for {what}, from "
+    "shops that ship to {country}{applied}."
+)
+NONE_FOUND = (
+    "Nothing came up for {what} from shops that ship to {country}{applied}. "
+    "Shall I drop a filter and look again?"
+)
+ASK_COUNTRY = (
+    "Which country should I search shops that ship to? Tell me, then ask for it again."
+)
+CATALOG_BUSY = "The shops aren't answering right now. Please try again shortly."
+_SLOTS = ("{count}", "{what}", "{country}", "{applied}")
 OUTFIT_PHOTO_SOON = (
     "Shopping from an outfit photo arrives in the next update. If that was a "
     "selfie for your colours, ask me to find your colours first and send it then."
@@ -105,9 +156,30 @@ NOT_UNDERSTOOD = "Sorry, I couldn't understand that. Could you try again?"
 PHRASES: tuple[Phrase, ...] = (
     Phrase(
         HELP,
+        (
+            "search",
+            "in words",
+            "sizes",
+            "budget",
+            "exact",
+            "style",
+            "colours",
+            "selfie",
+            "forget me",
+            "photo",
+        ),
+    ),
+    Phrase(COMING_SOON, ("outfit photo", "next update", "in words", "search")),
+    Phrase(
+        HELP_BEFORE_SEARCH,
         ("sizes", "budget", "exact", "style", "colours", "selfie", "forget me"),
     ),
-    Phrase(COMING_SOON, ("next update", "sizes", "budget", "colours")),
+    Phrase(SEARCH_SOON, ("next update", "sizes", "budget", "colours")),
+    Phrase(FOUND, _SLOTS),
+    Phrase(FOUND_FRESH, (*_SLOTS, "moved on", "new")),
+    Phrase(NONE_FOUND, ("{what}", "{country}", "{applied}", "drop")),
+    Phrase(ASK_COUNTRY, ("Which country should I search shops that ship to?",)),
+    Phrase(CATALOG_BUSY, ("try again shortly",)),
     Phrase(OUTFIT_PHOTO_SOON, ("outfit photo", "next update", "find your colours")),
     Phrase(NOT_UNDERSTOOD, ("try again",)),
 )
@@ -122,6 +194,7 @@ def choose_route(
     has_image: bool,
     currency_answer: bool = False,
     study_choice: str | None = None,
+    catalog: bool = False,
 ) -> Route:
     """Pick the node for one message.
 
@@ -132,7 +205,8 @@ def choose_route(
     (`study_choice`) decides: "help" and "forget" go to their nodes, any other
     label answers the study; with no label the message is routed as read, as if
     no study were going on. While the study awaits a selfie, only "cancel" and
-    "restart" go to the study.
+    "restart" go to the study. `find` and `revise` go to the finder while the
+    `catalog` is on; `pick` and `correction` are coming soon either way.
     """
     if has_image:
         return "colorist" if step == "awaiting_selfie" else "coming_soon"
@@ -157,7 +231,9 @@ def choose_route(
             return "forget"
         case "help":
             return "help"
-        case "find" | "pick" | "revise" | "correction":
+        case "find" | "revise":
+            return "finder" if catalog else "coming_soon"
+        case "pick" | "correction":
             return "coming_soon"
 
 
@@ -175,6 +251,13 @@ class ShopperDeps:
     inbox: SelfieInbox
     classifier: IntentClassifier
     phrases: Phrasebook = AS_WRITTEN
+    # catalog search; find and revise reach it only while catalog_enabled
+    find_products: FindProducts | None = None
+    catalog_enabled: bool = False
+
+    @property
+    def searching(self) -> bool:
+        return self.catalog_enabled and self.find_products is not None
 
 
 class TurnResult(BaseModel):
@@ -226,6 +309,8 @@ class TurnState(TurnInput, total=False):
     forget_answer: bool | None
     # "forget me" deleted the conversation: the reply is not stored
     forgotten: bool
+    # the conversation's newest catalog search, from its data-products part
+    last_search: LastSearch | None
 
 
 Ctx = Runtime[ShopperDeps]
@@ -237,6 +322,64 @@ def _part(name: str, **data: JsonValue) -> DataPart:
 
 def _profile_part(profile: Profile) -> DataPart:
     return _part("profile", summary=profile.summary())
+
+
+def last_search(messages: Sequence[ConversationMessage]) -> LastSearch | None:
+    """The search the newest data-products part holds; None with no such part.
+
+    A part that no longer reads as a search is skipped for the one before it.
+    """
+    for message in reversed(messages):
+        for part in reversed(message.parts):
+            if part.get("type") != "data-products":
+                continue
+            data = part.get("data")
+            if not isinstance(data, dict):
+                continue
+            try:
+                return LastSearch.model_validate(
+                    {k: data.get(k) for k in ("query", "filters", "cursor")}
+                )
+            except ValidationError:
+                continue
+    return None
+
+
+def _products_part(found: Results | NoResults) -> DataPart:
+    search = found.search
+    items: list[JsonValue] = (
+        [
+            {"product_id": ref.product_id, "variant_id": ref.variant_id}
+            for ref in found.items
+        ]
+        if isinstance(found, Results)
+        else []
+    )
+    return _part(
+        "products",
+        query=search.query,
+        filters=search.filters.model_dump(mode="json"),
+        cursor=search.cursor,
+        items=items,
+    )
+
+
+def _fill(line: str, search: LastSearch, count: int = 0) -> str:
+    """A finder line with its slots filled: never an item's price, shop or title."""
+    filters = search.filters
+    applied: list[str] = []
+    if filters.sizes:
+        applied.append(f"in size {' or '.join(filters.sizes)}")
+    if filters.max_price is not None:
+        price = format(filters.max_price, "f")
+        currency = f" {filters.currency}" if filters.currency else ""
+        applied.append(f"up to {price}{currency}")
+    return line.format(
+        count=f"{count} match" if count == 1 else f"{count} matches",
+        what=search.query,
+        country=filters.country,
+        applied="".join(f", {a}" for a in applied),
+    )
 
 
 def _study_parts(turn: StudyTurn) -> list[DataPart]:
@@ -305,6 +448,7 @@ def build_shopper_graph() -> CompiledStateGraph[
             "forget_awaits": profile.awaits_forget_answer(
                 state["now"], conversation_id
             ),
+            "last_search": last_search(history),
         }
 
     async def route(state: TurnState, runtime: Ctx) -> TurnState:
@@ -380,7 +524,12 @@ def build_shopper_graph() -> CompiledStateGraph[
             "study_choice": study_choice,
             "currency_answer": currency_answer,
             "route": choose_route(
-                intent, step, has_image, currency_answer, study_choice
+                intent,
+                step,
+                has_image,
+                currency_answer,
+                study_choice,
+                catalog=deps.searching,
             ),
         }
 
@@ -414,6 +563,33 @@ def build_shopper_graph() -> CompiledStateGraph[
         parts = [_profile_part(result.profile)] if result.changed else []
         return {"reply": result.text, "parts": parts}
 
+    async def finder(state: TurnState, runtime: Ctx) -> TurnState:
+        deps, user_key = runtime.context, state["user_key"]
+        intent, find = state["intent"], deps.find_products
+        assert intent is not None and find is not None
+        # loaded here: the route may have just dropped a "delete everything?"
+        profile = await deps.profiles.load(user_key)
+        try:
+            found = await find(intent, state["text"], profile, state.get("last_search"))
+        except UpstreamError as error:
+            # the catalog failed: said as busy; logged by kind, never with its data
+            _log.warning("catalog_search_failed", error_type=type(error).__name__)
+            found = Busy()
+        say = deps.phrases.say
+        match found:
+            case NeedCountry():
+                await deps.profiles.save(user_key, profile.ask_country(state["now"]))
+                return {"reply": say(ASK_COUNTRY)}
+            case Busy():
+                return {"reply": say(CATALOG_BUSY)}
+            case NoResults():
+                reply = _fill(say(NONE_FOUND), found.search)
+                return {"reply": reply, "parts": [_products_part(found)]}
+            case Results():
+                line = say(FOUND_FRESH if found.fresh_restart else FOUND)
+                reply = _fill(line, found.search, len(found.items))
+                return {"reply": reply, "parts": [_products_part(found)]}
+
     async def coming_soon(state: TurnState, runtime: Ctx) -> TurnState:
         if state["selfie"] is not None:
             # no study awaits it: deleted at once, never read (ADR 0008)
@@ -421,7 +597,8 @@ def build_shopper_graph() -> CompiledStateGraph[
             return {"reply": runtime.context.phrases.say(OUTFIT_PHOTO_SOON)}
         intent = state["intent"]
         offer = None if intent is None else offer_line(intent.facts)
-        soon = runtime.context.phrases.say(COMING_SOON)
+        line = COMING_SOON if runtime.context.searching else SEARCH_SOON
+        soon = runtime.context.phrases.say(line)
         return {"reply": soon if offer is None else f"{soon} {offer}"}
 
     async def forget(state: TurnState, runtime: Ctx) -> TurnState:
@@ -454,7 +631,8 @@ def build_shopper_graph() -> CompiledStateGraph[
         return {"reply": deps.phrases.say(CONFIRM_FORGET)}
 
     async def help_(state: TurnState, runtime: Ctx) -> TurnState:
-        return {"reply": runtime.context.phrases.say(HELP)}
+        line = HELP if runtime.context.searching else HELP_BEFORE_SEARCH
+        return {"reply": runtime.context.phrases.say(line)}
 
     async def respond(state: TurnState, runtime: Ctx) -> TurnState:
         parts = state.get("parts", [])
@@ -482,6 +660,7 @@ def build_shopper_graph() -> CompiledStateGraph[
     graph.add_node("route", route)
     graph.add_node("colorist", colorist)
     graph.add_node("stylist", stylist)
+    graph.add_node("finder", finder)
     graph.add_node("coming_soon", coming_soon)
     graph.add_node("forget", forget)
     graph.add_node("help", help_)
@@ -491,9 +670,9 @@ def build_shopper_graph() -> CompiledStateGraph[
     graph.add_conditional_edges(
         "route",
         after_route,
-        ["colorist", "stylist", "coming_soon", "forget", "help", "respond"],
+        ["colorist", "stylist", "finder", "coming_soon", "forget", "help", "respond"],
     )
-    for node in ("colorist", "stylist", "coming_soon", "forget", "help"):
+    for node in ("colorist", "stylist", "finder", "coming_soon", "forget", "help"):
         graph.add_edge(node, "respond")
     graph.add_edge("respond", END)
     return graph.compile()
