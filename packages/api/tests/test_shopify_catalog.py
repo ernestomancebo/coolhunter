@@ -592,3 +592,64 @@ def test_container_builds_the_catalog_and_closes_its_client(clean_env):
     for container in (keyless, keyed, half, empty):
         for close in container.closers():
             asyncio.run(close())
+
+
+def _priced(amount: int, currency: str) -> dict:
+    item = variant(1, amount=amount)
+    item["price"] = {"amount": amount, "currency": currency}
+    return item
+
+
+@pytest.mark.parametrize(
+    ("amount", "currency", "shown"),
+    [
+        (2990, "USD", "29.90"),
+        (3000, "EUR", "30.00"),
+        (5000, "JPY", "5000"),
+        (12345, "KWD", "12.345"),
+    ],
+)
+def test_prices_use_the_currencys_minor_unit(amount, currency, shown):
+    wire = Wire(ok(result([product(1, variants=[_priced(amount, currency)])])))
+    page = run(wire, lambda c: c.search("linen shirt", US))
+
+    (only,) = page.products[0].variants
+    assert str(only.price) == shown
+
+
+@pytest.mark.parametrize(
+    ("max_price", "currency", "minor"),
+    [
+        (Decimal(5000), "JPY", 5000),
+        (Decimal("29.90"), "USD", 2990),
+        (Decimal("12.345"), "BHD", 12345),
+        (Decimal(80), None, 8000),
+    ],
+)
+def test_a_budget_is_sent_in_the_currencys_minor_units(max_price, currency, minor):
+    wire = Wire(ok(result([])))
+    filters = CatalogFilters(country="JP", max_price=max_price, currency=currency)
+    run(wire, lambda c: c.search("linen shirt", filters))
+
+    sent = wire.bodies()[0]["params"]["arguments"]["catalog"]["filters"]
+    assert sent["price"] == {"max": minor}
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        {"products": [], "pagination": "cursor-2"},
+        {"products": [], "pagination": ["cursor-2"]},
+        {"products": [{**product(1), "media": "https://img.test/x.jpg"}]},
+        {"products": [product(1, variants=[{**variant(1), "availability": "yes"}])]},
+        {"products": [product(1, variants=[{**variant(1), "seller": "Fake Shop"}])]},
+        {"products": [product(1, variants=[{**variant(1), "price": 1499}])]},
+        {"products": [product(1, variants=[{**variant(1), "options": ["M"]}])]},
+    ],
+)
+def test_a_malformed_shape_raises_upstream(content):
+    wire = Wire(
+        ok({"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": content}})
+    )
+    with pytest.raises(UpstreamError):
+        run(wire, lambda c: c.search("linen shirt", US))

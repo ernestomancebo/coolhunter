@@ -52,6 +52,21 @@ const text = (value: unknown): string | null =>
 const isWebUrl = (value: string): boolean => /^https?:\/\//i.test(value);
 
 /**
+ * A card price in the reader's locale ("$29.90", "¥5,000"); "<price> <currency>" when
+ * Intl does not take the currency or the price is not a plain number.
+ */
+export function formatPrice(price: string, currency: string | null, locale?: string): string {
+  if (!currency) return price;
+  const fallback = `${price} ${currency}`;
+  if (!/^\d+(\.\d+)?$/.test(price)) return fallback;
+  try {
+    return new Intl.NumberFormat(locale, { style: "currency", currency }).format(Number(price));
+  } catch {
+    return fallback;
+  }
+}
+
+/**
  * Card view models for a response, matched to the request BY POSITION: the response's
  * variant_id is the resolved one, so it need not equal what was asked for.
  * Null when the response does not line up with the request.
@@ -71,7 +86,7 @@ export function toCards(items: ProductRef[], response: unknown): ProductCard[] |
       kind: "card",
       title,
       imageUrl: image && isWebUrl(image) ? image : null,
-      price: price ? (currency ? `${price} ${currency}` : price) : null,
+      price: price ? formatPrice(price, currency) : null,
       seller: text(entry.seller),
       size: text(entry.size),
       url,

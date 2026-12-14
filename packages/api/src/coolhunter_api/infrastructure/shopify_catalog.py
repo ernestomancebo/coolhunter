@@ -38,6 +38,26 @@ _HEADERS = {
     "Content-Type": "application/json",
     "Accept": "application/json, text/event-stream",
 }
+# ISO 4217 minor-unit exponents other than 2: prices on the wire are in minor units
+_EXPONENTS = {
+    **dict.fromkeys(("JPY", "KRW", "CLP", "ISK", "VND", "UGX", "PYG", "XOF", "XAF"), 0),
+    **dict.fromkeys(("BHD", "KWD", "OMR", "JOD", "TND"), 3),
+}
+
+
+def _exponent(currency: object) -> int:
+    return _EXPONENTS.get(currency.upper(), 2) if isinstance(currency, str) else 2
+
+
+def to_minor(amount: Decimal, currency: str | None) -> int:
+    """An amount in the currency's minor units: 29.90 USD is 2990, 5000 JPY is 5000."""
+    return int(amount.scaleb(_exponent(currency)))
+
+
+def from_minor(minor: int | str, currency: str | None) -> Decimal:
+    """Minor units as a Decimal at the currency's exponent: 2990 USD is 29.90."""
+    exponent = _exponent(currency)
+    return Decimal(minor).scaleb(-exponent).quantize(Decimal(1).scaleb(-exponent))
 
 
 class ShopifyToken:
@@ -126,7 +146,7 @@ class ShopifyCatalog:
         content = await self._call_tool("search_catalog", catalog, _product_count)
         if content is None:
             return CatalogPage(products=(), cursor=None)
-        pagination_out = content.get("pagination") or {}
+        pagination_out = _mapping(content.get("pagination"), "pagination")
         next_cursor = pagination_out.get("cursor")
         return CatalogPage(
             products=_products(content),
@@ -312,7 +332,7 @@ def _filters(filters: CatalogFilters) -> dict[str, Any]:
         "available": True,
     }
     if filters.max_price is not None:
-        wire["price"] = {"max": int(filters.max_price * 100)}
+        wire["price"] = {"max": to_minor(filters.max_price, filters.currency)}
     attributes = [
         {"name": name, "values": list(values)}
         for name, values in (
@@ -339,27 +359,53 @@ def _products(content: Mapping[str, Any]) -> tuple[CatalogProduct, ...]:
         raise UpstreamError("catalog: unexpected product shape") from None
 
 
+def _mapping(value: Any, what: str) -> Mapping[str, Any]:
+    """A nested object, {} when absent; any other shape is the catalog's error."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise UpstreamError(f"catalog: unexpected {what} shape")
+    return value
+
+
+def _list(value: Any, what: str) -> list[Any]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise UpstreamError(f"catalog: unexpected {what} shape")
+    return value
+
+
 def _product(item: Mapping[str, Any]) -> CatalogProduct:
-    media = item.get("media") or ()
+    media = _list(item.get("media"), "media")
     return CatalogProduct(
         id=item["id"],
         title=item["title"],
-        image_url=media[0]["url"] if media else None,
-        variants=tuple(_variant(variant) for variant in item.get("variants") or ()),
+        image_url=_mapping(media[0], "media")["url"] if media else None,
+        variants=tuple(
+            _variant(_mapping(variant, "variant"))
+            for variant in _list(item.get("variants"), "variants")
+        ),
     )
 
 
 def _variant(item: Mapping[str, Any]) -> CatalogVariant:
-    price = item["price"]
+    price = _mapping(item["price"], "price")
+    currency = price["currency"]
     return CatalogVariant(
         id=item["id"],
         title=item["title"],
-        price=Decimal(price["amount"]) / 100,
-        currency=price["currency"],
-        available=bool((item.get("availability") or {}).get("available")),
-        seller=(item.get("seller") or {}).get("name") or "",
+        price=from_minor(price["amount"], currency),
+        currency=currency,
+        available=bool(
+            _mapping(item.get("availability"), "availability").get("available")
+        ),
+        seller=_mapping(item.get("seller"), "seller").get("name") or "",
         url=item["url"],
         options={
-            option["name"]: option["label"] for option in item.get("options") or ()
+            option["name"]: option["label"]
+            for option in (
+                _mapping(o, "option") for o in _list(item.get("options"), "options")
+            )
         },
     )

@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ProductCards } from "@/components/data-parts";
-import { parseProductsPart, productsUrl, stateFor, toCards } from "@/lib/products";
+import { formatPrice, parseProductsPart, productsUrl, stateFor, toCards } from "@/lib/products";
 
 const URL_WITH_GSID = "https://shop.example.com/products/tee?variant=2&_gsid=abc123&utm_source=x";
 
@@ -15,6 +15,8 @@ const PART = {
     { product_id: "gid://shopify/p/test-2", variant_id: null },
   ],
 };
+
+const LOCAL_EUR = new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR" }).format(49.9);
 
 const FOUND = {
   product_id: "gid://shopify/p/test-1",
@@ -70,7 +72,7 @@ describe("toCards", () => {
       products: [FOUND, { ...FOUND, product_id: "p2", variant_id: "resolved-first", title: "Second" }],
     });
     expect(cards).toHaveLength(2);
-    expect(cards![0]).toMatchObject({ kind: "card", title: "Test linen shirt", price: "49.90 EUR", seller: "Test Shop", size: "M", url: URL_WITH_GSID });
+    expect(cards![0]).toMatchObject({ kind: "card", title: "Test linen shirt", price: LOCAL_EUR, seller: "Test Shop", size: "M", url: URL_WITH_GSID });
     expect(cards![1]).toMatchObject({ kind: "card", title: "Second" });
   });
 
@@ -102,6 +104,23 @@ describe("toCards", () => {
     expect(toCards(part.items, { products: [FOUND] })).toBeNull();
     expect(toCards(part.items, { nope: 1 })).toBeNull();
     expect(toCards(part.items, null)).toBeNull();
+  });
+});
+
+describe("formatPrice", () => {
+  it("formats in the currency with its own decimals", () => {
+    expect(formatPrice("29.90", "USD", "en-US")).toBe("$29.90");
+    expect(formatPrice("5000", "JPY", "en-US")).toBe("¥5,000");
+    expect(formatPrice("49.90", "EUR")).toBe(LOCAL_EUR);
+  });
+  it("falls back to the price and its code for a currency Intl does not take", () => {
+    expect(formatPrice("49.90", "not-a-currency")).toBe("49.90 not-a-currency");
+  });
+  it("falls back for a price that is not a number", () => {
+    expect(formatPrice("about 50", "EUR")).toBe("about 50 EUR");
+  });
+  it("is the bare price without a currency", () => {
+    expect(formatPrice("49.90", null)).toBe("49.90");
   });
 });
 
@@ -138,7 +157,7 @@ describe("ProductCards", () => {
     expect(html).toContain("Open in shop");
     expect(html).toContain('alt="Test linen shirt"');
     expect(html).toContain('loading="lazy"');
-    expect(html).toContain("49.90 EUR");
+    expect(html).toContain(LOCAL_EUR);
     expect(html).toContain("Test Shop");
   });
 
