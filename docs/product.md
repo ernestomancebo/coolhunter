@@ -20,7 +20,7 @@ If you give a budget with no currency ("under 80"), it uses the currency of the 
 
 **A colour study.** Ask Coolhunter to find your colours. It asks you to send one selfie holding a sheet of white paper, asks whether you wear gold or silver jewellery and whether you tan, measures the photo, and tells you your season. When you confirm, the season joins your profile. You can cancel or start again at any step. The selfie is deleted as soon as it is measured.
 
-**Your conversations.** The web app lists your conversations. You can start a new one, rename it, archive it, bring it back from the archive or delete it. Photos upload from your browser, and the app takes a selfie only when the colour study is waiting for one.
+**Your conversations.** The web app lists your conversations. You can start a new one or delete one. Photos upload from your browser, and the app takes a selfie only when the colour study is waiting for one.
 
 **Help and forget me.** Ask for help and it says what it can do today. Say "forget me" and it asks you to confirm, then deletes your profile, your colour study, your conversations and every photo you sent. You can also ask it to forget one detail.
 
