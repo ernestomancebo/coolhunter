@@ -29,7 +29,7 @@
 - gunicorn with `uvicorn-worker`, default 1 worker (`WEB_CONCURRENCY`), models loaded in the worker lifespan, never `--preload`; request timeout 300 s, graceful timeout 30 s (a first request took 106 s with the local VLM).
 - Weights are volumes, never in the image: `${COOLHUNTER_WEIGHTS_DIR:-./weights}` mounted read-only at `/app/weights`; a named volume `coolhunter-hf` holds the Hugging Face cache; a named volume `coolhunter-quota` holds the SQLite quota file.
 - The VLM stays on the host (Ollama): containers reach it at `http://host.docker.internal:11434/v1`, with `extra_hosts: host.docker.internal:host-gateway` so Linux hosts work too.
-- The production segmenter is `runs/final/segmenter-12cls-960-epoch75.pt` (HANDOFF.md); the owner copies or links it to `weights/segmenter.pt`. `weights/` is git-ignored through `*.pt` and is not created by this plan.
+- The production segmenter is `runs/final/segmenter-12cls-960-epoch75.pt` (docs/experiments.md); the owner copies or links it to `weights/segmenter.pt`. `weights/` is git-ignored through `*.pt` and is not created by this plan.
 - `opencv-python` is replaced by `opencv-python-headless` for every platform through a uv override (nothing in the repo calls `imshow`, `namedWindow` or `waitKey`: Task 7 re-checks). CPU-only torch comes from the PyTorch CPU index on Linux only.
 - The test page loads no external script or stylesheet; match thumbnails are `<img>` elements pointing at the listing hosts, because the spec hotlinks thumbnails to the client. The page sets a Content-Security-Policy and renders every response string with `textContent`, never `innerHTML`.
 
