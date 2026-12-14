@@ -10,11 +10,22 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
+/** Named once so a change of cache provider is one edit. */
+const CACHE_PROVIDER = "Redis Cloud (Redis Ltd.)";
+
 const PROCESSORS = [
   ["Clerk", "Your account and the waitlist."],
   ["Vercel", "Hosting, private file storage for photos you send, and the AI Gateway that reaches the AI models."],
   ["Neon", "The database that holds your profile and chats."],
-  ["Pydantic Logfire", "Operational traces: timings and status codes. Not your chat text and not your profile."],
+  [
+    "Shopify",
+    "When you search, your search words, the filters applied (size, budget, colours) and the country you ship to. Never your name, email or account.",
+  ],
+  [
+    CACHE_PROVIDER,
+    "Holds product details (title, price, image, seller, shop link) for 5 minutes to show product cards. Never your account or what you type. Runs in the US (Oregon) with nothing kept on disk.",
+  ],
+  ["Pydantic Logfire", "Operational traces: timings, status codes and your account id. Not your chat text and not your profile."],
 ] as const;
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -100,8 +111,8 @@ export default function Privacy() {
                   Photo by{" "}
                   <a href={image.source} className="underline underline-offset-4" rel="noopener noreferrer">
                     {image.photographer}
-                  </a>{" "}
-                  ({image.licence})
+                  </a>
+                  , {image.licence}
                 </li>
               ))}
             </ul>
