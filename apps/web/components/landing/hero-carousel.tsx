@@ -67,6 +67,9 @@ export function HeroCarousel({ images = LANDING_IMAGES }: Props) {
               alt=""
               fill
               sizes="100vw"
+              // already 1920 px WebP from `just shopper::landing-webp`; the
+              // deployment sends every path to the web service, so /_next/image 404s
+              unoptimized
               priority={index === 0}
               loading={index === 0 ? undefined : "lazy"}
               data-slide={index}
