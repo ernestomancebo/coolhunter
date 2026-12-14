@@ -529,7 +529,8 @@ def test_stated_country_clears_the_open_country_question():
 
 
 def test_forget_country():
-    profile = apply_stated(_profile(), StatedFacts(country="GB"), NOW)
+    profile = apply_stated(_profile(), StatedFacts(country="GB"), NOW).ask_country(NOW)
     forgotten = apply_stated(profile, StatedFacts(forget=("country",)), NOW)
     assert forgotten.country is None
+    assert forgotten.country_asked_at is None
     assert "ships to" not in summary_line(forgotten)

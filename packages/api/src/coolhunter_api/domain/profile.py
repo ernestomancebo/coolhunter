@@ -467,6 +467,8 @@ class Profile(BaseModel):
         update: dict[str, object] = {kind: () if kind == "sizes" else None}
         if kind == "budget":
             update["pending_budget"] = None
+        if kind == "country":
+            update["country_asked_at"] = None
         return self.model_copy(update=update)
 
     def ask_to_forget(self, now: datetime, conversation_id: str) -> Profile:

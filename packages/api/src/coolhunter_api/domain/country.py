@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import MappingProxyType
 
-# (call) currencies used by one country only; EUR and the like are left out
+# currencies used by one country only; EUR and the like are left out
 _BY_CURRENCY: Mapping[str, str] = MappingProxyType(
     {
         "USD": "US",

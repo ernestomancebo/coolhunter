@@ -389,3 +389,12 @@ def test_injected_text_never_changes_the_instructions():
 def test_the_prompt_forbids_invented_facts_links_and_prices():
     assert "never add a fact" in SYSTEM_PROMPT.lower()
     assert "link" in SYSTEM_PROMPT and "price" in SYSTEM_PROMPT
+
+
+def test_relationship_and_ownership_are_not_country_words():
+    from coolhunter_api.infrastructure.stylist import grounded
+
+    stated = StatedFacts(forget=("country",))
+    router = StatedFacts()
+    assert grounded(stated, "my relationship, my ownership", router).forget == ()
+    assert grounded(stated, "forget where it ships to", router).forget == ("country",)

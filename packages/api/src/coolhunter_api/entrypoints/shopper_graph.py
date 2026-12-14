@@ -80,6 +80,9 @@ from coolhunter_api.domain.profile import FACT_KINDS, Profile
 from coolhunter_api.infrastructure import turn_cost
 from coolhunter_api.platform.errors import ChatFailed
 
+# the kinds that, all named, read as "forget me"; country joined later and is optional
+_FORGET_ALL_KINDS = frozenset(FACT_KINDS) - {"country"}
+
 Route = Literal["colorist", "stylist", "coming_soon", "forget", "help"]
 DataPart = dict[str, JsonValue]
 
@@ -440,7 +443,7 @@ def build_shopper_graph() -> CompiledStateGraph[
         # named facts win: forgetting one fact never wipes the account. Every kind
         # named is how the Router reads "forget me", so that one asks first.
         named = intent.facts
-        if (named.forget or named.forget_sizes) and not set(FACT_KINDS) <= set(
+        if (named.forget or named.forget_sizes) and not _FORGET_ALL_KINDS <= set(
             named.forget
         ):
             return await stylist(state, runtime)
