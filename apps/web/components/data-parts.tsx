@@ -1,7 +1,9 @@
 "use client";
 
 import type { DataMessagePartProps } from "@assistant-ui/react";
+import { useEffect, useState } from "react";
 import { swatch } from "@/lib/colours";
+import { parseProductsPart, productsUrl, toCards, type ProductCard } from "@/lib/products";
 import { isStudyStep, SELFIE_HINT, STEP_LABELS, STUDY_STEPS } from "@/lib/study";
 
 type StudyData = { step: unknown };
@@ -80,6 +82,70 @@ export function ProfilePart({ data }: DataMessagePartProps<ProfileData>) {
   );
 }
 
+export type ProductsState =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "ready"; cards: ProductCard[] };
+
+/** The cards, or the reason there are none. */
+export function ProductCards({ state }: { state: ProductsState }) {
+  if (state.status === "loading") return null;
+  if (state.status === "error") {
+    return <p className="my-2 text-sm text-neutral-500">Couldn&apos;t load these items. Try again shortly.</p>;
+  }
+  return (
+    <ul aria-label="Products" className="my-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {state.cards.map((card, index) =>
+        card.kind === "gone" ? (
+          <li key={index} className="rounded-lg border border-neutral-200 p-3 text-sm text-neutral-500 dark:border-neutral-700">
+            No longer available
+          </li>
+        ) : (
+          <li key={index} className="flex flex-col gap-1 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-700">
+            {card.imageUrl && (
+              // eslint-disable-next-line @next/next/no-img-element -- Shopify CDN hosts are not configured for next/image
+              <img src={card.imageUrl} alt={card.title} loading="lazy" className="mb-1 aspect-square w-full rounded object-cover" />
+            )}
+            <h3 className="font-semibold">{card.title}</h3>
+            {card.price && <p>{card.price}</p>}
+            {card.seller && <p className="text-neutral-500">{card.seller}</p>}
+            {card.size && <p className="text-neutral-500">Size {card.size}</p>}
+            <a href={card.url} target="_blank" rel="noopener noreferrer" className="mt-1 underline">
+              Open in shop
+            </a>
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}
+
+/** data-products: the items a catalog search found, as cards loaded once per mount. */
+export function ProductsPart({ data }: DataMessagePartProps<unknown>) {
+  const part = parseProductsPart(data);
+  const url = part ? productsUrl(part) : null;
+  const [state, setState] = useState<ProductsState>({ status: "loading" });
+
+  useEffect(() => {
+    if (!part || !url) return;
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const response = await fetch(url, { signal: controller.signal });
+        const cards = response.ok ? toCards(part.items, await response.json()) : null;
+        setState(cards ? { status: "ready", cards } : { status: "error" });
+      } catch {
+        if (!controller.signal.aborted) setState({ status: "error" });
+      }
+    })();
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the url is the part's identity
+  }, [url]);
+
+  if (!part) return null;
+  return <ProductCards state={state} />;
+}
+
 export const DATA_PARTS = {
-  by_name: { study: StudyPart, palette: PalettePart, profile: ProfilePart },
+  by_name: { study: StudyPart, palette: PalettePart, profile: ProfilePart, products: ProductsPart },
 };

@@ -1,0 +1,80 @@
+/** The product cards of a catalog search: what the stored part holds, and what the API returns. */
+
+export type ProductRef = { product_id: string; variant_id: string | null };
+export type ProductsPartData = { country: string; items: ProductRef[] };
+
+export type ProductCard =
+  | { kind: "gone" }
+  | {
+      kind: "card";
+      title: string;
+      imageUrl: string | null;
+      price: string | null;
+      seller: string | null;
+      size: string | null;
+      /** The shop's own link, never altered: its query parameters carry the attribution. */
+      url: string;
+    };
+
+/** The most ids `/v1/products` takes in one request. */
+export const MAX_IDS = 24;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The part's items and country, or null when it is malformed or has nothing to show. */
+export function parseProductsPart(data: unknown): ProductsPartData | null {
+  if (!isRecord(data) || !Array.isArray(data.items) || !isRecord(data.filters)) return null;
+  const country = data.filters.country;
+  if (typeof country !== "string" || !/^[A-Za-z]{2}$/.test(country)) return null;
+  const items: ProductRef[] = [];
+  for (const item of data.items) {
+    if (!isRecord(item)) return null;
+    const { product_id: productId, variant_id: variantId } = item;
+    if (typeof productId !== "string" || productId === "") return null;
+    if (variantId !== undefined && variantId !== null && typeof variantId !== "string") return null;
+    items.push({ product_id: productId, variant_id: variantId ?? null });
+  }
+  if (items.length === 0) return null;
+  return { country: country.toUpperCase(), items: items.slice(0, MAX_IDS) };
+}
+
+/** The `/api/products` request for a part. */
+export function productsUrl(part: ProductsPartData): string {
+  const ids = part.items.map((i) => (i.variant_id ? `${i.product_id}:${i.variant_id}` : i.product_id));
+  const params = new URLSearchParams({ ids: ids.join(","), country: part.country });
+  return `/api/products?${params.toString()}`;
+}
+
+const text = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() !== "" ? value : null;
+
+const isWebUrl = (value: string): boolean => /^https?:\/\//i.test(value);
+
+/**
+ * Card view models for a response, matched to the request BY POSITION: the response's
+ * variant_id is the resolved one, so it need not equal what was asked for.
+ * Null when the response does not line up with the request.
+ */
+export function toCards(items: ProductRef[], response: unknown): ProductCard[] | null {
+  if (!isRecord(response) || !Array.isArray(response.products)) return null;
+  if (response.products.length !== items.length) return null;
+  return response.products.map((entry): ProductCard => {
+    if (!isRecord(entry) || entry.gone === true) return { kind: "gone" };
+    const title = text(entry.title);
+    const url = text(entry.url);
+    if (!title || !url || !isWebUrl(url)) return { kind: "gone" };
+    const image = text(entry.image_url);
+    const price = text(entry.price);
+    const currency = text(entry.currency);
+    return {
+      kind: "card",
+      title,
+      imageUrl: image && isWebUrl(image) ? image : null,
+      price: price ? (currency ? `${price} ${currency}` : price) : null,
+      seller: text(entry.seller),
+      size: text(entry.size),
+      url,
+    };
+  });
+}

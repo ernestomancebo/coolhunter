@@ -1,0 +1,130 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { ProductCards } from "@/components/data-parts";
+import { parseProductsPart, productsUrl, toCards } from "@/lib/products";
+
+const URL_WITH_GSID = "https://shop.example.com/products/tee?variant=2&_gsid=abc123&utm_source=x";
+
+const PART = {
+  query: "linen shirt",
+  filters: { country: "ES" },
+  cursor: null,
+  items: [
+    { product_id: "gid://shopify/p/test-1", variant_id: "gid://shopify/v/test-1a" },
+    { product_id: "gid://shopify/p/test-2", variant_id: null },
+  ],
+};
+
+const FOUND = {
+  product_id: "gid://shopify/p/test-1",
+  variant_id: "gid://shopify/v/test-1a",
+  gone: false,
+  title: "Test linen shirt",
+  image_url: "https://cdn.example.com/a.jpg",
+  price: "49.90",
+  currency: "EUR",
+  seller: "Test Shop",
+  url: URL_WITH_GSID,
+  available: true,
+  size: "M",
+};
+
+describe("parseProductsPart", () => {
+  it("reads the items and the country", () => {
+    expect(parseProductsPart(PART)).toEqual({ country: "ES", items: PART.items });
+  });
+
+  it.each([
+    ["undefined", undefined],
+    ["a string", "x"],
+    ["no items", { filters: { country: "ES" } }],
+    ["empty items", { ...PART, items: [] }],
+    ["no filters", { ...PART, filters: undefined }],
+    ["a bad country", { ...PART, filters: { country: "Spain" } }],
+    ["an item without a product id", { ...PART, items: [{ variant_id: "v" }] }],
+    ["a non-string variant id", { ...PART, items: [{ product_id: "p", variant_id: 3 }] }],
+  ])("is null for %s", (_name, data) => {
+    expect(parseProductsPart(data)).toBeNull();
+  });
+});
+
+describe("productsUrl", () => {
+  it("joins product:variant refs and passes the country", () => {
+    const part = parseProductsPart({
+      filters: { country: "ES" },
+      items: [{ product_id: "p1", variant_id: "v1" }, { product_id: "p2", variant_id: null }],
+    })!;
+    const url = new URL(productsUrl(part), "http://x");
+    expect(url.pathname).toBe("/api/products");
+    expect(url.searchParams.get("ids")).toBe("p1:v1,p2");
+    expect(url.searchParams.get("country")).toBe("ES");
+  });
+});
+
+describe("toCards", () => {
+  const part = parseProductsPart(PART)!;
+
+  it("maps by position and keeps the shop url untouched", () => {
+    const cards = toCards(part.items, {
+      products: [FOUND, { ...FOUND, product_id: "p2", variant_id: "resolved-first", title: "Second" }],
+    });
+    expect(cards).toHaveLength(2);
+    expect(cards![0]).toMatchObject({ kind: "card", title: "Test linen shirt", price: "49.90 EUR", seller: "Test Shop", size: "M", url: URL_WITH_GSID });
+    expect(cards![1]).toMatchObject({ kind: "card", title: "Second" });
+  });
+
+  it("marks gone items", () => {
+    const cards = toCards(part.items, {
+      products: [FOUND, { product_id: "p2", variant_id: "x", gone: true }],
+    });
+    expect(cards![1]).toEqual({ kind: "gone" });
+  });
+
+  it("treats an entry without a title or a usable url as gone", () => {
+    const cards = toCards(part.items, {
+      products: [{ ...FOUND, title: undefined }, { ...FOUND, url: "javascript:alert(1)" }],
+    });
+    expect(cards).toEqual([{ kind: "gone" }, { kind: "gone" }]);
+  });
+
+  it("is null for a response that does not match the request", () => {
+    expect(toCards(part.items, { products: [FOUND] })).toBeNull();
+    expect(toCards(part.items, { nope: 1 })).toBeNull();
+    expect(toCards(part.items, null)).toBeNull();
+  });
+});
+
+describe("ProductCards", () => {
+  const part = parseProductsPart(PART)!;
+  const render = (state: Parameters<typeof ProductCards>[0]["state"]) =>
+    renderToStaticMarkup(createElement(ProductCards, { state }));
+
+  it("links to the shop url exactly, _gsid included", () => {
+    const cards = toCards(part.items, { products: [FOUND, { ...FOUND, title: "Other" }] })!;
+    const html = render({ status: "ready", cards });
+    const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]!.replaceAll("&amp;", "&"));
+    expect(hrefs).toContain(URL_WITH_GSID);
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain("Open in shop");
+    expect(html).toContain('alt="Test linen shirt"');
+    expect(html).toContain('loading="lazy"');
+    expect(html).toContain("49.90 EUR");
+    expect(html).toContain("Test Shop");
+  });
+
+  it("gives a gone item no link", () => {
+    const html = render({ status: "ready", cards: [{ kind: "gone" }] });
+    expect(html).toContain("No longer available");
+    expect(html).not.toContain("<a");
+  });
+
+  it("says so when the cards cannot load", () => {
+    expect(render({ status: "error" })).toContain("Couldn&#x27;t load these items. Try again shortly.");
+  });
+
+  it("renders nothing while loading", () => {
+    expect(render({ status: "loading" })).toBe("");
+  });
+});
