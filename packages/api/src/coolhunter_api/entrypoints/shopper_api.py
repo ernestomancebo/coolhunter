@@ -7,6 +7,7 @@
     PATCH  /v1/conversations/{id}            {title?, archived?}
     DELETE /v1/conversations/{id}            the conversation, its messages and Blob files
     GET    /v1/conversations/{id}/messages   the history as AI SDK UIMessages
+    GET    /v1/products                      card details for catalog ids (catalog_enabled only)
     POST   /internal/purge                   the daily sweep; needs CRON_SECRET
 
 The /v1 routes live on one APIRouter (`v1_router`). Every /v1 call carries `Authorization: Bearer <Clerk session token>`. The token's
@@ -20,6 +21,7 @@ the database, Clerk's JWKS and the MediaPipe models are reached on first use.
 """
 
 import hmac
+import re
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
@@ -33,11 +35,19 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from coolhunter_api.application.catalog_cache import CachedCatalog
 from coolhunter_api.application.conversation_key import user_key
 from coolhunter_api.application.phrasebook import Phrase
 from coolhunter_api.application.ports import Clock, Conversation, ConversationTitle
 from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
 from coolhunter_api.container import ShopperContainer
+from coolhunter_api.domain.catalog import (
+    PRODUCT_ID,
+    CatalogProduct,
+    CatalogVariant,
+    Gone,
+    ProductRef,
+)
 from coolhunter_api.entrypoints.correlation import CorrelationScope
 from coolhunter_api.entrypoints.guard import (
     BodyGuard,
@@ -108,6 +118,8 @@ class Wiring:
     purge: PurgeExpired
     clock: Clock
     user_key_secret: str
+    # the finder's cache, shared so a search warms the cards; None while the catalog is off
+    catalog: CachedCatalog | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,7 +247,63 @@ def _build(container: ShopperContainer) -> Wiring:
         purge=container.purge(),
         clock=container.platform.clock(),
         user_key_secret=secret.get_secret_value(),
+        catalog=container.cached_catalog() if settings.catalog_enabled else None,
     )
+
+
+MAX_PRODUCT_IDS = 24
+_COUNTRY = re.compile(r"^[A-Z]{2}$")
+_VARIANT_ID = re.compile(r"^[A-Za-z0-9_:/.-]{1,200}$")
+
+
+def _product_refs(ids: str) -> list[ProductRef]:
+    """`<product_id>[:<variant_id>],...` as refs. Raises InvalidChatRequest."""
+    parts = ids.split(",") if ids else []
+    if len(parts) > MAX_PRODUCT_IDS:
+        raise InvalidChatRequest("too many ids")
+    refs = []
+    for part in parts:
+        # a product id holds colons itself, so match it first, then its variant
+        head = re.match(r"gid://shopify/p/[A-Za-z0-9_-]{1,64}", part)
+        if head is None or PRODUCT_ID.match(head.group()) is None:
+            raise InvalidChatRequest("not a product id")
+        rest = part[head.end() :]
+        if not rest:
+            refs.append(ProductRef(product_id=head.group(), variant_id=None))
+        elif rest.startswith(":") and _VARIANT_ID.match(rest[1:]):
+            refs.append(ProductRef(product_id=head.group(), variant_id=rest[1:]))
+        else:
+            raise InvalidChatRequest("not a product id")
+    return refs
+
+
+def _card(ref: ProductRef, found: CatalogProduct | Gone) -> dict[str, Any]:
+    """One card: the variant the ref names, or the first. Prices leave as strings."""
+    variant: CatalogVariant | None = None
+    if isinstance(found, CatalogProduct):
+        variant = next(
+            (v for v in found.variants if v.id == ref.variant_id),
+            found.variants[0] if ref.variant_id is None and found.variants else None,
+        )
+    if not isinstance(found, CatalogProduct) or variant is None:
+        return {
+            "product_id": ref.product_id,
+            "variant_id": ref.variant_id,
+            "gone": True,
+        }
+    return {
+        "product_id": found.id,
+        "variant_id": variant.id,
+        "gone": False,
+        "title": found.title,
+        "image_url": found.image_url,
+        "price": str(variant.price),
+        "currency": variant.currency,
+        "seller": variant.seller,
+        "url": variant.url,
+        "available": variant.available,
+        "size": variant.options.get("Size"),
+    }
 
 
 def v1_router() -> APIRouter:
@@ -332,6 +400,21 @@ def v1_router() -> APIRouter:
             user.key, _conversation_id(conversation_id)
         )
         return {"messages": [ui_message(m) for m in messages]}
+
+    @router.get("/products")
+    async def products(
+        request: Request, user: CurrentUser, ids: str = "", country: str = ""
+    ):
+        catalog = _wiring(request).catalog
+        if catalog is None:
+            raise HTTPException(404)
+        if not _COUNTRY.match(country):
+            raise InvalidChatRequest("not a country code")
+        refs = _product_refs(ids)
+        found = await catalog.lookup(refs, country) if refs else ()
+        return {
+            "products": [_card(r, f) for r, f in zip(refs, found, strict=True)],
+        }
 
     return router
 

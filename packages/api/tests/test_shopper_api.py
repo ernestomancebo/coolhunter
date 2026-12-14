@@ -872,3 +872,112 @@ def test_the_container_shares_one_cached_catalog(clean_env):
     assert isinstance(cached, CachedCatalog)
     assert c.cached_catalog() is cached
     assert c.find_products()._catalog is cached
+
+
+# --- GET /v1/products: the cards' details, from the shared cache
+
+
+_GONE_ID = "gid://shopify/p/gone-9"
+
+
+def _products(rig, ids, country="US", headers=None):
+    return rig.call(
+        "GET",
+        "/v1/products",
+        params={"ids": ids, "country": country},
+        headers=bearer() if headers is None else headers,
+    )
+
+
+def test_products_requires_auth(clean_env):
+    rig = Rig(catalog_enabled=True)
+
+    assert _products(rig, _PID, headers={}).status_code == 401
+    assert rig.catalog.lookups == []
+
+
+def test_products_rejects_bad_ids_and_too_many(clean_env):
+    rig = Rig(catalog_enabled=True)
+    too_many = ",".join(f"gid://shopify/p/t-{i}" for i in range(25))
+
+    for ids in ("nonsense", f"{_PID},../x", too_many, f"{_PID}:"):
+        assert _products(rig, ids).status_code == 422
+    for country in ("us", "USA", ""):
+        assert _products(rig, _PID, country=country).status_code == 422
+    assert rig.catalog.lookups == []
+
+
+def test_products_maps_found_and_gone_in_order(clean_env):
+    known = _PAGE.products[0]
+    rig = Rig(catalog_enabled=True)
+    rig.catalog._known = {_PID: known}
+
+    response = _products(rig, f"{_GONE_ID},{_PID}:{_PID}/v1,{_PID}")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "products": [
+            {"product_id": _GONE_ID, "variant_id": None, "gone": True},
+            {
+                "product_id": _PID,
+                "variant_id": f"{_PID}/v1",
+                "gone": False,
+                "title": "Test shirt",
+                "image_url": None,
+                "price": "123.45",
+                "currency": "USD",
+                "seller": "Shop X",
+                "url": "https://example.test/p",
+                "available": True,
+                "size": "M",
+            },
+            {
+                "product_id": _PID,
+                "variant_id": f"{_PID}/v1",
+                "gone": False,
+                "title": "Test shirt",
+                "image_url": None,
+                "price": "123.45",
+                "currency": "USD",
+                "seller": "Shop X",
+                "url": "https://example.test/p",
+                "available": True,
+                "size": "M",
+            },
+        ]
+    }
+
+
+def test_products_busy_is_503(clean_env):
+    from coolhunter_api.platform.errors import CatalogBusy
+
+    rig = Rig(catalog_enabled=True)
+
+    async def busy(refs, country):
+        raise CatalogBusy("busy")
+
+    rig.catalog.lookup = busy
+
+    response = _products(rig, _PID)
+
+    assert response.status_code == 503
+    assert response.json()["type"] == "catalog-busy"
+
+
+def test_products_404_when_disabled(clean_env):
+    rig = Rig()
+
+    assert _products(rig, _PID).status_code == 404
+    assert rig.catalog.lookups == []
+
+
+def test_search_then_products_hits_cache(clean_env):
+    rig = Rig([FIND_LINEN], catalog_enabled=True)
+    _ships_to_us(rig)
+    rig.chat("find me a white linen shirt")
+
+    response = _products(rig, f"{_PID}:{_PID}/v1")
+
+    assert response.status_code == 200
+    assert response.json()["products"][0]["title"] == "Test shirt"
+    assert rig.catalog.lookups == []
