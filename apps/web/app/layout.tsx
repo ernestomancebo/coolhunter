@@ -19,6 +19,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           signInUrl="/sign-in"
           signUpUrl="/sign-up"
           waitlistUrl="/waitlist"
+          signInFallbackRedirectUrl="/chat"
+          signUpFallbackRedirectUrl="/chat"
           telemetry={false}
         >
           {children}
