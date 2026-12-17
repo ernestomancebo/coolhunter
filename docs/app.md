@@ -80,9 +80,9 @@ just shopper::down      # stop Postgres and Redis; Postgres data stays in the sh
 | `COOLHUNTER_SHOPIFY_CATALOG_URL` | The catalog endpoint; default `https://catalog.shopify.com/api/ucp/mcp` |
 | `COOLHUNTER_SHOPIFY_AGENT_PROFILE_URL` | The agent profile the catalog is told about; default `https://www.coolhunter.app/.well-known/ucp/profile.json`, which is not deployed yet. The file is `apps/web/public/.well-known/ucp/profile.json` |
 | `COOLHUNTER_SHOPIFY_API_KEY`, `COOLHUNTER_SHOPIFY_CLIENT_SECRET` | Optional. With both set, a token is sent; without them no header is sent |
-| `COOLHUNTER_CATALOG_REDIS_URL` | The shared cache. Must start with `redis://` or `rediss://`; empty means the in-process cache |
+| `COOLHUNTER_CACHE_REDIS_URL` | The shared cache. Must start with `redis://` or `rediss://`; empty means the in-process cache |
 
-`just shopper::up` starts a Redis from `compose.shopper.yaml` (persistence off, 64mb, allkeys-lru) and defaults `COOLHUNTER_CATALOG_REDIS_URL` to `redis://127.0.0.1:6380/0`. `just shopper::smoke-catalog` checks the live catalog and prints counts only. The deployed Redis provider must keep persistence off and sit near the API ([ADR 0017](adr/0017-search-the-shopify-global-catalog-keep-ids-refetch-for-display.md)).
+`just shopper::up` starts a Redis from `compose.shopper.yaml` (persistence off, 64mb, allkeys-lru) and defaults `COOLHUNTER_CACHE_REDIS_URL` to `redis://127.0.0.1:6380/0`. `just shopper::smoke-catalog` checks the live catalog and prints counts only. The deployed Redis provider must keep persistence off and sit near the API ([ADR 0017](adr/0017-search-the-shopify-global-catalog-keep-ids-refetch-for-display.md)).
 
 The database URL (`127.0.0.1:5433`, user and password `coolhunter`) and `COOLHUNTER_CLERK_AUTHORIZED_PARTIES=http://localhost:3000` have local defaults in `shopper.just`; a value in `.env` overrides them. Changing `COOLHUNTER_USER_KEY_SECRET` orphans every local row.
 

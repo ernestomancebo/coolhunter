@@ -90,7 +90,7 @@ def test_container_picks_redis_when_url_set(clean_env):
     from coolhunter_api.container import ShopperContainer
     from coolhunter_api.infrastructure.redis_catalog_cache import RedisCatalogCache
 
-    clean_env.setenv("COOLHUNTER_CATALOG_REDIS_URL", "redis://127.0.0.1:6380/0")
+    clean_env.setenv("COOLHUNTER_CACHE_REDIS_URL", "redis://127.0.0.1:6380/0")
     container = ShopperContainer()
     cache = container.cached_catalog()
     assert isinstance(cache, RedisCatalogCache)
@@ -101,5 +101,5 @@ def test_container_picks_in_process_when_unset(clean_env):
     from coolhunter_api.application.catalog_cache import CachedCatalog
     from coolhunter_api.container import ShopperContainer
 
-    clean_env.setenv("COOLHUNTER_CATALOG_REDIS_URL", "")
+    clean_env.setenv("COOLHUNTER_CACHE_REDIS_URL", "")
     assert isinstance(ShopperContainer().cached_catalog(), CachedCatalog)

@@ -99,7 +99,7 @@ These limits are in code. Defaults are from `packages/api/src/coolhunter_api/pla
 | `SELFIE_MAX_AGE` (constant, `application/purge.py`) | 1 day | When an upload that no turn took is swept | Live shopper: the daily purge |
 | `catalog_enabled` | off | Whether `find` and `revise` go to the finder | Live shopper: the finder |
 | Catalog call (constants) | 1 per turn, 8 s, no retry | One Shopify call per turn, with a search limit of 24, 6 shown and at most 24 ids per `/v1/products` request. The one exception: a "show more" whose cursor Shopify rejects is searched once more without it | Live shopper: the finder (`ShopifyCatalog`) |
-| Catalog cache (constants) | 300 s | How long product details are cached, in the shared Redis (`COOLHUNTER_CATALOG_REDIS_URL`) or, with none set, in the process | Live shopper: the cards |
+| Catalog cache (constants) | 300 s | How long product details are cached, in the shared Redis (`COOLHUNTER_CACHE_REDIS_URL`) or, with none set, in the process | Live shopper: the cards |
 
 **The catalog data rule.** The shopper keeps no Shopify product data at rest. A `data-products` part holds only the query, filters, cursor and `{product_id, variant_id}` ids. Product details live only in the cache, keys `catalog:{country}:{product_id}`, each written with a 300 s expiry. A cache failure reads as a miss, and the log carries only the exception type; a Redis that is down can add about 2 to 4 seconds per call, outside the 8-second catalog budget. Logfire spans carry counts, latency and an error code, never a title, price, URL or query. The reply never names a price, shop or item. See [ADR 0017](adr/0017-search-the-shopify-global-catalog-keep-ids-refetch-for-display.md).
 

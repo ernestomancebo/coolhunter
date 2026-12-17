@@ -555,13 +555,13 @@ def test_shopify_secrets_are_secret(clean_env):
         assert "shop-secret-456" not in rendered
 
 
-def test_settings_reads_catalog_redis_url(clean_env):
-    assert Settings(_env_file=None).catalog_redis_url is None
-    clean_env.setenv("COOLHUNTER_CATALOG_REDIS_URL", "")
-    assert Settings(_env_file=None).catalog_redis_url is None
-    clean_env.setenv("COOLHUNTER_CATALOG_REDIS_URL", "rediss://user:pw-789@host:6379/0")
+def test_settings_reads_cache_redis_url(clean_env):
+    assert Settings(_env_file=None).cache_redis_url is None
+    clean_env.setenv("COOLHUNTER_CACHE_REDIS_URL", "")
+    assert Settings(_env_file=None).cache_redis_url is None
+    clean_env.setenv("COOLHUNTER_CACHE_REDIS_URL", "rediss://user:pw-789@host:6379/0")
     settings = Settings(_env_file=None)
-    assert settings.catalog_redis_url.get_secret_value().startswith("rediss://")
+    assert settings.cache_redis_url.get_secret_value().startswith("rediss://")
     for rendered in (repr(settings), str(settings), settings.model_dump_json()):
         assert "pw-789" not in rendered
 
@@ -569,8 +569,8 @@ def test_settings_reads_catalog_redis_url(clean_env):
 @pytest.mark.parametrize(
     "url", ["http://host:6379/0", "postgres://u:pw-789@h/db", "host:6379"]
 )
-def test_catalog_redis_url_must_be_a_redis_scheme(clean_env, url):
-    clean_env.setenv("COOLHUNTER_CATALOG_REDIS_URL", url)
+def test_cache_redis_url_must_be_a_redis_scheme(clean_env, url):
+    clean_env.setenv("COOLHUNTER_CACHE_REDIS_URL", url)
     with pytest.raises(ValidationError) as caught:
         Settings(_env_file=None)
     assert "pw-789" not in str(caught.value)

@@ -4,7 +4,7 @@ set dotenv-load
 # Local defaults; a value in .env wins. The database and Redis are the ones in compose.shopper.yaml.
 export COOLHUNTER_DATABASE_URL := env("COOLHUNTER_DATABASE_URL", "postgresql://coolhunter:coolhunter@127.0.0.1:5433/coolhunter")
 export COOLHUNTER_DATABASE_URL_UNPOOLED := env("COOLHUNTER_DATABASE_URL_UNPOOLED", COOLHUNTER_DATABASE_URL)
-export COOLHUNTER_CATALOG_REDIS_URL := env("COOLHUNTER_CATALOG_REDIS_URL", "redis://127.0.0.1:6380/0")
+export COOLHUNTER_CACHE_REDIS_URL := env("COOLHUNTER_CACHE_REDIS_URL", "redis://127.0.0.1:6380/0")
 export COOLHUNTER_CLERK_AUTHORIZED_PARTIES := env("COOLHUNTER_CLERK_AUTHORIZED_PARTIES", "http://localhost:3000")
 
 # Run the shopper on this machine: Postgres, migrations, then the API (:8010) and the web app (:3000)

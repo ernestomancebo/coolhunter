@@ -280,7 +280,7 @@ def _catalog(settings: Settings, closers: list[Any]) -> ShopifyCatalog:
 
 def _catalog_redis(settings: Settings, closers: list[Any]) -> Redis | None:
     # The shared catalog cache is optional: no URL leaves the in-process cache.
-    url = settings.catalog_redis_url
+    url = settings.cache_redis_url
     return _redis(url.get_secret_value(), closers) if url is not None else None
 
 

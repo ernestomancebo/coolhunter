@@ -184,7 +184,7 @@ class Settings(BaseSettings):
     shopify_api_key: SecretStr | None = None
     shopify_client_secret: SecretStr | None = None
     # The shopper's shared catalog cache; not the vision API's redis_url. Empty is unset.
-    catalog_redis_url: SecretStr | None = None
+    cache_redis_url: SecretStr | None = None
 
     # Service
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
@@ -304,15 +304,15 @@ class Settings(BaseSettings):
             raise ValueError("must not be wrapped in quotes or whitespace")
         return value
 
-    @field_validator("catalog_redis_url", mode="before")
+    @field_validator("cache_redis_url", mode="before")
     @classmethod
-    def _empty_catalog_redis_url_is_unset(cls, value: Any) -> Any:
+    def _empty_cache_redis_url_is_unset(cls, value: Any) -> Any:
         """.env.example leaves the name empty; that means no shared cache."""
         if isinstance(value, str) and not value.strip():
             return None
         return value
 
-    @field_validator("catalog_redis_url")
+    @field_validator("cache_redis_url")
     @classmethod
     def _is_redis_url(cls, value: SecretStr | None) -> SecretStr | None:
         if value is not None and not value.get_secret_value().startswith(
