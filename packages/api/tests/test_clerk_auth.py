@@ -115,15 +115,27 @@ def test_the_keys_are_fetched_once_and_cached():
     assert jwks.fetches == 1
 
 
-def test_an_expired_token_is_rejected():
-    now = int(time.time())
-    rejected(
-        verifier(Jwks(jwk(KEY, "k1"))), sign(exp=now - 60, iat=now - 120, nbf=now - 120)
-    )
-
-
-def test_a_token_not_yet_valid_is_rejected():
-    rejected(verifier(Jwks(jwk(KEY, "k1"))), sign(nbf=int(time.time()) + 120))
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        lambda now: {"exp": now - 60, "iat": now - 120, "nbf": now - 120},
+        lambda now: {"nbf": now + 120},
+        lambda now: {"iss": "https://evil.example.com"},
+        lambda now: {"azp": "https://evil.example.com"},
+        lambda now: {"azp": None},
+        lambda now: {"private_key": OTHER_KEY},
+    ],
+    ids=[
+        "expired",
+        "not-yet-valid",
+        "wrong-issuer",
+        "wrong-authorized-party",
+        "missing-authorized-party",
+        "bad-signature",
+    ],
+)
+def test_a_token_that_does_not_check_out_is_rejected(overrides):
+    rejected(verifier(Jwks(jwk(KEY, "k1"))), sign(**overrides(int(time.time()))))
 
 
 def test_small_clock_skew_is_tolerated():
@@ -132,18 +144,6 @@ def test_small_clock_skew_is_tolerated():
     user = verify(verifier(Jwks(jwk(KEY, "k1"))), sign(nbf=now + 2, iat=now + 2))
 
     assert user.sub == OWNER
-
-
-def test_a_wrong_issuer_is_rejected():
-    rejected(verifier(Jwks(jwk(KEY, "k1"))), sign(iss="https://evil.example.com"))
-
-
-def test_a_wrong_authorized_party_is_rejected():
-    rejected(verifier(Jwks(jwk(KEY, "k1"))), sign(azp="https://evil.example.com"))
-
-
-def test_a_missing_authorized_party_is_rejected():
-    rejected(verifier(Jwks(jwk(KEY, "k1"))), sign(azp=None))
 
 
 @pytest.mark.parametrize("azp", ["", 1, [APP]])
@@ -176,10 +176,6 @@ def test_a_required_claim_missing_is_rejected(missing):
 @pytest.mark.parametrize("sub", ["", "user/../x", "a b", "u" * 200])
 def test_a_subject_that_cannot_be_a_path_segment_is_rejected(sub):
     rejected(verifier(Jwks(jwk(KEY, "k1"))), sign(sub=sub))
-
-
-def test_a_bad_signature_is_rejected():
-    rejected(verifier(Jwks(jwk(KEY, "k1"))), sign(private_key=OTHER_KEY))
 
 
 def test_a_tampered_payload_is_rejected():
