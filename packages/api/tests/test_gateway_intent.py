@@ -9,10 +9,12 @@ from coolhunter_api.application.ports import (
     Intent,
     IntentContext,
     IntentReader,
+    SearchAsk,
     StatedBudget,
     StatedMeasurements,
     StatedSize,
 )
+from coolhunter_api.domain.garment import CLASS_NAMES
 from coolhunter_api.domain.profile import Season
 from coolhunter_api.infrastructure.gateway_intent import (
     SYSTEM_PROMPT,
@@ -77,11 +79,17 @@ def facts(**given: Any) -> dict:
         "measurements": None,
         "budget": None,
         "match": None,
+        "country": None,
         "season": None,
         "confirm": [],
         "forget": [],
         "forget_sizes": [],
     }
+    return base | given
+
+
+def search(**given: Any) -> dict:
+    base = {"garment_class": None, "colour": None, "gender": None, "more": False}
     return base | given
 
 
@@ -92,6 +100,7 @@ def reading(kind: str = "help", **given: Any) -> dict:
         "persons": [],
         "garments": [],
         "query": None,
+        "search": search(),
     }
     return out | given
 
@@ -131,6 +140,7 @@ def test_structured_output_is_a_strict_json_schema_with_the_raw_answer_kept():
         "persons",
         "garments",
         "query",
+        "search",
     }
 
 
@@ -435,3 +445,68 @@ def test_the_real_gateway_request_is_strict_json_schema_with_zero_retention():
     response_format = body["response_format"]
     assert response_format["type"] == "json_schema"
     assert response_format["json_schema"]["strict"] is True
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [("es", "ES"), ("GB", "GB"), ("Spain", None), ("usa", None), ("", None)],
+)
+def test_reading_maps_country(said, kept):
+    chat = FakeChat(outcomes=[answer(kind="profile", facts=facts(country=said))])
+
+    assert read(chat).facts.country == kept
+
+
+def test_reading_maps_search_fields():
+    said = search(garment_class="top", colour=" white ", gender="Female", more=True)
+    chat = FakeChat(outcomes=[answer(kind="find", query="linen shirt", search=said)])
+
+    assert read(chat).search == SearchAsk(
+        garment_class="top", colour="white", gender="Female", more=True
+    )
+
+
+def test_the_schema_gives_the_model_the_garment_classes():
+    chat = FakeChat(outcomes=[answer()])
+
+    read(chat)
+
+    ((schema, _),) = chat.calls
+    defs = schema.model_json_schema()["$defs"]["SearchReading"]["properties"]
+    options = defs["garment_class"]["anyOf"]
+    assert {"type": "null"} in options
+    enum = next(o for o in options if "enum" in o or "$ref" in o)
+    if "$ref" in enum:
+        enum = schema.model_json_schema()["$defs"][enum["$ref"].split("/")[-1]]
+    assert tuple(enum["enum"]) == CLASS_NAMES
+
+
+def test_an_intent_without_a_search_asks_for_nothing():
+    assert Intent(kind="help").search == SearchAsk()
+
+
+@pytest.mark.parametrize(
+    ("colour", "kept"),
+    [
+        ("see https://x.example/a", None),
+        ("http://x.example", None),
+        ("www.x.example", None),
+        ("   ", None),
+        ("x" * 50, "x" * 29 + "…"),
+    ],
+)
+def test_search_fields_clipped_and_urls_dropped(colour, kept):
+    chat = FakeChat(outcomes=[answer(kind="find", search=search(colour=colour))])
+
+    assert read(chat).search.colour == kept
+
+
+def test_unknown_garment_class_rejected_to_none():
+    chat = FakeChat(outcomes=[answer(kind="find", search=search(garment_class="cape"))])
+
+    assert read(chat).search.garment_class is None
+
+
+def test_the_prompt_describes_the_search_fields():
+    assert "garment_class" in SYSTEM_PROMPT
+    assert "under 50" in SYSTEM_PROMPT

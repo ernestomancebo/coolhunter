@@ -21,6 +21,7 @@ from coolhunter_api.application.ports import (
 )
 from coolhunter_api.domain.profile import (
     BudgetPreference,
+    CountryFact,
     MatchPreference,
     Measurements,
     PendingBudget,
@@ -511,3 +512,25 @@ def test_a_message_the_classifier_did_not_take_as_the_answer_goes_to_the_agent()
     asyncio.run(turn(USER, "CAD", Intent(kind="help")))
 
     assert len(agent.calls) == 1
+
+
+def test_stated_country_is_saved_and_summarised():
+    profile = apply_stated(_profile(), StatedFacts(country="GB"), NOW)
+    assert profile.country == CountryFact(code="GB", confirmed_at=NOW)
+    assert "ships to GB" in summary_line(profile)
+    assert offer_line(StatedFacts(country="GB")) == (
+        "Want me to save ships to GB to your profile?"
+    )
+
+
+def test_stated_country_clears_the_open_country_question():
+    asked = _profile().ask_country(THEN)
+    assert apply_stated(asked, StatedFacts(country="GB"), NOW).country_asked_at is None
+
+
+def test_forget_country():
+    profile = apply_stated(_profile(), StatedFacts(country="GB"), NOW).ask_country(NOW)
+    forgotten = apply_stated(profile, StatedFacts(forget=("country",)), NOW)
+    assert forgotten.country is None
+    assert forgotten.country_asked_at is None
+    assert "ships to" not in summary_line(forgotten)

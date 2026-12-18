@@ -9,6 +9,7 @@ from coolhunter_api.domain.profile import (
     STALENESS,
     BudgetPreference,
     ColourFact,
+    CountryFact,
     MatchPreference,
     Measurements,
     PendingBudget,
@@ -40,6 +41,7 @@ def _full(at=THEN):
         )
         .set(MatchPreference(value="style", confirmed_at=at), at)
         .set(ColourFact(season=Season.SOFT_AUTUMN, confirmed_at=at), at)
+        .set(CountryFact(code="GB", confirmed_at=at), at)
     )
 
 
@@ -376,6 +378,7 @@ def test_default_windows():
         "budget": timedelta(days=90),
         "match": timedelta(days=180),
         "colour": None,
+        "country": None,
     }
 
 
@@ -436,7 +439,7 @@ def test_stale_takes_its_windows_from_the_caller():
 def test_summary_of_a_full_profile():
     assert _full().summary() == (
         "size M (top), size 32/32 (pants), height 170 cm, waist 72 cm, "
-        "under 80 EUR, same style, Soft Autumn"
+        "under 80 EUR, same style, Soft Autumn, ships to GB"
     )
 
 
@@ -466,3 +469,38 @@ def test_summary_wording_for_the_other_choices():
         BudgetPreference(kind="middle_band", currency="USD", confirmed_at=NOW), NOW
     )
     assert middle.summary() == "middle price band (USD), the exact item"
+
+
+# --- country
+
+
+def test_country_fact_never_stale():
+    p = Profile().set(CountryFact(code="GB", confirmed_at=THEN), THEN)
+    assert p.stale(THEN + timedelta(days=36500)) == ()
+    assert STALENESS["country"] is None
+
+
+def test_country_code_is_two_capital_letters():
+    for bad in ("gb", "GBR", "G", "", "G1"):
+        with pytest.raises(ValidationError):
+            CountryFact(code=bad, confirmed_at=THEN)
+
+
+def test_profile_reads_old_json_without_country():
+    stored = _full().model_dump(mode="json")
+    del stored["country"]
+    del stored["country_asked_at"]
+    loaded = Profile.model_validate(stored)
+    assert loaded.country is None
+    assert loaded.country_asked_at is None
+
+
+def test_setting_a_fact_clears_the_open_country_question():
+    asked = Profile().ask_country(NOW)
+    assert asked.country_asked_at == NOW
+    assert asked.is_empty
+    assert asked.set(_size(), NOW).country_asked_at is None
+    assert (
+        asked.set(CountryFact(code="ES", confirmed_at=NOW), NOW).country_asked_at
+        is None
+    )

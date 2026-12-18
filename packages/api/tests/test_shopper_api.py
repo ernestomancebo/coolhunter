@@ -14,6 +14,7 @@ from decimal import Decimal
 import httpx
 import jwt
 import pytest
+from coolhunter_api.application.catalog_cache import CachedCatalog
 from coolhunter_api.application.colour_study import ASK_JEWELLERY, ASK_SELFIE
 from coolhunter_api.application.conversation_key import user_key
 from coolhunter_api.application.phrasebook import AS_WRITTEN
@@ -26,12 +27,16 @@ from coolhunter_api.application.ports import (
     StatedSize,
 )
 from coolhunter_api.container import ShopperContainer
+from coolhunter_api.domain.catalog import CatalogPage, CatalogProduct, CatalogVariant
+from coolhunter_api.domain.profile import CountryFact, Profile
 from coolhunter_api.entrypoints.shopper_api import create_shopper_app
+from coolhunter_api.entrypoints.shopper_graph import SEARCH_SOON
 from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
 from coolhunter_api.infrastructure.vercel_oidc import oidc_token_source
 from coolhunter_api.platform.errors import UpstreamError
 from coolhunter_api.platform.settings import Settings
 from coolhunter_api.testing import (
+    FakeCatalog,
     FakeClock,
     FakeFaceAnalyser,
     FakeSelfieInbox,
@@ -59,6 +64,31 @@ OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 SIZE_M = Intent(
     kind="profile",
     facts=StatedFacts(sizes=(StatedSize(garment_class="top", value="M"),)),
+)
+
+FIND_LINEN = Intent(kind="find", query="white linen shirt")
+_PID = "gid://shopify/p/test-1"
+_PAGE = CatalogPage(
+    products=(
+        CatalogProduct(
+            id=_PID,
+            title="Test shirt",
+            image_url=None,
+            variants=(
+                CatalogVariant(
+                    id=f"{_PID}/v1",
+                    title="M",
+                    price=Decimal("123.45"),
+                    currency="USD",
+                    available=True,
+                    seller="Shop X",
+                    url="https://example.test/p",
+                    options={"Size": "M"},
+                ),
+            ),
+        ),
+    ),
+    cursor="c2",
 )
 
 
@@ -116,6 +146,7 @@ class Rig:
         self.analyser = FakeFaceAnalyser()
         self.router = ScriptedIntentReader(intents)
         self.agent = ScriptedStylist()
+        self.catalog = FakeCatalog([_PAGE])
         c = self.container = ShopperContainer()
         c.platform.settings.override(settings(**setting_overrides))
         c.platform.clock.override(self.clock)
@@ -130,6 +161,7 @@ class Rig:
         a.face_analyser.override(self.analyser)
         a.intent_reader.override(self.router)
         a.stylist.override(self.agent)
+        a.catalog.override(self.catalog)
         a.clerk_verifier.override(
             ClerkVerifier(
                 issuer=ISSUER,
@@ -776,3 +808,234 @@ def test_a_budget_turn_saves_it_to_the_users_profile(clean_env):
 
     profile = asyncio.run(rig.profiles.load(rig.key()))
     assert profile.budget is not None
+
+
+# --- catalog search, behind catalog_enabled
+
+
+def _ships_to_us(rig):
+    profile = Profile(country=CountryFact(code="US", confirmed_at=NOW))
+    asyncio.run(rig.profiles.save(rig.key(), profile))
+
+
+def test_with_the_catalog_off_find_is_coming_soon_and_never_searches(clean_env):
+    rig = Rig([FIND_LINEN])
+    _ships_to_us(rig)
+
+    response = rig.chat("find me a white linen shirt")
+
+    assert events(response)[2]["delta"] == SEARCH_SOON
+    assert "data-products" not in kinds(response)
+    assert rig.catalog.searches == []
+
+
+def test_with_the_catalog_on_find_streams_a_products_part(clean_env):
+    rig = Rig([FIND_LINEN], catalog_enabled=True)
+    _ships_to_us(rig)
+
+    response = rig.chat("find me a white linen shirt")
+
+    assert kinds(response) == [
+        "start",
+        "text-start",
+        "text-delta",
+        "text-end",
+        "data-products",
+        "finish",
+        "[DONE]",
+    ]
+    reply = events(response)[2]["delta"]
+    assert "Shop X" not in reply and "123" not in reply
+    part = events(response)[4]
+    assert part["data"]["items"] == [{"product_id": _PID, "variant_id": f"{_PID}/v1"}]
+    assert rig.catalog.searches[0][0] == "white linen shirt"
+    assert rig.messages()[-1].parts[0]["type"] == "data-products"
+    # the search warmed the shared cache, so the cards' lookup is a hit
+    cached = rig.container.cached_catalog()
+    found = asyncio.run(cached.lookup([_ref()], "US"))
+    assert found[0].id == _PID
+    assert rig.catalog.lookups == []
+
+
+def _ref():
+    from coolhunter_api.domain.catalog import ProductRef
+
+    return ProductRef(product_id=_PID, variant_id=f"{_PID}/v1")
+
+
+def test_the_container_shares_one_cached_catalog(clean_env):
+    rig = Rig()
+    c = rig.container
+
+    cached = c.cached_catalog()
+
+    assert isinstance(cached, CachedCatalog)
+    assert c.cached_catalog() is cached
+    assert c.find_products()._catalog is cached
+
+
+# --- GET /v1/products: the cards' details, from the shared cache
+
+
+_GONE_ID = "gid://shopify/p/gone-9"
+
+
+def _products(rig, ids, country="US", headers=None):
+    return rig.call(
+        "GET",
+        "/v1/products",
+        params={"ids": ids, "country": country},
+        headers=bearer() if headers is None else headers,
+    )
+
+
+def test_products_requires_auth(clean_env):
+    rig = Rig(catalog_enabled=True)
+
+    assert _products(rig, _PID, headers={}).status_code == 401
+    assert rig.catalog.lookups == []
+
+
+def test_products_rejects_bad_ids_and_too_many(clean_env):
+    rig = Rig(catalog_enabled=True)
+    too_many = ",".join(f"gid://shopify/p/t-{i}" for i in range(25))
+
+    for ids in ("nonsense", f"{_PID},../x", too_many, f"{_PID}:"):
+        assert _products(rig, ids).status_code == 422
+    for country in ("us", "USA", ""):
+        assert _products(rig, _PID, country=country).status_code == 422
+    assert rig.catalog.lookups == []
+
+
+def test_products_maps_found_and_gone_in_order(clean_env):
+    known = _PAGE.products[0]
+    rig = Rig(catalog_enabled=True)
+    rig.catalog._known = {_PID: known}
+
+    response = _products(rig, f"{_GONE_ID},{_PID}:{_PID}/v1,{_PID}")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "products": [
+            {"product_id": _GONE_ID, "variant_id": None, "gone": True},
+            {
+                "product_id": _PID,
+                "variant_id": f"{_PID}/v1",
+                "gone": False,
+                "title": "Test shirt",
+                "image_url": None,
+                "price": "123.45",
+                "currency": "USD",
+                "seller": "Shop X",
+                "url": "https://example.test/p",
+                "available": True,
+                "size": "M",
+            },
+            {
+                "product_id": _PID,
+                "variant_id": f"{_PID}/v1",
+                "gone": False,
+                "title": "Test shirt",
+                "image_url": None,
+                "price": "123.45",
+                "currency": "USD",
+                "seller": "Shop X",
+                "url": "https://example.test/p",
+                "available": True,
+                "size": "M",
+            },
+        ]
+    }
+
+
+def test_products_busy_is_503(clean_env):
+    from coolhunter_api.platform.errors import CatalogBusy
+
+    rig = Rig(catalog_enabled=True)
+
+    async def busy(refs, country):
+        raise CatalogBusy("busy")
+
+    rig.catalog.lookup = busy
+
+    response = _products(rig, _PID)
+
+    assert response.status_code == 503
+    assert response.json()["type"] == "catalog-busy"
+
+
+def test_products_404_when_disabled(clean_env):
+    off = Rig()
+    on = Rig(catalog_enabled=True)
+
+    response = _products(off, _PID)
+
+    assert response.status_code == 404
+    assert response.json()["type"] == "not-found"
+    assert off.catalog.lookups == []
+    assert _products(on, _PID).status_code == 200
+
+
+def test_products_a_variant_of_another_product_is_gone(clean_env):
+    rig = Rig(catalog_enabled=True)
+    other = "gid://shopify/p/test-2"
+    # a catalog that wrongly answers with product 1 for a variant ref of product 2
+    rig.catalog._known = {other: _PAGE.products[0]}
+
+    response = _products(rig, f"{other}:{_PID}/v1")
+
+    assert response.json()["products"] == [
+        {"product_id": other, "variant_id": f"{_PID}/v1", "gone": True}
+    ]
+
+
+def test_products_a_short_lookup_marks_the_missing_gone(clean_env):
+    rig = Rig(catalog_enabled=True)
+
+    async def short(refs, country):
+        return ()
+
+    rig.catalog.lookup = short
+
+    response = _products(rig, _PID)
+
+    assert response.status_code == 200
+    assert response.json()["products"][0]["gone"] is True
+
+
+def test_products_accepts_a_real_format_variant_id(clean_env):
+    rig = Rig(catalog_enabled=True)
+    variant = "gid://shopify/ProductVariant/123"
+    product = _PAGE.products[0].model_copy(
+        update={
+            "variants": (
+                _PAGE.products[0].variants[0].model_copy(update={"id": variant}),
+            )
+        }
+    )
+    rig.catalog._known = {_PID: product}
+
+    response = _products(rig, f"{_PID}:{variant}")
+
+    assert response.status_code == 200
+    assert response.json()["products"][0]["variant_id"] == variant
+    assert response.json()["products"][0]["gone"] is False
+
+
+def test_products_bounds_the_query_params(clean_env):
+    rig = Rig(catalog_enabled=True)
+
+    assert _products(rig, "x" * 8193).status_code == 422
+    assert _products(rig, _PID, country="USA").status_code == 422
+
+
+def test_search_then_products_hits_cache(clean_env):
+    rig = Rig([FIND_LINEN], catalog_enabled=True)
+    _ships_to_us(rig)
+    rig.chat("find me a white linen shirt")
+
+    response = _products(rig, f"{_PID}:{_PID}/v1")
+
+    assert response.status_code == 200
+    assert response.json()["products"][0]["title"] == "Test shirt"
+    assert rig.catalog.lookups == []

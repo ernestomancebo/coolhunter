@@ -83,3 +83,23 @@ def test_report_versions_come_from_the_adapters(wired, fake):
     assert report.versions.embedders == (("fake", "r0"),)
     assert report.versions.vlm_model == "fake-vlm"
     assert report.versions.search_engine == "google_shopping"
+
+
+def test_container_picks_redis_when_url_set(clean_env):
+    from coolhunter_api.application.catalog_cache import CachedCatalog
+    from coolhunter_api.container import ShopperContainer
+    from coolhunter_api.infrastructure.redis_catalog_cache import RedisCatalogCache
+
+    clean_env.setenv("COOLHUNTER_CACHE_REDIS_URL", "redis://127.0.0.1:6380/0")
+    container = ShopperContainer()
+    cache = container.cached_catalog()
+    assert isinstance(cache, RedisCatalogCache)
+    assert not isinstance(cache, CachedCatalog)
+
+
+def test_container_picks_in_process_when_unset(clean_env):
+    from coolhunter_api.application.catalog_cache import CachedCatalog
+    from coolhunter_api.container import ShopperContainer
+
+    clean_env.setenv("COOLHUNTER_CACHE_REDIS_URL", "")
+    assert isinstance(ShopperContainer().cached_catalog(), CachedCatalog)

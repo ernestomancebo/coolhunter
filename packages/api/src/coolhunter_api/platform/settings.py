@@ -172,6 +172,20 @@ class Settings(BaseSettings):
     chat_timeout_seconds: float = Field(45, gt=0)
     chat_max_tool_calls: int = Field(6, ge=1)
 
+    # Shopify Global Catalog over its UCP MCP endpoint. Off by default. With no key
+    # the catalog is called without a token; the profile names this agent.
+    catalog_enabled: bool = False
+    shopify_catalog_url: AnyHttpUrl = AnyHttpUrl(
+        "https://catalog.shopify.com/api/ucp/mcp"
+    )
+    shopify_agent_profile_url: AnyHttpUrl = AnyHttpUrl(
+        "https://www.coolhunter.app/.well-known/ucp/profile.json"
+    )
+    shopify_api_key: SecretStr | None = None
+    shopify_client_secret: SecretStr | None = None
+    # The shopper's shared catalog cache; not the vision API's redis_url. Empty is unset.
+    cache_redis_url: SecretStr | None = None
+
     # Service
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     host: IPvAnyAddress = IPvAnyAddress("127.0.0.1")
@@ -277,6 +291,8 @@ class Settings(BaseSettings):
         "cron_secret",
         "logfire_token",
         "logfire_api_key",
+        "shopify_api_key",
+        "shopify_client_secret",
     )
     @classmethod
     def _key_is_clean(cls, value: SecretStr | None) -> SecretStr | None:
@@ -286,6 +302,23 @@ class Settings(BaseSettings):
         raw = value.get_secret_value()
         if raw.startswith(_QUOTES) or raw.endswith(_QUOTES) or raw != raw.strip():
             raise ValueError("must not be wrapped in quotes or whitespace")
+        return value
+
+    @field_validator("cache_redis_url", mode="before")
+    @classmethod
+    def _empty_cache_redis_url_is_unset(cls, value: Any) -> Any:
+        """.env.example leaves the name empty; that means no shared cache."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("cache_redis_url")
+    @classmethod
+    def _is_redis_url(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not value.get_secret_value().startswith(
+            ("redis://", "rediss://")
+        ):
+            raise ValueError("must be a redis:// or rediss:// URL")
         return value
 
     @field_validator("database_url", "database_url_unpooled")

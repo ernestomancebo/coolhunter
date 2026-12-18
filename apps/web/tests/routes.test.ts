@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isApiPath, isPublicPath } from "@/lib/routes";
 import { conversationPath } from "@/lib/api-route";
+
+vi.mock("@/lib/session", () => ({
+  clerkSession: async () => ({ userId: "u1", getToken: async () => "tok" }),
+}));
 
 describe("routes", () => {
   it.each([
@@ -17,7 +21,7 @@ describe("routes", () => {
     (path) => expect(isPublicPath(path)).toBe(true),
   );
 
-  it.each(["/chat", "/privacy/x", "/.well-known", "/api/chat", "/api/conversations", "/api/selfie", "/api/cron", "/sign-inx", "/waitlisted"])(
+  it.each(["/chat", "/privacy/x", "/.well-known", "/api/chat", "/api/conversations", "/api/selfie", "/api/products", "/api/cron", "/sign-inx", "/waitlisted", "/well-known/x"])(
     "%s needs a session",
     (path) => expect(isPublicPath(path)).toBe(false),
   );
@@ -31,5 +35,36 @@ describe("routes", () => {
     expect(conversationPath("abc_1-2", "/messages")).toBe("/v1/conversations/abc_1-2/messages");
     expect(conversationPath("../internal/purge")).toBeNull();
     expect(conversationPath("a/b")).toBeNull();
+  });
+
+  describe("/api/products", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    const call = async (query: string, status = 200) => {
+      const upstream = vi.fn(async () => Response.json({ products: [] }, { status }));
+      vi.stubGlobal("fetch", upstream);
+      const { GET } = await import("@/app/api/products/route");
+      const response = await GET(new Request(`http://app/api/products${query}`));
+      const [url, init] = upstream.mock.calls[0] as unknown as [string, RequestInit];
+      return { response, url, init };
+    };
+
+    it("forwards to /v1/products with ids and country intact", async () => {
+      const { response, url, init } = await call("?ids=p1%3Av1%2Cp2&country=ES");
+      expect(response.status).toBe(200);
+      expect(url.endsWith("/v1/products?ids=p1%3Av1%2Cp2&country=ES")).toBe(true);
+      expect(init.method).toBe("GET");
+    });
+
+    it("drops any other parameter", async () => {
+      const { url } = await call("?ids=p1&country=US&debug=1");
+      expect(url.endsWith("/v1/products?ids=p1&country=US")).toBe(true);
+      expect(url).not.toContain("debug");
+    });
+
+    it.each([503, 404])("passes %s through", async (status) => {
+      const { response } = await call("?ids=p1&country=US", status);
+      expect(response.status).toBe(status);
+    });
   });
 });

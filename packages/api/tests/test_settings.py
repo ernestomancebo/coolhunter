@@ -528,3 +528,50 @@ def test_mediapipe_model_paths_are_read_from_the_environment(clean_env, tmp_path
     settings = Settings(_env_file=None)
     assert settings.selfie_segmenter_weights == tmp_path / "s.tflite"
     assert settings.face_landmarker_weights == tmp_path / "f.task"
+
+
+def test_catalog_settings_defaults(clean_env):
+    settings = Settings(_env_file=None)
+    assert settings.catalog_enabled is False
+    assert (
+        str(settings.shopify_catalog_url) == "https://catalog.shopify.com/api/ucp/mcp"
+    )
+    assert (
+        str(settings.shopify_agent_profile_url)
+        == "https://www.coolhunter.app/.well-known/ucp/profile.json"
+    )
+    assert settings.shopify_api_key is None
+    assert settings.shopify_client_secret is None
+
+
+def test_shopify_secrets_are_secret(clean_env):
+    clean_env.setenv("COOLHUNTER_SHOPIFY_API_KEY", "shop-id-123")
+    clean_env.setenv("COOLHUNTER_SHOPIFY_CLIENT_SECRET", "shop-secret-456")
+    settings = Settings(_env_file=None)
+    assert settings.shopify_api_key.get_secret_value() == "shop-id-123"
+    assert settings.shopify_client_secret.get_secret_value() == "shop-secret-456"
+    for rendered in (repr(settings), str(settings), settings.model_dump_json()):
+        assert "shop-id-123" not in rendered
+        assert "shop-secret-456" not in rendered
+
+
+def test_settings_reads_cache_redis_url(clean_env):
+    assert Settings(_env_file=None).cache_redis_url is None
+    clean_env.setenv("COOLHUNTER_CACHE_REDIS_URL", "")
+    assert Settings(_env_file=None).cache_redis_url is None
+    clean_env.setenv("COOLHUNTER_CACHE_REDIS_URL", "rediss://user:pw-789@host:6379/0")
+    settings = Settings(_env_file=None)
+    assert settings.cache_redis_url.get_secret_value().startswith("rediss://")
+    for rendered in (repr(settings), str(settings), settings.model_dump_json()):
+        assert "pw-789" not in rendered
+
+
+@pytest.mark.parametrize(
+    "url", ["http://host:6379/0", "postgres://u:pw-789@h/db", "host:6379"]
+)
+def test_cache_redis_url_must_be_a_redis_scheme(clean_env, url):
+    clean_env.setenv("COOLHUNTER_CACHE_REDIS_URL", url)
+    with pytest.raises(ValidationError) as caught:
+        Settings(_env_file=None)
+    assert "pw-789" not in str(caught.value)
+    assert "host:6379" not in str(caught.value)

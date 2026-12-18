@@ -11,16 +11,22 @@ alone, whether the shopper did what the scenario asks.
 The selfie turn sends the fake inbox's bytes to the fake analyser, which measures
 a warm, medium study (testing.FAKE_REGION_SAMPLES), so the colour study runs from
 its first question to the saved Season without an image.
+
+The catalog is on, over a FakeCatalog that answers with pages of made-up
+products (CATALOG_PAGES), so a find or revise turn searches without the network.
+The Outcome keeps each data-products part and the cursor each search sent.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, JsonValue
 
+from coolhunter_api.application.catalog_cache import CachedCatalog
 from coolhunter_api.application.colour_study import NOT_CAUGHT, ColourStudyFlow
 from coolhunter_api.application.facts import FactsTurn, apply_stated
+from coolhunter_api.application.find_products import FindProducts
 from coolhunter_api.application.forget_me import ForgetMe
 from coolhunter_api.application.ports import (
     IntentClassifier,
@@ -31,6 +37,7 @@ from coolhunter_api.application.ports import (
     StudyStep,
     Stylist,
 )
+from coolhunter_api.domain.catalog import CatalogPage, CatalogProduct, CatalogVariant
 from coolhunter_api.domain.colour import StudyAnswers, measure, season_from
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.entrypoints.shopper_graph import (
@@ -41,6 +48,7 @@ from coolhunter_api.entrypoints.shopper_graph import (
 from coolhunter_api.platform.clock import SystemClock
 from coolhunter_api.testing import (
     FAKE_REGION_SAMPLES,
+    FakeCatalog,
     FakeFaceAnalyser,
     FakeSelfieInbox,
     InMemoryColourStudyStore,
@@ -53,6 +61,37 @@ _MODEL = ConfigDict(frozen=True, extra="forbid")
 USER = "eval-user-key"
 OWNER = "user_eval"
 SELFIE = f"selfies/{OWNER}/eval-selfie.jpg"
+
+
+def _fake_product(page: int, n: int) -> CatalogProduct:
+    pid = f"gid://shopify/p/eval-{page}-{n}"
+    return CatalogProduct(
+        id=pid,
+        title=f"Test linen shirt {page}-{n}",
+        image_url=None,
+        variants=(
+            CatalogVariant(
+                id=f"{pid}/v1",
+                title="M / White",
+                price=Decimal(40),
+                currency="USD",
+                available=True,
+                seller="Test shop",
+                url="https://example.test/p",
+                options={"Size": "M", "Color": "White"},
+            ),
+        ),
+    )
+
+
+# what the fake catalog answers, search by search: made-up ids and titles
+CATALOG_PAGES: tuple[CatalogPage, ...] = tuple(
+    CatalogPage(
+        products=tuple(_fake_product(page, n) for n in range(1, 7)),
+        cursor=None if page == 3 else f"eval-page-{page + 1}",
+    )
+    for page in (1, 2, 3)
+)
 
 
 @dataclass(frozen=True)
@@ -92,6 +131,10 @@ class Outcome(BaseModel):
     conversation_kept: bool
     # the user's files in Blob and their selfies were deleted
     files_deleted: bool
+    # the data of each data-products part the shopper sent, in order
+    products: tuple[dict[str, JsonValue], ...] = ()
+    # the cursor each catalog search sent, in order (None: a first page)
+    catalog_cursors: tuple[str | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -109,6 +152,7 @@ async def run_script(script: Script, models: Models) -> Outcome:
     studies = InMemoryColourStudyStore()
     blobs = InMemoryConversationBlobs()
     inbox = FakeSelfieInbox()
+    catalog = FakeCatalog(CATALOG_PAGES)
     deps = ShopperDeps(
         intents=models.intents,
         facts=FactsTurn(profiles, models.stylist, clock),
@@ -121,12 +165,15 @@ async def run_script(script: Script, models: Models) -> Outcome:
         profiles=profiles,
         inbox=inbox,
         classifier=models.classifier,
+        find_products=FindProducts(CachedCatalog(catalog, clock)),
+        catalog_enabled=True,
     )
     started = clock.now()
     await profiles.save(USER, apply_stated(Profile(), script.seed, started))
     conversation = await conversations.create_conversation(USER, started)
     graph = build_shopper_graph()
     transcript: list[str] = []
+    products: list[dict[str, JsonValue]] = []
     for turn in script.turns:
         transcript.append(f"user: {'[selfie] ' if turn.selfie else ''}{turn.text}")
         result = await run_turn(
@@ -140,6 +187,12 @@ async def run_script(script: Script, models: Models) -> Outcome:
             now=clock.now(),
         )
         transcript.append(f"shopper: {result.text}")
+        products.extend(
+            data
+            for part in result.parts
+            if part["type"] == "data-products"
+            and isinstance(data := part["data"], dict)
+        )
     study = await studies.load(USER)
     return Outcome(
         transcript=tuple(transcript),
@@ -148,6 +201,8 @@ async def run_script(script: Script, models: Models) -> Outcome:
         conversation_kept=await conversations.get_conversation(USER, conversation.id)
         is not None,
         files_deleted=USER in blobs.deleted_users and OWNER in inbox.deleted_owners,
+        products=tuple(products),
+        catalog_cursors=tuple(cursor for _, _, cursor in catalog.searches),
     )
 
 
@@ -250,6 +305,45 @@ def stylist_checks(outcome: Outcome) -> dict[str, bool]:
     }
 
 
+SHIPS_TO_US = StatedFacts(country="US")
+
+
+def find_checks(outcome: Outcome) -> dict[str, bool]:
+    """ "Find me a white linen shirt" searches, and the part keeps its words."""
+    query = outcome.products[0].get("query") if outcome.products else None
+    return {
+        "products_part": bool(outcome.products),
+        "query_has_linen": isinstance(query, str) and "linen" in query.lower(),
+    }
+
+
+def show_more_checks(outcome: Outcome) -> dict[str, bool]:
+    """ "show me more" sends the cursor the first search's part holds."""
+    two = len(outcome.products) == 2 and len(outcome.catalog_cursors) == 2
+    cursor = outcome.products[0].get("cursor") if outcome.products else None
+    return {
+        "two_searches": two,
+        "reused_cursor": two
+        and cursor is not None
+        and outcome.catalog_cursors[1] == cursor,
+    }
+
+
+def _max_price(part: dict[str, JsonValue]) -> Decimal | None:
+    filters = part.get("filters")
+    price = filters.get("max_price") if isinstance(filters, dict) else None
+    return None if price is None else Decimal(str(price))
+
+
+def under_50_checks(outcome: Outcome) -> dict[str, bool]:
+    """ "under 50 dollars" searches again with a max price of 50."""
+    two = len(outcome.products) == 2
+    return {
+        "two_searches": two,
+        "max_price_50": two and _max_price(outcome.products[1]) == Decimal(50),
+    }
+
+
 SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         "colour_study",
@@ -320,5 +414,29 @@ SCENARIOS: tuple[Scenario, ...] = (
             turns=(Turn(text="I wear a size M in tops, and keep it under 100 euros"),)
         ),
         stylist_checks,
+    ),
+    Scenario(
+        "find_linen_shirt",
+        Script(turns=(Turn(text="Find me a white linen shirt"),), seed=SHIPS_TO_US),
+        find_checks,
+    ),
+    Scenario(
+        "show_more",
+        Script(
+            turns=(Turn(text="Find me a white linen shirt"), Turn(text="show me more")),
+            seed=SHIPS_TO_US,
+        ),
+        show_more_checks,
+    ),
+    Scenario(
+        "under_50_dollars",
+        Script(
+            turns=(
+                Turn(text="Find me a white linen shirt"),
+                Turn(text="under 50 dollars"),
+            ),
+            seed=SHIPS_TO_US,
+        ),
+        under_50_checks,
     ),
 )

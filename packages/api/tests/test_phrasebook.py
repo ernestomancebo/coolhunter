@@ -76,6 +76,43 @@ def test_the_shopper_container_reads_the_checked_in_phrasings():
     assert ShopperContainer().phrases().phrasings(ASK_TAN)
 
 
+def test_phrasebook_has_finder_lines():
+    from coolhunter_api.application.phrasebook import Phrasebook
+    from coolhunter_api.entrypoints import shopper_graph as g
+
+    lines = (g.FOUND, g.FOUND_FRESH, g.NONE_FOUND, g.ASK_COUNTRY, g.CATALOG_BUSY)
+    known = {p.text: p for p in _all_phrases()}
+    book = Phrasebook.load()
+    for line in lines:
+        assert line in known
+        assert book.phrasings(line)
+    assert "Which country should I search shops that ship to?" in g.ASK_COUNTRY
+    assert "try again shortly" in g.CATALOG_BUSY
+    # every wording of a line filled in code keeps its slots, so it fills the same
+    for line in (g.FOUND, g.FOUND_FRESH, g.NONE_FOUND):
+        for wording in (line, *book.phrasings(line)):
+            assert known[line].missing(wording) == ()
+            assert {"{count}", "{what}", "{country}"} & set(known[line].must_say)
+    for wording in (g.FOUND_FRESH, *book.phrasings(g.FOUND_FRESH)):
+        assert "moved on" in wording and "new" in wording
+    for wording in (g.NONE_FOUND, *book.phrasings(g.NONE_FOUND)):
+        assert "drop" in wording
+
+
+def test_phrasebook_has_the_plain_none_found_line():
+    from coolhunter_api.application.phrasebook import Phrasebook
+    from coolhunter_api.entrypoints import shopper_graph as g
+
+    known = {p.text: p for p in _all_phrases()}
+    phrasings = Phrasebook.load().phrasings(g.NONE_FOUND_PLAIN)
+    assert g.NONE_FOUND_PLAIN in known
+    assert len(phrasings) == 3
+    for wording in (g.NONE_FOUND_PLAIN, *phrasings):
+        assert known[g.NONE_FOUND_PLAIN].missing(wording) == ()
+        assert "{what}" in wording and "{country}" in wording
+        assert "{applied}" not in wording and "drop" not in wording
+
+
 # --- the lines said through a phrasebook
 
 
@@ -165,3 +202,25 @@ def test_refresh_everything_writes_every_line_again():
 
     assert out == {tan.text: ["Tan, or burn?"]}
     assert calls == [(tan.text, 5)]
+
+
+def test_phrasebook_has_the_exhausted_and_ask_what_lines():
+    from coolhunter_api.application.phrasebook import Phrasebook
+    from coolhunter_api.entrypoints import shopper_graph as g
+
+    known = {p.text: p for p in _all_phrases()}
+    book = Phrasebook.load()
+    assert g.EXHAUSTED == (
+        "That's everything I found for {what}. Want me to try different words?"
+    )
+    assert g.ASK_WHAT == (
+        "What are you looking for? A garment, a colour or a style is enough."
+    )
+    for line in (g.EXHAUSTED, g.ASK_WHAT):
+        phrasings = book.phrasings(line)
+        assert line in known
+        assert len(phrasings) == 3
+        for wording in (line, *phrasings):
+            assert known[line].missing(wording) == ()
+    for wording in (g.EXHAUSTED, *book.phrasings(g.EXHAUSTED)):
+        assert "{what}" in wording and "{country}" not in wording

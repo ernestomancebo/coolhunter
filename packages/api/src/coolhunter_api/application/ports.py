@@ -20,6 +20,13 @@ from pydantic import (
     model_validator,
 )
 
+from coolhunter_api.domain.catalog import (
+    CatalogFilters,
+    CatalogPage,
+    CatalogProduct,
+    Gone,
+    ProductRef,
+)
 from coolhunter_api.domain.colour import ColourReadout, RegionSamples, StudyAnswers
 from coolhunter_api.domain.conversation import (
     Budget,
@@ -35,6 +42,7 @@ from coolhunter_api.domain.photo import Box, Person, Photo
 from coolhunter_api.domain.profile import (
     BudgetPreference,
     ColourFact,
+    CountryFact,
     Fact,
     FactKind,
     MatchPreference,
@@ -121,6 +129,29 @@ class ShoppingSearch(Protocol):
 
     async def search(self, query: str, gl: str, hl: str) -> tuple[Listing, ...]:
         """Search listings for a query. Raises SearchFailed."""
+        ...
+
+
+@runtime_checkable
+class CatalogSearch(Protocol):
+    async def search(
+        self, query: str, filters: CatalogFilters, cursor: str | None = None
+    ) -> CatalogPage:
+        """One page of catalog products for a query. Holds no product data at rest.
+
+        Raises UpstreamError on a transport failure and CatalogBusy on a rate
+        limit or timeout.
+        """
+        ...
+
+    async def lookup(
+        self, refs: Sequence[ProductRef], country: str
+    ) -> tuple[CatalogProduct | Gone, ...]:
+        """The current product for each ref, in ref order; Gone when it is unknown.
+
+        Raises UpstreamError on a transport failure and CatalogBusy on a rate
+        limit or timeout.
+        """
         ...
 
 
@@ -649,6 +680,7 @@ class StatedFacts(BaseModel):
     budget: StatedBudget | None = None
     match: Literal["exact", "style"] | None = None
     season: Season | None = None
+    country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
     confirm: tuple[FactKind, ...] = ()
     forget: tuple[FactKind, ...] = ()
     # garment classes whose size to forget
@@ -662,6 +694,7 @@ class StatedFacts(BaseModel):
             or self.budget is not None
             or self.match is not None
             or self.season is not None
+            or self.country is not None
         )
 
     @property
@@ -687,6 +720,8 @@ class StatedFacts(BaseModel):
             facts.append(MatchPreference(value=self.match, confirmed_at=now))
         if self.season is not None:
             facts.append(ColourFact(season=self.season, confirmed_at=now))
+        if self.country is not None:
+            facts.append(CountryFact(code=self.country, confirmed_at=now))
         return tuple(facts)
 
 
@@ -713,6 +748,18 @@ class IntentContext(BaseModel):
     last_reply: str | None = None
 
 
+class SearchAsk(BaseModel):
+    """What a find or revise message asks of a catalog search, each part optional."""
+
+    model_config = _MODEL
+
+    garment_class: str | None = None
+    colour: str | None = None
+    gender: Literal["Female", "Male", "Unisex"] | None = None
+    # "show me more" of the last results
+    more: bool = False
+
+
 class Intent(BaseModel):
     """The Router's reading of one message."""
 
@@ -725,6 +772,7 @@ class Intent(BaseModel):
     # garments in the user's words ("the jacket")
     garments: tuple[str, ...] = ()
     query: str | None = None
+    search: SearchAsk = SearchAsk()
 
 
 @runtime_checkable

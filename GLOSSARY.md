@@ -82,6 +82,10 @@ _Avoid_: Open item, task, wishlist (a wishlist holds things already found)
 One shopping result returned by a search, with a title, price, merchant, thumbnail and link. We neither own nor control it.
 _Avoid_: Product, item, result
 
+**Catalog product**:
+One product returned by the Shopify Global Catalog, with its variants, each with a price, seller and link. We never own or store it: only its ids are kept, and its details are refetched for display.
+_Avoid_: Listing (that is a shopping-search result of the older API), item
+
 **Refinement**:
 Re-ranking a search's listings by how visually similar their thumbnails are to the garment's crop.
 _Avoid_: Filtering (it ranks, it does not only drop), re-retrieval, revision (that searches again)

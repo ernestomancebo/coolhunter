@@ -1,4 +1,4 @@
-# Postgres for running the shopper on this machine (`just shopper::up`).
+# Postgres and Redis for running the shopper on this machine (`just shopper::up`).
 # Its data lives in the shopper-pg volume and survives restarts; `just shopper::down` stops it.
 name: coolhunter-shopper
 services:
@@ -15,6 +15,18 @@ services:
       - shopper-pg:/var/lib/postgresql/data
     healthcheck:
       test: [CMD-SHELL, pg_isready -U coolhunter -d coolhunter]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  # the shared catalog cache: no snapshots, bounded memory, oldest keys out first
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --save, "", --appendonly, "no", --maxmemory, 64mb, --maxmemory-policy, allkeys-lru]
+    # 6380, so a Redis already on this machine keeps 6379
+    ports:
+      - 127.0.0.1:6380:6379
+    healthcheck:
+      test: [CMD, redis-cli, ping]
       interval: 2s
       timeout: 3s
       retries: 30

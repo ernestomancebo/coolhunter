@@ -12,10 +12,10 @@ from coolhunter_api.platform.errors import UpstreamError
 
 logger = logging.getLogger(__name__)
 
-_FAILURES = (redis.RedisError, OSError, asyncio.TimeoutError)
+FAILURES = (redis.RedisError, OSError, asyncio.TimeoutError)
 
 
-def _log_failure(operation: str, error: Exception) -> None:
+def log_failure(operation: str, error: Exception) -> None:
     """Log only the exception type: never the key, the value or the message."""
     logger.warning("redis %s failed: %s", operation, type(error).__name__)
 
@@ -30,8 +30,8 @@ class RedisCache:
     async def get(self, key: str) -> str | None:
         try:
             raw = await self._client.get(self._prefix + key)
-        except _FAILURES as error:
-            _log_failure("get", error)
+        except FAILURES as error:
+            log_failure("get", error)
             return None
         return None if raw is None else raw.decode("utf-8")
 
@@ -40,8 +40,8 @@ class RedisCache:
             await self._client.set(
                 self._prefix + key, value.encode("utf-8"), ex=ttl_seconds
             )
-        except _FAILURES as error:
-            _log_failure("set", error)
+        except FAILURES as error:
+            log_failure("set", error)
 
 
 class RedisCropStore:
@@ -55,7 +55,7 @@ class RedisCropStore:
         ref = self._prefix + uuid4().hex
         try:
             await self._client.set(ref, crop, ex=ttl_seconds)
-        except _FAILURES as error:
+        except FAILURES as error:
             raise to_upstream(error, UpstreamError) from None
         return ref
 
@@ -64,6 +64,6 @@ class RedisCropStore:
             return None
         try:
             return await self._client.get(ref)
-        except _FAILURES as error:
-            _log_failure("crop get", error)
+        except FAILURES as error:
+            log_failure("crop get", error)
             return None

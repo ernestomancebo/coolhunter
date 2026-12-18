@@ -16,6 +16,7 @@ from coolhunter_api.application.facts import (
     FactsTurn,
     offer_line,
 )
+from coolhunter_api.application.find_products import FindProducts, LastSearch
 from coolhunter_api.application.forget_me import (
     CONFIRM_FORGET,
     FORGOTTEN,
@@ -27,34 +28,53 @@ from coolhunter_api.application.ports import (
     ColourStudy,
     ConversationMessage,
     Intent,
+    SearchAsk,
     StatedBudget,
     StatedFacts,
     StatedSize,
+)
+from coolhunter_api.domain.catalog import (
+    CatalogFilters,
+    CatalogPage,
+    CatalogProduct,
+    CatalogVariant,
 )
 from coolhunter_api.domain.profile import (
     FACT_KINDS,
     PALETTES,
     ColourFact,
+    CountryFact,
     MatchPreference,
     Profile,
+    SizeFact,
 )
 from coolhunter_api.entrypoints.shopper_graph import (
+    ASK_COUNTRY,
+    ASK_WHAT,
+    CATALOG_BUSY,
     COMING_SOON,
+    EXHAUSTED,
     HELP,
+    HELP_BEFORE_SEARCH,
+    NONE_FOUND_PLAIN,
     NOT_UNDERSTOOD,
     OUTFIT_PHOTO_SOON,
+    SEARCH_SOON,
     ShopperDeps,
     TurnResult,
     build_shopper_graph,
     choose_route,
+    last_search,
     run_turn,
 )
 from coolhunter_api.platform.errors import (
+    CatalogBusy,
     ChatFailed,
     ConversationNotFound,
     UpstreamError,
 )
 from coolhunter_api.testing import (
+    FakeCatalog,
     FakeClock,
     FakeFaceAnalyser,
     FakeSelfieInbox,
@@ -86,6 +106,8 @@ class Rig:
         studies=None,
         conversations=None,
         classifier=None,
+        catalog=None,
+        catalog_enabled=None,
     ):
         self.profiles = InMemoryProfileStore()
         self.conversations = conversations or InMemoryConversationHistory()
@@ -116,7 +138,12 @@ class Rig:
             profiles=self.profiles,
             inbox=self.inbox,
             classifier=self.classifier,
+            find_products=None if catalog is None else FindProducts(catalog),
+            catalog_enabled=(
+                catalog is not None if catalog_enabled is None else catalog_enabled
+            ),
         )
+        self.catalog = catalog
         self.graph = build_shopper_graph()
         self.conversation_id = asyncio.run(
             self.conversations.create_conversation(USER, NOW)
@@ -312,9 +339,9 @@ def test_help_lists_what_works_today():
 
     result = rig.turn("what can you do?")
 
-    assert result.text == HELP
+    assert result.text == HELP_BEFORE_SEARCH
     for words in ("size", "budget", "exact", "colour", "forget me"):
-        assert words in HELP.lower()
+        assert words in HELP_BEFORE_SEARCH.lower()
     assert result.parts == ()
 
 
@@ -331,7 +358,7 @@ def test_router_sees_the_study_step_the_image_and_the_last_reply():
     assert first[1].has_image is False
     assert second[0] == "hello again"
     assert second[1].study_step == "q_tan"
-    assert second[1].last_reply == HELP
+    assert second[1].last_reply == HELP_BEFORE_SEARCH
 
 
 def test_mixed_profile_message_saves_the_facts_and_says_the_summary():
@@ -388,14 +415,14 @@ def test_a_bare_dollar_sign_is_asked_again():
     again = rig.turn("$")
 
     assert again.text.endswith(ASK_CURRENCY)
-    assert again.text != HELP
+    assert again.text != HELP_BEFORE_SEARCH
     assert rig.profile().budget is None
 
 
 def test_without_a_pending_budget_a_currency_word_routes_as_read():
     rig = Rig([Intent(kind="help")], classifier=ScriptedClassifier(confirms=[True]))
 
-    assert rig.turn("cad").text == HELP
+    assert rig.turn("cad").text == HELP_BEFORE_SEARCH
     assert rig.classifier.calls == []
 
 
@@ -417,7 +444,7 @@ def test_a_reply_not_confirmed_as_the_currency_routes_as_read(classifier):
 
     reply = rig.turn("cad")
 
-    assert reply.text == HELP
+    assert reply.text == HELP_BEFORE_SEARCH
     assert rig.profile().pending_budget is not None
 
 
@@ -446,7 +473,7 @@ def test_mixed_find_message_is_coming_soon_with_an_offer_and_saves_nothing():
 
     result = rig.turn(MIXED)
 
-    assert result.text == f"{COMING_SOON} {offer_line(MIXED_FACTS)}"
+    assert result.text == f"{SEARCH_SOON} {offer_line(MIXED_FACTS)}"
     assert rig.profile() == Profile()
     assert rig.profiles.saves == []
     assert rig.agent.calls == []
@@ -457,7 +484,7 @@ def test_mixed_find_message_is_coming_soon_with_an_offer_and_saves_nothing():
 def test_shopping_intents_are_coming_soon(kind):
     rig = Rig([Intent(kind=kind)])
 
-    assert rig.turn("show me jackets").text == COMING_SOON
+    assert rig.turn("show me jackets").text == SEARCH_SOON
 
 
 def test_colour_study_starts_the_study():
@@ -531,7 +558,7 @@ def test_a_study_answer_goes_to_the_study_whatever_the_router_read():
 
 
 @pytest.mark.parametrize(
-    ("choice", "reply"), [("help", HELP), ("forget", CONFIRM_FORGET)]
+    ("choice", "reply"), [("help", HELP_BEFORE_SEARCH), ("forget", CONFIRM_FORGET)]
 )
 def test_help_and_forget_mid_study_leave_the_study_as_it_was(choice, reply):
     rig = Rig([Intent(kind="profile")], classifier=ScriptedClassifier([choice]))
@@ -551,7 +578,7 @@ def test_no_study_label_mid_study_routes_as_the_router_read():
 
     result = rig.turn("show me some jackets")
 
-    assert result.text == COMING_SOON
+    assert result.text == SEARCH_SOON
     assert rig.study() == before
 
 
@@ -655,6 +682,8 @@ def _nothing_deleted(rig):
         # how the Router reads "forget me" and "delete my data": every kind named
         StatedFacts(forget=FACT_KINDS),
         StatedFacts(forget=FACT_KINDS, forget_sizes=("top",)),
+        # the five kinds the Router read before country existed
+        StatedFacts(forget=tuple(k for k in FACT_KINDS if k != "country")),
     ],
 )
 def test_forget_naming_every_kind_asks_to_confirm_and_deletes_nothing(named):
@@ -767,7 +796,7 @@ def test_an_unclear_answer_deletes_nothing_and_routes_as_read(classifier):
 
     result = rig.turn("what can you do?")
 
-    assert result.text == HELP
+    assert result.text == HELP_BEFORE_SEARCH
     assert rig.profile().forget_asked_at is None
     _nothing_deleted(rig)
 
@@ -782,7 +811,7 @@ def test_an_expired_forget_request_is_cleared_and_ignored():
 
     result = rig.turn("yes", now=NOW + timedelta(minutes=10))
 
-    assert result.text == HELP
+    assert result.text == HELP_BEFORE_SEARCH
     assert rig.classifier.calls == []
     assert rig.profile().forget_asked_at is None
     _nothing_deleted(rig)
@@ -799,7 +828,7 @@ def test_a_yes_in_another_conversation_drops_the_request_and_deletes_nothing():
 
     result = rig.turn("yes", conversation_id=other)
 
-    assert result.text == HELP
+    assert result.text == HELP_BEFORE_SEARCH
     assert rig.classifier.calls == []
     assert rig.profile().forget_asked_at is None
     assert rig.profile().forget_asked_in is None
@@ -814,7 +843,7 @@ def test_a_yes_with_no_forget_request_deletes_nothing():
 
     result = rig.turn("yes")
 
-    assert result.text == HELP
+    assert result.text == HELP_BEFORE_SEARCH
     assert rig.classifier.calls == []
     _nothing_deleted(rig)
 
@@ -948,9 +977,9 @@ def test_messages_are_appended_to_the_conversation_in_order():
     messages = rig.messages()
     assert [(m.role, m.text) for m in messages] == [
         ("user", "hi"),
-        ("assistant", HELP),
+        ("assistant", HELP_BEFORE_SEARCH),
         ("user", "find me a coat"),
-        ("assistant", COMING_SOON),
+        ("assistant", SEARCH_SOON),
     ]
     assert all(isinstance(m, ConversationMessage) for m in messages)
     assert len({m.id for m in messages}) == 4
@@ -1034,3 +1063,399 @@ def test_the_turn_span_carries_what_the_turn_cost(monkeypatch):
     (span,) = exporter.get_finished_spans()
     assert span.attributes["operation.cost"] == 0.003
     assert span.attributes["coolhunter.chat_models"] == ("openai/gpt-6-luna",)
+
+
+# --- the finder: catalog search for find and revise --------------------------------
+
+LINEN = Intent(kind="find", query="white linen shirt", search=SearchAsk())
+SHIRT_TOP = Intent(
+    kind="find", query="linen shirt", search=SearchAsk(garment_class="top")
+)
+MORE = Intent(kind="revise", search=SearchAsk(more=True))
+
+
+def _variant(pid, size="M", price=Decimal("123.45"), seller="Shop X"):
+    return CatalogVariant(
+        id=f"{pid}/v1",
+        title=f"{size} / White",
+        price=price,
+        currency="USD",
+        available=True,
+        seller=seller,
+        url="https://example.test/p",
+        options={"Size": size, "Color": "White"},
+    )
+
+
+def _product(n, size="M", **variant):
+    pid = f"gid://shopify/p/test-{n}"
+    return CatalogProduct(
+        id=pid,
+        title=f"Test shirt {n}",
+        image_url=None,
+        variants=(_variant(pid, size, **variant),),
+    )
+
+
+def _page(*ns, cursor="c2"):
+    return CatalogPage(products=tuple(_product(n) for n in ns), cursor=cursor)
+
+
+def _with_country(rig, code="US", **update):
+    profile = Profile(country=CountryFact(code=code, confirmed_at=NOW))
+    asyncio.run(rig.profiles.save(USER, profile.model_copy(update=update)))
+
+
+def _products(result):
+    return _parts(result, "data-products")
+
+
+@pytest.mark.parametrize("kind", ["find", "revise"])
+def test_find_routes_to_finder_only_when_enabled(kind):
+    intent = Intent(kind=kind)
+    assert choose_route(intent, None, False, catalog=True) == "finder"
+    assert choose_route(intent, None, False, catalog=False) == "coming_soon"
+    assert choose_route(intent, None, False) == "coming_soon"
+
+    # wired but switched off: today's reply, and the catalog is never called
+    catalog = FakeCatalog([_page(1)])
+    rig = Rig(
+        [Intent(kind=kind, query="linen shirt")], catalog=catalog, catalog_enabled=False
+    )
+    _with_country(rig)
+
+    result = rig.turn("find me a linen shirt")
+
+    assert result.text == SEARCH_SOON
+    assert _products(result) == []
+    assert catalog.searches == []
+
+
+@pytest.mark.parametrize("kind", ["pick", "correction"])
+def test_pick_and_photo_stay_coming_soon(kind):
+    assert choose_route(Intent(kind=kind), None, False, catalog=True) == "coming_soon"
+    # an image is an outfit photo, unless it is the selfie the study awaits
+    find = Intent(kind="find")
+    assert choose_route(find, None, True, catalog=True) == "coming_soon"
+    assert choose_route(find, "awaiting_selfie", True, catalog=True) == "colorist"
+
+    catalog = FakeCatalog([_page(1)])
+    rig = Rig([Intent(kind=kind)], catalog=catalog)
+    _with_country(rig)
+    assert rig.turn("the second one").text == COMING_SOON
+
+    photo = Rig([LINEN], catalog=catalog)
+    assert photo.turn("", selfie=SELFIE).text == OUTFIT_PHOTO_SOON
+    assert catalog.searches == []
+
+
+def test_finder_reply_has_no_price_or_shop():
+    catalog = FakeCatalog([_page(1, 2, 3)])
+    rig = Rig([SHIRT_TOP], catalog=catalog)
+    _with_country(
+        rig, sizes=(SizeFact(garment_class="top", value="M", confirmed_at=NOW),)
+    )
+
+    result = rig.turn("find me a linen shirt")
+
+    assert "Shop X" not in result.text
+    assert "123" not in result.text
+    assert "Test shirt" not in result.text
+    # it names the count, the garment words, the size and the country
+    for words in ("3", "linen shirt", "M", "US"):
+        assert words in result.text
+    stored = rig.messages()[-1]
+    assert stored.text == result.text
+    assert "Shop X" not in str(stored.parts) and "123" not in str(stored.parts)
+
+
+def test_finder_reply_names_the_max_price_and_currency():
+    catalog = FakeCatalog([_page(1)])
+    budget = StatedBudget(kind="max_price", max_price=Decimal(50), currency="USD")
+    rig = Rig(
+        [LINEN.model_copy(update={"facts": StatedFacts(budget=budget)})],
+        catalog=catalog,
+    )
+    _with_country(rig)
+
+    result = rig.turn("a white linen shirt under 50 dollars")
+
+    assert "50 USD" in result.text
+    assert "1 " in result.text
+
+
+def test_products_part_holds_only_ids_query_filters_cursor():
+    catalog = FakeCatalog([_page(1, 2)])
+    rig = Rig([LINEN], catalog=catalog)
+    _with_country(rig)
+
+    result = rig.turn("find me a white linen shirt")
+
+    [part] = _products(result)
+    data = part["data"]
+    assert set(data) == {"query", "filters", "cursor", "items"}
+    assert data["query"] == "white linen shirt"
+    assert data["cursor"] == "c2"
+    assert CatalogFilters.model_validate(data["filters"]).country == "US"
+    assert data["items"] == [
+        {
+            "product_id": "gid://shopify/p/test-1",
+            "variant_id": "gid://shopify/p/test-1/v1",
+        },
+        {
+            "product_id": "gid://shopify/p/test-2",
+            "variant_id": "gid://shopify/p/test-2/v1",
+        },
+    ]
+    assert set(data["filters"]) <= set(CatalogFilters.model_fields)
+    # stored with the reply, as streamed
+    assert rig.messages()[-1].parts == (part,)
+
+
+def test_show_more_reads_last_products_part():
+    catalog = FakeCatalog([_page(1, cursor="c2"), _page(2, cursor="c3")])
+    rig = Rig([LINEN, MORE], catalog=catalog)
+    _with_country(rig)
+
+    first = rig.turn("find me a white linen shirt")
+    second = rig.turn("show me more")
+
+    assert [s[2] for s in catalog.searches] == [None, "c2"]
+    assert catalog.searches[1][0] == "white linen shirt"
+    assert catalog.searches[1][1] == catalog.searches[0][1]
+    assert _products(second)[0]["data"]["cursor"] == "c3"
+    assert _products(first)[0]["data"]["cursor"] == "c2"
+
+
+def test_last_search_reads_the_newest_products_part():
+    filters = CatalogFilters(country="GB", max_price=Decimal(90), currency="GBP")
+
+    def message(n, parts):
+        return ConversationMessage(
+            id=f"m{n}", role="assistant", text="", parts=parts, created_at=NOW
+        )
+
+    def part(query, cursor):
+        return {
+            "type": "data-products",
+            "data": {
+                "query": query,
+                "filters": filters.model_dump(mode="json"),
+                "cursor": cursor,
+                "items": [],
+            },
+        }
+
+    messages = [
+        message(1, (part("old coat", "a"),)),
+        message(2, ({"type": "data-profile", "data": {"summary": ""}},)),
+        message(3, (part("wool coat", "b"),)),
+        message(4, ()),
+    ]
+    assert last_search(messages) == LastSearch(
+        query="wool coat", filters=filters, cursor="b"
+    )
+    assert last_search(messages[1:2]) is None
+    assert last_search([]) is None
+    broken = message(5, ({"type": "data-products", "data": {"query": 1}},))
+    assert last_search([*messages, broken]) == last_search(messages)
+
+
+def test_ask_country_sets_asked_at():
+    catalog = FakeCatalog([_page(1)])
+    rig = Rig([LINEN], catalog=catalog)
+
+    result = rig.turn("find me a white linen shirt")
+
+    assert ASK_COUNTRY.startswith("Which country should I search shops that ship to?")
+    assert result.text == ASK_COUNTRY
+    assert rig.profile().country_asked_at == NOW
+    assert catalog.searches == []
+    assert _products(result) == []
+
+
+class _FailingCatalog(FakeCatalog):
+    def __init__(self, error):
+        super().__init__()
+        self._error = error
+
+    async def search(self, query, filters, cursor=None):
+        self.searches.append((query, filters, cursor))
+        raise self._error
+
+
+@pytest.mark.parametrize(
+    "error", [CatalogBusy("rate limited"), UpstreamError("catalog: HTTP 500")]
+)
+def test_busy_reply(error):
+    catalog = _FailingCatalog(error)
+    rig = Rig([LINEN], catalog=catalog)
+    _with_country(rig)
+
+    result = rig.turn("find me a white linen shirt")
+
+    assert result.text == CATALOG_BUSY
+    assert "try again shortly" in CATALOG_BUSY
+    assert len(catalog.searches) == 1
+    assert _products(result) == []
+
+
+def test_no_results_names_the_filters_and_keeps_the_search():
+    catalog = FakeCatalog([CatalogPage(products=(), cursor=None)])
+    rig = Rig([SHIRT_TOP], catalog=catalog)
+    _with_country(
+        rig, sizes=(SizeFact(garment_class="top", value="M", confirmed_at=NOW),)
+    )
+
+    result = rig.turn("find me a linen shirt")
+
+    assert "linen shirt" in result.text and "M" in result.text
+    assert "drop" in result.text
+    [part] = _products(result)
+    assert part["data"]["items"] == []
+
+
+def test_a_fresh_restart_says_the_list_moved_on():
+    class _Expired(FakeCatalog):
+        async def search(self, query, filters, cursor=None):
+            if cursor is not None:
+                self.searches.append((query, filters, cursor))
+                raise UpstreamError("cursor expired")
+            return await super().search(query, filters, cursor)
+
+    catalog = _Expired([_page(1, cursor="c2"), _page(2, cursor="c9")])
+    rig = Rig([LINEN, MORE], catalog=catalog)
+    _with_country(rig)
+
+    rig.turn("find me a white linen shirt")
+    result = rig.turn("show me more")
+
+    assert "moved on" in result.text
+    assert _products(result)[0]["data"]["cursor"] == "c9"
+
+
+def test_help_says_searching_in_words_works_when_the_catalog_is_on():
+    rig = Rig([Intent(kind="help")], catalog=FakeCatalog())
+
+    result = rig.turn("what can you do?")
+
+    assert result.text == HELP
+    assert "search" in HELP and "in words" in HELP and "photo" in HELP
+    assert "in words" in COMING_SOON and "next update" in COMING_SOON
+
+
+def test_a_country_stated_in_the_find_is_searched_not_asked_or_saved():
+    catalog = FakeCatalog([_page(1)])
+    rig = Rig(
+        [LINEN.model_copy(update={"facts": StatedFacts(country="GB")})],
+        catalog=catalog,
+    )
+
+    result = rig.turn("find me a white linen shirt, I'm in the UK")
+
+    assert result.text != ASK_COUNTRY
+    assert catalog.searches[0][1].country == "GB"
+    assert "GB" in result.text
+    # saving it is the Stylist path's job
+    assert rig.profile().country is None
+
+
+def test_without_any_router_reading_it_asks_what_and_never_searches_the_message():
+    text = "find me something like https://example.test/look " + "really " * 50
+    catalog = FakeCatalog([_page(1)])
+    rig = Rig([Intent(kind="find")], catalog=catalog)
+    _with_country(rig)
+
+    result = rig.turn(text)
+
+    assert result.text == ASK_WHAT
+    assert catalog.searches == []
+    assert "https://" not in result.text and "really" not in result.text
+    assert _products(result) == []
+
+
+def test_a_search_built_from_the_typed_words_does_not_echo_the_message():
+    catalog = FakeCatalog([_page(1)])
+    rig = Rig([Intent(kind="find", garments=("jacket",))], catalog=catalog)
+    _with_country(rig)
+
+    result = rig.turn("jacket")
+
+    assert catalog.searches[0][0] == "jacket"
+    assert "your search" in result.text
+    assert _products(result)[0]["data"]["query"] == "jacket"
+
+
+def test_more_after_the_last_page_says_that_is_everything():
+    catalog = FakeCatalog([_page(1, cursor=None), _page(2)])
+    rig = Rig([LINEN, MORE], catalog=catalog)
+    _with_country(rig)
+
+    rig.turn("find me a white linen shirt")
+    result = rig.turn("show me more")
+
+    assert result.text == EXHAUSTED.format(what="white linen shirt")
+    assert len(catalog.searches) == 1
+    assert _products(result) == []
+
+
+def test_a_revise_after_a_stated_country_searches_it_and_does_not_ask():
+    catalog = FakeCatalog([_page(1), _page(2)])
+    budget = StatedBudget(kind="max_price", max_price=Decimal(50), currency="GBP")
+    cheaper = Intent(kind="revise", facts=StatedFacts(budget=budget))
+    rig = Rig(
+        [LINEN.model_copy(update={"facts": StatedFacts(country="GB")}), cheaper],
+        catalog=catalog,
+    )
+
+    rig.turn("a white linen shirt, I'm in the UK")
+    result = rig.turn("under 50")
+
+    assert result.text != ASK_COUNTRY
+    assert [s[1].country for s in catalog.searches] == ["GB", "GB"]
+    assert rig.profile().country_asked_at is None
+
+
+def test_finder_replies_offer_to_save_stated_facts():
+    size = StatedFacts(sizes=(StatedSize(garment_class="top", value="L"),))
+    offer = offer_line(size)
+    assert offer is not None
+    found = SHIRT_TOP.model_copy(update={"facts": size})
+
+    results = Rig([found], catalog=FakeCatalog([_page(1)]))
+    _with_country(results)
+    assert results.turn("a linen shirt in L").text.endswith(f" {offer}")
+    assert results.profile().sizes == ()
+
+    empty = Rig([found], catalog=FakeCatalog([CatalogPage(products=(), cursor=None)]))
+    _with_country(empty)
+    assert empty.turn("a linen shirt in L").text.endswith(f" {offer}")
+
+    asks = Rig([found], catalog=FakeCatalog([_page(1)]))
+    reply = asks.turn("a linen shirt in L").text
+    assert reply == f"{ASK_COUNTRY} {offer}"
+
+
+def test_no_results_names_colour_and_gender():
+    catalog = FakeCatalog([CatalogPage(products=(), cursor=None)])
+    ask = SearchAsk(colour="white", gender="Female")
+    rig = Rig([LINEN.model_copy(update={"search": ask})], catalog=catalog)
+    _with_country(rig)
+
+    result = rig.turn("a white linen shirt for women")
+
+    assert "in white" in result.text and "for women" in result.text
+    assert "drop" in result.text
+
+
+def test_no_results_with_only_the_country_suggests_rewording():
+    catalog = FakeCatalog([CatalogPage(products=(), cursor=None)])
+    rig = Rig([LINEN], catalog=catalog)
+    _with_country(rig)
+
+    result = rig.turn("find me a white linen shirt")
+
+    assert result.text == NONE_FOUND_PLAIN.format(
+        what="white linen shirt", country="US"
+    )
+    assert "drop" not in result.text

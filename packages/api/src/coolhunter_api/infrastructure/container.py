@@ -48,13 +48,16 @@ from coolhunter_api.infrastructure.quota import SqliteQuotaStore
 from coolhunter_api.infrastructure.redis_stores import RedisCache, RedisCropStore
 from coolhunter_api.infrastructure.refiner import NumpyRefiner
 from coolhunter_api.infrastructure.serpapi import SerpApiSearch
+from coolhunter_api.infrastructure.shopify_catalog import ShopifyCatalog, ShopifyToken
 from coolhunter_api.infrastructure.stylist import GatewayStylist
 from coolhunter_api.infrastructure.thumbnails import HttpThumbnailFetcher
 from coolhunter_api.infrastructure.vercel_oidc import oidc_token_source
+from coolhunter_api.platform.clock import SystemClock
 from coolhunter_api.platform.settings import Settings
 
 _SEARCH_TIMEOUT_SECONDS = 10.0
 _REDIS_TIMEOUT_SECONDS = 2
+_CATALOG_TIMEOUT_SECONDS = 8.0
 
 
 def _http_client(timeout: float, closers: list[Any]) -> httpx.AsyncClient:
@@ -254,6 +257,33 @@ def _face_analyser(settings: Settings) -> MediaPipeFaceAnalyser:
     )
 
 
+def _catalog(settings: Settings, closers: list[Any]) -> ShopifyCatalog:
+    # One client for the catalog and its token; with no key, no token is sent.
+    # An empty value (as .env.example leaves them) counts as no key.
+    client = _http_client(_CATALOG_TIMEOUT_SECONDS, closers)
+    key, secret = settings.shopify_api_key, settings.shopify_client_secret
+    key_value = key.get_secret_value() if key is not None else ""
+    secret_value = secret.get_secret_value() if secret is not None else ""
+    token = (
+        ShopifyToken(client, key_value, secret_value, SystemClock())
+        if key_value and secret_value
+        else None
+    )
+    return ShopifyCatalog(
+        client,
+        str(settings.shopify_catalog_url),
+        str(settings.shopify_agent_profile_url),
+        token,
+        timeout=_CATALOG_TIMEOUT_SECONDS,
+    )
+
+
+def _catalog_redis(settings: Settings, closers: list[Any]) -> Redis | None:
+    # The shared catalog cache is optional: no URL leaves the in-process cache.
+    url = settings.cache_redis_url
+    return _redis(url.get_secret_value(), closers) if url is not None else None
+
+
 class ShopperAdaptersContainer(containers.DeclarativeContainer):
     settings = providers.Dependency(instance_of=Settings)
 
@@ -291,3 +321,7 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
         gateway_stylist, settings=settings, chats=gateway_chats
     )
     face_analyser = providers.Singleton(_face_analyser, settings=settings)
+    catalog = providers.Singleton(_catalog, settings=settings, closers=closers)
+    catalog_redis = providers.Singleton(
+        _catalog_redis, settings=settings, closers=closers
+    )

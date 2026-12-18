@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Runs the shopper on this machine: Postgres in Docker, the API and the web app as
+# Runs the shopper on this machine: Postgres and Redis in Docker, the API and the web app as
 # processes here. `just shopper::up` calls it with .env loaded and the local
-# defaults set. Ctrl-C stops the API and the web app; Postgres keeps running
-# until `just shopper::down`. Prints variable names, never their values.
+# defaults set. Ctrl-C stops the API and the web app; Postgres and Redis keep
+# running until `just shopper::down`. Prints variable names, never their values.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -27,13 +27,15 @@ sequenceDiagram
 
 The browser only talks to the web app. The Clerk session token, the backend URL and the Blob credentials stay on the server.
 
-- **Web app.** Next.js (App Router) with assistant-ui, in `apps/web`. Its pages are `/` (the public landing page; a signed-in visitor is sent on to `/chat`), `/chat` (the chat, which needs a session) and `/privacy` (public). Its API routes are `/api/chat`, `/api/conversations`, `/api/selfie` and `/api/cron/purge`. Every call it proxies carries the Clerk session token, and without a session it answers 401 and never calls the API. Public paths, which need no session, are `/`, `/privacy`, `/sign-in`, `/sign-up`, `/waitlist`, `/.well-known/*` and `/api/cron/*` (`apps/web/lib/routes.ts`). The landing photos are WebP files in `apps/web/public/landing/`, credited on `/privacy`; `just shopper::landing-webp` rebuilds them from a folder of JPEG originals (default `.landing-originals`, not tracked) at 1920 px, quality 75, skipping files that are up to date (`--force`, `--src DIR` and `--quality N` are options). Routes and environment are in [apps/web/README.md](../apps/web/README.md).
+- **Web app.** Next.js (App Router) with assistant-ui, in `apps/web`. Its pages are `/` (the public landing page; a signed-in visitor is sent on to `/chat`), `/chat` (the chat, which needs a session) and `/privacy` (public). Its API routes are `/api/chat`, `/api/conversations`, `/api/products`, `/api/selfie` and `/api/cron/purge`. `/api/products` requires sign-in and forwards only `ids` and `country`. Every call it proxies carries the Clerk session token, and without a session it answers 401 and never calls the API. Public paths, which need no session, are `/`, `/privacy`, `/sign-in`, `/sign-up`, `/waitlist`, `/.well-known/*` and `/api/cron/*` (`apps/web/lib/routes.ts`). The landing photos are WebP files in `apps/web/public/landing/`, credited on `/privacy`; `just shopper::landing-webp` rebuilds them from a folder of JPEG originals (default `.landing-originals`, not tracked) at 1920 px, quality 75, skipping files that are up to date (`--force`, `--src DIR` and `--quality N` are options). Routes and environment are in [apps/web/README.md](../apps/web/README.md).
 - **Clerk.** Signs users in.
-- **Shopper API.** FastAPI, in `packages/api`. `POST /v1/chat` runs one turn and streams the reply as server-sent events. `/v1/conversations` lists, opens, renames, archives and deletes conversations. It runs as a container beside the database, so a turn does not cross the internet to reach its data ([ADR 0015](adr/0015-api-runs-beside-the-database.md)).
+- **Shopper API.** FastAPI, in `packages/api`. `POST /v1/chat` runs one turn and streams the reply as server-sent events. `/v1/conversations` lists, opens, renames, archives and deletes conversations. `GET /v1/products?ids=<product_id>[:<variant_id>],…&country=XX` returns product cards for up to 24 ids, in request order; `variant_id` in the answer is the variant resolved. A bad request is 422, a busy catalog is 503 `catalog-busy`, and with `catalog_enabled` off the endpoint is 404. It runs as a container beside the database, so a turn does not cross the internet to reach its data ([ADR 0015](adr/0015-api-runs-beside-the-database.md)).
 - **The turn.** The LangGraph turn decides what the shopper says. How it does that is in [agent.md](agent.md).
 - **Neon Postgres.** Stores the profiles, the colour studies and the conversations; what is kept and for how long is in [agent.md](agent.md#memory). Every row is stored under a key derived from the Clerk user id, and a user never sees another user's conversation.
 - **Private Vercel Blob.** Holds selfies. The browser uploads straight to a presigned, one-path URL; the API reads the file once and deletes it, and a daily purge sweeps any left behind ([ADR 0008](adr/0008-selfie-passes-through-private-blob.md)).
 - **AI Gateway.** The one door to the hosted models.
+- **Shopify Global Catalog.** Searched by the finder and looked up for the cards over its MCP endpoint. Search words, filters and the country go there, never the user key, name or email ([ADR 0017](adr/0017-search-the-shopify-global-catalog-keep-ids-refetch-for-display.md)). The cards show the shop's own url under "Open in shop", untouched.
+- **Catalog cache.** A Redis shared by the API containers, keys expiring after 5 minutes. The provider is Upstash for Redis, from the Vercel Marketplace: `coolhunter_prd` for production and `coolhunter_stg` for preview and staging, both in `pdx1` beside the API ([ADR 0015](adr/0015-api-runs-beside-the-database.md)) with eviction on, each setting `COOLHUNTER_CACHE_REDIS_URL`. It holds product details (title, price, image, seller, shop link) for those 5 minutes; keys carry the country and product id, and it never receives your account or what you typed. The privacy notice names it. With no Redis URL the API uses an in-process cache.
 - **Logfire.** Receives the API's request spans.
 - **Vercel Cron.** Calls `/api/cron/purge` daily at 04:00 (`vercel.json`); the web app forwards it to the API's `/internal/purge`, which needs `CRON_SECRET`.
 
@@ -49,13 +51,13 @@ Inside the container, `just test` runs the whole suite, the Postgres tests inclu
 
 ### Run the shopper locally
 
-One command runs the whole shopper on this machine: Postgres in Docker, the API on `http://127.0.0.1:8010` and the web app on `http://localhost:3000`. It uses development instances of Clerk, Vercel Blob and AI Gateway, never the production ones. You need Docker, uv, pnpm and just.
+One command runs the whole shopper on this machine: Postgres and Redis in Docker, the API on `http://127.0.0.1:8010` and the web app on `http://localhost:3000`. It uses development instances of Clerk, Vercel Blob and AI Gateway, never the production ones. You need Docker, uv, pnpm and just.
 
 ```sh
 just shopper::secrets   # once: adds the generated secrets to .env
-just shopper::up        # Postgres, migrations, models, then the API and the web app; Ctrl-C stops them
+just shopper::up        # Postgres, Redis, migrations, models, then the API and the web app; Ctrl-C stops them
 just shopper::purge     # in another terminal: run the daily purge now, through the web app's cron route
-just shopper::down      # stop Postgres; its data stays in the shopper-pg volume
+just shopper::down      # stop Postgres and Redis; Postgres data stays in the shopper-pg volume
 ```
 
 `up` reads `.env` at the repo root for both the API and the web app, so `apps/web/.env.local` isn't needed. It stops and names any variable that's missing, without printing values. Put these in `.env`:
@@ -69,6 +71,18 @@ just shopper::down      # stop Postgres; its data stays in the shopper-pg volume
 | `COOLHUNTER_USER_KEY_SECRET`, `CRON_SECRET`, `CLERK_ENCRYPTION_KEY` | Generated by `just shopper::secrets` (32 random bytes each) |
 | `LOGFIRE_TOKEN` | Optional: a Logfire write token, so the API's request spans go there (service `coolhunter-shopper-api`). Without it, the API uses the git-ignored `.logfire/` file that `logfire init use` writes, if there is one; otherwise nothing is sent |
 | `LOGFIRE_API_KEY` | Optional: a Logfire project API key with the `project:read_datasets` and `project:write_datasets` scopes, only for `just api evals-push`, which uploads the eval datasets ([evals/README](../packages/api/evals/README.md)) |
+
+**Catalog search** is off unless you set `COOLHUNTER_CATALOG_ENABLED=true`. These settings belong to it:
+
+| Name | What it does |
+| --- | --- |
+| `COOLHUNTER_CATALOG_ENABLED` | Turns search on (`catalog_enabled`, default off) |
+| `COOLHUNTER_SHOPIFY_CATALOG_URL` | The catalog endpoint; default `https://catalog.shopify.com/api/ucp/mcp` |
+| `COOLHUNTER_SHOPIFY_AGENT_PROFILE_URL` | The agent profile the catalog is told about; default `https://www.coolhunter.app/.well-known/ucp/profile.json`, which is not deployed yet. The file is `apps/web/public/.well-known/ucp/profile.json` |
+| `COOLHUNTER_SHOPIFY_API_KEY`, `COOLHUNTER_SHOPIFY_CLIENT_SECRET` | Optional. With both set, a token is sent; without them no header is sent |
+| `COOLHUNTER_CACHE_REDIS_URL` | The shared cache. Must start with `redis://` or `rediss://`; empty means the in-process cache |
+
+`just shopper::up` starts a Redis from `compose.shopper.yaml` (persistence off, 64mb, allkeys-lru) and defaults `COOLHUNTER_CACHE_REDIS_URL` to `redis://127.0.0.1:6380/0`. `just shopper::smoke-catalog` checks the live catalog and prints counts only. The deployed Redis is Upstash, in `pdx1` near the API ([ADR 0017](adr/0017-search-the-shopify-global-catalog-keep-ids-refetch-for-display.md)).
 
 The database URL (`127.0.0.1:5433`, user and password `coolhunter`) and `COOLHUNTER_CLERK_AUTHORIZED_PARTIES=http://localhost:3000` have local defaults in `shopper.just`; a value in `.env` overrides them. Changing `COOLHUNTER_USER_KEY_SECRET` orphans every local row.
 

@@ -99,6 +99,7 @@ _KIND_WORDS: dict[FactKind, tuple[str, ...]] = {
     "budget": ("budget", "price", "spend"),
     "match": ("exact", "style"),
     "colour": ("colour", "color", "season", "palette"),
+    "country": ("country", "shipping", "ships to", "ship to"),
 }
 _CLASS_WORDS: dict[str, tuple[str, ...]] = {
     "footwear": ("shoe", "sneaker", "boot", "trainer"),
@@ -198,6 +199,7 @@ def grounded(stated: StatedFacts, text: str, router: StatedFacts) -> StatedFacts
         if stated.season is not None
         and (stated.season == router.season or _plain(stated.season) in plain)
         else None,
+        country=stated.country if stated.country == router.country else None,
         confirm=_kinds(stated.confirm, plain, router.confirm),
         forget=_kinds(stated.forget, plain, router.forget),
         forget_sizes=tuple(
@@ -230,6 +232,8 @@ def _plain_profile(profile: Profile) -> dict[str, Any]:
         out["match"] = profile.match.value
     if profile.colour is not None:
         out["season"] = str(profile.colour.season)
+    if profile.country is not None:
+        out["country"] = profile.country.code
     return out
 
 

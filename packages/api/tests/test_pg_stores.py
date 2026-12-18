@@ -660,3 +660,81 @@ def test_a_failing_database_raises_upstream_error_without_the_url():
         asyncio.run(scenario())
     assert "secret" not in str(caught.value)
     assert caught.value.__cause__ is None
+
+
+@pytest.mark.skipif(TEST_DATABASE_URL is None, reason=NO_DATABASE)
+def test_deleting_a_conversation_and_forgetting_a_user_leave_no_products_part_rows(
+    migrated_database,
+):
+    from coolhunter_api.application.forget_me import ForgetMe
+    from coolhunter_api.application.purge import DeleteConversation
+    from coolhunter_api.testing import (
+        FakeSelfieInbox,
+        InMemoryConversationBlobs,
+    )
+    from sqlalchemy import text
+
+    part = {
+        "type": "data-products",
+        "data": {
+            "query": "linen shirt",
+            "filters": {"country": "US"},
+            "cursor": None,
+            "items": [{"product_id": "gid://shopify/p/test-1", "variant_id": "v1"}],
+        },
+    }
+
+    async def count(engine):
+        async with engine.connect() as connection:
+            result = await connection.execute(
+                text("SELECT count(*) FROM conversation_messages")
+            )
+            return result.scalar_one()
+
+    async def go():
+        from coolhunter_api.infrastructure.pg_stores import (
+            SqlColourStudyStore,
+            SqlConversationHistory,
+            SqlProfileStore,
+            create_engine,
+        )
+
+        engine = create_engine(migrated_database)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(
+                        "TRUNCATE profiles, conversations, conversation_messages,"
+                        " colour_studies"
+                    )
+                )
+            conversations = SqlConversationHistory(engine)
+            blobs = InMemoryConversationBlobs()
+            for user in ("a", "b"):
+                kept = await conversations.create_conversation(user, START)
+                await conversations.append_message(
+                    user,
+                    kept.id,
+                    _message("m1", role="assistant", parts=(part,)),
+                )
+                if user == "a":
+                    first = kept
+            stored = await conversations.load_messages("a", first.id)
+            await DeleteConversation(conversations, blobs)("a", first.id)
+            after_delete = await count(engine)
+            await ForgetMe(
+                SqlProfileStore(engine),
+                conversations,
+                SqlColourStudyStore(engine),
+                blobs,
+                FakeSelfieInbox(),
+            )("b", "owner-b")
+            return stored, after_delete, await count(engine)
+        finally:
+            await engine.dispose()
+
+    stored, after_delete, after_forget = asyncio.run(go())
+
+    assert stored[0].parts == (part,)
+    assert after_delete == 1
+    assert after_forget == 0
