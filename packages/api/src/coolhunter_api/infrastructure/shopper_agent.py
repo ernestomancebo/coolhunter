@@ -132,6 +132,10 @@ class ShopperTools:
         self._find = find_products
         self._study_begin = study_begin
 
+    @property
+    def can_search(self) -> bool:
+        return self._find is not None
+
     def build(self, ctx: TurnContext) -> list[BaseTool]:
         profiles, hunts = self._profiles, self._hunts
 
@@ -192,7 +196,13 @@ class ShopperTools:
             itself. You get how many were found, over_budget_count (how many cost
             more than the person's budget, null when unknown) and colour_clash (true
             when the colour asked is outside their colour season's palette, null when
-            unknown)."""
+            unknown). When nothing is found you get a reason: needs_country (ask
+            which country they shop in, save it with save_profile_fact, then run
+            the same search again at once), needs_description (ask what they
+            want), no_results (say nothing matched and offer to change the
+            search), no_more (nothing further to show), busy (the shops did not
+            answer: say so once and offer to try again), search_unavailable
+            (search is switched off: say so plainly, do not retry)."""
             if self._find is None:
                 return {"found": False, "reason": "search_unavailable"}
             profile = await profiles.load(ctx.user_key)
@@ -362,8 +372,7 @@ class LangGraphShopperAgent:
     def _system(self, profile: Profile) -> str:
         return f"{self._prompt}\n\n{memory_section(profile.model_dump(mode='json'))}"
 
-    @staticmethod
-    def _note(hunts: Sequence[Any], text: str) -> str:
+    def _note(self, hunts: Sequence[Any], text: str) -> str:
         lines = (
             "\n".join(
                 f"- #{h.id} {h.text}"
@@ -373,6 +382,11 @@ class LangGraphShopperAgent:
             or "none"
         )
         context = {"hunts": lines}
+        if self._tools.can_search:
+            context["search"] = (
+                "The search tool works right now. Call it afresh when they ask for a "
+                "search, whatever an earlier reply of yours said."
+            )
         if not text:
             context["opening"] = OPENING
         return render_context(context)
