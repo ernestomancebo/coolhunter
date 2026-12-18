@@ -26,7 +26,9 @@ import json
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Any, Literal
+
+from coolhunter_api.application.ports import Summariser
 
 OPENING = (
     "The person has just opened the app and has not written anything yet. "
@@ -92,12 +94,6 @@ class Compacted:
     turns: tuple[Turn, ...]
     # older turns were folded into the summary in this call
     compacted: bool = False
-
-
-class Summariser(Protocol):
-    async def __call__(self, summary: str | None, older: Sequence[Turn]) -> str:
-        """The earlier summary and the turns after it, as one new summary."""
-        ...
 
 
 def tokens(text: str) -> int:

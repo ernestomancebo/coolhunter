@@ -59,6 +59,7 @@ from coolhunter_api.domain.profile import (
 from coolhunter_api.platform.errors import UpstreamError
 
 if TYPE_CHECKING:
+    from coolhunter_api.application.agent_context import Turn
     from coolhunter_api.application.chat_tools import ChatTools
 
 Vector = tuple[float, ...]
@@ -918,4 +919,10 @@ class ConversationBlobs(Protocol):
 
     async def delete_user(self, user_key: str) -> None:
         """Delete every conversation file of the user; none is fine."""
+        ...
+
+
+class Summariser(Protocol):
+    async def __call__(self, summary: str | None, older: Sequence[Turn]) -> str:
+        """The earlier summary and the turns after it, as one new summary."""
         ...
