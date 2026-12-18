@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -29,6 +29,7 @@ from coolhunter_api.application.ports import (
     ConversationMessage,
     Intent,
     SearchAsk,
+    ShopperReply,
     StatedBudget,
     StatedFacts,
     StatedSize,
@@ -74,6 +75,9 @@ from coolhunter_api.platform.errors import (
     UpstreamError,
 )
 from coolhunter_api.testing import (
+    NOW,
+    OWNER,
+    USER,
     FakeCatalog,
     FakeClock,
     FakeFaceAnalyser,
@@ -87,15 +91,26 @@ from coolhunter_api.testing import (
     ScriptedStylist,
 )
 
-NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
-USER = "user-key-1"
-OWNER = "user_2abc"
 SELFIE = f"selfies/{OWNER}/0b7c.jpg"
 MIXED = "I'm a size M in tops, keep it under 80"
 MIXED_FACTS = StatedFacts(
     sizes=(StatedSize(garment_class="top", value="M"),),
     budget=StatedBudget(kind="max_price", max_price=Decimal(80), currency="EUR"),
 )
+
+
+class StubShopper:
+    """The model-led shopper, answering with `reply`, or failing the test if asked."""
+
+    def __init__(self, reply=None, prompt_version=None):
+        self.reply, self.prompt_version = reply, prompt_version
+
+    async def turn(self, user_key, text, now, last_search, conversation_id):
+        if self.reply is None:
+            raise AssertionError("the code gate answers, not the agent")
+        if callable(self.reply):
+            return self.reply(text)
+        return self.reply
 
 
 class Rig:
@@ -108,6 +123,7 @@ class Rig:
         classifier=None,
         catalog=None,
         catalog_enabled=None,
+        shopper=None,
     ):
         self.profiles = InMemoryProfileStore()
         self.conversations = conversations or InMemoryConversationHistory()
@@ -142,6 +158,7 @@ class Rig:
             catalog_enabled=(
                 catalog is not None if catalog_enabled is None else catalog_enabled
             ),
+            agent=shopper,
         )
         self.catalog = catalog
         self.graph = build_shopper_graph()
@@ -533,6 +550,32 @@ def test_image_with_no_study_awaiting_a_selfie_is_an_outfit_photo(step):
     assert rig.study() == before
 
 
+def test_with_the_agent_the_router_is_never_called():
+    shopper = StubShopper(lambda text: ShopperReply(text=f"agent heard: {text}"))
+    rig = Rig(router_error=ChatFailed("would fail if called"), shopper=shopper)
+
+    result = rig.turn("a blue polo")
+
+    assert result.text == "agent heard: a blue polo"
+    assert rig.router.calls == []
+
+
+def test_the_study_part_travels_with_an_agent_reply():
+    class Study:
+        step = "awaiting_selfie"
+        season = None
+        palette = ()
+        text = "Send a selfie."
+
+    rig = Rig(shopper=StubShopper(ShopperReply(text="Let's start.", study=Study())))
+
+    result = rig.turn("colour study please")
+
+    assert [p["data"]["step"] for p in result.parts if p["type"] == "data-study"] == [
+        "awaiting_selfie"
+    ]
+
+
 def test_an_image_the_router_could_not_read_is_deleted_unread():
     rig = Rig(router_error=ChatFailed("timeout"))
 
@@ -762,6 +805,20 @@ def test_yes_to_the_confirmation_deletes_everything():
     assert _parts(result, "data-profile") == [
         {"type": "data-profile", "data": {"summary": ""}}
     ]
+
+
+def test_with_the_agent_a_yes_to_its_forget_question_still_deletes_everything():
+    rig = Rig(classifier=ScriptedClassifier(confirms=[True]), shopper=StubShopper())
+    # what the agent's request_forget tool does
+    asyncio.run(
+        rig.profiles.save(USER, Profile().ask_to_forget(NOW, rig.conversation_id))
+    )
+
+    result = rig.turn("yes", now=NOW + timedelta(minutes=2))
+
+    assert result.text == FORGOTTEN
+    assert rig.profile() == Profile()
+    assert rig.router.calls == []
 
 
 def test_no_to_the_confirmation_keeps_everything():
@@ -1023,6 +1080,22 @@ def _recording_tracer():
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     return provider.get_tracer("test"), exporter
+
+
+def test_the_turn_span_names_the_prompt_version_of_the_agent(monkeypatch):
+    from coolhunter_api.entrypoints import shopper_graph
+
+    tracer, exporter = _recording_tracer()
+    monkeypatch.setattr(shopper_graph, "_tracer", tracer)
+    rig = Rig(
+        shopper=StubShopper(ShopperReply(text="Hello."), prompt_version="abc123def456")
+    )
+
+    rig.turn("hi")
+
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes["coolhunter.prompt.name"] == "shopper-agent"
+    assert span.attributes["coolhunter.prompt.version"] == "abc123def456"
 
 
 def test_each_turn_is_one_invoke_agent_span_for_the_agents_page(monkeypatch):

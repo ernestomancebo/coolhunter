@@ -19,6 +19,7 @@ from pydantic import SecretStr
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from coolhunter_api.infrastructure.agent_memory import AgentMemory, build_agent_memory
 from coolhunter_api.infrastructure.blob_inbox import BlobSelfieInbox
 from coolhunter_api.infrastructure.blob_store import (
     BlobConnection,
@@ -49,6 +50,11 @@ from coolhunter_api.infrastructure.redis_stores import RedisCache, RedisCropStor
 from coolhunter_api.infrastructure.refiner import NumpyRefiner
 from coolhunter_api.infrastructure.serpapi import SerpApiSearch
 from coolhunter_api.infrastructure.shopify_catalog import ShopifyCatalog, ShopifyToken
+from coolhunter_api.infrastructure.store_stores import (
+    StoreColourStudyStore,
+    StoreHuntStore,
+    StoreProfileStore,
+)
 from coolhunter_api.infrastructure.stylist import GatewayStylist
 from coolhunter_api.infrastructure.thumbnails import HttpThumbnailFetcher
 from coolhunter_api.infrastructure.vercel_oidc import oidc_token_source
@@ -284,6 +290,39 @@ def _catalog_redis(settings: Settings, closers: list[Any]) -> Redis | None:
     return _redis(url.get_secret_value(), closers) if url is not None else None
 
 
+def _agent_memory(settings: Settings, closers: list[Any]) -> AgentMemory | None:
+    """The model-led shopper's checkpointer and store; None while the flag is off.
+
+    Built here, opened by the app's lifespan (`await memory.open()`).
+    """
+    if not settings.agent_enabled:
+        return None
+    url = settings.database_url
+    if url is None:
+        raise RuntimeError("COOLHUNTER_DATABASE_URL (or DATABASE_URL) is not set")
+    memory = build_agent_memory(url.get_secret_value())
+    closers.append(memory.close)
+    return memory
+
+
+def _profile_store(engine: AsyncEngine, memory: AgentMemory | None) -> Any:
+    return (
+        SqlProfileStore(engine) if memory is None else StoreProfileStore(memory.store)
+    )
+
+
+def _study_store(engine: AsyncEngine, memory: AgentMemory | None) -> Any:
+    return (
+        SqlColourStudyStore(engine)
+        if memory is None
+        else StoreColourStudyStore(memory.store)
+    )
+
+
+def _hunt_store(memory: AgentMemory | None) -> StoreHuntStore | None:
+    return None if memory is None else StoreHuntStore(memory.store)
+
+
 class ShopperAdaptersContainer(containers.DeclarativeContainer):
     settings = providers.Dependency(instance_of=Settings)
 
@@ -293,9 +332,13 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
     engine = providers.Singleton(
         _engine, url=settings.provided.database_url, closers=closers
     )
-    profiles = providers.Singleton(SqlProfileStore, engine=engine)
+    agent_memory = providers.Singleton(
+        _agent_memory, settings=settings, closers=closers
+    )
+    profiles = providers.Singleton(_profile_store, engine=engine, memory=agent_memory)
+    hunts = providers.Singleton(_hunt_store, memory=agent_memory)
     conversations = providers.Singleton(SqlConversationHistory, engine=engine)
-    studies = providers.Singleton(SqlColourStudyStore, engine=engine)
+    studies = providers.Singleton(_study_store, engine=engine, memory=agent_memory)
 
     blob_connection = providers.Singleton(BlobConnection.from_settings, settings)
     selfie_inbox = providers.Singleton(

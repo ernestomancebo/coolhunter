@@ -99,17 +99,21 @@ from coolhunter_api.application.ports import (
     IntentReader,
     ProfileStore,
     SelfieInbox,
+    ShopperAgent,
     StudyStep,
 )
 from coolhunter_api.domain.catalog import CatalogFilters
 from coolhunter_api.domain.profile import FACT_KINDS, Profile
 from coolhunter_api.infrastructure import turn_cost
+from coolhunter_api.infrastructure.shopper_agent import PROMPT_NAME
 from coolhunter_api.platform.errors import ChatFailed, UpstreamError
 
 # the kinds that, all named, read as "forget me"; country joined later and is optional
 _FORGET_ALL_KINDS = frozenset(FACT_KINDS) - {"country"}
 
-Route = Literal["colorist", "stylist", "finder", "coming_soon", "forget", "help"]
+Route = Literal[
+    "colorist", "stylist", "finder", "coming_soon", "forget", "help", "agent"
+]
 DataPart = dict[str, JsonValue]
 _log = structlog.get_logger()
 
@@ -208,12 +212,13 @@ _ASKING: frozenset[StudyStep] = frozenset({"q_jewellery", "q_tan", "playback"})
 
 
 def choose_route(
-    intent: Intent,
+    intent: Intent | None,
     step: StudyStep | None,
     has_image: bool,
     currency_answer: bool = False,
     study_choice: str | None = None,
     catalog: bool = False,
+    agent: bool = False,
 ) -> Route:
     """Pick the node for one message.
 
@@ -226,10 +231,15 @@ def choose_route(
     no study were going on. While the study awaits a selfie, only "cancel" and
     "restart" go to the study. `find` and `revise` go to the finder while the
     `catalog` is on; `pick` and `correction` are coming soon either way.
+
+    With the model-led `agent` on there is no Router and `intent` is None: the code
+    gates stay (an image, the study's own questions, the answer to "delete
+    everything?"), and every other message is the agent's, which reads it itself and
+    starts the colour study or the "delete everything?" question through its tools.
     """
     if has_image:
         return "colorist" if step == "awaiting_selfie" else "coming_soon"
-    if currency_answer:
+    if currency_answer and not agent:
         return "stylist"
     if step in _ASKING and study_choice is not None:
         match study_choice:
@@ -241,6 +251,9 @@ def choose_route(
                 return "colorist"
     if step == "awaiting_selfie" and study_choice in ("cancel", "restart"):
         return "colorist"
+    if agent:
+        return "agent"
+    assert intent is not None
     match intent.kind:
         case "colour_study":
             return "colorist"
@@ -273,6 +286,8 @@ class ShopperDeps:
     # catalog search; find and revise reach it only while catalog_enabled
     find_products: FindProducts | None = None
     catalog_enabled: bool = False
+    # the model-led shopper (COOLHUNTER_AGENT_ENABLED); None runs the routed graph
+    agent: ShopperAgent | None = None
 
     @property
     def searching(self) -> bool:
@@ -491,6 +506,9 @@ def build_shopper_graph() -> CompiledStateGraph[
         )
 
         async def read() -> Intent | None:
+            if deps.agent is not None:
+                # the agent reads the message itself: no Router call
+                return None
             try:
                 return await deps.intents.read(state["text"], context)
             except ChatFailed:
@@ -543,7 +561,7 @@ def build_shopper_graph() -> CompiledStateGraph[
         if forget_answer is not None:
             # the answer to "delete everything?" decides the turn
             return {"intent": intent, "forget_answer": forget_answer, "route": "forget"}
-        if intent is None:
+        if intent is None and deps.agent is None:
             if has_image:
                 await _discard(state, runtime)
             reply = deps.phrases.say(NOT_UNDERSTOOD)
@@ -560,6 +578,7 @@ def build_shopper_graph() -> CompiledStateGraph[
                 currency_answer,
                 study_choice,
                 catalog=deps.searching,
+                agent=deps.agent is not None,
             ),
         }
 
@@ -641,6 +660,24 @@ def build_shopper_graph() -> CompiledStateGraph[
                 reply = _fill(line, found.search, what(found.search), len(found.items))
                 return {"reply": offered(reply), "parts": [_products_part(found)]}
 
+    async def agent(state: TurnState, runtime: Ctx) -> TurnState:
+        shopper = runtime.context.agent
+        assert shopper is not None
+        done = await shopper.turn(
+            state["user_key"],
+            state["text"],
+            state["now"],
+            state.get("last_search"),
+            state["conversation_id"],
+        )
+        parts: list[DataPart] = []
+        if done.study is not None:
+            parts.extend(_study_parts(done.study))
+        parts.extend(_products_part(found) for found in done.searches)
+        if done.profile is not None:
+            parts.append(_profile_part(done.profile))
+        return {"reply": done.text, "parts": parts}
+
     async def coming_soon(state: TurnState, runtime: Ctx) -> TurnState:
         if state["selfie"] is not None:
             # no study awaits it: deleted at once, never read (ADR 0008)
@@ -667,12 +704,14 @@ def build_shopper_graph() -> CompiledStateGraph[
             case None:
                 pass
         intent = state["intent"]
-        assert intent is not None
         # named facts win: forgetting one fact never wipes the account. Every kind
-        # named is how the Router reads "forget me", so that one asks first.
-        named = intent.facts
-        if (named.forget or named.forget_sizes) and not _FORGET_ALL_KINDS <= set(
-            named.forget
+        # named is how the Router reads "forget me", so that one asks first. With no
+        # Router (the agent) the study's own "forget" label asks first.
+        named = None if intent is None else intent.facts
+        if (
+            named is not None
+            and (named.forget or named.forget_sizes)
+            and not _FORGET_ALL_KINDS <= set(named.forget)
         ):
             return await stylist(state, runtime)
         profile = await deps.profiles.load(user_key)
@@ -715,15 +754,33 @@ def build_shopper_graph() -> CompiledStateGraph[
     graph.add_node("coming_soon", coming_soon)
     graph.add_node("forget", forget)
     graph.add_node("help", help_)
+    graph.add_node("agent", agent)
     graph.add_node("respond", respond)
     graph.add_edge(START, "listen")
     graph.add_edge("listen", "route")
     graph.add_conditional_edges(
         "route",
         after_route,
-        ["colorist", "stylist", "finder", "coming_soon", "forget", "help", "respond"],
+        [
+            "colorist",
+            "stylist",
+            "finder",
+            "coming_soon",
+            "forget",
+            "help",
+            "agent",
+            "respond",
+        ],
     )
-    for node in ("colorist", "stylist", "finder", "coming_soon", "forget", "help"):
+    for node in (
+        "colorist",
+        "stylist",
+        "finder",
+        "coming_soon",
+        "forget",
+        "help",
+        "agent",
+    ):
         graph.add_edge(node, "respond")
     graph.add_edge("respond", END)
     return graph.compile()
@@ -749,12 +806,21 @@ async def run_turn(
     reply_message_id: str | None = None,
 ) -> TurnResult:
     """Run one turn. Raises ConversationNotFound and whatever the stores raise."""
+    version = getattr(deps.agent, "prompt_version", None)
     with (
         _tracer.start_as_current_span(
             f"invoke_agent {AGENT_NAME}",
             attributes={
                 "gen_ai.operation.name": "invoke_agent",
                 "gen_ai.agent.name": AGENT_NAME,
+                **(
+                    {}
+                    if version is None
+                    else {
+                        "coolhunter.prompt.name": PROMPT_NAME,
+                        "coolhunter.prompt.version": version,
+                    }
+                ),
             },
         ) as span,
         turn_cost.counting() as spent,

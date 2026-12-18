@@ -240,6 +240,7 @@ def _build(container: ShopperContainer) -> Wiring:
         # off: the catalog is never built, and find and revise are coming soon
         find_products=container.find_products() if settings.catalog_enabled else None,
         catalog_enabled=settings.catalog_enabled,
+        agent=container.shopper_agent(),
     )
     secret = settings.user_key_secret
     assert secret is not None
@@ -446,6 +447,10 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
         check_shopper_settings(settings)
         closers = own.adapters.closers()
         try:
+            memory = own.adapters.agent_memory()
+            if memory is not None:
+                # the checkpointer and store pool, opened before the first request
+                await memory.open()
             app.state.wiring = _build(own)
         except BaseException:
             with suppress(Exception):

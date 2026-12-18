@@ -14,12 +14,19 @@ the profile) are hidden unless LANGSMITH_HIDE_INPUTS / LANGSMITH_HIDE_OUTPUTS sa
 model call one span (gateway_decisions). Each request span carries the
 correlation.id the web app sent (correlation). GET /v1/products spans leave out
 its `ids` and `country` arguments (request_attributes).
+
+On a developer's machine (no VERCEL, VERCEL_ENV absent or "local") the whole chat is
+in the spans: that is the person's own conversation, for debugging. Anywhere else
+the content stays hidden, and the turn span carries the prompt's name and version
+(coolhunter.prompt.name and .version, also on every LangChain span as metadata),
+which is what a trace needs to say which prompt answered.
 """
 
 import os
 from collections.abc import MutableMapping
 from typing import Any
 
+import langsmith
 import logfire
 from fastapi import FastAPI
 from starlette.requests import HTTPConnection
@@ -29,14 +36,58 @@ from coolhunter_api.platform.settings import Settings
 # the web app reports as its own service; X-Correlation-Id joins the two
 SERVICE = "coolhunter-shopper-api"
 
-# LangSmith's OpenTelemetry mode, with the content hidden; a value already set wins
+# LangSmith's OpenTelemetry mode; the content is hidden unless the process runs on a
+# developer's machine (see shows_content); a value already set wins
 LANGCHAIN_TRACING = {
     "LANGSMITH_TRACING": "true",
     "LANGSMITH_OTEL_ENABLED": "true",
     "LANGSMITH_OTEL_ONLY": "true",
-    "LANGSMITH_HIDE_INPUTS": "true",
-    "LANGSMITH_HIDE_OUTPUTS": "true",
 }
+
+
+def keep_token_counts(outputs: Any) -> dict[str, Any]:
+    """A model call's outputs with the content dropped and the token counts kept.
+
+    LangSmith's exporter reads the usage that Logfire prices and charts
+    (`gen_ai.usage.*`) from the run outputs, so hiding them all also hides the
+    tokens. Only the numbers of `usage_metadata` survive; no text, no tool call.
+    """
+    usage = _find_usage(outputs)
+    return {} if usage is None else {"usage_metadata": usage}
+
+
+def _find_usage(node: Any) -> dict[str, Any] | None:
+    if isinstance(node, dict):
+        found = node.get("usage_metadata")
+        if isinstance(found, dict) and found:
+            return _numbers(found)
+        for value in node.values():
+            if (found := _find_usage(value)) is not None:
+                return found
+    elif isinstance(node, list):
+        for value in node:
+            if (found := _find_usage(value)) is not None:
+                return found
+    return None
+
+
+def _numbers(node: dict[str, Any]) -> dict[str, Any]:
+    kept: dict[str, Any] = {}
+    for key, value in node.items():
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int | float):
+            kept[key] = value
+        elif isinstance(value, dict) and (inner := _numbers(value)):
+            kept[key] = inner
+    return kept
+
+
+def shows_content(env: MutableMapping[str, str]) -> bool:
+    """Whether spans may carry the chat: only on a developer's machine, never on a
+    deployed host (Vercel sets VERCEL and VERCEL_ENV on every deployment)."""
+    return "VERCEL" not in env and env.get("VERCEL_ENV", "local") == "local"
+
 
 # the catalog ids and the shopper's country a card request carries stay out of spans
 _PRODUCTS_PATH = "/v1/products"
@@ -70,6 +121,10 @@ def instrument(
     env = os.environ if environ is None else environ
     for name, value in LANGCHAIN_TRACING.items():
         env.setdefault(name, value)
+    shown = shows_content(env)
+    env.setdefault("LANGSMITH_HIDE_INPUTS", "false" if shown else "true")
+    if shown:
+        env.setdefault("LANGSMITH_HIDE_OUTPUTS", "false")
     token = settings.logfire_token
     logfire.configure(
         token=token.get_secret_value() if token is not None else None,
@@ -78,6 +133,11 @@ def instrument(
         send_to_logfire="if-token-present",
         console=False,
     )
+    if not shown and "LANGSMITH_HIDE_OUTPUTS" not in env:
+        # Hidden, but the token counts stay (see keep_token_counts). After Logfire is
+        # configured: LangSmith's OpenTelemetry exporter binds to the provider that
+        # exists when its client is made, and must find Logfire's, never its own.
+        langsmith.configure(client=langsmith.Client(hide_outputs=keep_token_counts))
     logfire.instrument_fastapi(
         app, excluded_urls="/healthz", request_attributes_mapper=request_attributes
     )

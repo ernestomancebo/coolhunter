@@ -149,3 +149,28 @@ class FakeBlobServer:
 @pytest.fixture
 def blob_server():
     return FakeBlobServer()
+
+
+@pytest.fixture
+def make_product():
+    """A catalog product with one available variant, priced as asked."""
+    from decimal import Decimal
+
+    from coolhunter_api.domain.catalog import CatalogProduct, CatalogVariant
+
+    def build(price="10", currency="USD", title="x", seller="s"):
+        variant = CatalogVariant(
+            id="v",
+            title=title,
+            price=Decimal(price),
+            currency=currency,
+            available=True,
+            seller=seller,
+            url="https://example.com/x",
+            options={},
+        )
+        return CatalogProduct(
+            id=f"p{price}", title=title, image_url=None, variants=(variant,)
+        )
+
+    return build

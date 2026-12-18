@@ -103,3 +103,48 @@ def test_container_picks_in_process_when_unset(clean_env):
 
     clean_env.setenv("COOLHUNTER_CACHE_REDIS_URL", "")
     assert isinstance(ShopperContainer().cached_catalog(), CachedCatalog)
+
+
+def test_the_agent_flag_off_keeps_the_sql_stores(clean_env):
+    from coolhunter_api.container import ShopperContainer
+    from coolhunter_api.infrastructure.pg_stores import SqlProfileStore
+
+    clean_env.setenv("COOLHUNTER_DATABASE_URL", "postgresql://u:p@127.0.0.1/db")
+    adapters = ShopperContainer().adapters
+    assert adapters.agent_memory() is None
+    assert adapters.hunts() is None
+    assert isinstance(adapters.profiles(), SqlProfileStore)
+
+
+def test_the_agent_flag_on_builds_the_memory_and_the_store_backed_stores(clean_env):
+    import asyncio
+
+    from coolhunter_api.container import ShopperContainer
+    from coolhunter_api.infrastructure.store_stores import (
+        StoreColourStudyStore,
+        StoreHuntStore,
+        StoreProfileStore,
+    )
+
+    clean_env.setenv("COOLHUNTER_DATABASE_URL", "postgresql://u:p@127.0.0.1/db")
+    clean_env.setenv("COOLHUNTER_AGENT_ENABLED", "true")
+
+    async def build():
+        # the saver binds to the running loop, so it is built inside the lifespan
+        adapters = ShopperContainer().adapters
+        memory = adapters.agent_memory()
+        assert memory is not None
+        # built, not opened: nothing reaches the network before the first request
+        assert memory.pool.closed
+        return (
+            adapters.hunts(),
+            adapters.profiles(),
+            adapters.studies(),
+            adapters.closers(),
+        )
+
+    hunts, profiles, studies, closers = asyncio.run(build())
+    assert isinstance(hunts, StoreHuntStore)
+    assert isinstance(profiles, StoreProfileStore)
+    assert isinstance(studies, StoreColourStudyStore)
+    assert closers  # the pool is closed on shutdown

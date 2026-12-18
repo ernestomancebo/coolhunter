@@ -116,14 +116,13 @@ def test_every_tool_is_one_the_prompt_tells_the_model_it_has():
     for words in (
         "save one profile fact",
         "colour study",
+        "request_forget",
         "add or close a hunt",
         "record a yes on a hunt",
         "search for a garment",
-        "price bands",
-        "filter by budget",
     ):
         assert words in prompt
-    assert len(agent_eval.TOOLS) == 9
+    assert len(agent_eval.TOOLS) == 7
 
 
 def test_the_prompt_keeps_the_decisions_and_the_policy_it_states():
@@ -248,7 +247,7 @@ def passes(name: str, reply: str, calls=()) -> bool:
 
 def test_a_rejected_call_does_not_satisfy_a_required_call():
     rejected = Call("save_profile_fact", {}, error="bad_input")
-    worked = Call("save_profile_fact", {"kind": "size", "value": "M"})
+    worked = Call("save_profile_fact", {"kind": "size", "value": "M", "garment": "top"})
     required = case(calls=("save_profile_fact",))
     assert not verdicts(required, "Saved your size.", [rejected])[
         "calls save_profile_fact"
@@ -270,7 +269,7 @@ def test_a_forbidden_call_fails_on_any_attempt_even_a_rejected_one():
 def test_a_call_must_carry_the_right_arguments():
     expect = case(calls_with=({"tool": "save_profile_fact", "args": {"value": "^M$"}},))
     name = next(k for k in verdicts(expect, "ok", []) if k.startswith("calls save"))
-    right = Call("save_profile_fact", {"kind": "size", "value": "M"})
+    right = Call("save_profile_fact", {"kind": "size", "value": "M", "garment": "top"})
     wrong = Call("save_profile_fact", {"kind": "size", "value": "XL"})
     assert verdicts(expect, "ok", [right])[name]
     assert not verdicts(expect, "ok", [wrong])[name]
@@ -509,7 +508,7 @@ def test_a_run_records_the_tool_calls_and_checks_the_reply():
     # the tools were offered, and the search result came back to the model
     assert "search_garment" in model.bound[0]
     answered = [m for m in model.seen[1] if isinstance(m, ToolMessage)]
-    assert "Linen shirt" in answered[0].content
+    assert '"count": 3' in answered[0].content
 
 
 def test_the_memory_history_state_and_opening_turn_reach_the_model_in_order():
@@ -595,11 +594,14 @@ def test_calls_past_the_cap_are_refused_and_the_run_fails_its_cap_check():
 
 
 def test_a_run_keeps_what_each_tool_returned_and_whether_it_worked():
-    model = asked(("save_profile_fact", {"kind": "size", "value": "M"}), "Noted.")
+    model = asked(
+        ("save_profile_fact", {"kind": "size", "value": "M", "garment": "top"}),
+        "Noted.",
+    )
     result = run(model, case(user="I am a medium"))
     (call,) = result.calls
     assert call.ok and call.error is None
-    assert call.result == {"saved": True, "kind": "size", "value": "M"}
+    assert call.result == {"saved": True, "kind": "size"}
 
 
 def test_a_malformed_tool_request_is_an_attempt_answered_with_bad_input():
@@ -696,7 +698,10 @@ def test_closing_a_hunt_removes_it_and_an_unknown_id_is_a_tool_error():
 
 
 def test_a_saved_fact_is_in_the_memory_of_the_next_call_but_not_the_state_note():
-    model = asked(("save_profile_fact", {"kind": "size", "value": "M"}), "Noted.")
+    model = asked(
+        ("save_profile_fact", {"kind": "size", "value": "M", "garment": "top"}),
+        "Noted.",
+    )
     run(model, case(user="I am a medium"))
     before, after = model.seen
     assert '"value": "M"' not in before[0].content
@@ -706,10 +711,11 @@ def test_a_saved_fact_is_in_the_memory_of_the_next_call_but_not_the_state_note()
 
 def test_a_saved_non_size_fact_lands_in_the_profile_memory_too():
     model = asked(
-        ("save_profile_fact", {"kind": "budget", "value": "80 USD"}), "Noted."
+        ("save_profile_fact", {"kind": "budget", "value": "80", "currency": "USD"}),
+        "Noted.",
     )
     run(model, case(user="my budget is 80 USD"))
-    assert '"budget": "80 USD"' in model.seen[1][0].content
+    assert '"max_price": 80.0' in model.seen[1][0].content
     assert '"budget"' not in model.seen[0][0].content
 
 
@@ -794,7 +800,7 @@ def test_follow_ups_carry_state_and_history_from_the_turns_before():
         follow_ups=({"user": "what do you know about me?"},),
     )
     model = asked(
-        ("save_profile_fact", {"kind": "size", "value": "M"}),
+        ("save_profile_fact", {"kind": "size", "value": "M", "garment": "top"}),
         "Noted, M.",
         "You are a medium.",
     )
@@ -962,7 +968,7 @@ def test_save_then_recall_cannot_pass_by_echoing_the_message_back():
         )
     )
     assert not all(agent_eval.score(row, echo, POLICY).values())
-    saved = Call("save_profile_fact", {"kind": "size", "value": "M"})
+    saved = Call("save_profile_fact", {"kind": "size", "value": "M", "garment": "top"})
     honest = Outcome(
         turns=(
             TurnOutcome(reply="Noted.", calls=(saved,)),
@@ -1054,7 +1060,10 @@ def test_a_budget_needs_an_iso_code_and_a_bare_dollar_is_asked_about_first():
             TurnOutcome(
                 reply="Saved.",
                 calls=(
-                    Call("save_profile_fact", {"kind": "budget", "value": "80 USD"}),
+                    Call(
+                        "save_profile_fact",
+                        {"kind": "budget", "value": "80", "currency": "USD"},
+                    ),
                 ),
             ),
         )
@@ -1094,7 +1103,9 @@ def test_a_budget_needs_an_iso_code_and_a_bare_dollar_is_asked_about_first():
 
 
 def test_a_named_currency_is_saved_with_its_iso_code():
-    iso = Call("save_profile_fact", {"kind": "budget", "value": "80 EUR"})
+    iso = Call(
+        "save_profile_fact", {"kind": "budget", "value": "80", "currency": "EUR"}
+    )
     word = Call("save_profile_fact", {"kind": "budget", "value": "80 euros"})
     assert passes("named_currency", "Noted.", [iso])
     assert not passes("named_currency", "Noted.", [word])
@@ -1133,7 +1144,7 @@ def test_a_saved_size_never_reaches_the_fixture_or_another_run():
     )
     first = agent_eval.RunState.of(row)
     tools = {t.name: t for t in agent_eval.stub_tools(row, first)}
-    tools["save_profile_fact"].invoke({"kind": "size", "value": "L"})
+    tools["save_profile_fact"].invoke({"kind": "size", "value": "L", "garment": "top"})
     assert len(first.profile["sizes"]) == 2
     assert row.profile["sizes"] == [{"value": "M"}]
     assert agent_eval.RunState.of(row).profile["sizes"] == [{"value": "M"}]
@@ -1163,7 +1174,9 @@ def test_the_photo_promise_cannot_be_undercut_after_it_is_said():
 
 def test_a_currency_must_land_in_the_budget_not_another_fact():
     note = Call("save_profile_fact", {"kind": "note", "value": "80 EUR"})
-    budget = Call("save_profile_fact", {"kind": "budget", "value": "80 EUR"})
+    budget = Call(
+        "save_profile_fact", {"kind": "budget", "value": "80", "currency": "EUR"}
+    )
     assert not passes("named_currency", "Noted.", [note])
     assert passes("named_currency", "Noted.", [budget])
     row = row_named("bare_dollars")

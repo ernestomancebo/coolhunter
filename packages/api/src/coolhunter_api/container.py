@@ -7,6 +7,7 @@ reaches none of the matching pipeline's adapters.
 
 from collections.abc import Sequence
 from datetime import timedelta
+from typing import Any
 
 from dependency_injector import containers, providers
 from redis.asyncio import Redis
@@ -34,12 +35,15 @@ from coolhunter_api.application.refine_listings import RefineListings
 from coolhunter_api.application.search_budget import SearchBudget
 from coolhunter_api.application.search_listings import SearchListings
 from coolhunter_api.domain.match import Versions
+from coolhunter_api.infrastructure.agent_memory import AgentMemory
 from coolhunter_api.infrastructure.container import (
     AdaptersContainer,
     ShopperAdaptersContainer,
 )
 from coolhunter_api.infrastructure.redis_catalog_cache import RedisCatalogCache
+from coolhunter_api.infrastructure.shopper_agent import LangGraphShopperAgent
 from coolhunter_api.platform.container import PlatformContainer
+from coolhunter_api.platform.settings import Settings
 
 
 def _versions(
@@ -153,6 +157,31 @@ class ApplicationContainer(containers.DeclarativeContainer):
     )
 
 
+def _shopper_agent(
+    settings: Settings,
+    memory: AgentMemory | None,
+    chats: Any,
+    profiles: Any,
+    hunts: Any,
+    clock: Clock,
+    find_products: FindProducts,
+    study: ColourStudyFlow,
+) -> LangGraphShopperAgent | None:
+    if memory is None:
+        return None
+    return LangGraphShopperAgent(
+        chat=chats,
+        profiles=profiles,
+        hunts=hunts,
+        clock=clock,
+        checkpointer=memory.checkpointer,
+        find_products=find_products if settings.catalog_enabled else None,
+        study_begin=study.begin,
+        window_tokens=settings.agent_window_tokens,
+        max_tool_calls=settings.agent_max_tool_calls,
+    )
+
+
 class ShopperContainer(containers.DeclarativeContainer):
     platform = providers.Container(PlatformContainer)
     adapters = providers.Container(ShopperAdaptersContainer, settings=platform.settings)
@@ -184,6 +213,18 @@ class ShopperContainer(containers.DeclarativeContainer):
         redis=adapters.catalog_redis,
     )
     find_products = providers.Singleton(FindProducts, catalog=cached_catalog)
+    # the model-led shopper (COOLHUNTER_AGENT_ENABLED); None runs the routed graph
+    shopper_agent = providers.Singleton(
+        _shopper_agent,
+        settings=platform.settings,
+        memory=adapters.agent_memory,
+        chats=adapters.gateway_chats,
+        profiles=adapters.profiles,
+        hunts=adapters.hunts,
+        clock=platform.clock,
+        find_products=find_products,
+        study=study,
+    )
     forget_me = providers.Singleton(
         ForgetMe,
         profiles=adapters.profiles,
@@ -191,6 +232,8 @@ class ShopperContainer(containers.DeclarativeContainer):
         studies=adapters.studies,
         blobs=adapters.conversation_blobs,
         inbox=adapters.selfie_inbox,
+        hunts=adapters.hunts,
+        working=adapters.agent_memory,
     )
     delete_conversation = providers.Singleton(
         DeleteConversation,

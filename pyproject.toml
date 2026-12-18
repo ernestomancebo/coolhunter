@@ -64,8 +64,13 @@ evals = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "packages/core/tests", "packages/api/tests"]
-addopts = "--import-mode=importlib"
-markers = ["integration: needs a real Redis, set COOLHUNTER_TEST_REDIS_URL"]
+# `llm` tests call a real model through AI Gateway and cost money: they are left
+# out unless asked for with `-m llm` (the last -m wins over this one).
+addopts = "--import-mode=importlib -m 'not llm'"
+markers = [
+    "integration: needs a real Redis, set COOLHUNTER_TEST_REDIS_URL",
+    "llm: calls a real model through AI Gateway (paid); run with -m llm and AI_GATEWAY_API_KEY",
+]
 # langsmith (pulled in by langchain_core and langgraph) still calls
 # asyncio.iscoroutinefunction at import time; deprecated on 3.14, removed in 3.16.
 # Silenced only for that call site so any other deprecation still shows.

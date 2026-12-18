@@ -1,9 +1,11 @@
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import (
     TYPE_CHECKING,
     Annotated,
+    Any,
     Literal,
     NamedTuple,
     Protocol,
@@ -36,6 +38,7 @@ from coolhunter_api.domain.conversation import (
     StoredListing,
 )
 from coolhunter_api.domain.garment import Garment, PersonGarment
+from coolhunter_api.domain.hunt import Hunt
 from coolhunter_api.domain.listing import Listing
 from coolhunter_api.domain.match import Match
 from coolhunter_api.domain.photo import Box, Person, Photo
@@ -56,6 +59,7 @@ from coolhunter_api.domain.profile import (
 from coolhunter_api.platform.errors import UpstreamError
 
 if TYPE_CHECKING:
+    from coolhunter_api.application.agent_context import Turn
     from coolhunter_api.application.chat_tools import ChatTools
 
 Vector = tuple[float, ...]
@@ -511,6 +515,81 @@ class ColourStudy(BaseModel):
 
 
 @runtime_checkable
+class HuntStore(Protocol):
+    """The hunts of each user: what they asked the shopper to find over time."""
+
+    async def open_hunts(self, user_key: str) -> list[Hunt]:
+        """The open hunts, oldest first."""
+        ...
+
+    async def add(self, user_key: str, text: str, now: datetime) -> Hunt:
+        """Open a hunt. Raises HuntRejected when the text gives orders or holds a link."""
+        ...
+
+    async def close(self, user_key: str, hunt_id: int) -> Hunt:
+        """Mark a hunt done. Raises HuntNotFound."""
+        ...
+
+    async def acknowledge(
+        self,
+        user_key: str,
+        hunt_id: int,
+        piece: str,
+        what: Literal["colour", "budget"],
+    ) -> Hunt:
+        """Record the person's yes to a clash, for one piece. Raises HuntNotFound."""
+        ...
+
+    async def forget(self, user_key: str) -> None:
+        """Delete every hunt of the user; nothing stored is fine."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class ShopperReply:
+    """What the model-led shopper answers for one turn: its text, and what its tools did.
+
+    `searches` are the catalog results to show as cards (the model saw only counts);
+    `profile` is set when a tool changed the Profile this turn; `study` is the colour
+    study's turn when a tool started it.
+    """
+
+    text: str
+    searches: tuple[Any, ...] = ()
+    profile: Profile | None = None
+    study: Any | None = None
+
+
+@runtime_checkable
+class ShopperAgent(Protocol):
+    """The model-led shopper (ADR 0016): one conversation per person, kept by user_key."""
+
+    async def turn(
+        self,
+        user_key: str,
+        text: str,
+        now: datetime,
+        last_search: Any | None = None,
+        conversation_id: str = "",
+    ) -> ShopperReply:
+        """Raises ChatFailed when no model answered."""
+        ...
+
+
+@runtime_checkable
+class WorkingMemory(Protocol):
+    """A conversation's working state (the checkpointer), kept by user."""
+
+    async def forget(self, user_key: str) -> None:
+        """Delete everything the agent kept for the user; nothing stored is fine."""
+        ...
+
+
+class HuntNotFound(LookupError):
+    """No open hunt has this id."""
+
+
+@runtime_checkable
 class ColourStudyStore(Protocol):
     """At most one Colour study per user."""
 
@@ -840,4 +919,10 @@ class ConversationBlobs(Protocol):
 
     async def delete_user(self, user_key: str) -> None:
         """Delete every conversation file of the user; none is fine."""
+        ...
+
+
+class Summariser(Protocol):
+    async def __call__(self, summary: str | None, older: Sequence[Turn]) -> str:
+        """The earlier summary and the turns after it, as one new summary."""
         ...
