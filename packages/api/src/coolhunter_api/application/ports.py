@@ -36,6 +36,7 @@ from coolhunter_api.domain.conversation import (
     StoredListing,
 )
 from coolhunter_api.domain.garment import Garment, PersonGarment
+from coolhunter_api.domain.hunt import Hunt
 from coolhunter_api.domain.listing import Listing
 from coolhunter_api.domain.match import Match
 from coolhunter_api.domain.photo import Box, Person, Photo
@@ -508,6 +509,50 @@ class ColourStudy(BaseModel):
         if self.retake_offered and self.step != "playback":
             raise ValueError("a study offers a retake only at playback")
         return self
+
+
+@runtime_checkable
+class HuntStore(Protocol):
+    """The hunts of each user: what they asked the shopper to find over time."""
+
+    async def open_hunts(self, user_key: str) -> list[Hunt]:
+        """The open hunts, oldest first."""
+        ...
+
+    async def add(self, user_key: str, text: str, now: datetime) -> Hunt:
+        """Open a hunt. Raises HuntRejected when the text gives orders or holds a link."""
+        ...
+
+    async def close(self, user_key: str, hunt_id: int) -> Hunt:
+        """Mark a hunt done. Raises HuntNotFound."""
+        ...
+
+    async def acknowledge(
+        self,
+        user_key: str,
+        hunt_id: int,
+        piece: str,
+        what: Literal["colour", "budget"],
+    ) -> Hunt:
+        """Record the person's yes to a clash, for one piece. Raises HuntNotFound."""
+        ...
+
+    async def forget(self, user_key: str) -> None:
+        """Delete every hunt of the user; nothing stored is fine."""
+        ...
+
+
+@runtime_checkable
+class WorkingMemory(Protocol):
+    """A conversation's working state (the checkpointer), kept by user."""
+
+    async def forget(self, user_key: str) -> None:
+        """Delete everything the agent kept for the user; nothing stored is fine."""
+        ...
+
+
+class HuntNotFound(LookupError):
+    """No open hunt has this id."""
 
 
 @runtime_checkable

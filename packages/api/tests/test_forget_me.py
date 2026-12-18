@@ -162,3 +162,41 @@ def test_a_failing_selfie_delete_does_not_stop_the_others_and_surfaces():
     assert asyncio.run(rig.profiles.load(ME)) == Profile()
     assert asyncio.run(rig.conversations.list_conversations(ME)) == ()
     assert rig.blobs.deleted_users == [ME]
+
+
+def test_it_also_deletes_the_hunts_and_the_working_memory_of_the_model_led_shopper():
+    import asyncio
+
+    from coolhunter_api.testing import InMemoryHuntStore
+
+    class Working:
+        def __init__(self):
+            self.forgotten = []
+
+        async def forget(self, user_key):
+            self.forgotten.append(user_key)
+
+    async def scenario():
+        hunts, working = InMemoryHuntStore(), Working()
+        world = Rig()
+        forget_me = ForgetMe(
+            world.profiles,
+            world.conversations,
+            world.studies,
+            world.blobs,
+            world.inbox,
+            hunts=hunts,
+            working=working,
+        )
+        await hunts.add(ME, "a wedding dress", NOW)
+        await hunts.add(OTHER, "sneakers", NOW)
+        await forget_me(ME, ME_OWNER)
+        return (
+            await hunts.open_hunts(ME),
+            await hunts.open_hunts(OTHER),
+            working.forgotten,
+        )
+
+    mine, theirs, forgotten = asyncio.run(scenario())
+    assert mine == [] and len(theirs) == 1
+    assert forgotten == [ME]

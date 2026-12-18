@@ -21,6 +21,7 @@ from coolhunter_api.application.ports import (
     Described,
     Finding,
     FoundGarment,
+    HuntNotFound,
     Intent,
     IntentContext,
     StylistReply,
@@ -43,6 +44,7 @@ from coolhunter_api.domain.conversation import (
     StoredListing,
 )
 from coolhunter_api.domain.garment import Association, Garment, PersonGarment
+from coolhunter_api.domain.hunt import Hunt, opened
 from coolhunter_api.domain.listing import Listing
 from coolhunter_api.domain.match import Match
 from coolhunter_api.domain.photo import Box, Person, Photo
@@ -764,6 +766,44 @@ class InMemoryColourStudyStore:
         for user_key in idle:
             del self._studies[user_key]
         return len(idle)
+
+
+class InMemoryHuntStore:
+    def __init__(self) -> None:
+        self._hunts: dict[str, dict[int, Hunt]] = {}
+
+    async def open_hunts(self, user_key: str) -> list[Hunt]:
+        hunts = self._hunts.get(user_key, {})
+        return sorted(
+            (h for h in hunts.values() if h.status == "open"), key=lambda h: h.id
+        )
+
+    async def add(self, user_key: str, text: str, now: datetime) -> Hunt:
+        hunts = self._hunts.setdefault(user_key, {})
+        hunt = opened(max(hunts, default=0) + 1, text, now)
+        hunts[hunt.id] = hunt
+        return hunt
+
+    def _open(self, user_key: str, hunt_id: int) -> Hunt:
+        hunt = self._hunts.get(user_key, {}).get(hunt_id)
+        if hunt is None or hunt.status != "open":
+            raise HuntNotFound(str(hunt_id))
+        return hunt
+
+    async def close(self, user_key: str, hunt_id: int) -> Hunt:
+        hunt = self._open(user_key, hunt_id).close()
+        self._hunts[user_key][hunt_id] = hunt
+        return hunt
+
+    async def acknowledge(
+        self, user_key: str, hunt_id: int, piece: str, what: Literal["colour", "budget"]
+    ) -> Hunt:
+        hunt = self._open(user_key, hunt_id).acknowledge(piece, what)
+        self._hunts[user_key][hunt_id] = hunt
+        return hunt
+
+    async def forget(self, user_key: str) -> None:
+        self._hunts.pop(user_key, None)
 
 
 class FakeSelfieInbox:

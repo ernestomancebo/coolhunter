@@ -1,7 +1,7 @@
 """'Forget me': delete everything the shopper keeps about one user.
 
-That is the Profile, the Colour study, the conversations, and every file the user has
-in Blob: the conversation files under the user's key and the selfies under the
+That is the Profile, the Colour study, the hunts, the conversations (and the model-led
+shopper's working memory), and every file the user has in Blob: the conversation files under the user's key and the selfies under the
 owner (the Clerk user id the upload path carries).
 
 Every step runs even when an earlier one fails, and each is idempotent, so a
@@ -15,8 +15,10 @@ from coolhunter_api.application.ports import (
     ColourStudyStore,
     ConversationBlobs,
     ConversationHistory,
+    HuntStore,
     ProfileStore,
     SelfieInbox,
+    WorkingMemory,
 )
 
 FORGOTTEN = (
@@ -47,12 +49,16 @@ class ForgetMe:
         studies: ColourStudyStore,
         blobs: ConversationBlobs,
         inbox: SelfieInbox,
+        hunts: HuntStore | None = None,
+        working: WorkingMemory | None = None,
     ) -> None:
         self._profiles = profiles
         self._conversations = conversations
         self._studies = studies
         self._blobs = blobs
         self._inbox = inbox
+        self._hunts = hunts
+        self._working = working
 
     async def __call__(self, user_key: str, owner: str) -> str:
         steps = (
@@ -62,6 +68,11 @@ class ForgetMe:
             lambda: self._studies.clear(user_key),
             lambda: self._profiles.forget(user_key),
         )
+        # only the model-led shopper has hunts and working memory
+        if self._hunts is not None:
+            steps += (lambda: self._hunts.forget(user_key),)
+        if self._working is not None:
+            steps += (lambda: self._working.forget(user_key),)
         failures: list[Exception] = []
         for step in steps:
             try:
