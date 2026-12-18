@@ -187,6 +187,22 @@ def test_calls_past_the_cap_are_refused_then_the_model_must_answer_without_tools
     assert len(model.bound) < len(model.seen)
 
 
+def test_the_prompt_has_a_stable_version_a_trace_can_name():
+    first, _, _ = agent(asked("Hi."))
+    same, _, _ = agent(asked("Hi."))
+    assert first.prompt_version == same.prompt_version
+    assert len(first.prompt_version) == 12
+    changed = LangGraphShopperAgent(
+        chat=lambda: asked("Hi."),
+        profiles=InMemoryProfileStore(),
+        hunts=InMemoryHuntStore(),
+        clock=FakeClock(NOW),
+        checkpointer=InMemorySaver(),
+        prompt="A different prompt.",
+    )
+    assert changed.prompt_version != first.prompt_version
+
+
 def test_request_forget_asks_and_deletes_nothing():
     model = asked(("request_forget", {}), "Delete everything I know about you?")
     built, profiles, _ = agent(model)

@@ -14,6 +14,7 @@ listing, price or shop: cards are built from the search's results by the entrypo
 outside this graph.
 """
 
+import hashlib
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -76,6 +77,15 @@ from coolhunter_api.infrastructure.llm_guard import content_text, invoke_retryin
 from coolhunter_api.platform.errors import ChatFailed, UpstreamError
 
 _log = structlog.get_logger(__name__)
+
+PROMPT_NAME = "shopper-agent"
+
+
+def prompt_version(prompt: str) -> str:
+    """A short hash of the prompt text: the version a trace names until the prompt
+    is versioned in Logfire."""
+    return hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:12]
+
 
 PROMPT_FILE = Path(__file__).resolve().parents[1] / "application" / "agent_prompt.txt"
 # said when no model answered with text (a tool-only or empty answer)
@@ -343,6 +353,7 @@ class LangGraphShopperAgent:
         self._clock = clock
         self._tools = ShopperTools(profiles, hunts, find_products, study_begin)
         self._prompt = prompt if prompt is not None else PROMPT_FILE.read_text("utf-8")
+        self.prompt_version = prompt_version(self._prompt)
         self._window = window_tokens
         self._cap = max_tool_calls
         self._graph = self._compile(checkpointer)
@@ -525,7 +536,14 @@ class LangGraphShopperAgent:
         )
         out = await self._graph.ainvoke(
             {"text": text},
-            config={"configurable": {"thread_id": user_key}},
+            config={
+                "configurable": {"thread_id": user_key},
+                # on every LangChain span of the turn, content hidden or not
+                "metadata": {
+                    "prompt_name": PROMPT_NAME,
+                    "prompt_version": self.prompt_version,
+                },
+            },
             context=ctx,
         )
         return ShopperReply(

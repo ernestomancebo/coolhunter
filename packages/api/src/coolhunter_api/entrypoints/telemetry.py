@@ -14,6 +14,12 @@ the profile) are hidden unless LANGSMITH_HIDE_INPUTS / LANGSMITH_HIDE_OUTPUTS sa
 model call one span (gateway_decisions). Each request span carries the
 correlation.id the web app sent (correlation). GET /v1/products spans leave out
 its `ids` and `country` arguments (request_attributes).
+
+On a developer's machine (no VERCEL, VERCEL_ENV absent or "local") the whole chat is
+in the spans: that is the person's own conversation, for debugging. Anywhere else
+the content stays hidden, and the turn span carries the prompt's name and version
+(coolhunter.prompt.name and .version, also on every LangChain span as metadata),
+which is what a trace needs to say which prompt answered.
 """
 
 import os
@@ -29,14 +35,20 @@ from coolhunter_api.platform.settings import Settings
 # the web app reports as its own service; X-Correlation-Id joins the two
 SERVICE = "coolhunter-shopper-api"
 
-# LangSmith's OpenTelemetry mode, with the content hidden; a value already set wins
+# LangSmith's OpenTelemetry mode; the content is hidden unless the process runs on a
+# developer's machine (see shows_content); a value already set wins
 LANGCHAIN_TRACING = {
     "LANGSMITH_TRACING": "true",
     "LANGSMITH_OTEL_ENABLED": "true",
     "LANGSMITH_OTEL_ONLY": "true",
-    "LANGSMITH_HIDE_INPUTS": "true",
-    "LANGSMITH_HIDE_OUTPUTS": "true",
 }
+
+
+def shows_content(env: MutableMapping[str, str]) -> bool:
+    """Whether spans may carry the chat: only on a developer's machine, never on a
+    deployed host (Vercel sets VERCEL and VERCEL_ENV on every deployment)."""
+    return "VERCEL" not in env and env.get("VERCEL_ENV", "local") == "local"
+
 
 # the catalog ids and the shopper's country a card request carries stay out of spans
 _PRODUCTS_PATH = "/v1/products"
@@ -70,6 +82,9 @@ def instrument(
     env = os.environ if environ is None else environ
     for name, value in LANGCHAIN_TRACING.items():
         env.setdefault(name, value)
+    hidden = "false" if shows_content(env) else "true"
+    env.setdefault("LANGSMITH_HIDE_INPUTS", hidden)
+    env.setdefault("LANGSMITH_HIDE_OUTPUTS", hidden)
     token = settings.logfire_token
     logfire.configure(
         token=token.get_secret_value() if token is not None else None,

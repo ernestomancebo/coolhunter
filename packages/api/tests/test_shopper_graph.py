@@ -1081,6 +1081,27 @@ def _recording_tracer():
     return provider.get_tracer("test"), exporter
 
 
+def test_the_turn_span_names_the_prompt_version_of_the_agent(monkeypatch):
+    from coolhunter_api.entrypoints import shopper_graph
+
+    class Agent:
+        prompt_version = "abc123def456"
+
+        async def turn(self, user_key, text, now, last_search, conversation_id):
+            return ShopperReply(text="Hello.")
+
+    tracer, exporter = _recording_tracer()
+    monkeypatch.setattr(shopper_graph, "_tracer", tracer)
+    rig = Rig()
+    rig.deps = dataclasses.replace(rig.deps, agent=Agent())
+
+    rig.turn("hi")
+
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes["coolhunter.prompt.name"] == "shopper-agent"
+    assert span.attributes["coolhunter.prompt.version"] == "abc123def456"
+
+
 def test_each_turn_is_one_invoke_agent_span_for_the_agents_page(monkeypatch):
     from coolhunter_api.entrypoints import shopper_graph
 

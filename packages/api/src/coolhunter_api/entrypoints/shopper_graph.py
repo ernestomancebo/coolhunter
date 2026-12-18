@@ -105,6 +105,7 @@ from coolhunter_api.application.ports import (
 from coolhunter_api.domain.catalog import CatalogFilters
 from coolhunter_api.domain.profile import FACT_KINDS, Profile
 from coolhunter_api.infrastructure import turn_cost
+from coolhunter_api.infrastructure.shopper_agent import PROMPT_NAME
 from coolhunter_api.platform.errors import ChatFailed, UpstreamError
 
 # the kinds that, all named, read as "forget me"; country joined later and is optional
@@ -805,12 +806,21 @@ async def run_turn(
     reply_message_id: str | None = None,
 ) -> TurnResult:
     """Run one turn. Raises ConversationNotFound and whatever the stores raise."""
+    version = getattr(deps.agent, "prompt_version", None)
     with (
         _tracer.start_as_current_span(
             f"invoke_agent {AGENT_NAME}",
             attributes={
                 "gen_ai.operation.name": "invoke_agent",
                 "gen_ai.agent.name": AGENT_NAME,
+                **(
+                    {}
+                    if version is None
+                    else {
+                        "coolhunter.prompt.name": PROMPT_NAME,
+                        "coolhunter.prompt.version": version,
+                    }
+                ),
             },
         ) as span,
         turn_cost.counting() as spent,

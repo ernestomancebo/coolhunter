@@ -1,4 +1,5 @@
 import logfire
+import pytest
 from coolhunter_api.entrypoints import telemetry
 from coolhunter_api.platform.settings import Settings
 from fastapi import FastAPI
@@ -61,15 +62,17 @@ def test_instrument_sends_with_the_token_settings_read(monkeypatch):
 def test_instrument_sends_langchain_spans_through_logfire_with_content_hidden(
     monkeypatch,
 ):
+    # a deployed host: Vercel names its environment
     monkeypatch.setattr(logfire, "configure", lambda **kw: None)
     monkeypatch.setattr(logfire, "instrument_fastapi", lambda app, **kw: None)
-    environ: dict[str, str] = {}
+    environ: dict[str, str] = {"VERCEL_ENV": "preview"}
 
     telemetry.instrument(
         FastAPI(), Settings(_env_file=None, logfire_token=None), environ=environ
     )
 
     assert environ == {
+        "VERCEL_ENV": "preview",
         "LANGSMITH_TRACING": "true",
         "LANGSMITH_OTEL_ENABLED": "true",
         # OpenTelemetry only: nothing goes to LangSmith itself
@@ -78,6 +81,41 @@ def test_instrument_sends_langchain_spans_through_logfire_with_content_hidden(
         "LANGSMITH_HIDE_INPUTS": "true",
         "LANGSMITH_HIDE_OUTPUTS": "true",
     }
+
+
+def test_a_developers_machine_puts_the_whole_chat_in_the_spans(monkeypatch):
+    monkeypatch.setattr(logfire, "configure", lambda **kw: None)
+    monkeypatch.setattr(logfire, "instrument_fastapi", lambda app, **kw: None)
+    environ: dict[str, str] = {}
+
+    telemetry.instrument(
+        FastAPI(), Settings(_env_file=None, logfire_token=None), environ=environ
+    )
+
+    assert environ["LANGSMITH_HIDE_INPUTS"] == "false"
+    assert environ["LANGSMITH_HIDE_OUTPUTS"] == "false"
+
+
+@pytest.mark.parametrize(
+    "environ",
+    [
+        {"VERCEL_ENV": "production"},
+        {"VERCEL_ENV": "preview"},
+        {"VERCEL": "1"},
+        {"VERCEL": "1", "VERCEL_ENV": "local"},
+    ],
+)
+def test_a_deployed_host_never_puts_the_chat_in_the_spans(monkeypatch, environ):
+    monkeypatch.setattr(logfire, "configure", lambda **kw: None)
+    monkeypatch.setattr(logfire, "instrument_fastapi", lambda app, **kw: None)
+    environ = dict(environ)
+
+    telemetry.instrument(
+        FastAPI(), Settings(_env_file=None, logfire_token=None), environ=environ
+    )
+
+    assert environ["LANGSMITH_HIDE_INPUTS"] == "true"
+    assert environ["LANGSMITH_HIDE_OUTPUTS"] == "true"
 
 
 def test_a_choice_already_in_the_environment_is_kept(monkeypatch):
