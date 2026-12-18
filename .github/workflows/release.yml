@@ -5,6 +5,9 @@
 #   last release). Merging that pull request tags vX.Y.Z and creates the GitHub
 #   release, and the jobs below run in this same workflow: a tag or release made
 #   with the workflow's own token cannot start another workflow.
+#   The title prefix sets the bump (release-please-config.json): feat is a
+#   minor; fix, perf, revert, chore and ci are a patch; a breaking change (feat!:)
+#   is a major; docs, refactor and test cut no release on their own.
 # image: pushes the release commit's image to Vercel Container Registry, tagged
 #   with the commit and with the version (image.yml).
 # migrate-production: brings the production schema up to date from that image
