@@ -1,13 +1,16 @@
 /**
- * Paths anyone may open: signing in, the waitlist, the cron (it has its own secret)
- * and /.well-known/ (the UCP agent profile Shopify's catalog reads).
+ * Paths anyone may open: the landing page and privacy notice, the catalog agent
+ * profile under /.well-known, signing in, the waitlist, and the cron (it has its
+ * own secret).
  */
 const PUBLIC = [
+  /^\/$/,
+  /^\/privacy$/,
+  /^\/\.well-known\/.+$/,
   /^\/sign-in(\/.*)?$/,
   /^\/sign-up(\/.*)?$/,
   /^\/waitlist(\/.*)?$/,
   /^\/api\/cron\/.+$/,
-  /^\/\.well-known\/.+$/,
 ];
 
 export function isPublicPath(pathname: string): boolean {

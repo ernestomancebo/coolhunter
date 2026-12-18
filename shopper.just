@@ -57,3 +57,40 @@ push-image:
 # Push the shopper image, then deploy this checkout with the Vercel CLI (a preview; pass --prod for production)
 deploy *args: push-image
     npx --yes vercel deploy "$@"
+
+# Convert landing photos to 1920 px WebP in apps/web/public/landing: [--src DIR] [--force] [--quality N]
+landing-webp *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    src=.landing-originals
+    force=0
+    quality=75
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --src) src="${2:?--src needs a directory}"; shift 2 ;;
+            --force) force=1; shift ;;
+            --quality) quality="${2:?--quality needs a number}"; shift 2 ;;
+            *) echo "unknown option: $1 (use --src DIR, --force, --quality N)" >&2; exit 2 ;;
+        esac
+    done
+    for tool in cwebp magick; do
+        command -v "$tool" >/dev/null || { echo "$tool is not installed (macOS: brew install webp imagemagick)" >&2; exit 1; }
+    done
+    [ -d "$src" ] || { echo "source directory not found: $src" >&2; exit 1; }
+    out=apps/web/public/landing
+    mkdir -p "$out"
+    shopt -s nullglob nocaseglob
+    files=("$src"/*.jpg "$src"/*.jpeg)
+    [ "${#files[@]}" -gt 0 ] || { echo "no .jpg or .jpeg files in $src" >&2; exit 1; }
+    for file in "${files[@]}"; do
+        name="$(basename "${file%.*}")"
+        dest="$out/$name.webp"
+        if [ "$force" = 0 ] && [ -e "$dest" ] && [ "$dest" -nt "$file" ]; then
+            echo "skip  $dest (up to date)"
+            continue
+        fi
+        # longest side at most 1920 px, never enlarged; metadata dropped
+        magick "$file" -auto-orient -strip -resize '1920x1920>' png:- \
+            | cwebp -quiet -q "$quality" -metadata none -o "$dest" -- -
+        echo "wrote $dest ($(( $(wc -c < "$dest") / 1024 )) KB)"
+    done

@@ -7,12 +7,21 @@ vi.mock("@/lib/session", () => ({
 }));
 
 describe("routes", () => {
-  it.each(["/sign-in", "/sign-in/factor-one", "/sign-up", "/waitlist", "/api/cron/purge", "/.well-known/ucp/profile.json"])(
+  it.each([
+    "/",
+    "/privacy",
+    "/.well-known/ucp/profile.json",
+    "/sign-in",
+    "/sign-in/factor-one",
+    "/sign-up",
+    "/waitlist",
+    "/api/cron/purge",
+  ])(
     "%s is public",
     (path) => expect(isPublicPath(path)).toBe(true),
   );
 
-  it.each(["/", "/api/chat", "/api/conversations", "/api/selfie", "/api/products", "/api/cron", "/sign-inx", "/waitlisted", "/.well-known", "/well-known/x"])(
+  it.each(["/chat", "/privacy/x", "/.well-known", "/api/chat", "/api/conversations", "/api/selfie", "/api/products", "/api/cron", "/sign-inx", "/waitlisted", "/well-known/x"])(
     "%s needs a session",
     (path) => expect(isPublicPath(path)).toBe(false),
   );
