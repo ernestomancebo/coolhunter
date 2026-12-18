@@ -1,7 +1,9 @@
-"""ConversationStore: the SQLite adapter and its in-memory fake share one behaviour suite."""
+"""ConversationStore: the in-memory fake, the SQLite adapter and Postgres share one behaviour suite."""
 
 import asyncio
+import os
 import sqlite3
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -74,25 +76,65 @@ def two_garments():
     )
 
 
-@pytest.fixture(params=["sqlite", "memory"])
-def make_store(request, tmp_path):
-    async def build() -> ConversationStore:
-        if request.param == "memory":
-            return InMemoryConversationStore()
-        store = SqliteConversationStore(tmp_path / "c.db")
-        await store.start()
-        return store
+TEST_DATABASE_URL = os.environ.get("COOLHUNTER_TEST_DATABASE_URL")
+NO_DATABASE = "set COOLHUNTER_TEST_DATABASE_URL to a throwaway Postgres to run these"
+MATCHER_TABLES = (
+    "matcher_quota, matcher_conversations, matcher_garments, matcher_listings, "
+    "matcher_messages, matcher_corrections, matcher_budgets"
+)
 
-    return build
+
+@asynccontextmanager
+async def postgres_store(url):
+    from coolhunter_api.infrastructure.pg_matcher_stores import SqlConversationStore
+    from coolhunter_api.infrastructure.pg_stores import create_engine
+    from sqlalchemy import text
+
+    engine = create_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text(f"TRUNCATE {MATCHER_TABLES} CASCADE"))
+        yield SqlConversationStore(engine), engine
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture(
+    params=[
+        "memory",
+        "sqlite",
+        pytest.param(
+            "postgres",
+            marks=pytest.mark.skipif(TEST_DATABASE_URL is None, reason=NO_DATABASE),
+        ),
+    ]
+)
+def make_store(request, tmp_path):
+    """An async context manager that yields a fresh, empty store of the kind under test."""
+
+    @asynccontextmanager
+    async def open_store():
+        if request.param == "memory":
+            yield InMemoryConversationStore()
+        elif request.param == "sqlite":
+            store = SqliteConversationStore(tmp_path / "c.db")
+            await store.start()
+            try:
+                yield store
+            finally:
+                await store.close()
+        else:
+            request.getfixturevalue("migrated_test_database")
+            async with postgres_store(TEST_DATABASE_URL) as (store, _):
+                yield store
+
+    return open_store
 
 
 def run_with(make_store, body):
     async def main():
-        store = await make_store()
-        try:
+        async with make_store() as store:
             return await body(store)
-        finally:
-            await store.close()
 
     return asyncio.run(main())
 
@@ -704,3 +746,160 @@ def test_load_reads_one_snapshot(tmp_path):
 
     for state in asyncio.run(body()):
         assert set(state.listings) == {i for g in state.garments for i in g.listing_ids}
+
+
+# --- the shared suite again, for what the SQLite file tests above cover by hand
+
+
+def test_concurrent_writes_on_every_store_do_not_fail(make_store):
+    garments, listings = two_garments()
+
+    async def body(store):
+        await asyncio.gather(
+            *[store.append_message("k", message(f"a{i}", i)) for i in range(20)],
+            *[
+                store.start_session(f"s{i}", garments, listings, at(minutes=i))
+                for i in range(5)
+            ],
+        )
+        return await store.load("k", 100)
+
+    assert len(run_with(make_store, body).messages) == 20
+
+
+def test_concurrent_new_sessions_on_one_key_are_numbered_once_each(make_store):
+    garments, listings = two_garments()
+
+    async def body(store):
+        await asyncio.gather(
+            *[
+                store.start_session("k", garments, listings, at(minutes=i))
+                for i in range(8)
+            ]
+        )
+        return (await store.load("k")).session
+
+    assert run_with(make_store, body) == 8
+
+
+def test_load_reads_one_snapshot_on_every_store(make_store):
+    garments, listings = two_garments()
+
+    async def body(store):
+        await store.start_session("k", garments, listings, at(minutes=1))
+        states = await asyncio.gather(
+            *[store.load("k") for _ in range(10)],
+            *[
+                store.start_session(
+                    "k",
+                    [garment(1, [f"1-{i}"])],
+                    [listing(f"1-{i}")],
+                    at(minutes=2 + i),
+                )
+                for i in range(1, 6)
+            ],
+        )
+        return [s for s in states if s is not None]
+
+    for state in run_with(make_store, body):
+        assert set(state.listings) == {i for g in state.garments for i in g.listing_ids}
+
+
+# --- Postgres only: the schema, and what a failing database does
+
+
+pg_only = pytest.mark.skipif(TEST_DATABASE_URL is None, reason=NO_DATABASE)
+
+
+async def _scalar(engine, sql):
+    from sqlalchemy import text
+
+    async with engine.connect() as connection:
+        return (await connection.execute(text(sql))).all()
+
+
+@pg_only
+def test_postgres_forget_leaves_no_rows_in_any_matcher_table(migrated_test_database):
+    garments, listings = two_garments()
+
+    async def body():
+        async with postgres_store(migrated_test_database) as (store, engine):
+            await store.start_session("a", garments, listings, at(minutes=1))
+            await store.append_message("a", message("hi", 2))
+            await store.set_budget(
+                "a", Budget(garment_id=1, band_index=1, max_price=None), at(3)
+            )
+            await store.add_correction(
+                "a", Correction(garment_id=1, text="x", at=at(minutes=4))
+            )
+            await store.forget("a")
+            counts = []
+            for table in MATCHER_TABLES.split(", "):
+                counts += await _scalar(engine, f"SELECT count(*) FROM {table}")
+            return counts
+
+    assert asyncio.run(body()) == [(0,)] * 7
+
+
+@pg_only
+def test_postgres_holds_no_bytes_and_not_the_raw_conversation_id(
+    migrated_test_database,
+):
+    async def body():
+        async with postgres_store(migrated_test_database) as (store, engine):
+            await store.append_message(conversation_key("conv-123", "s"), message("hi"))
+            types = await _scalar(
+                engine,
+                "SELECT data_type FROM information_schema.columns "
+                "WHERE table_name LIKE 'matcher\\_%'",
+            )
+            keys = await _scalar(
+                engine, "SELECT conversation_key FROM matcher_conversations"
+            )
+            return types, keys
+
+    types, keys = asyncio.run(body())
+    assert ("bytea",) not in types
+    assert keys == [(conversation_key("conv-123", "s"),)]
+
+
+@pg_only
+def test_postgres_survives_a_restart(migrated_test_database):
+    async def body():
+        async with postgres_store(migrated_test_database) as (store, _):
+            await store.append_message("k", message("before"))
+        from coolhunter_api.infrastructure.pg_matcher_stores import SqlConversationStore
+        from coolhunter_api.infrastructure.pg_stores import create_engine
+
+        engine = create_engine(migrated_test_database)
+        try:
+            return await SqlConversationStore(engine).load("k")
+        finally:
+            await engine.dispose()
+
+    assert [m.text for m in asyncio.run(body()).messages] == ["before"]
+
+
+def test_a_database_failure_is_an_upstream_error_without_detail():
+    from coolhunter_api.infrastructure.pg_matcher_stores import (
+        SqlConversationStore,
+        SqlQuotaStore,
+    )
+    from coolhunter_api.infrastructure.pg_stores import create_engine
+
+    async def body():
+        engine = create_engine("postgresql://u:secret-pw@127.0.0.1:1/db")
+        try:
+            for call in (
+                SqlConversationStore(engine).append_message("k", message("hi")),
+                SqlConversationStore(engine).load("k"),
+                SqlQuotaStore(engine).reserve("p", 1, 5),
+            ):
+                with pytest.raises(UpstreamError) as caught:
+                    await call
+                assert "secret-pw" not in str(caught.value)
+                assert caught.value.__cause__ is None
+        finally:
+            await engine.dispose()
+
+    asyncio.run(body())

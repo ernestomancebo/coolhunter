@@ -174,3 +174,15 @@ def make_product():
         )
 
     return build
+
+
+@pytest.fixture(scope="session")
+def migrated_test_database():
+    """The throwaway test database, migrated to head once per session."""
+    url = os.environ.get("COOLHUNTER_TEST_DATABASE_URL")
+    if url is None:
+        pytest.skip("set COOLHUNTER_TEST_DATABASE_URL to a throwaway Postgres")
+    from coolhunter_api.entrypoints.migrate import upgrade
+
+    upgrade(url)
+    return url

@@ -114,7 +114,7 @@ def test_the_migrations_have_one_head():
 
     config = Config()
     config.set_main_option("script_location", str(migrate.MIGRATIONS))
-    assert ScriptDirectory.from_config(config).get_heads() == ["0002"]
+    assert ScriptDirectory.from_config(config).get_heads() == ["0003"]
 
 
 def test_the_first_migration_creates_the_store_tables():
@@ -122,6 +122,21 @@ def test_the_first_migration_creates_the_store_tables():
     from coolhunter_api.infrastructure.pg_stores import metadata
 
     source = (migrate.MIGRATIONS / "versions" / "0001_shopper_tables.py").read_text()
+    for table in metadata.tables.values():
+        assert f'"{table.name}"' in source
+        for column in table.columns:
+            assert f'"{column.name}"' in source
+    for index in {i for t in metadata.tables.values() for i in t.indexes}:
+        assert f'"{index.name}"' in source
+
+
+def test_the_matcher_migration_creates_the_matcher_tables():
+    from coolhunter_api.entrypoints import migrate
+    from coolhunter_api.infrastructure.pg_matcher_stores import metadata
+
+    source = (
+        migrate.MIGRATIONS / "versions" / "0003_matcher_quota_and_conversations.py"
+    ).read_text()
     for table in metadata.tables.values():
         assert f'"{table.name}"' in source
         for column in table.columns:
