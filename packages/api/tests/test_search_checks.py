@@ -1,6 +1,5 @@
 """The two facts a search gives the model in place of a listing."""
 
-from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -11,8 +10,8 @@ from coolhunter_api.domain.profile import (
     ColourFact,
     Season,
 )
+from coolhunter_api.testing import NOW
 
-NOW = datetime(2026, 12, 18, tzinfo=UTC)
 WARM_AUTUMN = ColourFact(season=Season.WARM_AUTUMN, confirmed_at=NOW)
 
 

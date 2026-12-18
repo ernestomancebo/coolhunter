@@ -5,7 +5,6 @@ A scripted chat model plays the model, so nothing here calls one.
 
 import asyncio
 import json
-from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -17,6 +16,9 @@ from coolhunter_api.domain.profile import BudgetPreference, Profile
 from coolhunter_api.infrastructure.shopper_agent import NO_REPLY, LangGraphShopperAgent
 from coolhunter_api.platform.errors import ChatFailed
 from coolhunter_api.testing import (
+    NOW,
+    OTHER_USER,
+    USER,
     FakeClock,
     InMemoryHuntStore,
     InMemoryProfileStore,
@@ -25,9 +27,6 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import Field
-
-NOW = datetime(2026, 12, 18, 9, 0, tzinfo=UTC)
-ME = "m" * 64
 
 
 class Scripted(GenericFakeChatModel):
@@ -94,7 +93,7 @@ def build(stores):
     return make
 
 
-def turn(built, text, user=ME):
+def turn(built, text, user=USER):
     return asyncio.run(built.turn(user, text, NOW))
 
 
@@ -129,7 +128,7 @@ def test_another_person_does_not_see_it(build):
     saver = InMemorySaver()
     turn(build(asked("Loafers, nice."), saver=saver), "I want loafers")
     model = asked("Hi!")
-    turn(build(model, saver=saver), "hello", user="z" * 64)
+    turn(build(model, saver=saver), "hello", user=OTHER_USER)
     assert not any("loafers" in str(m.content) for m in model.seen[0])
 
 
@@ -138,7 +137,7 @@ def test_the_state_note_is_rebuilt_each_turn_and_never_kept_in_the_history(
 ):
     model = asked("Got it.", "Still a blazer?")
     built = build(model)
-    asyncio.run(stores.hunts.add(ME, "a navy blazer", NOW))
+    asyncio.run(stores.hunts.add(USER, "a navy blazer", NOW))
     turn(built, "hi")
     turn(built, "yes")
     second = [str(m.content) for m in model.seen[1]]
@@ -152,7 +151,7 @@ def test_a_stated_budget_is_saved_and_reported(build, stores):
         "Saved: up to 80 USD.",
     )
     reply = turn(build(model), "my budget is 80 dollars")
-    saved = asyncio.run(stores.profiles.load(ME))
+    saved = asyncio.run(stores.profiles.load(USER))
     assert reply.profile is not None
     assert saved.budget is not None and saved.budget.max_price == 80
 
@@ -178,8 +177,8 @@ def test_a_refused_call_saves_nothing_and_tells_the_model_why(
 ):
     model = asked(call, answer)
     turn(build(model), "do it")
-    assert asyncio.run(stores.profiles.load(ME)) == Profile()
-    assert asyncio.run(stores.hunts.open_hunts(ME)) == []
+    assert asyncio.run(stores.profiles.load(USER)) == Profile()
+    assert asyncio.run(stores.hunts.open_hunts(USER)) == []
     assert tool_results(model)[0]["error"] == error
 
 
@@ -191,7 +190,7 @@ def test_a_hunt_is_added_closed_and_a_yes_recorded(build, stores):
         "Done.",
     )
     turn(build(model), "start a hunt and close it")
-    assert asyncio.run(stores.hunts.open_hunts(ME)) == []
+    assert asyncio.run(stores.hunts.open_hunts(USER)) == []
 
 
 def test_calls_past_the_cap_are_refused_then_the_model_must_answer_without_tools(
@@ -201,7 +200,7 @@ def test_calls_past_the_cap_are_refused_then_the_model_must_answer_without_tools
     model = asked(*calls, "That is enough for now.")
     reply = turn(build(model, max_tool_calls=2), "add lots")
     assert reply.text == "That is enough for now."
-    assert len(asyncio.run(stores.hunts.open_hunts(ME))) == 2
+    assert len(asyncio.run(stores.hunts.open_hunts(USER))) == 2
     # the last model call was made without tools
     assert len(model.bound) < len(model.seen)
 
@@ -216,8 +215,8 @@ def test_the_prompt_has_a_stable_version_a_trace_can_name(build):
 
 def test_request_forget_asks_and_deletes_nothing(build, stores):
     model = asked(("request_forget", {}), "Delete everything I know about you?")
-    reply = asyncio.run(build(model).turn(ME, "forget me", NOW, None, "conv-1"))
-    saved = asyncio.run(stores.profiles.load(ME))
+    reply = asyncio.run(build(model).turn(USER, "forget me", NOW, None, "conv-1"))
+    saved = asyncio.run(stores.profiles.load(USER))
     assert reply.text == "Delete everything I know about you?"
     assert saved.forget_asked_in == "conv-1"
     assert saved.forget_asked_at is not None
@@ -286,7 +285,7 @@ def test_a_search_tells_the_model_the_budget_and_colour_facts_never_a_listing(
     budget = BudgetPreference(
         kind="max_price", max_price=Decimal(80), currency="USD", confirmed_at=NOW
     )
-    asyncio.run(stores.profiles.save(ME, Profile().set(budget, NOW)))
+    asyncio.run(stores.profiles.save(USER, Profile().set(budget, NOW)))
     model = asked(("search_garment", {"description": "coat", "colour": "grey"}), "Ok.")
     reply = turn(build(model, find_products=Finder(found)), "a grey coat")
     assert tool_results(model) == [

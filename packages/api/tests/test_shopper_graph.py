@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -75,6 +75,9 @@ from coolhunter_api.platform.errors import (
     UpstreamError,
 )
 from coolhunter_api.testing import (
+    NOW,
+    OWNER,
+    USER,
     FakeCatalog,
     FakeClock,
     FakeFaceAnalyser,
@@ -88,9 +91,6 @@ from coolhunter_api.testing import (
     ScriptedStylist,
 )
 
-NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
-USER = "user-key-1"
-OWNER = "user_2abc"
 SELFIE = f"selfies/{OWNER}/0b7c.jpg"
 MIXED = "I'm a size M in tops, keep it under 80"
 MIXED_FACTS = StatedFacts(

@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any, Literal, Protocol
 
 from coolhunter_api.application.cache_keys import crop_hash
+from coolhunter_api.application.conversation_key import user_key as key_of
 from coolhunter_api.application.ports import (
     MAX_STORED_MESSAGES,
     AgentReply,
@@ -58,6 +59,14 @@ from coolhunter_api.platform.errors import (
     ThumbnailRejected,
     UpstreamError,
 )
+
+# The identities and the clock the tests share. A user key is made as production
+# makes it (the HMAC of the sign-in id), so it is the 64 hex characters a real one is.
+NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
+OWNER, OTHER_OWNER = "user_2abc", "user_2bob"
+TEST_SECRET = "test-user-key-secret"
+USER = key_of(OWNER, TEST_SECRET)
+OTHER_USER = key_of(OTHER_OWNER, TEST_SECRET)
 
 
 class Faker(Protocol):

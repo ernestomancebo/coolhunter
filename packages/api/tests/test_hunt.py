@@ -1,10 +1,7 @@
 """A hunt is the lasting thing a person asked for; its text must never give orders."""
 
-from datetime import UTC, datetime
-
 import pytest
-
-NOW = datetime(2026, 12, 18, 9, 0, tzinfo=UTC)
+from coolhunter_api.testing import NOW
 
 
 @pytest.mark.parametrize(

@@ -12,14 +12,13 @@ from contextlib import asynccontextmanager
 from typing import Annotated, TypedDict
 
 import pytest
+from coolhunter_api.testing import USER
 
 TEST_DATABASE_URL = os.environ.get("COOLHUNTER_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(
     TEST_DATABASE_URL is None,
     reason="set COOLHUNTER_TEST_DATABASE_URL to a throwaway Postgres to run these",
 )
-
-USER = "u" * 64  # a user_key: the HMAC of a Clerk user id, never the raw id
 
 
 @pytest.fixture(scope="module")
