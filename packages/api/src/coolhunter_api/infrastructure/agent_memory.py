@@ -53,12 +53,16 @@ class AgentMemory:
                     for item in items:
                         await self.store.adelete(namespace, item.key)
 
+    async def open(self) -> None:
+        """Open the pool; the app's lifespan does this before the first request."""
+        await self.pool.open(wait=True, timeout=_OPEN_TIMEOUT_SECONDS)
+
     async def close(self) -> None:
         await self.pool.close()
 
 
-async def open_agent_memory(url: str) -> AgentMemory:
-    """Open the pool on a postgres:// URL. The URL is never echoed back."""
+def build_agent_memory(url: str) -> AgentMemory:
+    """The memory on a postgres:// URL, not yet opened. The URL is never echoed back."""
     conninfo = psycopg_url(url).set(drivername="postgresql")
     pool = AsyncConnectionPool(
         conninfo.render_as_string(hide_password=False),
@@ -68,9 +72,15 @@ async def open_agent_memory(url: str) -> AgentMemory:
         kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row},
         open=False,
     )
-    await pool.open(wait=True, timeout=_OPEN_TIMEOUT_SECONDS)
     return AgentMemory(
         pool=pool,
         checkpointer=AsyncPostgresSaver(pool),  # type: ignore[arg-type]
         store=AsyncPostgresStore(pool),  # type: ignore[arg-type]
     )
+
+
+async def open_agent_memory(url: str) -> AgentMemory:
+    """The memory on a postgres:// URL, opened."""
+    memory = build_agent_memory(url)
+    await memory.open()
+    return memory

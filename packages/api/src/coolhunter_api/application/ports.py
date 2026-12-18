@@ -1,9 +1,11 @@
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import (
     TYPE_CHECKING,
     Annotated,
+    Any,
     Literal,
     NamedTuple,
     Protocol,
@@ -539,6 +541,34 @@ class HuntStore(Protocol):
 
     async def forget(self, user_key: str) -> None:
         """Delete every hunt of the user; nothing stored is fine."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class ShopperReply:
+    """What the model-led shopper answers for one turn: its text, and what its tools did.
+
+    `searches` are the catalog results to show as cards (the model saw only counts);
+    `profile` is set when a tool changed the Profile this turn.
+    """
+
+    text: str
+    searches: tuple[Any, ...] = ()
+    profile: Profile | None = None
+
+
+@runtime_checkable
+class ShopperAgent(Protocol):
+    """The model-led shopper (ADR 0016): one conversation per person, kept by user_key."""
+
+    async def turn(
+        self,
+        user_key: str,
+        text: str,
+        now: datetime,
+        last_search: Any | None = None,
+    ) -> ShopperReply:
+        """Raises ChatFailed when no model answered."""
         ...
 
 

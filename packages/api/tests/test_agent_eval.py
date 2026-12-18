@@ -119,11 +119,9 @@ def test_every_tool_is_one_the_prompt_tells_the_model_it_has():
         "add or close a hunt",
         "record a yes on a hunt",
         "search for a garment",
-        "price bands",
-        "filter by budget",
     ):
         assert words in prompt
-    assert len(agent_eval.TOOLS) == 9
+    assert len(agent_eval.TOOLS) == 6
 
 
 def test_the_prompt_keeps_the_decisions_and_the_policy_it_states():
@@ -509,7 +507,7 @@ def test_a_run_records_the_tool_calls_and_checks_the_reply():
     # the tools were offered, and the search result came back to the model
     assert "search_garment" in model.bound[0]
     answered = [m for m in model.seen[1] if isinstance(m, ToolMessage)]
-    assert "Linen shirt" in answered[0].content
+    assert '"count": 3' in answered[0].content
 
 
 def test_the_memory_history_state_and_opening_turn_reach_the_model_in_order():

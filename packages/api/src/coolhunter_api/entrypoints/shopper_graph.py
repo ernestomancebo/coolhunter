@@ -99,6 +99,7 @@ from coolhunter_api.application.ports import (
     IntentReader,
     ProfileStore,
     SelfieInbox,
+    ShopperAgent,
     StudyStep,
 )
 from coolhunter_api.domain.catalog import CatalogFilters
@@ -109,7 +110,9 @@ from coolhunter_api.platform.errors import ChatFailed, UpstreamError
 # the kinds that, all named, read as "forget me"; country joined later and is optional
 _FORGET_ALL_KINDS = frozenset(FACT_KINDS) - {"country"}
 
-Route = Literal["colorist", "stylist", "finder", "coming_soon", "forget", "help"]
+Route = Literal[
+    "colorist", "stylist", "finder", "coming_soon", "forget", "help", "agent"
+]
 DataPart = dict[str, JsonValue]
 _log = structlog.get_logger()
 
@@ -214,6 +217,7 @@ def choose_route(
     currency_answer: bool = False,
     study_choice: str | None = None,
     catalog: bool = False,
+    agent: bool = False,
 ) -> Route:
     """Pick the node for one message.
 
@@ -226,10 +230,14 @@ def choose_route(
     no study were going on. While the study awaits a selfie, only "cancel" and
     "restart" go to the study. `find` and `revise` go to the finder while the
     `catalog` is on; `pick` and `correction` are coming soon either way.
+
+    With the model-led `agent` on, the code gates stay: an image, the study's own
+    questions, "colour study" and "forget" go where they went. Every other message
+    is the agent's, which reads it itself.
     """
     if has_image:
         return "colorist" if step == "awaiting_selfie" else "coming_soon"
-    if currency_answer:
+    if currency_answer and not agent:
         return "stylist"
     if step in _ASKING and study_choice is not None:
         match study_choice:
@@ -241,6 +249,8 @@ def choose_route(
                 return "colorist"
     if step == "awaiting_selfie" and study_choice in ("cancel", "restart"):
         return "colorist"
+    if agent and intent.kind not in ("colour_study", "forget"):
+        return "agent"
     match intent.kind:
         case "colour_study":
             return "colorist"
@@ -273,6 +283,8 @@ class ShopperDeps:
     # catalog search; find and revise reach it only while catalog_enabled
     find_products: FindProducts | None = None
     catalog_enabled: bool = False
+    # the model-led shopper (COOLHUNTER_AGENT_ENABLED); None runs the routed graph
+    agent: ShopperAgent | None = None
 
     @property
     def searching(self) -> bool:
@@ -560,6 +572,7 @@ def build_shopper_graph() -> CompiledStateGraph[
                 currency_answer,
                 study_choice,
                 catalog=deps.searching,
+                agent=deps.agent is not None,
             ),
         }
 
@@ -641,6 +654,20 @@ def build_shopper_graph() -> CompiledStateGraph[
                 reply = _fill(line, found.search, what(found.search), len(found.items))
                 return {"reply": offered(reply), "parts": [_products_part(found)]}
 
+    async def agent(state: TurnState, runtime: Ctx) -> TurnState:
+        shopper = runtime.context.agent
+        assert shopper is not None
+        done = await shopper.turn(
+            state["user_key"],
+            state["text"],
+            state["now"],
+            state.get("last_search"),
+        )
+        parts = [_products_part(found) for found in done.searches]
+        if done.profile is not None:
+            parts.append(_profile_part(done.profile))
+        return {"reply": done.text, "parts": parts}
+
     async def coming_soon(state: TurnState, runtime: Ctx) -> TurnState:
         if state["selfie"] is not None:
             # no study awaits it: deleted at once, never read (ADR 0008)
@@ -715,15 +742,33 @@ def build_shopper_graph() -> CompiledStateGraph[
     graph.add_node("coming_soon", coming_soon)
     graph.add_node("forget", forget)
     graph.add_node("help", help_)
+    graph.add_node("agent", agent)
     graph.add_node("respond", respond)
     graph.add_edge(START, "listen")
     graph.add_edge("listen", "route")
     graph.add_conditional_edges(
         "route",
         after_route,
-        ["colorist", "stylist", "finder", "coming_soon", "forget", "help", "respond"],
+        [
+            "colorist",
+            "stylist",
+            "finder",
+            "coming_soon",
+            "forget",
+            "help",
+            "agent",
+            "respond",
+        ],
     )
-    for node in ("colorist", "stylist", "finder", "coming_soon", "forget", "help"):
+    for node in (
+        "colorist",
+        "stylist",
+        "finder",
+        "coming_soon",
+        "forget",
+        "help",
+        "agent",
+    ):
         graph.add_edge(node, "respond")
     graph.add_edge("respond", END)
     return graph.compile()

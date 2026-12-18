@@ -60,7 +60,7 @@ from coolhunter_api.infrastructure.llm_guard import content_text, invoke_retryin
 from coolhunter_api.platform.settings import Settings
 
 EVALS = Path(__file__).resolve().parents[3] / "evals"
-PROMPT_FILE = EVALS / "agent_prompt.txt"
+PROMPT_FILE = Path(__file__).resolve().parents[1] / "application" / "agent_prompt.txt"
 CASES_FILE = EVALS / "agent_turns.jsonl"
 
 # the models the benchmark scores unless --agent-model names others
@@ -87,9 +87,6 @@ TOOLS = (
     "close_hunt",
     "record_yes",
     "search_garment",
-    "show_results",
-    "price_bands",
-    "filter_by_budget",
 )
 REPEAT_SIMILARITY = 0.85
 
@@ -407,26 +404,9 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
         return {"hunt": hunt, "recorded": note}
 
     def search_garment(description: str) -> dict[str, Any]:
-        """Search shopping listings for one garment described in words."""
-        return {"garment_id": 1, "query": description, "listings": listings}
-
-    def show_results(garment_id: int) -> dict[str, Any]:
-        """Show the person a garment's results."""
-        return {"shown": len(listings), "garment_id": garment_id}
-
-    def price_bands(garment_id: int) -> dict[str, Any]:
-        """List price bands for a garment's results."""
-        prices = [float(listing["price"]) for listing in listings]
-        return {
-            "garment_id": garment_id,
-            "min": min(prices, default=None),
-            "max": max(prices, default=None),
-        }
-
-    def filter_by_budget(garment_id: int, max_price: float) -> dict[str, Any]:
-        """Keep a garment's results at or under a price."""
-        kept = [item for item in listings if float(item["price"]) <= max_price]
-        return {"garment_id": garment_id, "kept": len(kept)}
+        """Search shopping listings for one garment described in words. The app
+        shows the results as cards by itself; you get only how many were found."""
+        return {"found": bool(listings), "count": len(listings), "query": description}
 
     functions: list[Callable[..., dict[str, Any]]] = [
         save_profile_fact,
@@ -435,9 +415,6 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
         close_hunt,
         record_yes,
         search_garment,
-        show_results,
-        price_bands,
-        filter_by_budget,
     ]
     return [StructuredTool.from_function(function) for function in functions]
 

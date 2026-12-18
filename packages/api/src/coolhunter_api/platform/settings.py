@@ -172,6 +172,14 @@ class Settings(BaseSettings):
     chat_timeout_seconds: float = Field(45, gt=0)
     chat_max_tool_calls: int = Field(6, ge=1)
 
+    # The model-led shopper (ADR 0016) in place of the routed graph. Off by default.
+    # It keeps its profile, hunts and study in the LangGraph store and one
+    # conversation per person in the checkpointer, both on the database (ADR 0012).
+    agent_enabled: bool = False
+    # the smallest model's context window; history is compacted at 85% of it
+    agent_window_tokens: int = Field(64_000, ge=4_000)
+    agent_max_tool_calls: int = Field(4, ge=1)
+
     # Shopify Global Catalog over its UCP MCP endpoint. Off by default. With no key
     # the catalog is called without a token; the profile names this agent.
     catalog_enabled: bool = False
