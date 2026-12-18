@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMoving, nextSlide, showsPauseButton, SLIDE_MS } from "@/lib/carousel";
+import { isMoving, nextSlide, SLIDE_MS, showsPauseButton } from "@/lib/carousel";
 
 const MOVING = { paused: false, reducedMotion: false, pageVisible: true, count: 10 };
 

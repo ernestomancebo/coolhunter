@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isApiPath, isPublicPath } from "@/lib/routes";
 import { conversationPath } from "@/lib/api-route";
+import { isApiPath, isPublicPath } from "@/lib/routes";
 
 vi.mock("@/lib/session", () => ({
   clerkSession: async () => ({ userId: "u1", getToken: async () => "tok" }),
@@ -16,15 +16,21 @@ describe("routes", () => {
     "/sign-up",
     "/waitlist",
     "/api/cron/purge",
-  ])(
-    "%s is public",
-    (path) => expect(isPublicPath(path)).toBe(true),
-  );
+  ])("%s is public", (path) => expect(isPublicPath(path)).toBe(true));
 
-  it.each(["/chat", "/privacy/x", "/.well-known", "/api/chat", "/api/conversations", "/api/selfie", "/api/products", "/api/cron", "/sign-inx", "/waitlisted", "/well-known/x"])(
-    "%s needs a session",
-    (path) => expect(isPublicPath(path)).toBe(false),
-  );
+  it.each([
+    "/chat",
+    "/privacy/x",
+    "/.well-known",
+    "/api/chat",
+    "/api/conversations",
+    "/api/selfie",
+    "/api/products",
+    "/api/cron",
+    "/sign-inx",
+    "/waitlisted",
+    "/well-known/x",
+  ])("%s needs a session", (path) => expect(isPublicPath(path)).toBe(false));
 
   it("knows API paths", () => {
     expect(isApiPath("/api/chat")).toBe(true);
