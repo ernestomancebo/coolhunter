@@ -420,8 +420,10 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
             ]
         return {"hunt": hunt, "recorded": note}
 
-    def search_garment(description: str, colour: str | None = None) -> dict[str, Any]:
-        """Search shopping listings for one garment described in words; pass the colour asked for in `colour` too. The app shows the results as cards by itself. You get how many were found, over_budget_count (how many cost more than the person's budget, null when unknown) and colour_clash (true when the colour asked is outside their colour season's palette, null when unknown)."""
+    def search_garment(
+        description: str, colour: str | None = None, garment_class: str | None = None
+    ) -> dict[str, Any]:
+        """Search shopping listings for one garment described in words; pass the colour asked for in `colour` too, and the garment's class in `garment_class` (one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie) so their saved size for it is used. The app shows the results as cards by itself. You get how many were found, over_budget_count (how many cost more than the person's budget, null when unknown) and colour_clash (true when the colour asked is outside their colour season's palette, null when unknown)."""
         budget = state.profile.get("budget")
         over = (
             None

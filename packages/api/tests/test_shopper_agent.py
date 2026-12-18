@@ -187,6 +187,29 @@ def test_calls_past_the_cap_are_refused_then_the_model_must_answer_without_tools
     assert len(model.bound) < len(model.seen)
 
 
+def test_the_garment_class_reaches_the_search():
+    finder = Finder(NeedCountry())
+    model = asked(
+        (
+            "search_garment",
+            {"description": "blue polo", "colour": "blue", "garment_class": "top"},
+        ),
+        "Which country?",
+    )
+    built = LangGraphShopperAgent(
+        chat=lambda: model,
+        profiles=InMemoryProfileStore(),
+        hunts=InMemoryHuntStore(),
+        clock=FakeClock(NOW),
+        checkpointer=InMemorySaver(),
+        find_products=finder,
+        prompt="You are a test shopper.",
+    )
+    turn(built, "a blue polo")
+    assert finder.asked[0].search.garment_class == "top"
+    assert finder.asked[0].search.colour == "blue"
+
+
 def test_a_search_gives_the_model_a_state_never_a_listing():
     finder = Finder(NeedCountry())
     model = asked(("search_garment", {"description": "blue polo"}), "Which country?")
