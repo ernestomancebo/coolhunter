@@ -116,12 +116,13 @@ def test_every_tool_is_one_the_prompt_tells_the_model_it_has():
     for words in (
         "save one profile fact",
         "colour study",
+        "request_forget",
         "add or close a hunt",
         "record a yes on a hunt",
         "search for a garment",
     ):
         assert words in prompt
-    assert len(agent_eval.TOOLS) == 6
+    assert len(agent_eval.TOOLS) == 7
 
 
 def test_the_prompt_keeps_the_decisions_and_the_policy_it_states():

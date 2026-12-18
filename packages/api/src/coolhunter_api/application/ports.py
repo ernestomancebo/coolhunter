@@ -549,12 +549,14 @@ class ShopperReply:
     """What the model-led shopper answers for one turn: its text, and what its tools did.
 
     `searches` are the catalog results to show as cards (the model saw only counts);
-    `profile` is set when a tool changed the Profile this turn.
+    `profile` is set when a tool changed the Profile this turn; `study` is the colour
+    study's turn when a tool started it.
     """
 
     text: str
     searches: tuple[Any, ...] = ()
     profile: Profile | None = None
+    study: Any | None = None
 
 
 @runtime_checkable
@@ -567,6 +569,7 @@ class ShopperAgent(Protocol):
         text: str,
         now: datetime,
         last_search: Any | None = None,
+        conversation_id: str = "",
     ) -> ShopperReply:
         """Raises ChatFailed when no model answered."""
         ...

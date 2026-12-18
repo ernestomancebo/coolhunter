@@ -97,6 +97,8 @@ class TurnContext:
     last_search: Any | None = None
     searches: list[Any] = field(default_factory=list)
     profile: Profile | None = None
+    conversation_id: str = ""
+    study: Any | None = None
 
 
 class AgentState(TypedDict, total=False):
@@ -166,7 +168,19 @@ class ShopperTools:
             if self._study_begin is None:
                 return {"started": False, "reason": "unavailable"}
             turn = await self._study_begin(ctx.user_key, answer)
+            ctx.study = turn
             return {"started": True, "next": turn.text}
+
+        async def request_forget() -> dict[str, Any]:
+            """Ask whether to delete everything about the person, when they ask to be
+            forgotten, deleted or wiped. This deletes nothing: reply with one short
+            question asking them to confirm, and stop. The app deletes only on
+            their next message, when it reads a clear yes."""
+            profile = await profiles.load(ctx.user_key)
+            await profiles.save(
+                ctx.user_key, profile.ask_to_forget(ctx.now, ctx.conversation_id)
+            )
+            return {"asked": True}
 
         async def add_hunt(text: str) -> dict[str, Any]:
             """Add a hunt to the person's list, after they asked or agreed."""
@@ -248,6 +262,7 @@ class ShopperTools:
         functions: list[Callable[..., Any]] = [
             save_profile_fact,
             run_study_step,
+            request_forget,
             add_hunt,
             close_hunt,
             record_yes,
@@ -500,13 +515,22 @@ class LangGraphShopperAgent:
         text: str,
         now: datetime,
         last_search: Any | None = None,
+        conversation_id: str = "",
     ) -> ShopperReply:
-        ctx = TurnContext(user_key=user_key, now=now, last_search=last_search)
+        ctx = TurnContext(
+            user_key=user_key,
+            now=now,
+            last_search=last_search,
+            conversation_id=conversation_id,
+        )
         out = await self._graph.ainvoke(
             {"text": text},
             config={"configurable": {"thread_id": user_key}},
             context=ctx,
         )
         return ShopperReply(
-            text=out["reply"], searches=tuple(ctx.searches), profile=ctx.profile
+            text=out["reply"],
+            searches=tuple(ctx.searches),
+            profile=ctx.profile,
+            study=ctx.study,
         )

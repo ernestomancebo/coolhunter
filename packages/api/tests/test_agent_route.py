@@ -6,8 +6,9 @@ from coolhunter_api.entrypoints.shopper_graph import choose_route
 
 
 def route(kind, step=None, has_image=False, study_choice=None, currency_answer=False):
+    # with the agent there is no Router: the intent is None whatever the message
     return choose_route(
-        Intent(kind=kind),
+        None,
         step,
         has_image,
         currency_answer,
@@ -28,9 +29,9 @@ def test_a_currency_answer_is_the_agents_too_since_it_asked_the_question():
     assert route("profile", currency_answer=True) == "agent"
 
 
-def test_forgetting_and_the_colour_study_stay_code_gates():
-    assert route("forget") == "forget"
-    assert route("colour_study") == "colorist"
+def test_forgetting_and_the_colour_study_are_the_agents_tools_not_gates():
+    assert route("forget") == "agent"
+    assert route("colour_study") == "agent"
 
 
 def test_a_selfie_and_the_studys_own_questions_stay_code_gates():

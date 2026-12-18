@@ -535,17 +535,39 @@ def test_image_with_no_study_awaiting_a_selfie_is_an_outfit_photo(step):
     assert rig.study() == before
 
 
-def test_a_router_failure_does_not_end_a_turn_the_agent_reads():
+def test_with_the_agent_the_router_is_never_called():
     class Agent:
-        async def turn(self, user_key, text, now, last_search):
+        async def turn(self, user_key, text, now, last_search, conversation_id):
             return ShopperReply(text=f"agent heard: {text}")
 
-    rig = Rig(router_error=ChatFailed("timeout"))
+    rig = Rig(router_error=ChatFailed("would fail if called"))
     rig.deps = dataclasses.replace(rig.deps, agent=Agent())
 
     result = rig.turn("a blue polo")
 
     assert result.text == "agent heard: a blue polo"
+    assert rig.router.calls == []
+
+
+def test_the_study_part_travels_with_an_agent_reply():
+    class Study:
+        step = "awaiting_selfie"
+        season = None
+        palette = ()
+        text = "Send a selfie."
+
+    class Agent:
+        async def turn(self, user_key, text, now, last_search, conversation_id):
+            return ShopperReply(text="Let's start.", study=Study())
+
+    rig = Rig()
+    rig.deps = dataclasses.replace(rig.deps, agent=Agent())
+
+    result = rig.turn("colour study please")
+
+    assert [p["data"]["step"] for p in result.parts if p["type"] == "data-study"] == [
+        "awaiting_selfie"
+    ]
 
 
 def test_an_image_the_router_could_not_read_is_deleted_unread():
@@ -777,6 +799,25 @@ def test_yes_to_the_confirmation_deletes_everything():
     assert _parts(result, "data-profile") == [
         {"type": "data-profile", "data": {"summary": ""}}
     ]
+
+
+def test_with_the_agent_a_yes_to_its_forget_question_still_deletes_everything():
+    class Agent:
+        async def turn(self, user_key, text, now, last_search, conversation_id):
+            raise AssertionError("the code gate answers a yes to the question")
+
+    rig = Rig(classifier=ScriptedClassifier(confirms=[True]))
+    rig.deps = dataclasses.replace(rig.deps, agent=Agent())
+    # what the agent's request_forget tool does
+    asyncio.run(
+        rig.profiles.save(USER, Profile().ask_to_forget(NOW, rig.conversation_id))
+    )
+
+    result = rig.turn("yes", now=NOW + timedelta(minutes=2))
+
+    assert result.text == FORGOTTEN
+    assert rig.profile() == Profile()
+    assert rig.router.calls == []
 
 
 def test_no_to_the_confirmation_keeps_everything():

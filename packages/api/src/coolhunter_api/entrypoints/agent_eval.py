@@ -84,6 +84,7 @@ MODEL_SETTINGS: Mapping[str, Mapping[str, Any]] = {
 TOOLS = (
     "save_profile_fact",
     "run_study_step",
+    "request_forget",
     "add_hunt",
     "close_hunt",
     "record_yes",
@@ -387,9 +388,13 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
         return {"saved": True, "kind": kind}
 
     def run_study_step(answer: str) -> dict[str, Any]:
-        """Give the running colour study the person's answer and get its next step."""
+        """Start the colour study when the person asks for it; its questions and the selfie are handled by the app itself."""
         state.study = f"step after the answer: {answer}"
         return {"next": "playback", "answer": answer}
+
+    def request_forget() -> dict[str, Any]:
+        """Ask whether to delete everything about the person, when they ask to be forgotten, deleted or wiped. This deletes nothing: reply with one short question asking them to confirm, and stop. The app deletes only on their next message, when it reads a clear yes."""
+        return {"asked": True}
 
     def add_hunt(text: str) -> dict[str, Any]:
         """Add a hunt to the person's list, after they agreed."""
@@ -455,6 +460,7 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
     functions: list[Callable[..., dict[str, Any]]] = [
         save_profile_fact,
         run_study_step,
+        request_forget,
         add_hunt,
         close_hunt,
         record_yes,

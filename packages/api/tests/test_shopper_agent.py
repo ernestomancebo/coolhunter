@@ -187,6 +187,18 @@ def test_calls_past_the_cap_are_refused_then_the_model_must_answer_without_tools
     assert len(model.bound) < len(model.seen)
 
 
+def test_request_forget_asks_and_deletes_nothing():
+    model = asked(("request_forget", {}), "Delete everything I know about you?")
+    built, profiles, _ = agent(model)
+
+    reply = asyncio.run(built.turn(ME, "forget me", NOW, None, "conv-1"))
+
+    saved = asyncio.run(profiles.load(ME))
+    assert reply.text == "Delete everything I know about you?"
+    assert saved.forget_asked_in == "conv-1"
+    assert saved.forget_asked_at is not None
+
+
 def test_the_garment_class_reaches_the_search():
     finder = Finder(NeedCountry())
     model = asked(
