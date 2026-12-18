@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -29,6 +30,7 @@ from coolhunter_api.application.ports import (
     ConversationMessage,
     Intent,
     SearchAsk,
+    ShopperReply,
     StatedBudget,
     StatedFacts,
     StatedSize,
@@ -531,6 +533,19 @@ def test_image_with_no_study_awaiting_a_selfie_is_an_outfit_photo(step):
     assert rig.inbox.takes == []
     assert rig.analyser.calls == []
     assert rig.study() == before
+
+
+def test_a_router_failure_does_not_end_a_turn_the_agent_reads():
+    class Agent:
+        async def turn(self, user_key, text, now, last_search):
+            return ShopperReply(text=f"agent heard: {text}")
+
+    rig = Rig(router_error=ChatFailed("timeout"))
+    rig.deps = dataclasses.replace(rig.deps, agent=Agent())
+
+    result = rig.turn("a blue polo")
+
+    assert result.text == "agent heard: a blue polo"
 
 
 def test_an_image_the_router_could_not_read_is_deleted_unread():

@@ -555,6 +555,10 @@ def build_shopper_graph() -> CompiledStateGraph[
         if forget_answer is not None:
             # the answer to "delete everything?" decides the turn
             return {"intent": intent, "forget_answer": forget_answer, "route": "forget"}
+        if intent is None and not has_image and runtime.context.agent is not None:
+            # the agent reads the message itself: the Router only gates "forget" and
+            # "colour study", so its failure must not end the turn
+            return {"intent": None, "route": "agent"}
         if intent is None:
             if has_image:
                 await _discard(state, runtime)
