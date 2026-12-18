@@ -114,7 +114,7 @@ def test_the_migrations_have_one_head():
 
     config = Config()
     config.set_main_option("script_location", str(migrate.MIGRATIONS))
-    assert ScriptDirectory.from_config(config).get_heads() == ["0001"]
+    assert ScriptDirectory.from_config(config).get_heads() == ["0002"]
 
 
 def test_the_first_migration_creates_the_store_tables():
