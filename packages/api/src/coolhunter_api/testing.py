@@ -145,14 +145,14 @@ class InMemoryQuotaStore:
 
 
 def _utc(moment: datetime) -> datetime:
-    """Aware UTC, the way the SQLite store returns times (naive means UTC)."""
+    """Aware UTC, the way the Postgres store returns times (naive means UTC)."""
     if moment.tzinfo is None:
         return moment.replace(tzinfo=UTC)
     return moment.astimezone(UTC)
 
 
 class InMemoryConversationStore:
-    """Same behaviour as SqliteConversationStore, in a dict."""
+    """Same behaviour as SqlConversationStore, in a dict."""
 
     def __init__(self) -> None:
         self._head: dict[str, tuple[int, datetime]] = {}
@@ -161,12 +161,6 @@ class InMemoryConversationStore:
         self._messages: dict[str, list[ChatMessage]] = {}
         self._corrections: dict[str, list[Correction]] = {}
         self._budgets: dict[str, Budget] = {}
-
-    async def start(self) -> None:
-        pass
-
-    async def close(self) -> None:
-        pass
 
     def _touch(self, key: str, at: datetime, session: int | None = None) -> int:
         at = _utc(at)

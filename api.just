@@ -4,6 +4,15 @@ set dotenv-load
 # Local runs use the trained segmenter from runs/; override in .env
 export COOLHUNTER_SEGMENTER_WEIGHTS := env("COOLHUNTER_SEGMENTER_WEIGHTS", "runs/final/segmenter-12cls-960-epoch75.pt")
 
+# Local defaults; a value in .env wins. The database is the one in compose.shopper.yaml (`just api db`).
+export COOLHUNTER_DATABASE_URL := env("COOLHUNTER_DATABASE_URL", "postgresql://coolhunter:coolhunter@127.0.0.1:5433/coolhunter")
+export COOLHUNTER_DATABASE_URL_UNPOOLED := env("COOLHUNTER_DATABASE_URL_UNPOOLED", COOLHUNTER_DATABASE_URL)
+
+# Start the local Postgres (compose.shopper.yaml) and migrate it: the quota and chat memory live there
+db:
+    docker compose -f compose.shopper.yaml up -d --wait db
+    uv run --locked python -m coolhunter_api.entrypoints.migrate
+
 # Run the bare uvicorn server on 127.0.0.1 (port defaults to COOLHUNTER_PORT, else 8000)
 serve port=env("COOLHUNTER_PORT", "8000"):
     uv run --locked uvicorn coolhunter_api.entrypoints.main:app --host 127.0.0.1 --port {{port}}

@@ -7,12 +7,13 @@ from coolhunter_api.container import ApplicationContainer
 from coolhunter_api.entrypoints.lifespan import shutdown, startup
 from coolhunter_api.infrastructure.person_crop import PillowPersonCropper
 from coolhunter_api.infrastructure.person_describer import LangChainPersonDescriber
-from coolhunter_api.infrastructure.quota import SqliteQuotaStore
+from coolhunter_api.infrastructure.pg_matcher_stores import SqlQuotaStore
 from coolhunter_api.platform.settings import Settings
 from dependency_injector import providers
 from pydantic import SecretStr
 
 KEY = "test-key-0123"
+DATABASE_URL = "postgresql://u:p@db.invalid/db"
 REDIS_URL = "redis://:hunter2@redis.internal:6379/3"
 USE_CASES = (
     "find_garments",
@@ -49,8 +50,7 @@ def _container(tmp_path, serpapi_key=_DEFAULT):
     container.platform.settings.override(
         Settings(
             _env_file=None,
-            quota_db_path=tmp_path / "quota.db",
-            conversation_db_path=tmp_path / "conv.db",
+            database_url=DATABASE_URL,
             serpapi_key=serpapi_key,
             redis_url=REDIS_URL,
         )
@@ -107,20 +107,24 @@ def test_lazy_models_load_on_first_use(tmp_path, loads):
     assert loads == ["embedder"]
 
 
-def test_startup_and_shutdown_manage_the_resources(tmp_path, loads):
+def test_startup_and_shutdown_manage_the_resources(tmp_path, loads, monkeypatch):
+    async def idle(container):
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr("coolhunter_api.entrypoints.lifespan._purge_daily", idle)
     container = _container(tmp_path)
     store = container.adapters.quota_store()
-    assert isinstance(store, SqliteQuotaStore)
+    assert isinstance(store, SqlQuotaStore)
+    assert store._engine is container.adapters.engine()
 
     async def scenario():
         await startup(container)
-        assert await store.reserve("2026-03", 1, 5) == 1
+        # the engine and the purge task, closed newest first
+        assert len(container.adapters.closers()) == 2
         await shutdown(container)
-        with pytest.raises(RuntimeError):
-            await store.reserve("2026-03", 1, 5)
+        assert container.adapters.closers() == []
 
     asyncio.run(scenario())
-    assert (tmp_path / "quota.db").exists()
 
 
 def test_the_redis_client_has_socket_timeouts(tmp_path, loads):
@@ -128,8 +132,7 @@ def test_the_redis_client_has_socket_timeouts(tmp_path, loads):
     container.platform.settings.override(
         Settings(
             _env_file=None,
-            quota_db_path=tmp_path / "quota.db",
-            conversation_db_path=tmp_path / "conv.db",
+            database_url=DATABASE_URL,
         )
     )
     client = container.adapters.redis_client()

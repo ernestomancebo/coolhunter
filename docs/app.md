@@ -94,7 +94,7 @@ The API reloads on changes under `packages/api/src` and `packages/core/src`; the
 
 It takes a photo at `POST /v1/match`, cuts the garments out with the segmenter, has a vision model describe each one and searches SerpAPI shopping for them ([ADR 0002](adr/0002-describe-garments-and-search-shopping-instead-of-an-embedded-catalog.md)). With `chat_enabled` on it adds a tool-calling chat agent (`LangGraphChatAgent`), and with `keiki_enabled` on it adds the Keiki channel. Both are off by default.
 
-Start it with `just api serve`, or `just api dev` for hot reload and a debugger. It needs the segmenter weights, Redis and `COOLHUNTER_SERPAPI_KEY`; it stops at start-up if any is missing. The shopper never reads that key. Some run-policy settings apply only to this API; [agent.md](agent.md#run-policies) marks them.
+Start it with `just api serve`, or `just api dev` for hot reload and a debugger. It needs the segmenter weights, Redis, `COOLHUNTER_SERPAPI_KEY` and a Postgres database for its monthly search quota and chat memory ([ADR 0018](adr/0018-matcher-memory-moves-from-sqlite-to-postgres.md)); it stops at start-up if any is missing. `just api db` starts the compose Postgres on 127.0.0.1:5433 and migrates it, and `just api serve` and `just api dev` default `COOLHUNTER_DATABASE_URL` to it (set the variable, or `.env`, to use another). The tables come from the migrations, so a new database needs `just api db` or the migrate entrypoint first. The shopper never reads that key. Some run-policy settings apply only to this API; [agent.md](agent.md#run-policies) marks them.
 
 
 ## Test

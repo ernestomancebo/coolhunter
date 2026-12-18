@@ -27,7 +27,6 @@ from coolhunter_api.infrastructure.blob_store import (
 )
 from coolhunter_api.infrastructure.chat_agent import LangGraphChatAgent
 from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
-from coolhunter_api.infrastructure.conversation_store import SqliteConversationStore
 from coolhunter_api.infrastructure.core_finder import CoreGarmentFinder
 from coolhunter_api.infrastructure.describer import LangChainDescriber
 from coolhunter_api.infrastructure.embedders import CoreEmbedder
@@ -39,13 +38,16 @@ from coolhunter_api.infrastructure.lazy_yolo import LazyYolo
 from coolhunter_api.infrastructure.mediapipe_face import MediaPipeFaceAnalyser
 from coolhunter_api.infrastructure.person_crop import PillowPersonCropper
 from coolhunter_api.infrastructure.person_describer import LangChainPersonDescriber
+from coolhunter_api.infrastructure.pg_matcher_stores import (
+    SqlConversationStore,
+    SqlQuotaStore,
+)
 from coolhunter_api.infrastructure.pg_stores import (
     SqlColourStudyStore,
     SqlConversationHistory,
     SqlProfileStore,
     create_engine,
 )
-from coolhunter_api.infrastructure.quota import SqliteQuotaStore
 from coolhunter_api.infrastructure.redis_stores import RedisCache, RedisCropStore
 from coolhunter_api.infrastructure.refiner import NumpyRefiner
 from coolhunter_api.infrastructure.serpapi import SerpApiSearch
@@ -163,6 +165,14 @@ def _embedder(name: str, revision: str) -> CoreEmbedder:
     return CoreEmbedder(name, revision, load)
 
 
+def _engine(url: SecretStr | None, closers: list[Any]) -> AsyncEngine:
+    if url is None:
+        raise RuntimeError("COOLHUNTER_DATABASE_URL (or DATABASE_URL) is not set")
+    engine = create_engine(url.get_secret_value())
+    closers.append(engine.dispose)
+    return engine
+
+
 class AdaptersContainer(containers.DeclarativeContainer):
     settings = providers.Dependency(instance_of=Settings)
 
@@ -207,23 +217,15 @@ class AdaptersContainer(containers.DeclarativeContainer):
     refiner = providers.Singleton(NumpyRefiner)
     cache = providers.Singleton(RedisCache, client=redis_client)
     crop_store = providers.Singleton(RedisCropStore, client=redis_client)
-    quota_store = providers.Singleton(
-        SqliteQuotaStore, path=settings.provided.quota_db_path
+    # Quota and chat memory share one Postgres engine, closed on shutdown.
+    engine = providers.Singleton(
+        _engine, url=settings.provided.database_url, closers=closers
     )
-    conversation_store = providers.Singleton(
-        SqliteConversationStore, path=settings.provided.conversation_db_path
-    )
+    quota_store = providers.Singleton(SqlQuotaStore, engine=engine)
+    conversation_store = providers.Singleton(SqlConversationStore, engine=engine)
 
 
 # --- the shopper
-
-
-def _engine(url: SecretStr | None, closers: list[Any]) -> AsyncEngine:
-    if url is None:
-        raise RuntimeError("COOLHUNTER_DATABASE_URL (or DATABASE_URL) is not set")
-    engine = create_engine(url.get_secret_value())
-    closers.append(engine.dispose)
-    return engine
 
 
 def _clerk_verifier(settings: Settings, closers: list[Any]) -> ClerkVerifier:

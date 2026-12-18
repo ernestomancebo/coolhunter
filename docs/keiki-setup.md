@@ -40,6 +40,7 @@ Set the hosts as JSON, for example `COOLHUNTER_KEIKI_HOSTS=["onkeiki.com","api.o
 
 ## 4. Start the services
 
+0. Start Postgres and migrate it, once per database: `just api db`. The API keeps its search quota and chat memory there.
 1. Start Redis: `docker start coolhunter-redis`. The first time, create it with persistence off: `docker run -d --name coolhunter-redis -p 127.0.0.1:6379:6379 redis:8 --save "" --appendonly no`. Later runs use `docker start coolhunter-redis`.
 2. Ollama must serve gemma3:12b on 127.0.0.1:11434.
 3. Start the API on a fixed port: `COOLHUNTER_KEIKI_ENABLED=true just api::serve 8010` (or `just api::dev` with the variable set).

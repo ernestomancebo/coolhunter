@@ -283,9 +283,7 @@ def _real_adapters_container(tmp_path, monkeypatch, redis_client, **settings):
 
     monkeypatch.setattr("coolhunter_api.infrastructure.container.Redis", Factory)
     container = ApplicationContainer()
-    container.platform.settings.override(
-        Settings(_env_file=None, quota_db_path=tmp_path / "q.db", **settings)
-    )
+    container.platform.settings.override(Settings(_env_file=None, **settings))
     container.adapters.shopping_search.override(FakeShoppingSearch())
     container.adapters.quota_store.override(StartableQuota())
     container.adapters.conversation_store.override(InMemoryConversationStore())
@@ -384,7 +382,7 @@ def test_startup_configures_logging(clean_env, fake):
 def test_missing_serpapi_key_fails_startup_with_clear_message(clean_env, tmp_path):
     container = ApplicationContainer()
     container.platform.settings.override(
-        Settings(_env_file=None, quota_db_path=tmp_path / "q.db")
+        Settings(_env_file=None, database_url="postgresql://u:p@db.invalid/db")
     )
 
     async def run():
@@ -400,7 +398,7 @@ def test_app_builds_a_fresh_container_per_app(clean_env, tmp_path):
     weights = tmp_path / "w.pt"
     weights.write_bytes(b"w")
     clean_env.setenv("COOLHUNTER_SERPAPI_KEY", "k")
-    clean_env.setenv("COOLHUNTER_QUOTA_DB_PATH", str(tmp_path / "q.db"))
+    clean_env.setenv("COOLHUNTER_DATABASE_URL", "postgresql://u:p@db.invalid/db")
     clean_env.setenv("COOLHUNTER_SEGMENTER_WEIGHTS", str(weights))
     clean_env.setenv("COOLHUNTER_PERSON_WEIGHTS", str(weights))
     clean_env.setattr(
