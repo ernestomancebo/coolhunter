@@ -25,70 +25,64 @@ def clients(monkeypatch):
     return made
 
 
-def test_instrument_sends_only_with_a_credential_and_skips_the_health_check(
-    monkeypatch,
-):
-    calls = {}
+@pytest.fixture(autouse=True)
+def logfire_calls(monkeypatch):
+    """What `instrument` hands to logfire: `configure` and `fastapi` (app, options)."""
+    calls: dict = {}
     monkeypatch.setattr(logfire, "configure", lambda **kw: calls.update(configure=kw))
     monkeypatch.setattr(
         logfire,
         "instrument_fastapi",
         lambda app, **kw: calls.update(fastapi=(app, kw)),
     )
+    return calls
+
+
+def instrument(environ, *, token=None, app=None):
+    settings = Settings(_env_file=None, logfire_token=token)
+    telemetry.instrument(app or FastAPI(), settings, environ=environ)
+    return environ
+
+
+def test_instrument_sends_only_with_a_credential_and_skips_the_health_check(
+    logfire_calls,
+):
     app = FastAPI()
 
-    telemetry.instrument(app, Settings(_env_file=None, logfire_token=None), environ={})
+    instrument({}, app=app)
 
-    configure = calls["configure"]
+    configure = logfire_calls["configure"]
     # no token in Settings: the SDK falls back to the .logfire/ file
     assert configure["token"] is None
     assert configure["send_to_logfire"] == "if-token-present"
     assert configure["service_name"] == "coolhunter-shopper-api"
     assert configure["environment"] == "local"
     assert configure["console"] is False
-    instrumented, options = calls["fastapi"]
+    instrumented, options = logfire_calls["fastapi"]
     assert instrumented is app
     assert options["excluded_urls"] == "/healthz"
+    assert options["request_attributes_mapper"] is telemetry.request_attributes
     # no request or response headers: the Clerk token and the OIDC token ride on them
     assert not options.get("capture_headers")
 
 
-def test_instrument_names_the_vercel_environment(monkeypatch):
-    calls = {}
-    monkeypatch.setattr(logfire, "configure", lambda **kw: calls.update(kw))
-    monkeypatch.setattr(logfire, "instrument_fastapi", lambda app, **kw: None)
+def test_instrument_names_the_vercel_environment(logfire_calls):
+    instrument({"VERCEL_ENV": "preview"})
 
-    telemetry.instrument(
-        FastAPI(),
-        Settings(_env_file=None, logfire_token=None),
-        environ={"VERCEL_ENV": "preview"},
-    )
-
-    assert calls["environment"] == "preview"
+    assert logfire_calls["configure"]["environment"] == "preview"
 
 
-def test_instrument_sends_with_the_token_settings_read(monkeypatch):
-    calls = {}
-    monkeypatch.setattr(logfire, "configure", lambda **kw: calls.update(kw))
-    monkeypatch.setattr(logfire, "instrument_fastapi", lambda app, **kw: None)
-    settings = Settings(_env_file=None, logfire_token=SecretStr("pylf_v1_us_example"))
+def test_instrument_sends_with_the_token_settings_read(logfire_calls):
+    instrument({}, token=SecretStr("pylf_v1_us_example"))
 
-    telemetry.instrument(FastAPI(), settings, environ={})
-
-    assert calls["token"] == "pylf_v1_us_example"
+    assert logfire_calls["configure"]["token"] == "pylf_v1_us_example"
 
 
 def test_instrument_sends_langchain_spans_through_logfire_with_content_hidden(
-    monkeypatch, clients
+    clients,
 ):
     # a deployed host: Vercel names its environment
-    monkeypatch.setattr(logfire, "configure", lambda **kw: None)
-    monkeypatch.setattr(logfire, "instrument_fastapi", lambda app, **kw: None)
-    environ: dict[str, str] = {"VERCEL_ENV": "preview"}
-
-    telemetry.instrument(
-        FastAPI(), Settings(_env_file=None, logfire_token=None), environ=environ
-    )
+    environ = instrument({"VERCEL_ENV": "preview"})
 
     assert environ == {
         "VERCEL_ENV": "preview",
@@ -104,14 +98,8 @@ def test_instrument_sends_langchain_spans_through_logfire_with_content_hidden(
     assert clients[0].hide_outputs is telemetry.keep_token_counts
 
 
-def test_a_developers_machine_puts_the_whole_chat_in_the_spans(monkeypatch):
-    monkeypatch.setattr(logfire, "configure", lambda **kw: None)
-    monkeypatch.setattr(logfire, "instrument_fastapi", lambda app, **kw: None)
-    environ: dict[str, str] = {}
-
-    telemetry.instrument(
-        FastAPI(), Settings(_env_file=None, logfire_token=None), environ=environ
-    )
+def test_a_developers_machine_puts_the_whole_chat_in_the_spans():
+    environ = instrument({})
 
     assert environ["LANGSMITH_HIDE_INPUTS"] == "false"
     assert environ["LANGSMITH_HIDE_OUTPUTS"] == "false"
@@ -126,30 +114,16 @@ def test_a_developers_machine_puts_the_whole_chat_in_the_spans(monkeypatch):
         {"VERCEL": "1", "VERCEL_ENV": "local"},
     ],
 )
-def test_a_deployed_host_never_puts_the_chat_in_the_spans(
-    monkeypatch, environ, clients
-):
-    monkeypatch.setattr(logfire, "configure", lambda **kw: None)
-    monkeypatch.setattr(logfire, "instrument_fastapi", lambda app, **kw: None)
-    environ = dict(environ)
-
-    telemetry.instrument(
-        FastAPI(), Settings(_env_file=None, logfire_token=None), environ=environ
-    )
+def test_a_deployed_host_never_puts_the_chat_in_the_spans(environ, clients):
+    environ = instrument(dict(environ))
 
     assert environ["LANGSMITH_HIDE_INPUTS"] == "true"
     assert environ.get("LANGSMITH_HIDE_OUTPUTS") != "false"
     assert clients[0].hide_outputs is telemetry.keep_token_counts
 
 
-def test_a_choice_already_in_the_environment_is_kept(monkeypatch):
-    monkeypatch.setattr(logfire, "configure", lambda **kw: None)
-    monkeypatch.setattr(logfire, "instrument_fastapi", lambda app, **kw: None)
-    environ = {"LANGSMITH_HIDE_INPUTS": "false"}
-
-    telemetry.instrument(
-        FastAPI(), Settings(_env_file=None, logfire_token=None), environ=environ
-    )
+def test_a_choice_already_in_the_environment_is_kept():
+    environ = instrument({"LANGSMITH_HIDE_INPUTS": "false"})
 
     assert environ["LANGSMITH_HIDE_INPUTS"] == "false"
 
@@ -188,18 +162,6 @@ def test_other_routes_keep_their_attributes():
     attributes = {"values": {"conversation_id": "c1", "country": "US"}, "errors": []}
 
     assert telemetry.request_attributes(_request("/v1/chat"), attributes) == attributes
-
-
-def test_instrument_passes_the_attributes_mapper(monkeypatch):
-    calls = {}
-    monkeypatch.setattr(logfire, "configure", lambda **kw: None)
-    monkeypatch.setattr(
-        logfire, "instrument_fastapi", lambda app, **kw: calls.update(kw)
-    )
-
-    telemetry.instrument(FastAPI(), Settings(_env_file=None, logfire_token=None), {})
-
-    assert calls["request_attributes_mapper"] is telemetry.request_attributes
 
 
 def test_a_deployed_host_hides_the_outputs_but_keeps_the_token_counts():

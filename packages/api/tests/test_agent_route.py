@@ -5,7 +5,7 @@ from coolhunter_api.application.ports import Intent
 from coolhunter_api.entrypoints.shopper_graph import choose_route
 
 
-def route(kind, step=None, has_image=False, study_choice=None, currency_answer=False):
+def route(step=None, has_image=False, study_choice=None, currency_answer=False):
     # with the agent there is no Router: the intent is None whatever the message
     return choose_route(
         None,
@@ -19,27 +19,28 @@ def route(kind, step=None, has_image=False, study_choice=None, currency_answer=F
 
 
 @pytest.mark.parametrize(
-    "kind", ["find", "revise", "pick", "correction", "profile", "help"]
+    ("gate", "expected"),
+    [
+        ({}, "agent"),  # whatever the agent reads for itself, forget and study too
+        ({"currency_answer": True}, "agent"),  # it asked the question
+        ({"step": "awaiting_selfie", "has_image": True}, "colorist"),
+        ({"has_image": True}, "coming_soon"),
+        ({"step": "q_tan", "study_choice": "yes"}, "colorist"),
+        ({"step": "q_tan", "study_choice": "forget"}, "forget"),
+        ({"step": "awaiting_selfie", "study_choice": "cancel"}, "colorist"),
+    ],
+    ids=[
+        "the agent reads it",
+        "a currency answer",
+        "a selfie in the study",
+        "an outfit photo",
+        "a study answer",
+        "forget asked from the study",
+        "the study cancelled",
+    ],
 )
-def test_what_the_agent_reads_for_itself_goes_to_the_agent(kind):
-    assert route(kind) == "agent"
-
-
-def test_a_currency_answer_is_the_agents_too_since_it_asked_the_question():
-    assert route("profile", currency_answer=True) == "agent"
-
-
-def test_forgetting_and_the_colour_study_are_the_agents_tools_not_gates():
-    assert route("forget") == "agent"
-    assert route("colour_study") == "agent"
-
-
-def test_a_selfie_and_the_studys_own_questions_stay_code_gates():
-    assert route("find", step="awaiting_selfie", has_image=True) == "colorist"
-    assert route("find", has_image=True) == "coming_soon"
-    assert route("find", step="q_tan", study_choice="yes") == "colorist"
-    assert route("find", step="q_tan", study_choice="forget") == "forget"
-    assert route("find", step="awaiting_selfie", study_choice="cancel") == "colorist"
+def test_only_the_code_gates_keep_a_message_from_the_agent(gate, expected):
+    assert route(**gate) == expected
 
 
 def test_with_the_flag_off_the_routing_is_unchanged():

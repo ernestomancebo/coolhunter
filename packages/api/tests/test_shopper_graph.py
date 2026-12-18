@@ -1,5 +1,4 @@
 import asyncio
-import dataclasses
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -100,6 +99,20 @@ MIXED_FACTS = StatedFacts(
 )
 
 
+class StubShopper:
+    """The model-led shopper, answering with `reply`, or failing the test if asked."""
+
+    def __init__(self, reply=None, prompt_version=None):
+        self.reply, self.prompt_version = reply, prompt_version
+
+    async def turn(self, user_key, text, now, last_search, conversation_id):
+        if self.reply is None:
+            raise AssertionError("the code gate answers, not the agent")
+        if callable(self.reply):
+            return self.reply(text)
+        return self.reply
+
+
 class Rig:
     def __init__(
         self,
@@ -110,6 +123,7 @@ class Rig:
         classifier=None,
         catalog=None,
         catalog_enabled=None,
+        shopper=None,
     ):
         self.profiles = InMemoryProfileStore()
         self.conversations = conversations or InMemoryConversationHistory()
@@ -144,6 +158,7 @@ class Rig:
             catalog_enabled=(
                 catalog is not None if catalog_enabled is None else catalog_enabled
             ),
+            agent=shopper,
         )
         self.catalog = catalog
         self.graph = build_shopper_graph()
@@ -536,12 +551,8 @@ def test_image_with_no_study_awaiting_a_selfie_is_an_outfit_photo(step):
 
 
 def test_with_the_agent_the_router_is_never_called():
-    class Agent:
-        async def turn(self, user_key, text, now, last_search, conversation_id):
-            return ShopperReply(text=f"agent heard: {text}")
-
-    rig = Rig(router_error=ChatFailed("would fail if called"))
-    rig.deps = dataclasses.replace(rig.deps, agent=Agent())
+    shopper = StubShopper(lambda text: ShopperReply(text=f"agent heard: {text}"))
+    rig = Rig(router_error=ChatFailed("would fail if called"), shopper=shopper)
 
     result = rig.turn("a blue polo")
 
@@ -556,12 +567,7 @@ def test_the_study_part_travels_with_an_agent_reply():
         palette = ()
         text = "Send a selfie."
 
-    class Agent:
-        async def turn(self, user_key, text, now, last_search, conversation_id):
-            return ShopperReply(text="Let's start.", study=Study())
-
-    rig = Rig()
-    rig.deps = dataclasses.replace(rig.deps, agent=Agent())
+    rig = Rig(shopper=StubShopper(ShopperReply(text="Let's start.", study=Study())))
 
     result = rig.turn("colour study please")
 
@@ -802,12 +808,7 @@ def test_yes_to_the_confirmation_deletes_everything():
 
 
 def test_with_the_agent_a_yes_to_its_forget_question_still_deletes_everything():
-    class Agent:
-        async def turn(self, user_key, text, now, last_search, conversation_id):
-            raise AssertionError("the code gate answers a yes to the question")
-
-    rig = Rig(classifier=ScriptedClassifier(confirms=[True]))
-    rig.deps = dataclasses.replace(rig.deps, agent=Agent())
+    rig = Rig(classifier=ScriptedClassifier(confirms=[True]), shopper=StubShopper())
     # what the agent's request_forget tool does
     asyncio.run(
         rig.profiles.save(USER, Profile().ask_to_forget(NOW, rig.conversation_id))
@@ -1084,16 +1085,11 @@ def _recording_tracer():
 def test_the_turn_span_names_the_prompt_version_of_the_agent(monkeypatch):
     from coolhunter_api.entrypoints import shopper_graph
 
-    class Agent:
-        prompt_version = "abc123def456"
-
-        async def turn(self, user_key, text, now, last_search, conversation_id):
-            return ShopperReply(text="Hello.")
-
     tracer, exporter = _recording_tracer()
     monkeypatch.setattr(shopper_graph, "_tracer", tracer)
-    rig = Rig()
-    rig.deps = dataclasses.replace(rig.deps, agent=Agent())
+    rig = Rig(
+        shopper=StubShopper(ShopperReply(text="Hello."), prompt_version="abc123def456")
+    )
 
     rig.turn("hi")
 
