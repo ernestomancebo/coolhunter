@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 EVALS = ROOT / ".github" / "workflows" / "evals.yml"
+API_DOCKERFILE = ROOT / "packages" / "api" / "Dockerfile"
 SHOPPER_DOCKERFILE = ROOT / "packages" / "api" / "shopper.Dockerfile"
 DEVCONTAINER_DOCKERFILE = ROOT / ".devcontainer" / "Dockerfile"
 DEVCONTAINER_JSON = ROOT / ".devcontainer" / "devcontainer.json"
@@ -29,6 +30,7 @@ def test_uv_version_is_the_same_everywhere():
     versions = {
         "ci.yml": _one(r"^\s*UV_VERSION:\s*\"?([\w.\-]+)\"?\s*$", CI),
         "evals.yml": _one(r"^\s*UV_VERSION:\s*\"?([\w.\-]+)\"?\s*$", EVALS),
+        "api Dockerfile": _one(r"ghcr\.io/astral-sh/uv:([\w.\-]+)", API_DOCKERFILE),
         "shopper.Dockerfile": _one(
             r"ghcr\.io/astral-sh/uv:([\w.\-]+)", SHOPPER_DOCKERFILE
         ),
@@ -37,6 +39,13 @@ def test_uv_version_is_the_same_everywhere():
         ),
     }
     assert len(set(versions.values())) == 1, versions
+
+
+def test_the_api_image_takes_uv_by_digest_never_latest():
+    pinned = _one(
+        r"(ghcr\.io/astral-sh/uv:[\w.\-]+@sha256:[0-9a-f]{64})", API_DOCKERFILE
+    )
+    assert ":latest" not in pinned
 
 
 def test_node_version_is_the_same_in_ci_and_the_devcontainer():
