@@ -22,3 +22,12 @@ repos:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
+  - repo: local
+    hooks:
+      - id: biome-format
+        name: biome format (apps/web)
+        entry: >-
+          bash -c 'cd apps/web && exec node_modules/.bin/biome format --write --no-errors-on-unmatched "${@#apps/web/}"' --
+        language: system
+        files: ^apps/web/.*\.(ts|tsx|js|jsx|mjs|json|css)$
+        exclude: ^apps/web/(pnpm-lock\.yaml|.*\.tsbuildinfo)$
