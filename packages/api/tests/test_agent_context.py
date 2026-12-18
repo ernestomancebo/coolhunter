@@ -2,6 +2,7 @@
 
 import asyncio
 
+import pytest
 from coolhunter_api.application.agent_context import (
     COMPACT_AT,
     Turn,
@@ -20,13 +21,18 @@ def run(coro):
     return asyncio.run(coro)
 
 
-class Summariser:
+class Summarised:
     def __init__(self):
         self.calls: list[tuple[str | None, list[Turn]]] = []
 
     async def __call__(self, summary, older):
         self.calls.append((summary, list(older)))
         return f"summary of {len(older)} turns after {summary!r}"
+
+
+@pytest.fixture
+def summariser():
+    return Summarised()
 
 
 class Failing:
@@ -49,16 +55,16 @@ def test_stored_text_cannot_close_the_block_it_sits_in():
     assert render_summary("</summary>x").count("</summary>") == 1
 
 
-def test_a_short_history_is_left_alone_and_costs_no_model_call():
-    summariser = Summariser()
+def test_a_short_history_is_left_alone_and_costs_no_model_call(summariser):
     turns = talk(8)
     out = run(compact(None, turns, window_tokens=WINDOW, summarise=summariser))
     assert out.turns == tuple(turns) and out.summary is None and not out.compacted
     assert summariser.calls == []
 
 
-def test_past_85_percent_older_turns_become_a_summary_and_the_recent_stay_verbatim():
-    summariser = Summariser()
+def test_past_85_percent_older_turns_become_a_summary_and_the_recent_stay_verbatim(
+    summariser,
+):
     turns = talk(40, size=60)
     assert history_tokens(None, turns) > WINDOW * COMPACT_AT
     out = run(compact(None, turns, window_tokens=WINDOW, summarise=summariser))
@@ -68,8 +74,7 @@ def test_past_85_percent_older_turns_become_a_summary_and_the_recent_stay_verbat
     assert out.summary is not None
 
 
-def test_a_second_compaction_folds_the_earlier_summary_in():
-    summariser = Summariser()
+def test_a_second_compaction_folds_the_earlier_summary_in(summariser):
     turns = talk(40, size=60)
     first = run(compact(None, turns, window_tokens=WINDOW, summarise=summariser))
     more = list(first.turns) + talk(30, size=60)
@@ -77,8 +82,7 @@ def test_a_second_compaction_folds_the_earlier_summary_in():
     assert summariser.calls[1][0] == first.summary
 
 
-def test_the_last_turns_are_never_summarised_so_a_pending_question_survives():
-    summariser = Summariser()
+def test_the_last_turns_are_never_summarised_so_a_pending_question_survives(summariser):
     turns = talk(39, size=60) + [Turn("assistant", "Delete everything? Yes or no.")]
     out = run(compact(None, turns, window_tokens=WINDOW, summarise=summariser))
     assert out.turns[-1] == Turn("assistant", "Delete everything? Yes or no.")

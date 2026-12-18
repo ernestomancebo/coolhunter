@@ -54,12 +54,21 @@ async def opened(url):
         await memory.close()
 
 
-def run(url, scenario):
-    async def go():
-        async with opened(url) as memory:
-            return await scenario(memory)
+@pytest.fixture
+def run(migrated):
+    def go(scenario):
+        async def inside():
+            async with opened(migrated) as memory:
+                return await scenario(memory)
 
-    return asyncio.run(go())
+        return asyncio.run(inside())
+
+    return go
+
+
+@pytest.fixture
+def config():
+    return {"configurable": {"thread_id": USER}}
 
 
 class _State(TypedDict, total=False):
@@ -79,7 +88,7 @@ def _graph(checkpointer):
     return graph.compile(checkpointer=checkpointer)
 
 
-def test_the_migration_leaves_the_library_nothing_to_set_up(migrated):
+def test_the_migration_leaves_the_library_nothing_to_set_up(migrated, run):
     from coolhunter_api.infrastructure.pg_stores import create_engine
     from sqlalchemy import text
 
@@ -103,13 +112,11 @@ def test_the_migration_leaves_the_library_nothing_to_set_up(migrated):
         await memory.store.setup()
         assert await versions() == before
 
-    run(migrated, scenario)
+    run(scenario)
 
 
-def test_a_conversation_survives_a_restart(migrated):
+def test_a_conversation_survives_a_restart(migrated, run, config):
     from coolhunter_api.infrastructure.agent_memory import open_agent_memory
-
-    config = {"configurable": {"thread_id": USER}}
 
     async def scenario(memory):
         await _graph(memory.checkpointer).ainvoke({"notes": ["hello"]}, config)
@@ -120,10 +127,10 @@ def test_a_conversation_survives_a_restart(migrated):
         finally:
             await restarted.close()
 
-    assert run(migrated, scenario).values["notes"] == ["hello", "seen"]
+    assert run(scenario).values["notes"] == ["hello", "seen"]
 
 
-def test_the_store_keeps_a_profile_by_namespace_and_key(migrated):
+def test_the_store_keeps_a_profile_by_namespace_and_key(run):
     async def scenario(memory):
         await memory.store.aput(("profile", USER), "sizes", {"top": "M"})
         await memory.store.aput(("profile", "other-user"), "sizes", {"top": "XL"})
@@ -131,14 +138,12 @@ def test_the_store_keeps_a_profile_by_namespace_and_key(migrated):
         found = await memory.store.asearch(("profile", USER))
         return item, found
 
-    item, found = run(migrated, scenario)
+    item, found = run(scenario)
     assert item is not None and item.value == {"top": "M"}
     assert [i.key for i in found] == ["sizes"]
 
 
-def test_forgetting_a_user_deletes_the_store_and_the_checkpoints(migrated):
-    config = {"configurable": {"thread_id": USER}}
-
+def test_forgetting_a_user_deletes_the_store_and_the_checkpoints(run, config):
     async def scenario(memory):
         await _graph(memory.checkpointer).ainvoke({"notes": ["hello"]}, config)
         await memory.store.aput(("profile", USER), "sizes", {"top": "M"})
@@ -154,16 +159,16 @@ def test_forgetting_a_user_deletes_the_store_and_the_checkpoints(migrated):
             await memory.store.aget(("profile", "bystander"), "sizes"),
         )
 
-    state, profile, hunts, bystander = run(migrated, scenario)
+    state, profile, hunts, bystander = run(scenario)
     assert state == {}
     assert profile == [] and hunts == []
     assert bystander is not None
 
 
-def test_connections_never_prepare_statements(migrated):
+def test_connections_never_prepare_statements(run):
     # Neon's pooled endpoint is PgBouncer in transaction mode (ADR 0015)
     async def scenario(memory):
         async with memory.pool.connection() as connection:
             return connection.prepare_threshold, connection.autocommit
 
-    assert run(migrated, scenario) == (None, True)
+    assert run(scenario) == (None, True)
