@@ -1,9 +1,28 @@
+import langsmith
 import logfire
 import pytest
 from coolhunter_api.entrypoints import telemetry
 from coolhunter_api.platform.settings import Settings
 from fastapi import FastAPI
 from pydantic import SecretStr
+
+
+class _Client:
+    def __init__(self, **kwargs):
+        self.hide_outputs = kwargs.get("hide_outputs")
+
+
+@pytest.fixture(autouse=True)
+def clients(monkeypatch):
+    """The LangSmith clients `instrument` configures, without touching the global one."""
+    made: list[_Client] = []
+
+    def configure(client=None, **_):
+        made.append(client)
+
+    monkeypatch.setattr(langsmith, "Client", _Client)
+    monkeypatch.setattr(langsmith, "configure", configure)
+    return made
 
 
 def test_instrument_sends_only_with_a_credential_and_skips_the_health_check(
@@ -60,7 +79,7 @@ def test_instrument_sends_with_the_token_settings_read(monkeypatch):
 
 
 def test_instrument_sends_langchain_spans_through_logfire_with_content_hidden(
-    monkeypatch,
+    monkeypatch, clients
 ):
     # a deployed host: Vercel names its environment
     monkeypatch.setattr(logfire, "configure", lambda **kw: None)
@@ -77,10 +96,12 @@ def test_instrument_sends_langchain_spans_through_logfire_with_content_hidden(
         "LANGSMITH_OTEL_ENABLED": "true",
         # OpenTelemetry only: nothing goes to LangSmith itself
         "LANGSMITH_OTEL_ONLY": "true",
-        # the chat text and the profile stay out of the spans
+        # the chat text and the profile stay out of the spans; the outputs are
+        # hidden by a function that keeps the token counts, not by the flag
         "LANGSMITH_HIDE_INPUTS": "true",
-        "LANGSMITH_HIDE_OUTPUTS": "true",
     }
+    assert len(clients) == 1
+    assert clients[0].hide_outputs is telemetry.keep_token_counts
 
 
 def test_a_developers_machine_puts_the_whole_chat_in_the_spans(monkeypatch):
@@ -105,7 +126,9 @@ def test_a_developers_machine_puts_the_whole_chat_in_the_spans(monkeypatch):
         {"VERCEL": "1", "VERCEL_ENV": "local"},
     ],
 )
-def test_a_deployed_host_never_puts_the_chat_in_the_spans(monkeypatch, environ):
+def test_a_deployed_host_never_puts_the_chat_in_the_spans(
+    monkeypatch, environ, clients
+):
     monkeypatch.setattr(logfire, "configure", lambda **kw: None)
     monkeypatch.setattr(logfire, "instrument_fastapi", lambda app, **kw: None)
     environ = dict(environ)
@@ -115,7 +138,8 @@ def test_a_deployed_host_never_puts_the_chat_in_the_spans(monkeypatch, environ):
     )
 
     assert environ["LANGSMITH_HIDE_INPUTS"] == "true"
-    assert environ["LANGSMITH_HIDE_OUTPUTS"] == "true"
+    assert environ.get("LANGSMITH_HIDE_OUTPUTS") != "false"
+    assert clients[0].hide_outputs is telemetry.keep_token_counts
 
 
 def test_a_choice_already_in_the_environment_is_kept(monkeypatch):
@@ -176,3 +200,45 @@ def test_instrument_passes_the_attributes_mapper(monkeypatch):
     telemetry.instrument(FastAPI(), Settings(_env_file=None, logfire_token=None), {})
 
     assert calls["request_attributes_mapper"] is telemetry.request_attributes
+
+
+def test_a_deployed_host_hides_the_outputs_but_keeps_the_token_counts():
+    outputs = {
+        "generations": [
+            [
+                {
+                    "text": "Your size is medium, jane@x.com",
+                    "message": {
+                        "kwargs": {
+                            "content": "secret",
+                            "usage_metadata": {
+                                "input_tokens": 1982,
+                                "output_tokens": 221,
+                                "total_tokens": 2203,
+                                "input_token_details": {"cache_read": 1792},
+                                "note": "text is dropped",
+                            },
+                        }
+                    },
+                }
+            ]
+        ],
+        "llm_output": {"model_name": "x"},
+    }
+
+    kept = telemetry.keep_token_counts(outputs)
+
+    assert kept == {
+        "usage_metadata": {
+            "input_tokens": 1982,
+            "output_tokens": 221,
+            "total_tokens": 2203,
+            "input_token_details": {"cache_read": 1792},
+        }
+    }
+    assert "secret" not in str(kept) and "jane" not in str(kept)
+
+
+@pytest.mark.parametrize("outputs", [{}, None, {"output": "text only"}, [], "x"])
+def test_outputs_without_usage_are_hidden_entirely(outputs):
+    assert telemetry.keep_token_counts(outputs) == {}
