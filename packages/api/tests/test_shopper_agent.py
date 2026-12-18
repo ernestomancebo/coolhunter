@@ -230,3 +230,76 @@ def test_when_no_model_answers_the_turn_fails_as_chat_failed():
 def test_an_empty_answer_becomes_a_plain_apology():
     built, _, _ = agent(asked(""))
     assert turn(built, "hi").text == NO_REPLY
+
+
+def test_a_search_tells_the_model_the_budget_and_colour_facts_never_a_listing():
+    from decimal import Decimal
+
+    from coolhunter_api.application.find_products import LastSearch, Results
+    from coolhunter_api.domain.catalog import (
+        CatalogFilters,
+        CatalogProduct,
+        CatalogVariant,
+        ProductRef,
+    )
+    from coolhunter_api.domain.profile import BudgetPreference
+
+    def item(price):
+        variant = CatalogVariant(
+            id="v",
+            title="t",
+            price=Decimal(price),
+            currency="USD",
+            available=True,
+            seller="Secret Shop",
+            url="https://example.com/x",
+            options={},
+        )
+        return CatalogProduct(
+            id=f"p{price}", title="Secret Title", image_url=None, variants=(variant,)
+        )
+
+    shown = (item("60"), item("180"))
+    found = Results(
+        search=LastSearch(
+            query="coat", filters=CatalogFilters(country="US"), cursor=None
+        ),
+        items=tuple(ProductRef(product_id=p.id, variant_id="v") for p in shown),
+        shown=shown,
+        fresh_restart=True,
+    )
+    model = asked(("search_garment", {"description": "coat", "colour": "grey"}), "Ok.")
+    profiles, hunts = InMemoryProfileStore(), InMemoryHuntStore()
+    asyncio.run(
+        profiles.save(
+            ME,
+            Profile().set(
+                BudgetPreference(
+                    kind="max_price",
+                    max_price=Decimal(80),
+                    currency="USD",
+                    confirmed_at=NOW,
+                ),
+                NOW,
+            ),
+        )
+    )
+    built = LangGraphShopperAgent(
+        chat=lambda: model,
+        profiles=profiles,
+        hunts=hunts,
+        clock=FakeClock(NOW),
+        checkpointer=InMemorySaver(),
+        find_products=Finder(found),
+        prompt="p",
+    )
+    reply = turn(built, "a grey coat")
+    result = next(m for m in model.seen[1] if isinstance(m, ToolMessage)).content
+    assert json.loads(result) == {
+        "found": True,
+        "count": 2,
+        "over_budget_count": 1,
+        "colour_clash": None,
+    }
+    assert "Secret" not in result and "180" not in result
+    assert len(reply.searches) == 1

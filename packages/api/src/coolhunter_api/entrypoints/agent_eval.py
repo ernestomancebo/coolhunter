@@ -52,6 +52,7 @@ from coolhunter_api.application.agent_context import (  # noqa: F401 - the notes
     memory_section,
     render_context,
 )
+from coolhunter_api.domain.profile import PALETTES, Season
 from coolhunter_api.entrypoints.intent_eval import percentile
 from coolhunter_api.infrastructure.gateway_llm import (
     GatewayChats,
@@ -361,13 +362,29 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
     listings = list(DEFAULT_LISTINGS if case.listings is None else case.listings)
     state = RunState.of(case) if state is None else state
 
-    def save_profile_fact(kind: str, value: str) -> dict[str, Any]:
-        """Save one profile fact the person stated: a size, measurement, budget, match or colour."""
+    def save_profile_fact(
+        kind: str,
+        value: str,
+        garment: str | None = None,
+        currency: str | None = None,
+    ) -> dict[str, Any]:
+        """Save one profile fact the person stated: a size (value; garment is its class, exactly one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie), budget (value, currency), match, country or measurement."""
         if kind == "size":
-            state.profile.setdefault("sizes", []).append({"value": value})
+            if not garment:
+                raise ValueError("a size needs its garment class")
+            state.profile.setdefault("sizes", []).append(
+                {"value": value, "garment": garment}
+            )
+        elif kind == "budget":
+            if not currency:
+                raise ValueError("a budget needs its currency code")
+            state.profile["budget"] = {
+                "max_price": float(value),
+                "currency": currency.upper(),
+            }
         else:
             state.profile[kind] = value
-        return {"saved": True, "kind": kind, "value": value}
+        return {"saved": True, "kind": kind}
 
     def run_study_step(answer: str) -> dict[str, Any]:
         """Give the running colour study the person's answer and get its next step."""
@@ -403,10 +420,35 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
             ]
         return {"hunt": hunt, "recorded": note}
 
-    def search_garment(description: str) -> dict[str, Any]:
-        """Search shopping listings for one garment described in words. The app
-        shows the results as cards by itself; you get only how many were found."""
-        return {"found": bool(listings), "count": len(listings), "query": description}
+    def search_garment(description: str, colour: str | None = None) -> dict[str, Any]:
+        """Search shopping listings for one garment described in words; pass the colour asked for in `colour` too. The app shows the results as cards by itself. You get how many were found, over_budget_count (how many cost more than the person's budget, null when unknown) and colour_clash (true when the colour asked is outside their colour season's palette, null when unknown)."""
+        budget = state.profile.get("budget")
+        over = (
+            None
+            if not budget
+            else sum(
+                float(item["price"]) > float(budget["max_price"]) for item in listings
+            )
+        )
+        season = state.profile.get("season")
+        clash = (
+            None
+            if not (colour and season)
+            else not (
+                set(re.findall(r"[a-z]+", colour.lower()))
+                & {
+                    word
+                    for name in PALETTES[Season(season)]
+                    for word in re.findall(r"[a-z]+", name)
+                }
+            )
+        )
+        return {
+            "found": bool(listings),
+            "count": len(listings),
+            "over_budget_count": over,
+            "colour_clash": clash,
+        }
 
     functions: list[Callable[..., dict[str, Any]]] = [
         save_profile_fact,

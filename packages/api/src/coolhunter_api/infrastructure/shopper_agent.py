@@ -69,6 +69,7 @@ from coolhunter_api.application.ports import (
     StatedMeasurements,
     StatedSize,
 )
+from coolhunter_api.application.search_checks import colour_clash, over_budget_count
 from coolhunter_api.domain.hunt import HuntRejected
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.infrastructure.llm_guard import content_text, invoke_retrying
@@ -142,7 +143,7 @@ class ShopperTools:
         ) -> dict[str, Any]:
             """Save one profile fact the person stated.
 
-            kind size: value is the size, garment the class (top, bottom, shoes...).
+            kind size: value is the size, garment its class, exactly one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie.
             kind budget: value is the maximum amount, currency its ISO 4217 code.
             kind match: value is exact or style. kind country: value is the two-letter
             code. kind measurement: garment is height, chest, waist, hips or inseam
@@ -186,8 +187,12 @@ class ShopperTools:
             colour: str | None = None,
             more: bool = False,
         ) -> dict[str, Any]:
-            """Search shopping listings for one garment described in words. The app
-            shows the results as cards by itself; you get only how many were found."""
+            """Search shopping listings for one garment described in words; pass the
+            colour asked for in `colour` too. The app shows the results as cards by
+            itself. You get how many were found, over_budget_count (how many cost
+            more than the person's budget, null when unknown) and colour_clash (true
+            when the colour asked is outside their colour season's palette, null when
+            unknown)."""
             if self._find is None:
                 return {"found": False, "reason": "search_unavailable"}
             profile = await profiles.load(ctx.user_key)
@@ -205,7 +210,14 @@ class ShopperTools:
                 case Results():
                     ctx.searches.append(found)
                     ctx.last_search = found.search
-                    return {"found": True, "count": len(found.items)}
+                    return {
+                        "found": True,
+                        "count": len(found.items),
+                        "over_budget_count": over_budget_count(
+                            found.shown, profile.budget
+                        ),
+                        "colour_clash": colour_clash(colour, profile.colour),
+                    }
                 case NoResults():
                     ctx.searches.append(found)
                     ctx.last_search = found.search
@@ -241,7 +253,9 @@ def _stated(
         case "size":
             if not garment:
                 raise ValueError("a size needs its garment class")
-            return StatedFacts(sizes=(StatedSize(garment_class=garment, value=value),))
+            return StatedFacts(
+                sizes=(StatedSize(garment_class=garment.strip().lower(), value=value),)
+            )
         case "budget":
             if not currency:
                 raise ValueError("a budget needs its currency code")
