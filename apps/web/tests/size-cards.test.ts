@@ -1,0 +1,127 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { SizeCards } from "@/components/profile/size-cards";
+import { numberGroups, setSlot } from "@/lib/size-pickers";
+import { sizeOptions } from "@/lib/size-systems";
+import type { Gender } from "@/lib/profile";
+import type { UiClass, UiSizes } from "@/lib/sizes";
+
+const render = (props: { gender?: Gender | null; value?: UiSizes; initialOpen?: UiClass | null }) =>
+  renderToStaticMarkup(
+    createElement(SizeCards, { gender: props.gender ?? null, value: props.value ?? {}, onChange: () => {}, ...props }),
+  );
+
+describe("size cards", () => {
+  it("renders the four class cards", () => {
+    const html = render({});
+    for (const label of ["Outerwear", "Top", "Bottom", "Feet"]) expect(html).toContain(`>${label}<`);
+  });
+
+  it("lists the picked values under each card and None for an empty class", () => {
+    const html = render({ value: { top: { letter: "M", number: "18" } } });
+    expect(html).toContain(">M, 18<");
+    expect(html.match(/>None</g)!.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("opens the Top class by default and renders only the open class's picker", () => {
+    const html = render({});
+    expect(html.match(/data-picker="/g)).toHaveLength(1);
+    expect(html).toContain('data-picker="top"');
+    expect(render({ initialOpen: "feet" })).toContain('data-picker="feet"');
+    expect(render({ initialOpen: "feet" })).not.toContain('data-picker="top"');
+    expect(render({ initialOpen: null })).not.toContain("data-picker=");
+  });
+
+  it("marks the open class's card active and the picker element overflow-hidden whitespace-nowrap", () => {
+    const html = render({ initialOpen: "bottom" });
+    const picker = html.match(/<div[^>]*data-picker="bottom"[^>]*>/)![0];
+    expect(picker).toContain("overflow-hidden");
+    expect(picker).toContain("whitespace-nowrap");
+    expect(html.match(/<button[^>]*aria-expanded="true"[^>]*>/g)).toHaveLength(1);
+  });
+
+  it("offers waist and length pickers for Bottom and a scale picker for Feet", () => {
+    const bottom = render({ initialOpen: "bottom", gender: "male" });
+    for (const col of ["Letters", "Numbers", "Waist", "Length"]) expect(bottom).toContain(`>${col}<`);
+    const feet = render({ initialOpen: "feet", gender: "male" });
+    expect(feet).toContain(">Scale<");
+    expect(feet).toContain(">EU<");
+    expect(feet).not.toContain(">Waist<");
+  });
+
+  it("shows the feet number picker once a scale is picked, in that scale's range", () => {
+    const html = render({ initialOpen: "feet", gender: "male", value: { feet: { scale: "US", size: "9.5" } } });
+    expect(html).toContain(">9.5<");
+    expect(html).toContain(">Size<");
+  });
+
+  it("gives every picker a None option and marks the picked value pressed", () => {
+    const html = render({ initialOpen: "top", gender: "female", value: { top: { letter: "M" } } });
+    expect(html.match(/>None</g)!.length).toBeGreaterThanOrEqual(4);
+    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>(<[^>]*>)*M</);
+  });
+
+  it("splits the numbers into US women's and EU men's groups for non-binary and unset gender", () => {
+    for (const gender of ["non-binary", null] as const) {
+      const html = render({ initialOpen: "top", gender });
+      expect(html).toContain("US women&#x27;s");
+      expect(html).toContain("EU men&#x27;s");
+    }
+    for (const gender of ["female", "male"] as const) {
+      const html = render({ initialOpen: "top", gender });
+      expect(html).not.toContain("women&#x27;s");
+      expect(html).not.toContain("men&#x27;s");
+    }
+  });
+
+  it("has no emoji", () => {
+    for (const cls of ["outer", "top", "bottom", "feet"] as const) {
+      expect(render({ initialOpen: cls, gender: null })).not.toMatch(/\p{Extended_Pictographic}/u);
+    }
+  });
+});
+
+describe("setSlot", () => {
+  it("sets a value and keeps the other slots", () => {
+    expect(setSlot({ top: { letter: "M" }, feet: { scale: "EU", size: "43" } }, "top", { number: "18" })).toEqual({
+      top: { letter: "M", number: "18" },
+      feet: { scale: "EU", size: "43" },
+    });
+  });
+
+  it("clears a slot with undefined and drops a class that ends up empty", () => {
+    expect(setSlot({ top: { letter: "M" } }, "top", { letter: undefined })).toEqual({});
+    expect(setSlot({ top: { letter: "M", number: "18" } }, "top", { letter: undefined })).toEqual({
+      top: { number: "18" },
+    });
+  });
+
+  it("does not mutate its input", () => {
+    const input: UiSizes = { top: { letter: "M" } };
+    setSlot(input, "top", { letter: "L" });
+    expect(input).toEqual({ top: { letter: "M" } });
+  });
+
+  it("drops the shoe size when the scale changes, and the whole feet entry when the scale is cleared", () => {
+    expect(setSlot({ feet: { scale: "EU", size: "43" } }, "feet", { scale: "US" })).toEqual({ feet: { scale: "US" } });
+    expect(setSlot({ feet: { scale: "EU", size: "43" } }, "feet", { scale: undefined })).toEqual({});
+  });
+});
+
+describe("numberGroups", () => {
+  it("returns one unlabelled group for a single gender", () => {
+    const numbers = sizeOptions("female", "top").numbers;
+    expect(numberGroups("female", "top", numbers)).toEqual([{ label: null, values: numbers }]);
+    expect(numberGroups("male", "bottom", sizeOptions("male", "bottom").numbers)).toHaveLength(1);
+  });
+
+  it("splits the union into women's US (00 to 20) and men's EU (40 to 64)", () => {
+    const groups = numberGroups("non-binary", "top", sizeOptions("non-binary", "top").numbers);
+    expect(groups.map((g) => g.label)).toEqual(["US women's", "EU men's"]);
+    const [women = [], men = []] = groups.map((g) => g.values);
+    expect([women[0], women.at(-1)]).toEqual(["00", "20"]);
+    expect([men[0], men.at(-1)]).toEqual(["40", "64"]);
+    expect(numberGroups(null, "bottom", sizeOptions(null, "bottom").numbers)).toHaveLength(2);
+  });
+});
