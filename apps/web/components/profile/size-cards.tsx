@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useRef, useState, type ComponentType } from "react";
+import { Fragment, useRef, useState, type ComponentType } from "react";
 import type { Gender } from "@/lib/profile";
 import { transitions, variants } from "@/lib/motion";
 import { canWiden, numberGroups, outsideOwnTable, pickerGender, setSlot } from "@/lib/size-pickers";
@@ -140,14 +140,16 @@ export function SizeCards({
       data-size-scroll
       className="mx-auto max-w-full overflow-x-auto pb-2 [scrollbar-width:thin]"
     >
-      <div data-size-row className="flex w-max flex-nowrap items-start gap-6">
-        <div className="flex shrink-0 gap-3">
-          {UI_CLASSES.map((cls) => {
-            const { label, Icon } = CLASSES[cls];
-            const active = open === cls;
-            const text = summary(cls, value) || "None";
-            return (
-              <div key={cls} className="flex w-24 flex-col items-center gap-2">
+      <div data-size-row className="flex w-max flex-nowrap items-start gap-3">
+        {UI_CLASSES.map((cls) => {
+          const { label, Icon } = CLASSES[cls];
+          const active = open === cls;
+          const text = summary(cls, value) || "None";
+          return (
+            // The class's card, then its picker straight after it, so the picker opens to the right of
+            // the card that was clicked and pushes the later cards along.
+            <Fragment key={cls}>
+              <div className="flex w-24 shrink-0 flex-col items-center gap-2">
                 <motion.button
                   type="button"
                   aria-expanded={active}
@@ -180,39 +182,39 @@ export function SizeCards({
                   </AnimatePresence>
                 </div>
               </div>
-            );
-          })}
-        </div>
-        <AnimatePresence initial={false}>
-          {open && (
-            <motion.div
-              key={open}
-              data-picker={open}
-              role="group"
-              aria-label={`${CLASSES[open].label} sizes`}
-              variants={variants.picker}
-              initial="closed"
-              animate="open"
-              exit="closed"
-              transition={transitions.picker}
-              onAnimationComplete={(definition) => {
-                if (definition === "open")
-                  pickerRef.current?.scrollIntoView({
-                    inline: "nearest",
-                    block: "nearest",
-                    behavior: "smooth",
-                  });
-              }}
-              ref={(el) => {
-                // Keep the newest picker; the one animating out must not clear it on unmount.
-                if (el) pickerRef.current = el;
-              }}
-              className="flex shrink-0 gap-3 overflow-hidden whitespace-nowrap rounded-xl bg-neutral-100 p-2 dark:bg-neutral-900"
-            >
-              <Columns cls={open} gender={gender} value={value} onChange={onChange} />
-            </motion.div>
-          )}
-        </AnimatePresence>
+              <AnimatePresence initial={false}>
+                {active && (
+                  <motion.div
+                    key={cls}
+                    data-picker={cls}
+                    role="group"
+                    aria-label={`${label} sizes`}
+                    variants={variants.picker}
+                    initial="closed"
+                    animate="open"
+                    exit="closed"
+                    transition={transitions.picker}
+                    onAnimationComplete={(definition) => {
+                      if (definition === "open")
+                        pickerRef.current?.scrollIntoView({
+                          inline: "nearest",
+                          block: "nearest",
+                          behavior: "smooth",
+                        });
+                    }}
+                    ref={(el) => {
+                      // Keep the newest picker; one animating out must not clear it on unmount.
+                      if (el) pickerRef.current = el;
+                    }}
+                    className="flex shrink-0 gap-3 overflow-hidden whitespace-nowrap rounded-xl bg-neutral-100 p-2 dark:bg-neutral-900"
+                  >
+                    <Columns cls={cls} gender={gender} value={value} onChange={onChange} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </Fragment>
+          );
+        })}
       </div>
     </div>
   );

@@ -57,6 +57,17 @@ describe("size cards", () => {
     expect(html.match(/<div[^>]*data-picker="bottom"[^>]*>/)![0]).toContain("shrink-0");
   });
 
+  it("opens the picker straight after the selected card, before the cards that follow it", () => {
+    const html = render({ initialOpen: "top" });
+    const at = (needle: string) => html.indexOf(needle);
+    expect(at("Top</span>")).toBeLessThan(at('data-picker="top"'));
+    expect(at('data-picker="top"')).toBeLessThan(at("Bottom</span>"));
+    expect(at('data-picker="top"')).toBeLessThan(at("Feet</span>"));
+    const feet = render({ initialOpen: "feet" });
+    expect(feet.indexOf("Feet</span>")).toBeLessThan(feet.indexOf('data-picker="feet"'));
+    expect(feet.indexOf("Bottom</span>")).toBeLessThan(feet.indexOf('data-picker="feet"'));
+  });
+
   it("marks the open class's card active and the picker element overflow-hidden whitespace-nowrap", () => {
     const html = render({ initialOpen: "bottom" });
     const picker = html.match(/<div[^>]*data-picker="bottom"[^>]*>/)![0];
