@@ -1039,3 +1039,126 @@ def test_search_then_products_hits_cache(clean_env):
     assert response.status_code == 200
     assert response.json()["products"][0]["title"] == "Test shirt"
     assert rig.catalog.lookups == []
+
+
+# --- /v1/profile
+
+
+@pytest.mark.parametrize("method", ["GET", "PATCH", "DELETE"])
+def test_profile_requires_auth(clean_env, method):
+    response = Rig().call(method, "/v1/profile", json={} if method == "PATCH" else None)
+
+    assert is_problem(response, 401, "unauthorized")
+
+
+def test_a_new_user_gets_an_empty_profile_that_needs_onboarding(clean_env):
+    response = Rig().call("GET", "/v1/profile", headers=bearer())
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["gender"] is None
+    assert body["sizes"] == []
+    assert body["onboarding"]["needed"] is True
+    assert body["onboarding"]["onboarded"] is None
+
+
+def test_the_first_get_records_when_the_user_joined(clean_env):
+    rig = Rig()
+
+    first = rig.call("GET", "/v1/profile", headers=bearer()).json()
+    rig.clock.advance(86400)
+    second = rig.call("GET", "/v1/profile", headers=bearer()).json()
+
+    assert first["joined_at"] is not None
+    assert second["joined_at"] == first["joined_at"]
+    assert asyncio.run(rig.profiles.load(rig.key())).joined_at == NOW
+
+
+def test_patch_onboarded_skipped_stops_onboarding_and_survives_a_second_patch(
+    clean_env,
+):
+    rig = Rig()
+
+    first = rig.call(
+        "PATCH", "/v1/profile", json={"onboarded": "skipped"}, headers=bearer()
+    )
+    second = rig.call(
+        "PATCH", "/v1/profile", json={"onboarded": "completed"}, headers=bearer()
+    )
+
+    assert first.status_code == 200
+    assert first.json()["onboarding"]["needed"] is False
+    assert first.json()["onboarding"]["onboarded"]["outcome"] == "skipped"
+    assert second.json()["onboarding"]["onboarded"]["outcome"] == "skipped"
+
+
+def test_patch_saves_gender_and_sizes_and_the_agent_sees_them(clean_env):
+    rig = Rig()
+    change = {
+        "gender": "female",
+        "sizes": [{"garment_class": "top", "notation": "letter", "value": "M"}],
+    }
+
+    response = rig.call("PATCH", "/v1/profile", json=change, headers=bearer())
+
+    stored = asyncio.run(rig.profiles.load(rig.key()))
+    assert response.status_code == 200
+    assert response.json()["gender"] == "female"
+    assert response.json()["sizes"][0]["value"] == "M"
+    assert stored.gender is not None
+    assert stored.sizes[0].value == "M"
+
+
+def test_chat_facts_show_in_the_profile(clean_env):
+    rig = Rig([SIZE_M])
+    rig.chat()
+
+    body = rig.call("GET", "/v1/profile", headers=bearer()).json()
+
+    assert [s["value"] for s in body["sizes"]] == ["M"]
+
+
+def test_patch_with_an_unknown_field_is_refused(clean_env):
+    response = Rig().call("PATCH", "/v1/profile", json={"shoe": 42}, headers=bearer())
+
+    assert is_problem(response, 422, "invalid-request")
+
+
+def test_patch_with_a_bad_currency_is_refused(clean_env):
+    response = Rig().call(
+        "PATCH", "/v1/profile", json={"currency": "dollars"}, headers=bearer()
+    )
+
+    assert is_problem(response, 422, "invalid-profile")
+
+
+def test_one_users_profile_is_not_another_users(clean_env):
+    rig = Rig()
+    rig.call("PATCH", "/v1/profile", json={"gender": "male"}, headers=bearer(ALICE))
+
+    bob = rig.call("GET", "/v1/profile", headers=bearer(BOB)).json()
+
+    assert bob["gender"] is None
+    assert bob["onboarding"]["needed"] is True
+
+
+def test_delete_forgets_the_profile_and_conversations(clean_env):
+    rig = Rig([SIZE_M])
+    rig.chat()
+    rig.call("PATCH", "/v1/profile", json={"onboarded": "skipped"}, headers=bearer())
+    asyncio.run(
+        rig.studies.save(rig.key(), ColourStudy(step="awaiting_selfie", updated_at=NOW))
+    )
+
+    deleted = rig.call("DELETE", "/v1/profile", headers=bearer())
+    after = rig.call("GET", "/v1/profile", headers=bearer()).json()
+
+    assert deleted.status_code == 204
+    assert deleted.content == b""
+    assert asyncio.run(rig.studies.load(rig.key())) is None
+    assert rig.call("GET", "/v1/conversations", headers=bearer()).json() == {
+        "conversations": []
+    }
+    assert rig.inbox.deleted_owners == [ALICE]
+    assert after["sizes"] == []
+    assert after["onboarding"]["needed"] is True
