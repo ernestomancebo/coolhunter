@@ -186,16 +186,18 @@ variables injected. Left to do:
   They are served from this app so no visit reaches a flag CDN.
 - `public/onboarding/faces/*.svg`: the gender cards' faces, from
   [Open Peeps](https://www.openpeeps.com/) by Pablo Stanley, CC0 1.0 (public
-  domain), rendered with [DiceBear](https://www.dicebear.com/) (MIT; the
-  `@dicebear/core` 9.4.3 and `@dicebear/open-peeps` 9.4.3 devDependencies) and
-  recoloured to neutral greys. `node scripts/make-faces.mjs` regenerates them
-  deterministically.
+  domain), rendered with [DiceBear](https://www.dicebear.com/) (MIT, copyright
+  (c) 2024 Florian Körner; the `@dicebear/core` 9.4.3 and
+  `@dicebear/open-peeps` 9.4.3 devDependencies). Skin and clothing are
+  recoloured to neutral greys; the linework and hair stay black.
+  `node scripts/make-faces.mjs` regenerates them deterministically.
 - `OuterIcon` in `components/profile/icons.tsx`: the `jacket-duotone` icon from
-  [Lucide Extended](https://github.com/applifted/lucide-extended) by Applifted
-  (ISC licence, copyright (c) 2026 Applifted and Lucide Icons and
-  Contributors), inlined. The other garment icons come from
-  [Phosphor Icons](https://phosphoricons.com/) (MIT) via `@phosphor-icons/react`
-  2.1.10, duotone weight.
+  [Lucide Extended](https://github.com/applifted/lucide-extended) by Applifted,
+  ISC licence, inlined. The licence text and copyright lines are in
+  `components/profile/LICENSE-lucide-extended.md`.
+- The other garment icons come from [Phosphor Icons](https://phosphoricons.com/)
+  via `@phosphor-icons/react` 2.1.10 (MIT, copyright (c) 2020 Phosphor Icons;
+  text in `components/profile/LICENSE-phosphor-icons.md`), duotone weight.
 
 ## Pinned versions
 

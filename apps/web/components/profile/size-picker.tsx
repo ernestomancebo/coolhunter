@@ -10,7 +10,7 @@ function Option({ label, selected, onPick }: { label: string; selected: boolean;
       type="button"
       aria-pressed={selected}
       onClick={onPick}
-      className="relative rounded-md px-3 py-1 text-sm focus-visible:outline-2 focus-visible:outline-neutral-900 dark:focus-visible:outline-neutral-100"
+      className="relative rounded-md px-3 py-1 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-neutral-900 dark:focus-visible:outline-neutral-100"
     >
       {selected && (
         <motion.span

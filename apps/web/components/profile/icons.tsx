@@ -2,14 +2,14 @@ import { Pants as PhosphorPants, Sneaker as PhosphorSneaker, TShirt as PhosphorT
 import type { IconProps } from "@phosphor-icons/react";
 import type { SVGProps } from "react";
 
-// The Phosphor garment icons, always in the duotone weight.
+// The Phosphor garment icons (MIT, see ./LICENSE-phosphor-icons.md), always in the duotone weight.
 export const TShirt = (props: IconProps) => <PhosphorTShirt weight="duotone" {...props} />;
 export const Pants = (props: IconProps) => <PhosphorPants weight="duotone" {...props} />;
 export const Sneaker = (props: IconProps) => <PhosphorSneaker weight="duotone" {...props} />;
 
 /**
  * The `jacket-duotone` icon from Lucide Extended (https://github.com/applifted/lucide-extended,
- * ISC licence, copyright (c) 2026 Applifted and Lucide Icons and Contributors), inlined because
+ * ISC licence, copyright (c) 2026 Applifted and Lucide Icons and Contributors; full notice in ./LICENSE-lucide-extended.md), inlined because
  * Phosphor has no outerwear icon.
  */
 export function OuterIcon(props: SVGProps<SVGSVGElement>) {

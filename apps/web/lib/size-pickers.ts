@@ -34,8 +34,10 @@ export function numberGroups(gender: Gender | null, cls: UiClass, numbers: strin
   if (!mixed) return [{ label: null, values: numbers }];
   const women = numbers.filter((n) => Number(n) <= 20);
   const men = numbers.filter((n) => Number(n) >= 40);
+  const other = numbers.filter((n) => Number(n) > 20 && Number(n) < 40);
   return [
     { label: "US women's", values: women },
     { label: "EU men's", values: men },
+    { label: "Other", values: other },
   ].filter((g) => g.values.length > 0);
 }

@@ -101,6 +101,7 @@ export function SizeCards({
               <motion.button
                 type="button"
                 aria-expanded={active}
+                aria-describedby={`size-summary-${cls}`}
                 onClick={() => setOpen(active ? null : cls)}
                 animate={{ y: active ? -4 : 0, scale: active ? 1.04 : 1 }}
                 whileTap={{ scale: 0.97 }}
@@ -114,18 +115,20 @@ export function SizeCards({
                 <Icon className="size-8" />
                 <span>{label}</span>
               </motion.button>
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.span
-                  key={text}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={transitions.card}
-                  className={`text-center text-xs ${text === "None" ? "text-neutral-400 italic" : "text-neutral-700 dark:text-neutral-200"}`}
-                >
-                  {text}
-                </motion.span>
-              </AnimatePresence>
+              <div id={`size-summary-${cls}`}>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={text}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={transitions.card}
+                    className={`text-center text-xs ${text === "None" ? "text-neutral-400 italic" : "text-neutral-700 dark:text-neutral-200"}`}
+                  >
+                    {text}
+                  </motion.span>
+                </AnimatePresence>
+              </div>
             </div>
           );
         })}

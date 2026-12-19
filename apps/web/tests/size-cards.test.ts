@@ -75,6 +75,14 @@ describe("size cards", () => {
     }
   });
 
+  it("points each card at its summary line", () => {
+    const html = render({ value: { top: { letter: "M" } } });
+    for (const cls of ["outer", "top", "bottom", "feet"]) {
+      expect(html).toContain(`aria-describedby="size-summary-${cls}"`);
+      expect(html).toContain(`id="size-summary-${cls}"`);
+    }
+  });
+
   it("has no emoji", () => {
     for (const cls of ["outer", "top", "bottom", "feet"] as const) {
       expect(render({ initialOpen: cls, gender: null })).not.toMatch(/\p{Extended_Pictographic}/u);
@@ -123,5 +131,17 @@ describe("numberGroups", () => {
     expect([women[0], women.at(-1)]).toEqual(["00", "20"]);
     expect([men[0], men.at(-1)]).toEqual(["40", "64"]);
     expect(numberGroups(null, "bottom", sizeOptions(null, "bottom").numbers)).toHaveLength(2);
+  });
+});
+
+describe("numberGroups over the real tables", () => {
+  it("puts every number option in exactly one group, for every gender and class", () => {
+    for (const gender of ["female", "male", "non-binary", null] as const) {
+      for (const cls of ["outer", "top", "bottom"] as const) {
+        const numbers = sizeOptions(gender, cls).numbers;
+        const placed = numberGroups(gender, cls, numbers).flatMap((g) => g.values);
+        expect(placed.toSorted()).toEqual(numbers.toSorted());
+      }
+    }
   });
 });
