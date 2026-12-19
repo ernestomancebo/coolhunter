@@ -60,8 +60,20 @@ def test_a_colour_outside_the_palette_is_a_clash_and_one_inside_is_not(colour, c
 
 @pytest.mark.parametrize(
     ("colour", "fact"),
-    [(None, WARM_AUTUMN), ("", WARM_AUTUMN), ("red", None)],
-    ids=["no colour", "empty colour", "no season saved"],
+    [
+        (None, WARM_AUTUMN),
+        ("", WARM_AUTUMN),
+        ("red", None),
+        ("green", WARM_AUTUMN),
+        ("unknown shade", WARM_AUTUMN),
+    ],
+    ids=[
+        "no colour",
+        "empty colour",
+        "no season saved",
+        "colour family",
+        "unknown shade",
+    ],
 )
 def test_it_is_unknown_with_no_colour_asked_or_no_season_saved(colour, fact):
     assert colour_clash(colour, fact) is None

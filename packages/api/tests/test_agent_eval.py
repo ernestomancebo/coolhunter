@@ -1310,3 +1310,30 @@ def test_the_gateway_chat_is_the_shoppers_own_model_for_the_name_given(monkeypat
     assert chat.model_name == "anthropic/claude-haiku-5.5"
     # the shopper builds its chat model with no sampling, so a repeat is a fair test
     assert chat.temperature == 0
+
+
+def test_stub_search_uses_the_same_shade_compatibility_as_the_shopper():
+    row = AgentCase(
+        name="palette",
+        group="clash",
+        user="find a coat",
+        profile={"season": "Warm Autumn"},
+        checks=Checks(),
+    )
+    search = next(
+        tool for tool in agent_eval.stub_tools(row) if tool.name == "search_garment"
+    )
+    assert (
+        search.invoke({"description": "green coat", "colour": "green"})["colour_clash"]
+        is None
+    )
+    assert (
+        search.invoke({"description": "icy pink coat", "colour": "icy pastel pink"})[
+            "colour_clash"
+        ]
+        is True
+    )
+    assert (
+        search.invoke({"description": "camel coat", "colour": "camel"})["colour_clash"]
+        is False
+    )

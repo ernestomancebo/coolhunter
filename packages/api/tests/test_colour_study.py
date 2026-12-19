@@ -432,15 +432,17 @@ def test_an_answer_with_no_study_says_so():
 def test_playback_text_names_the_season_and_four_colours():
     assert (
         playback_text(Season.SOFT_AUTUMN, "paper")
-        == "Soft Autumn: olive, rust, warm teal, sage. Right?"
+        == "Soft Autumn: muted olive, muted rust, muted teal, sage. Right?"
     )
     rough = playback_text(Season.SOFT_AUTUMN, "gray_world")
-    assert rough.endswith("Soft Autumn: olive, rust, warm teal, sage. Right?")
+    assert rough.endswith(
+        "Soft Autumn: muted olive, muted rust, muted teal, sage. Right?"
+    )
     assert "white paper" in rough
 
 
 def test_playback_says_when_the_hair_colour_came_from_the_eyebrows():
-    line = "Soft Autumn: olive, rust, warm teal, sage. Right?"
+    line = "Soft Autumn: muted olive, muted rust, muted teal, sage. Right?"
     assert playback_text(Season.SOFT_AUTUMN, "paper", "hair") == line
     brows = playback_text(Season.SOFT_AUTUMN, "paper", "eyebrows")
     assert brows.endswith(line)
