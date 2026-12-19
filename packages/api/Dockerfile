@@ -1,4 +1,4 @@
-FROM python:3.14-slim AS build
+FROM python:3.15-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.1@sha256:4a1f3666816dafadd20ceb71eac9a7d56d7ef30279f7d64048519ab901ada336 /uv /uvx /bin/
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy
@@ -7,7 +7,7 @@ COPY pyproject.toml uv.lock ./
 COPY packages/ packages/
 RUN uv sync --locked --no-dev --package coolhunter-api --no-editable
 
-FROM python:3.14-slim AS prod
+FROM python:3.15-slim AS prod
 RUN useradd --system --uid 10001 --create-home --home-dir /home/app app \
     && mkdir -p /app /data /models/hf \
     && chown app:app /data /models/hf
