@@ -14,6 +14,7 @@ from redis.asyncio import Redis
 
 from coolhunter_api.application.catalog_cache import CachedCatalog
 from coolhunter_api.application.colour_study import ColourStudyFlow
+from coolhunter_api.application.colour_study_actions import ColourStudyActions
 from coolhunter_api.application.describe_garment import DescribeGarment
 from coolhunter_api.application.describe_people import DescribePeople
 from coolhunter_api.application.facts import FactsTurn
@@ -205,6 +206,14 @@ class ShopperContainer(containers.DeclarativeContainer):
         clock=platform.clock,
         classifier=adapters.intent_classifier,
         phrases=phrases,
+    )
+    study_actions = providers.Singleton(
+        ColourStudyActions,
+        studies=adapters.studies,
+        profiles=adapters.profiles,
+        inbox=adapters.selfie_inbox,
+        analyser=adapters.face_analyser,
+        clock=platform.clock,
     )
     # the one catalog cache: the finder's searches warm it, the cards read it
     cached_catalog = providers.Singleton(

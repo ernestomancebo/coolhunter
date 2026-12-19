@@ -30,6 +30,13 @@ class InvalidPhoto(AppError):
     slug = "invalid-photo"
 
 
+class StudyNotReady(AppError):
+    """The colour study is not at the step this action needs."""
+
+    status = 409
+    slug = "study-not-ready"
+
+
 class PhotoTooLarge(AppError):
     """The upload exceeds the size limits."""
 

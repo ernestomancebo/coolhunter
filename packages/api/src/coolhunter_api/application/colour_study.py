@@ -106,6 +106,18 @@ PHRASES: tuple[Phrase, ...] = (
 )
 
 
+async def read_selfie(
+    inbox: SelfieInbox, analyser: FaceAnalyser, pathname: str, owner: str
+) -> ColourReadout:
+    """Take the selfie from the inbox (which deletes it) and measure it.
+
+    Raises NoFaceFound, TooDark, InvalidPhoto or PhotoTooLarge for a photo it
+    cannot read; an outside failure (UpstreamError) propagates.
+    """
+    image = await inbox.take(pathname, owner)
+    return measure(await analyser.analyse(image))
+
+
 def _retake(error: Exception) -> str:
     return next(text for kind, text in RETAKE.items() if isinstance(error, kind))
 
@@ -278,13 +290,12 @@ class ColourStudyFlow:
         asks for a retake; an outside failure (UpstreamError) propagates.
         """
         try:
-            image = await self._inbox.take(pathname, owner)
-            samples = await self._analyser.analyse(image)
+            readout = await read_selfie(self._inbox, self._analyser, pathname, owner)
         except (NoFaceFound, TooDark, InvalidPhoto, PhotoTooLarge) as error:
             await self._await_selfie(user_key)
             return StudyTurn(text=self._say(_retake(error)), step="awaiting_selfie")
         study = ColourStudy(
-            step="q_jewellery", readout=measure(samples), updated_at=self._clock.now()
+            step="q_jewellery", readout=readout, updated_at=self._clock.now()
         )
         await self._studies.save(user_key, study)
         return StudyTurn(
