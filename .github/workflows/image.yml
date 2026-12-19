@@ -26,7 +26,7 @@ jobs:
     outputs:
       ref: ${{ steps.ref.outputs.ref }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: ref
         env:
           TEAM: ${{ vars.VERCEL_TEAM_SLUG }}
@@ -51,7 +51,7 @@ jobs:
         with:
           team: ${{ vars.VERCEL_TEAM_ID }}
       - name: Build and push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: packages/api/shopper.Dockerfile

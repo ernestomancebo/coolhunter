@@ -11,8 +11,8 @@ import {
   NotSignedIn,
   selfieSignedToken,
   TOKEN_VALIDITY_MS,
-  uploadErrorStatus,
   URL_VALIDITY_MS,
+  uploadErrorStatus,
 } from "@/lib/selfie-upload";
 
 const USER = "user_2abcDEF";
@@ -73,7 +73,9 @@ describe("selfieSignedToken", () => {
 
   it("refuses a pathname outside the user's own prefix", async () => {
     const { issue, getSignedToken } = setup();
-    await expect(getSignedToken(`selfies/user_other/${UUID}`)).rejects.toBeInstanceOf(NotASelfiePath);
+    await expect(getSignedToken(`selfies/user_other/${UUID}`)).rejects.toBeInstanceOf(
+      NotASelfiePath,
+    );
     await expect(getSignedToken(`selfies/${USER}/face.png`)).rejects.toBeInstanceOf(NotASelfiePath);
     expect(issue).not.toHaveBeenCalled();
   });
@@ -116,9 +118,7 @@ describe("selfieSignedToken", () => {
     expect(issue).toHaveBeenCalledWith(
       expect.objectContaining({ token: "vercel_blob_rw_store_secret" }),
     );
-    expect(issue).not.toHaveBeenCalledWith(
-      expect.objectContaining({ storeId: expect.anything() }),
-    );
+    expect(issue).not.toHaveBeenCalledWith(expect.objectContaining({ storeId: expect.anything() }));
   });
 
   it("maps failures to statuses", () => {

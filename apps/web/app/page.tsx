@@ -17,7 +17,9 @@ export const metadata: Metadata = {
     url: "https://www.coolhunter.app",
     siteName: "Coolhunter",
     type: "website",
-    images: LANDING_IMAGES.slice(0, 1).map((image) => ({ url: `https://www.coolhunter.app${image.src}` })),
+    images: LANDING_IMAGES.slice(0, 1).map((image) => ({
+      url: `https://www.coolhunter.app${image.src}`,
+    })),
   },
 };
 
@@ -47,11 +49,15 @@ export default async function Landing() {
         <HeroCarousel />
         {/* from lg the photo takes the right 58%, so the text never covers a face */}
         <div className="mx-auto w-full max-w-5xl lg:mx-0 lg:w-[42%] lg:max-w-none lg:px-12 xl:px-16">
-          <p className="mb-4 text-sm font-medium tracking-[0.2em] uppercase text-white/80">Coolhunter</p>
+          <p className="mb-4 text-sm font-medium tracking-[0.2em] uppercase text-white/80">
+            Coolhunter
+          </p>
           <h1 className="max-w-3xl text-4xl leading-tight font-semibold text-balance sm:text-6xl lg:text-5xl xl:text-6xl">
             Coolhunter, your personal shopper and stylist.
           </h1>
-          <p className="mt-5 max-w-xl text-lg text-white/90 sm:text-xl">Get results that match you, always.</p>
+          <p className="mt-5 max-w-xl text-lg text-white/90 sm:text-xl">
+            Get results that match you, always.
+          </p>
           <div className="mt-10 flex flex-wrap items-center gap-6">
             <Link
               href="/waitlist"
@@ -59,7 +65,10 @@ export default async function Landing() {
             >
               Join the waitlist
             </Link>
-            <Link href="/sign-in" className="text-sm text-white/90 underline-offset-4 hover:underline">
+            <Link
+              href="/sign-in"
+              className="text-sm text-white/90 underline-offset-4 hover:underline"
+            >
               Already in? Sign in
             </Link>
           </div>
@@ -83,7 +92,10 @@ export default async function Landing() {
           </div>
         </section>
 
-        <section aria-labelledby="privacy" className="bg-neutral-100 px-6 py-20 dark:bg-neutral-900">
+        <section
+          aria-labelledby="privacy"
+          className="bg-neutral-100 px-6 py-20 dark:bg-neutral-900"
+        >
           <div className="mx-auto max-w-3xl">
             <h2 id="privacy" className="text-2xl font-semibold sm:text-3xl">
               Your data stays yours
@@ -93,15 +105,17 @@ export default async function Landing() {
                 <strong>We never train AI on your data,</strong> and we never sell it.
               </li>
               <li>
-                <strong>Your colour study runs on our own server</strong> with computer vision. Your selfie is never
-                sent to any AI model, and it is deleted the moment it is measured.
+                <strong>Your colour study runs on our own server</strong> with computer vision. Your
+                selfie is never sent to any AI model, and it is deleted the moment it is measured.
               </li>
               <li>
-                <strong>Your chat is answered by AI models whose providers keep nothing</strong> (zero data
-                retention), and they see your profile only under an anonymous key, never your name or email.
+                <strong>Your chat is answered by AI models whose providers keep nothing</strong>{" "}
+                (zero data retention), and they see your profile only under an anonymous key, never
+                your name or email.
               </li>
               <li>
-                <strong>Say &ldquo;forget me&rdquo;</strong> and we delete your profile, colour study, chats and photos.
+                <strong>Say &ldquo;forget me&rdquo;</strong> and we delete your profile, colour
+                study, chats and photos.
               </li>
             </ul>
             <p className="mt-8">

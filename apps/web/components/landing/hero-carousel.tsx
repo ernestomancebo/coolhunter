@@ -2,8 +2,8 @@
 
 import Image from "next/image";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { isMoving, nextSlide, showsPauseButton, SLIDE_MS } from "@/lib/carousel";
-import { LANDING_IMAGES, PLACEHOLDER_GRADIENTS, type LandingImage } from "@/lib/landing-images";
+import { isMoving, nextSlide, SLIDE_MS, showsPauseButton } from "@/lib/carousel";
+import { LANDING_IMAGES, type LandingImage, PLACEHOLDER_GRADIENTS } from "@/lib/landing-images";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
@@ -53,7 +53,10 @@ export function HeroCarousel({ images = LANDING_IMAGES }: Props) {
 
   useEffect(() => {
     if (!moving) return;
-    const timer = window.setInterval(() => setCurrent((index) => nextSlide(index, count)), SLIDE_MS);
+    const timer = window.setInterval(
+      () => setCurrent((index) => nextSlide(index, count)),
+      SLIDE_MS,
+    );
     return () => window.clearInterval(timer);
   }, [moving, count]);
 

@@ -31,6 +31,8 @@ from coolhunter_api.domain.profile import (
 )
 from coolhunter_api.platform.errors import ChatFailed
 from coolhunter_api.testing import (
+    NOW,
+    USER,
     FakeClock,
     InMemoryProfileStore,
     ScriptedStylist,
@@ -38,8 +40,6 @@ from coolhunter_api.testing import (
 from pydantic import ValidationError
 
 THEN = datetime(2026, 1, 1, tzinfo=UTC)
-NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
-USER = "user-key-1"
 
 
 def _profile():

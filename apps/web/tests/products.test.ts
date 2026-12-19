@@ -16,7 +16,9 @@ const PART = {
   ],
 };
 
-const LOCAL_EUR = new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR" }).format(49.9);
+const LOCAL_EUR = new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR" }).format(
+  49.9,
+);
 
 const FOUND = {
   product_id: "gid://shopify/p/test-1",
@@ -55,7 +57,10 @@ describe("productsUrl", () => {
   it("joins product:variant refs and passes the country", () => {
     const part = parseProductsPart({
       filters: { country: "ES" },
-      items: [{ product_id: "p1", variant_id: "v1" }, { product_id: "p2", variant_id: null }],
+      items: [
+        { product_id: "p1", variant_id: "v1" },
+        { product_id: "p2", variant_id: null },
+      ],
     })!;
     const url = new URL(productsUrl(part), "http://x");
     expect(url.pathname).toBe("/api/products");
@@ -69,21 +74,44 @@ describe("toCards", () => {
 
   it("maps by position and keeps the shop url untouched", () => {
     const cards = toCards(part.items, {
-      products: [FOUND, { ...FOUND, product_id: "p2", variant_id: "resolved-first", title: "Second" }],
+      products: [
+        FOUND,
+        { ...FOUND, product_id: "p2", variant_id: "resolved-first", title: "Second" },
+      ],
     });
     expect(cards).toHaveLength(2);
-    expect(cards![0]).toMatchObject({ kind: "card", title: "Test linen shirt", price: LOCAL_EUR, seller: "Test Shop", size: "M", url: URL_WITH_GSID });
+    expect(cards![0]).toMatchObject({
+      kind: "card",
+      title: "Test linen shirt",
+      price: LOCAL_EUR,
+      seller: "Test Shop",
+      size: "M",
+      url: URL_WITH_GSID,
+    });
     expect(cards![1]).toMatchObject({ kind: "card", title: "Second" });
   });
 
   it("lines up by index even when the response ids differ from the request", () => {
     const cards = toCards(part.items, {
       products: [
-        { ...FOUND, product_id: "gid://shopify/p/test-2", variant_id: "other", title: "First slot" },
-        { ...FOUND, product_id: "gid://shopify/p/test-1", variant_id: "gid://shopify/v/test-1a", title: "Second slot" },
+        {
+          ...FOUND,
+          product_id: "gid://shopify/p/test-2",
+          variant_id: "other",
+          title: "First slot",
+        },
+        {
+          ...FOUND,
+          product_id: "gid://shopify/p/test-1",
+          variant_id: "gid://shopify/v/test-1a",
+          title: "Second slot",
+        },
       ],
     });
-    expect(cards!.map((c) => (c.kind === "card" ? c.title : null))).toEqual(["First slot", "Second slot"]);
+    expect(cards!.map((c) => (c.kind === "card" ? c.title : null))).toEqual([
+      "First slot",
+      "Second slot",
+    ]);
   });
 
   it("marks gone items", () => {
@@ -95,7 +123,10 @@ describe("toCards", () => {
 
   it("treats an entry without a title or a usable url as gone", () => {
     const cards = toCards(part.items, {
-      products: [{ ...FOUND, title: undefined }, { ...FOUND, url: "javascript:alert(1)" }],
+      products: [
+        { ...FOUND, title: undefined },
+        { ...FOUND, url: "javascript:alert(1)" },
+      ],
     });
     expect(cards).toEqual([{ kind: "gone" }, { kind: "gone" }]);
   });
@@ -141,7 +172,10 @@ describe("stateFor", () => {
     expect(stateFor(status, null, part.items)).toEqual({ status: "error", reason: "failed" });
   });
   it("is a plain failure for a 200 that does not match", () => {
-    expect(stateFor(200, { products: [] }, part.items)).toEqual({ status: "error", reason: "failed" });
+    expect(stateFor(200, { products: [] }, part.items)).toEqual({
+      status: "error",
+      reason: "failed",
+    });
   });
 });
 
@@ -171,8 +205,12 @@ describe("ProductCards", () => {
   });
 
   it("says so when the cards cannot load", () => {
-    expect(render({ status: "error", reason: "failed" })).toContain("Couldn&#x27;t load these items. Try again shortly.");
-    expect(render({ status: "error", reason: "busy" })).toContain("Search providers are busy, try again in a moment.");
+    expect(render({ status: "error", reason: "failed" })).toContain(
+      "Couldn&#x27;t load these items. Try again shortly.",
+    );
+    expect(render({ status: "error", reason: "busy" })).toContain(
+      "Search providers are busy, try again in a moment.",
+    );
   });
 
   it("says the items are gone, without asking to try again, when the catalog is off", () => {

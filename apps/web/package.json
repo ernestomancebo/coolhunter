@@ -11,7 +11,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint . && tsc --noEmit",
+    "lint": "eslint . && biome format . && tsc --noEmit",
+    "format": "biome format --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -28,6 +29,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "26.6.12",
     "@types/react": "19.3.3",

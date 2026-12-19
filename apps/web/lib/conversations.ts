@@ -70,9 +70,13 @@ function patch(fetchImpl: Fetch, id: string, change: object): Promise<Response> 
   });
 }
 
-export function shopperConversationList(fetchImpl: Fetch = (...args) => fetch(...args)): RemoteThreadListAdapter {
+export function shopperConversationList(
+  fetchImpl: Fetch = (...args) => fetch(...args),
+): RemoteThreadListAdapter {
   const list = async () => {
-    const body = await json<{ conversations: ApiConversation[] }>(await fetchImpl("/api/conversations"));
+    const body = await json<{ conversations: ApiConversation[] }>(
+      await fetchImpl("/api/conversations"),
+    );
     // assistant-ui's adapter names the list `threads`
     return { threads: body.conversations.map(toMetadata) };
   };
