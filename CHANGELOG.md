@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.3.0](https://github.com/ernestomancebo/coolhunter/compare/v0.2.1...v0.3.0) (2026-12-19)
+
+
+### Features
+
+* first-run onboarding and My Profile ([#62](https://github.com/ernestomancebo/coolhunter/issues/62)) ([cb717c6](https://github.com/ernestomancebo/coolhunter/commit/cb717c68ad279d43701b4d06795dfcdbaf401778))
+* model-led shopper agent with a Postgres checkpointer behind a flag ([#41](https://github.com/ernestomancebo/coolhunter/issues/41)) ([b150bd5](https://github.com/ernestomancebo/coolhunter/commit/b150bd54605926565df7a4b8168fc8e2ceb36971))
+* search the Shopify Global Catalog in the shopper ([#34](https://github.com/ernestomancebo/coolhunter/issues/34)) ([e4baa86](https://github.com/ernestomancebo/coolhunter/commit/e4baa86ca419d15b6967b2117e32ef602fa8f82a))
+
+
+### Chores
+
+* **deps-dev:** bump @types/node from 24.19.4 to 26.6.12 in /apps/web ([#58](https://github.com/ernestomancebo/coolhunter/issues/58)) ([6224301](https://github.com/ernestomancebo/coolhunter/commit/62243011938fdd46f536f1986918fde9be9ea4c1))
+* **deps-dev:** bump types-pycocotools from 2.0.0.20261122 to 2.0.0.20261206 ([#56](https://github.com/ernestomancebo/coolhunter/issues/56)) ([bf1424a](https://github.com/ernestomancebo/coolhunter/commit/bf1424a3045d4a60b3cbe491fb9877ef19ef7154))
+* **deps:** bump actions/cache from 4 to 6 ([#53](https://github.com/ernestomancebo/coolhunter/issues/53)) ([91adf25](https://github.com/ernestomancebo/coolhunter/commit/91adf25cac29abb9123c2ab47fa86d775b250e44))
+* **deps:** bump actions/checkout from 4 to 7 ([#50](https://github.com/ernestomancebo/coolhunter/issues/50)) ([b682998](https://github.com/ernestomancebo/coolhunter/commit/b6829987f8f9206f4471beecab36cf5f1917fe3e))
+* **deps:** bump astral-sh/setup-uv from 6 to 7 ([#52](https://github.com/ernestomancebo/coolhunter/issues/52)) ([436ae63](https://github.com/ernestomancebo/coolhunter/commit/436ae631c49c09bbf61daa5d4c23e102e7b869a3))
+* **deps:** bump docker/build-push-action from 6 to 7 ([#54](https://github.com/ernestomancebo/coolhunter/issues/54)) ([112f271](https://github.com/ernestomancebo/coolhunter/commit/112f2718cc4fd8d1a6c6d06581a7596d1a367c44))
+* **deps:** bump dorny/paths-filter from 3 to 4 ([#49](https://github.com/ernestomancebo/coolhunter/issues/49)) ([cdad16c](https://github.com/ernestomancebo/coolhunter/commit/cdad16c3bef8cfda3c9606dae9aef56e1a6a3705))
+* **deps:** bump ghcr.io/devcontainers/features/node from 1.7.1 to 2.1.2 ([#46](https://github.com/ernestomancebo/coolhunter/issues/46)) ([fdbb226](https://github.com/ernestomancebo/coolhunter/commit/fdbb2269c0b04b8adef17babe440437026fb48fd))
+* **deps:** bump https://github.com/astral-sh/ruff-pre-commit from v0.17.6 to 0.17.7 ([#48](https://github.com/ernestomancebo/coolhunter/issues/48)) ([539aff4](https://github.com/ernestomancebo/coolhunter/commit/539aff4dedf2a2d28f34317f866b20320ff2a119))
+* **deps:** bump https://github.com/gitleaks/gitleaks from v8.30.0 to 8.30.1 ([#47](https://github.com/ernestomancebo/coolhunter/issues/47)) ([a235461](https://github.com/ernestomancebo/coolhunter/commit/a23546116c3d94773ac3f9a22618853fcbddf8de))
+* **deps:** bump the ml-stack group with 3 updates ([#51](https://github.com/ernestomancebo/coolhunter/issues/51)) ([0b02d5f](https://github.com/ernestomancebo/coolhunter/commit/0b02d5f9065faeba7480ca4da7d39ee914085fc1))
+* **deps:** bump the uv-minor-and-patch group with 7 updates ([#55](https://github.com/ernestomancebo/coolhunter/issues/55)) ([1409e8d](https://github.com/ernestomancebo/coolhunter/commit/1409e8df2e78a192de99cb332921b88f55e5eb1a))
+* format the web app with Biome ([#60](https://github.com/ernestomancebo/coolhunter/issues/60)) ([ca72f9d](https://github.com/ernestomancebo/coolhunter/commit/ca72f9dedb61d369adaa320a5b8b46d84f3735eb))
+
+
+### Continuous Integration
+
+* add Dependabot, pin uv by digest and hold new releases for a week ([#44](https://github.com/ernestomancebo/coolhunter/issues/44)) ([1e05fac](https://github.com/ernestomancebo/coolhunter/commit/1e05fac48a91c3caf7cd68693e8029b2360454b5))
+
 ## [0.2.1](https://github.com/ernestomancebo/coolhunter/compare/v0.2.0...v0.2.1) (2026-12-18)
 
 
