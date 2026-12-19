@@ -137,6 +137,15 @@ describe("ProfileController", () => {
     gates[0]!.resolve({ ...done, gender: "male", country: "ES" });
   });
 
+  it("still saves a pick after the effect is cleaned up and run again (React Strict Mode)", async () => {
+    const { controller, calls } = setup();
+    controller.dispose();
+    controller.activate();
+    controller.pickGender("male");
+    await tick();
+    expect(calls).toEqual([{ gender: "male" }]);
+  });
+
   it("ignores everything that settles after dispose", async () => {
     const { controller, get, gates } = setup();
     const late = deferred<ProfileView>();

@@ -87,11 +87,15 @@ export class OnboardingController {
     return () => this.listeners.delete(listener);
   };
 
+  /** Runs when the component mounts. Strict Mode mounts, cleans up and mounts again on one controller. */
+  activate = (): void => {
+    this.disposed = false;
+  };
+
   dispose = (): void => {
     this.disposed = true;
     this.visit++;
     this.clearBeat();
-    this.listeners.clear();
   };
 
   private set(patch: Partial<FlowState>): void {

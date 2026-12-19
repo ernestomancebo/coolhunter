@@ -24,7 +24,10 @@ export function useOnboarding(initial: ProfileView): Onboarding {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the flow starts from the profile the page loaded, once
     [],
   );
-  useEffect(() => () => controller.dispose(), [controller]);
+  useEffect(() => {
+    controller.activate();
+    return controller.dispose;
+  }, [controller]);
   const state = useSyncExternalStore(
     controller.subscribe,
     () => controller.state,

@@ -46,6 +46,25 @@ function setup(initial: ProfileView = profile(), over: Partial<FlowDeps> = {}) {
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
+describe("OnboardingController under React Strict Mode", () => {
+  it("still saves a pick after the effect is cleaned up and run again", async () => {
+    const { controller, changes } = setup(profile({ gender: null }));
+    controller.dispose();
+    controller.activate();
+    controller.pickGender("female");
+    await flush();
+    expect(changes).toEqual([{ gender: "female" }]);
+  });
+
+  it("stays shut after dispose until activated", async () => {
+    const { controller, changes } = setup(profile({ gender: null }));
+    controller.dispose();
+    controller.pickGender("female");
+    await flush();
+    expect(changes).toEqual([]);
+  });
+});
+
 describe("OnboardingController auto-advance", () => {
   it("moves on 0.4 s after a gender pick on an empty profile", async () => {
     const { controller, changes } = setup();

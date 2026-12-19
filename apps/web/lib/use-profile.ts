@@ -21,7 +21,10 @@ export function useProfile(initial: ProfileView): ProfileEditing {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the page edits the profile it loaded, once
     [],
   );
-  useEffect(() => () => controller.dispose(), [controller]);
+  useEffect(() => {
+    controller.activate();
+    return controller.dispose;
+  }, [controller]);
   const state = useSyncExternalStore(
     controller.subscribe,
     () => controller.state,
