@@ -46,6 +46,17 @@ describe("size cards", () => {
     expect(render({ initialOpen: null })).not.toContain("data-picker=");
   });
 
+  it("keeps the picker on the cards' row and scrolls sideways instead of wrapping below them", () => {
+    const html = render({ initialOpen: "bottom" });
+    const row = html.match(/<div[^>]*data-size-row[^>]*>/)![0];
+    expect(row).not.toContain("flex-wrap");
+    expect(row).toContain("flex-nowrap");
+    const scroller = html.match(/<div[^>]*data-size-scroll[^>]*>/)![0];
+    expect(scroller).toContain("overflow-x-auto");
+    expect(scroller).toContain("max-w-full");
+    expect(html.match(/<div[^>]*data-picker="bottom"[^>]*>/)![0]).toContain("shrink-0");
+  });
+
   it("marks the open class's card active and the picker element overflow-hidden whitespace-nowrap", () => {
     const html = render({ initialOpen: "bottom" });
     const picker = html.match(/<div[^>]*data-picker="bottom"[^>]*>/)![0];

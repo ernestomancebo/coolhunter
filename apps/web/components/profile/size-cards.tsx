@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useState, type ComponentType } from "react";
+import { useRef, useState, type ComponentType } from "react";
 import type { Gender } from "@/lib/profile";
 import { transitions, variants } from "@/lib/motion";
 import { canWiden, numberGroups, outsideOwnTable, pickerGender, setSlot } from "@/lib/size-pickers";
@@ -132,68 +132,88 @@ export function SizeCards({
   initialOpen?: UiClass | null;
 }) {
   const [open, setOpen] = useState<UiClass | null>(initialOpen);
+  const pickerRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="flex flex-wrap items-start justify-center gap-6">
-      <div className="flex gap-3">
-        {UI_CLASSES.map((cls) => {
-          const { label, Icon } = CLASSES[cls];
-          const active = open === cls;
-          const text = summary(cls, value) || "None";
-          return (
-            <div key={cls} className="flex w-24 flex-col items-center gap-2">
-              <motion.button
-                type="button"
-                aria-expanded={active}
-                aria-describedby={`size-summary-${cls}`}
-                onClick={() => setOpen(active ? null : cls)}
-                animate={{ y: active ? -4 : 0, scale: active ? 1.04 : 1 }}
-                whileTap={{ scale: 0.97 }}
-                transition={transitions.card}
-                className={`flex size-20 flex-col items-center justify-center gap-1 rounded-2xl text-xs shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:focus-visible:outline-neutral-100 ${
-                  active
-                    ? "bg-neutral-800 text-white dark:bg-neutral-100 dark:text-neutral-900"
-                    : "bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
-                }`}
-              >
-                <Icon className="size-8" />
-                <span>{label}</span>
-              </motion.button>
-              <div id={`size-summary-${cls}`}>
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.span
-                    key={text}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={transitions.card}
-                    className={`text-center text-xs ${text === "None" ? "text-neutral-400 italic" : "text-neutral-700 dark:text-neutral-200"}`}
-                  >
-                    {text}
-                  </motion.span>
-                </AnimatePresence>
+    // The cards and the open picker share one row. It never wraps; when the picker is wider than the
+    // room left, the row scrolls sideways (and the picker is brought into view as it opens).
+    <div
+      data-size-scroll
+      className="mx-auto max-w-full overflow-x-auto pb-2 [scrollbar-width:thin]"
+    >
+      <div data-size-row className="flex w-max flex-nowrap items-start gap-6">
+        <div className="flex shrink-0 gap-3">
+          {UI_CLASSES.map((cls) => {
+            const { label, Icon } = CLASSES[cls];
+            const active = open === cls;
+            const text = summary(cls, value) || "None";
+            return (
+              <div key={cls} className="flex w-24 flex-col items-center gap-2">
+                <motion.button
+                  type="button"
+                  aria-expanded={active}
+                  aria-describedby={`size-summary-${cls}`}
+                  onClick={() => setOpen(active ? null : cls)}
+                  animate={{ y: active ? -4 : 0, scale: active ? 1.04 : 1 }}
+                  whileTap={{ scale: 0.97 }}
+                  transition={transitions.card}
+                  className={`flex size-20 flex-col items-center justify-center gap-1 rounded-2xl text-xs shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:focus-visible:outline-neutral-100 ${
+                    active
+                      ? "bg-neutral-800 text-white dark:bg-neutral-100 dark:text-neutral-900"
+                      : "bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+                  }`}
+                >
+                  <Icon className="size-8" />
+                  <span>{label}</span>
+                </motion.button>
+                <div id={`size-summary-${cls}`}>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span
+                      key={text}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={transitions.card}
+                      className={`text-center text-xs ${text === "None" ? "text-neutral-400 italic" : "text-neutral-700 dark:text-neutral-200"}`}
+                    >
+                      {text}
+                    </motion.span>
+                  </AnimatePresence>
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
+        <AnimatePresence initial={false}>
+          {open && (
+            <motion.div
+              key={open}
+              data-picker={open}
+              role="group"
+              aria-label={`${CLASSES[open].label} sizes`}
+              variants={variants.picker}
+              initial="closed"
+              animate="open"
+              exit="closed"
+              transition={transitions.picker}
+              onAnimationComplete={(definition) => {
+                if (definition === "open")
+                  pickerRef.current?.scrollIntoView({
+                    inline: "nearest",
+                    block: "nearest",
+                    behavior: "smooth",
+                  });
+              }}
+              ref={(el) => {
+                // Keep the newest picker; the one animating out must not clear it on unmount.
+                if (el) pickerRef.current = el;
+              }}
+              className="flex shrink-0 gap-3 overflow-hidden whitespace-nowrap rounded-xl bg-neutral-100 p-2 dark:bg-neutral-900"
+            >
+              <Columns cls={open} gender={gender} value={value} onChange={onChange} />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            key={open}
-            data-picker={open}
-            role="group"
-            aria-label={`${CLASSES[open].label} sizes`}
-            variants={variants.picker}
-            initial="closed"
-            animate="open"
-            exit="closed"
-            transition={transitions.picker}
-            className="flex gap-3 overflow-hidden whitespace-nowrap rounded-xl bg-neutral-100 p-2 dark:bg-neutral-900"
-          >
-            <Columns cls={open} gender={gender} value={value} onChange={onChange} />
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }
