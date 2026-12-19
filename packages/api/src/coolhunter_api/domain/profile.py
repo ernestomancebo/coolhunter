@@ -27,7 +27,16 @@ from coolhunter_api.domain.garment import CLASS_NAMES
 
 _MODEL = ConfigDict(frozen=True, extra="forbid")
 
-FactKind = Literal["sizes", "measurements", "budget", "match", "colour", "country"]
+FactKind = Literal[
+    "sizes",
+    "measurements",
+    "budget",
+    "match",
+    "colour",
+    "country",
+    "gender",
+    "currency",
+]
 FACT_KINDS: tuple[FactKind, ...] = (
     "sizes",
     "measurements",
@@ -35,6 +44,8 @@ FACT_KINDS: tuple[FactKind, ...] = (
     "match",
     "colour",
     "country",
+    "gender",
+    "currency",
 )
 
 # (call) how long a Fact holds before the shopper asks whether it still does;
@@ -47,6 +58,8 @@ STALENESS: Mapping[FactKind, timedelta | None] = MappingProxyType(
         "match": timedelta(days=180),
         "colour": None,
         "country": None,
+        "gender": None,
+        "currency": None,
     }
 )
 
@@ -361,6 +374,42 @@ class CountryFact(BaseModel):
     confirmed_at: AwareDatetime
 
 
+Gender = Literal["female", "male", "non-binary"]
+OnboardingStep = Literal["gender", "sizes", "colour", "shopping"]
+
+
+class GenderFact(BaseModel):
+    """The gender the user shops for."""
+
+    model_config = _MODEL
+
+    value: Gender
+    confirmed_at: AwareDatetime
+
+
+class CurrencyFact(BaseModel):
+    """The currency the user wants prices in, as an ISO 4217 code."""
+
+    model_config = _MODEL
+
+    code: str = Field(pattern=r"^[A-Z]{3}$")
+    confirmed_at: AwareDatetime
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def _upper(cls, value: object) -> object:
+        return value.strip().upper() if isinstance(value, str) else value
+
+
+class OnboardedRecord(BaseModel):
+    """How the user left onboarding, and when. Not a Fact."""
+
+    model_config = _MODEL
+
+    outcome: Literal["completed", "skipped"]
+    at: AwareDatetime
+
+
 Fact = (
     SizeFact
     | Measurements
@@ -368,6 +417,8 @@ Fact = (
     | MatchPreference
     | ColourFact
     | CountryFact
+    | GenderFact
+    | CurrencyFact
 )
 
 _FIELD: Mapping[type, FactKind] = MappingProxyType(
@@ -377,6 +428,8 @@ _FIELD: Mapping[type, FactKind] = MappingProxyType(
         MatchPreference: "match",
         ColourFact: "colour",
         CountryFact: "country",
+        GenderFact: "gender",
+        CurrencyFact: "currency",
     }
 )
 
@@ -394,6 +447,8 @@ class Profile(BaseModel):
     everything?" and still waits for the answer, and `forget_asked_in` the
     conversation it asked in; not Facts either. `country_asked_at` is when the
     shopper asked which country to ship to; setting any Fact clears it.
+    `joined_at` and `onboarded` record when the user joined and how they left
+    onboarding; not Facts either, so they leave the Profile empty.
     """
 
     model_config = _MODEL
@@ -408,6 +463,10 @@ class Profile(BaseModel):
     forget_asked_at: AwareDatetime | None = None
     forget_asked_in: str | None = None
     country_asked_at: AwareDatetime | None = None
+    gender: GenderFact | None = None
+    currency: CurrencyFact | None = None
+    joined_at: AwareDatetime | None = None
+    onboarded: OnboardedRecord | None = None
 
     @model_validator(mode="after")
     def _one_size_per_class(self) -> Profile:
@@ -442,6 +501,24 @@ class Profile(BaseModel):
         if kind == "budget":
             update["pending_budget"] = None
         return self.model_copy(update=update)
+
+    def joined(self, now: datetime) -> Profile:
+        """Record when the user joined; only the first call counts."""
+        now = _aware(now)
+        if self.joined_at is not None:
+            return self
+        return self.model_copy(update={"joined_at": now})
+
+    def mark_onboarded(
+        self, outcome: Literal["completed", "skipped"], now: datetime
+    ) -> Profile:
+        """Record how the user left onboarding; the first record wins."""
+        now = _aware(now)
+        if self.onboarded is not None:
+            return self
+        return self.model_copy(
+            update={"onboarded": OnboardedRecord(outcome=outcome, at=now)}
+        )
 
     def ask_country(self, now: datetime) -> Profile:
         """Note that the user was asked which country to ship to, at `now`."""
@@ -542,6 +619,10 @@ class Profile(BaseModel):
             parts.append(str(self.colour.season))
         if self.country is not None:
             parts.append(f"ships to {self.country.code}")
+        if self.gender is not None:
+            parts.append(self.gender.value)
+        if self.currency is not None:
+            parts.append(f"prices in {self.currency.code}")
         return ", ".join(parts)
 
 
