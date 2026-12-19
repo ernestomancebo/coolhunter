@@ -74,7 +74,10 @@ describe("ForgetAction", () => {
 
   it("cannot be closed while the delete is in flight", async () => {
     const gate = deferred();
-    const action = new ForgetAction(() => gate.promise, () => {});
+    const action = new ForgetAction(
+      () => gate.promise,
+      () => {},
+    );
     expect(action.canClose()).toBe(true);
     void action.submit("forget me");
     expect(action.canClose()).toBe(false);
@@ -85,13 +88,17 @@ describe("ForgetAction", () => {
 });
 
 describe("forget dialog markup", () => {
-  const html = renderToStaticMarkup(createElement(ForgetDialog, { onForget: () => {}, onClose: () => {} }));
+  const html = renderToStaticMarkup(
+    createElement(ForgetDialog, { onForget: () => {}, onClose: () => {} }),
+  );
 
   it("is a labelled modal dialog", () => {
     expect(html).toMatch(/role="dialog"/);
     expect(html).toMatch(/aria-modal="true"/);
     const labelledBy = /aria-labelledby="([^"]+)"/.exec(html)![1]!;
-    expect(html).toMatch(new RegExp(`<h2[^>]*id="${labelledBy.replace(/:/g, "\\:")}"[^>]*>Forget my profile<`));
+    expect(html).toMatch(
+      new RegExp(`<h2[^>]*id="${labelledBy.replace(/:/g, "\\:")}"[^>]*>Forget my profile<`),
+    );
   });
 
   it("lists what is deleted, says it cannot be undone and asks for the phrase", () => {

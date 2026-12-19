@@ -24,9 +24,7 @@ function UserMessage() {
   return (
     <MessagePrimitive.Root className="ml-auto max-w-[80%] rounded-2xl bg-neutral-100 px-4 py-2 dark:bg-neutral-800">
       <MessagePrimitive.Attachments>
-        {({ attachment }) => (
-          <p className="text-xs text-neutral-500">Photo: {attachment.name}</p>
-        )}
+        {({ attachment }) => <p className="text-xs text-neutral-500">Photo: {attachment.name}</p>}
       </MessagePrimitive.Attachments>
       <MessagePrimitive.Parts components={PARTS} />
     </MessagePrimitive.Root>
@@ -38,7 +36,10 @@ function AssistantMessage() {
     <MessagePrimitive.Root className="max-w-[90%]">
       <MessagePrimitive.Parts components={PARTS} />
       <MessagePrimitive.Error>
-        <ErrorPrimitive.Root role="alert" className="mt-2 rounded border border-red-300 p-2 text-sm text-red-700">
+        <ErrorPrimitive.Root
+          role="alert"
+          className="mt-2 rounded border border-red-300 p-2 text-sm text-red-700"
+        >
           <ErrorPrimitive.Message />
         </ErrorPrimitive.Root>
       </MessagePrimitive.Error>
@@ -55,7 +56,10 @@ function Composer() {
             <span>
               Photo: <AttachmentPrimitive.Name />
             </span>
-            <AttachmentPrimitive.Remove className="rounded px-1 underline" aria-label={`Remove ${attachment.name}`}>
+            <AttachmentPrimitive.Remove
+              className="rounded px-1 underline"
+              aria-label={`Remove ${attachment.name}`}
+            >
               Remove
             </AttachmentPrimitive.Remove>
           </AttachmentPrimitive.Root>
@@ -93,10 +97,15 @@ function Composer() {
 export function Conversation() {
   return (
     <ThreadPrimitive.Root className="flex h-full flex-col">
-      <ThreadPrimitive.Viewport className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-6" aria-live="polite">
+      <ThreadPrimitive.Viewport
+        className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-6"
+        aria-live="polite"
+      >
         <ThreadPrimitive.Empty>
           <div className="m-auto max-w-md text-center text-neutral-600 dark:text-neutral-400">
-            <h2 className="mb-2 text-lg font-semibold text-neutral-900 dark:text-neutral-100">Your personal shopper</h2>
+            <h2 className="mb-2 text-lg font-semibold text-neutral-900 dark:text-neutral-100">
+              Your personal shopper
+            </h2>
             <p>
               Tell me your sizes and budget, or ask for a colour study to find your season. Say
               &ldquo;forget me&rdquo; to delete everything.

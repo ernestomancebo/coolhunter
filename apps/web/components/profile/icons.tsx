@@ -30,13 +30,21 @@ export const Pants = (props: IconProps) => <PhosphorPants weight="duotone" {...p
 export const Sneaker = (props: IconProps) => <PhosphorSneaker weight="duotone" {...props} />;
 
 // The colour study's icons, same weight: the dropzone and status icons, then the quiz cards.
-export const UploadSimple = (props: IconProps) => <PhosphorUploadSimple weight="duotone" {...props} />;
-export const CircleNotch = (props: IconProps) => <PhosphorCircleNotch weight="duotone" {...props} />;
+export const UploadSimple = (props: IconProps) => (
+  <PhosphorUploadSimple weight="duotone" {...props} />
+);
+export const CircleNotch = (props: IconProps) => (
+  <PhosphorCircleNotch weight="duotone" {...props} />
+);
 export const Moon = (props: IconProps) => <PhosphorMoon weight="duotone" {...props} />;
 export const UserFocus = (props: IconProps) => <PhosphorUserFocus weight="duotone" {...props} />;
 export const Warning = (props: IconProps) => <PhosphorWarning weight="duotone" {...props} />;
-export const CheckCircle = (props: IconProps) => <PhosphorCheckCircle weight="duotone" {...props} />;
-export const ImageSquare = (props: IconProps) => <PhosphorImageSquare weight="duotone" {...props} />;
+export const CheckCircle = (props: IconProps) => (
+  <PhosphorCheckCircle weight="duotone" {...props} />
+);
+export const ImageSquare = (props: IconProps) => (
+  <PhosphorImageSquare weight="duotone" {...props} />
+);
 export const Medal = (props: IconProps) => <PhosphorMedal weight="duotone" {...props} />;
 export const Diamond = (props: IconProps) => <PhosphorDiamond weight="duotone" {...props} />;
 export const Sun = (props: IconProps) => <PhosphorSun weight="duotone" {...props} />;
@@ -57,7 +65,14 @@ export const Question = (props: IconProps) => <PhosphorQuestion weight="duotone"
  */
 export function OuterIcon(props: SVGProps<SVGSVGElement>) {
   return (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" {...props}>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      width="1em"
+      height="1em"
+      aria-hidden="true"
+      {...props}
+    >
       <g fill="none">
         <path
           fill="currentColor"

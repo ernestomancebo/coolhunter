@@ -18,9 +18,16 @@ function setup(initial: ProfileView = profile(), over: Partial<FlowDeps> = {}) {
       server = {
         ...server,
         ...facts,
-        sizes: [...server.sizes.filter((s) => !(clear_sizes ?? []).includes(s.garment_class)), ...(sizes ?? [])],
+        sizes: [
+          ...server.sizes.filter((s) => !(clear_sizes ?? []).includes(s.garment_class)),
+          ...(sizes ?? []),
+        ],
         onboarding: onboarded
-          ? { ...server.onboarding, needed: false, onboarded: server.onboarding.onboarded ?? { outcome: onboarded, at: "now" } }
+          ? {
+              ...server.onboarding,
+              needed: false,
+              onboarded: server.onboarding.onboarded ?? { outcome: onboarded, at: "now" },
+            }
           : server.onboarding,
       };
       return server;
@@ -168,7 +175,12 @@ describe("OnboardingController auto-advance", () => {
     controller.setSizes({ outer: base, top: base, bottom: base });
     await vi.advanceTimersByTimeAsync(2000);
     expect(controller.state.step).toBe("sizes");
-    controller.setSizes({ outer: base, top: base, bottom: base, feet: { scale: "EU", size: "43" } });
+    controller.setSizes({
+      outer: base,
+      top: base,
+      bottom: base,
+      feet: { scale: "EU", size: "43" },
+    });
     await vi.advanceTimersByTimeAsync(399);
     expect(controller.state.step).toBe("sizes");
     await vi.advanceTimersByTimeAsync(1);
@@ -249,7 +261,11 @@ describe("OnboardingController re-entry", () => {
   });
 
   it("opens at the step given", () => {
-    const controller = new OnboardingController(profile(), { patch: vi.fn(), get: vi.fn(), navigate: vi.fn() }, "colour");
+    const controller = new OnboardingController(
+      profile(),
+      { patch: vi.fn(), get: vi.fn(), navigate: vi.fn() },
+      "colour",
+    );
     expect(controller.state.step).toBe("colour");
   });
 });
@@ -305,7 +321,11 @@ describe("OnboardingController recording", () => {
   });
 
   it("reverts a failed pick to the saved profile and says so", async () => {
-    const { controller } = setup(profile(), { patch: vi.fn(async () => { throw new Error("down"); }) });
+    const { controller } = setup(profile(), {
+      patch: vi.fn(async () => {
+        throw new Error("down");
+      }),
+    });
     controller.pickGender("male");
     expect(controller.state.profile.gender).toBe("male");
     await flush();

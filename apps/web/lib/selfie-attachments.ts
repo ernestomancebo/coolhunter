@@ -49,7 +49,11 @@ export async function uploadSelfie(
 }
 
 /** The file part the API expects for one uploaded selfie. */
-export function selfieFilePart(pathname: string, mediaType: string, filename: string): FileMessagePart {
+export function selfieFilePart(
+  pathname: string,
+  mediaType: string,
+  filename: string,
+): FileMessagePart {
   return {
     type: "file",
     data: pathname,

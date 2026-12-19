@@ -7,7 +7,8 @@ import type { StudyUi } from "@/lib/study-flow";
 
 const USER = "user_2abcDEF";
 const ID = "11111111-1111-4111-8111-111111111111";
-const photo = (type = "image/jpeg", size = 1024) => new File([new Uint8Array(size)], "me.jpg", { type });
+const photo = (type = "image/jpeg", size = 1024) =>
+  new File([new Uint8Array(size)], "me.jpg", { type });
 
 const study = (over: Partial<StudyState> = {}): StudyState => ({
   step: "q_jewellery",
@@ -30,12 +31,19 @@ function setup(api: Partial<StudyApi> = {}, userId: string | null = USER) {
   }));
   const full: StudyApi = {
     sendSelfie: vi.fn(async () => study()),
-    sendAnswers: vi.fn(async () => study({ step: "playback", season: "Soft Autumn", palette: ["olive"], neutrals: ["cream"] })),
+    sendAnswers: vi.fn(async () =>
+      study({ step: "playback", season: "Soft Autumn", palette: ["olive"], neutrals: ["cream"] }),
+    ),
     confirmStudy: vi.fn(async () => study({ step: "confirmed", confirmed: true })),
     discardStudy: vi.fn(async () => {}),
     ...api,
   };
-  const controller = new StudyController({ userId: () => userId, upload, api: full, newId: () => ID });
+  const controller = new StudyController({
+    userId: () => userId,
+    upload,
+    api: full,
+    newId: () => ID,
+  });
   const seen: StudyUi[] = [];
   controller.subscribe((s) => seen.push(s));
   return { controller, upload, api: full, seen };
@@ -63,7 +71,11 @@ describe("StudyController", () => {
 
   it("maps the API's selfie problems to error states", async () => {
     for (const slug of ["too-dark", "no-face-found", "invalid-photo", "photo-too-large"]) {
-      const { controller } = setup({ sendSelfie: async () => { throw new ProblemError(slug, 422); } });
+      const { controller } = setup({
+        sendSelfie: async () => {
+          throw new ProblemError(slug, 422);
+        },
+      });
       await controller.chooseFile(photo());
       expect(controller.state).toEqual({ kind: "error", slug });
     }
@@ -78,7 +90,11 @@ describe("StudyController", () => {
   });
 
   it("shows a generic error for an unknown failure and for a failed upload", async () => {
-    const a = setup({ sendSelfie: async () => { throw new Error("boom"); } });
+    const a = setup({
+      sendSelfie: async () => {
+        throw new Error("boom");
+      },
+    });
     await a.controller.chooseFile(photo());
     expect(a.controller.state).toEqual({ kind: "error", slug: "generic" });
     const b = setup();
@@ -96,13 +112,20 @@ describe("StudyController", () => {
     await controller.chooseFile(photo());
     await controller.answer("gold", "tans");
     expect(api.sendAnswers).toHaveBeenCalledWith("gold", "tans");
-    expect(controller.state).toEqual({ kind: "result", season: "Soft Autumn", palette: ["olive"], neutrals: ["cream"] });
+    expect(controller.state).toEqual({
+      kind: "result",
+      season: "Soft Autumn",
+      palette: ["olive"],
+      neutrals: ["cream"],
+    });
     await controller.confirm();
     expect(controller.state.kind).toBe("confirmed");
   });
 
   it("goes to timed_out on a study-not-ready at the answers or at confirm", async () => {
-    const gone = async () => { throw new ProblemError("study-not-ready", 409); };
+    const gone = async () => {
+      throw new ProblemError("study-not-ready", 409);
+    };
     const a = setup({ sendAnswers: gone });
     await a.controller.chooseFile(photo());
     await a.controller.answer("gold", "tans");
@@ -115,7 +138,9 @@ describe("StudyController", () => {
   });
 
   it("never keeps the readout: no state carries the white reference or the pathname", async () => {
-    const { controller, seen } = setup({ sendSelfie: async () => study({ white_reference: false }) });
+    const { controller, seen } = setup({
+      sendSelfie: async () => study({ white_reference: false }),
+    });
     await controller.chooseFile(photo());
     const text = JSON.stringify(seen);
     expect(text).not.toContain("white_reference");

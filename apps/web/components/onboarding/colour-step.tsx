@@ -13,7 +13,11 @@ import type { ColourView } from "@/lib/profile";
  * entered again never trusts screen state; a season the profile already holds is shown first.
  * Confirming with "Yes, that's me" tells the flow, which moves on at once.
  */
-export function ColourStep({ saved, onConfirmed, onKeep }: {
+export function ColourStep({
+  saved,
+  onConfirmed,
+  onKeep,
+}: {
   saved: ColourView | null;
   /** Resolves true when the flow moved on because of this confirmation. */
   onConfirmed(): Promise<boolean>;
@@ -62,7 +66,16 @@ export function ColourStep({ saved, onConfirmed, onKeep }: {
   };
 
   if (saved && !redo && state.kind === "idle") {
-    return <StudyResult season={saved.season} palette={saved.palette} neutrals={saved.neutrals} onConfirm={onKeep} onRetake={retake} onChangeAnswers={retake} />;
+    return (
+      <StudyResult
+        season={saved.season}
+        palette={saved.palette}
+        neutrals={saved.neutrals}
+        onConfirm={onKeep}
+        onRetake={retake}
+        onChangeAnswers={retake}
+      />
+    );
   }
   switch (state.kind) {
     case "questions":
@@ -95,6 +108,13 @@ export function ColourStep({ saved, onConfirmed, onKeep }: {
         </p>
       );
     default:
-      return <SelfieDropzone state={state} onFile={(file) => void study.chooseFile(file)} onRetake={retake} onUseThisRead={study.useThisRead} />;
+      return (
+        <SelfieDropzone
+          state={state}
+          onFile={(file) => void study.chooseFile(file)}
+          onRetake={retake}
+          onUseThisRead={study.useThisRead}
+        />
+      );
   }
 }

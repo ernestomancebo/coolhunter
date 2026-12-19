@@ -15,7 +15,15 @@ export const HEADINGS: Record<OnboardingStep, string> = {
 };
 
 /** The body of one step; the colour step's three screens come in as `colour`. */
-export function StepBody({ state, actions, colour }: { state: FlowState; actions: FlowActions; colour: ReactNode }) {
+export function StepBody({
+  state,
+  actions,
+  colour,
+}: {
+  state: FlowState;
+  actions: FlowActions;
+  colour: ReactNode;
+}) {
   const { profile } = state;
   switch (state.step) {
     case "gender":
@@ -25,6 +33,12 @@ export function StepBody({ state, actions, colour }: { state: FlowState; actions
     case "colour":
       return <>{colour}</>;
     case "shopping":
-      return <CountryCurrency country={profile.country} currency={profile.currency} onChange={actions.setLocation} />;
+      return (
+        <CountryCurrency
+          country={profile.country}
+          currency={profile.currency}
+          onChange={actions.setLocation}
+        />
+      );
   }
 }

@@ -21,7 +21,12 @@ function session(refresh: () => Promise<void> = async () => {}) {
   const discard = vi.fn(async () => {});
   const close = vi.fn();
   const refreshFn = vi.fn(refresh);
-  return { s: new RedoSession({ discard, refresh: refreshFn, close }), discard, close, refresh: refreshFn };
+  return {
+    s: new RedoSession({ discard, refresh: refreshFn, close }),
+    discard,
+    close,
+    refresh: refreshFn,
+  };
 }
 
 describe("redoStep", () => {
@@ -83,7 +88,15 @@ describe("RedoSession", () => {
   });
 
   it("discards for every screen that holds a study, but not for the untouched first screen", () => {
-    for (const kind of ["uploading", "measuring", "error", "no_reference", "questions", "result", "timed_out"] as const) {
+    for (const kind of [
+      "uploading",
+      "measuring",
+      "error",
+      "no_reference",
+      "questions",
+      "result",
+      "timed_out",
+    ] as const) {
       const { s, discard } = session();
       s.close(kind);
       expect(discard, kind).toHaveBeenCalledTimes(1);
@@ -152,8 +165,17 @@ const study = (state: StudyUi): ColourStudy => ({
   changeAnswers: () => {},
   discard: async () => {},
 });
-const panel = (state: StudyUi, saved: { season: string; palette: string[]; neutrals: string[] } | null = { season: "Soft Autumn", palette: ["olive"], neutrals: ["cream"] }) =>
-  renderToStaticMarkup(createElement(RedoStudyPanel, { study: study(state), saved, onClose: () => {} }));
+const panel = (
+  state: StudyUi,
+  saved: { season: string; palette: string[]; neutrals: string[] } | null = {
+    season: "Soft Autumn",
+    palette: ["olive"],
+    neutrals: ["cream"],
+  },
+) =>
+  renderToStaticMarkup(
+    createElement(RedoStudyPanel, { study: study(state), saved, onClose: () => {} }),
+  );
 
 describe("redo study panel markup", () => {
   it("is a labelled modal dialog titled Redo colour study", () => {
@@ -161,7 +183,9 @@ describe("redo study panel markup", () => {
     expect(html).toMatch(/role="dialog"/);
     expect(html).toMatch(/aria-modal="true"/);
     const labelledBy = /aria-labelledby="([^"]+)"/.exec(html)![1]!;
-    expect(html).toMatch(new RegExp(`<h2[^>]*id="${labelledBy.replace(/:/g, "\\:")}"[^>]*>Redo colour study<`));
+    expect(html).toMatch(
+      new RegExp(`<h2[^>]*id="${labelledBy.replace(/:/g, "\\:")}"[^>]*>Redo colour study<`),
+    );
   });
 
   it("shows the three steps and marks the current one", () => {
@@ -176,7 +200,12 @@ describe("redo study panel markup", () => {
     expect(idle).toContain("Soft Autumn");
     expect(idle).toContain("stays");
     expect(idle).not.toContain("Keep my current season");
-    const result = panel({ kind: "result", season: "Deep Winter", palette: ["navy"], neutrals: ["charcoal"] });
+    const result = panel({
+      kind: "result",
+      season: "Deep Winter",
+      palette: ["navy"],
+      neutrals: ["charcoal"],
+    });
     expect(result).toContain(">Keep my current season<");
     expect(result).toContain(">Yes, that&#x27;s me<");
   });
@@ -192,6 +221,8 @@ describe("redo study panel markup", () => {
   });
 
   it("does not offer to keep a season when there is none", () => {
-    expect(panel({ kind: "result", season: "Deep Winter", palette: [], neutrals: [] }, null)).not.toContain("Keep my current season");
+    expect(
+      panel({ kind: "result", season: "Deep Winter", palette: [], neutrals: [] }, null),
+    ).not.toContain("Keep my current season");
   });
 });

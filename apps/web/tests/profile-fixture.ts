@@ -8,6 +8,11 @@ export const profile = (over: Partial<ProfileView> = {}): ProfileView => ({
   country: null,
   currency: null,
   joined_at: null,
-  onboarding: { needed: true, onboarded: null, incomplete: ["gender", "sizes", "colour", "shopping"], signal: false },
+  onboarding: {
+    needed: true,
+    onboarded: null,
+    incomplete: ["gender", "sizes", "colour", "shopping"],
+    signal: false,
+  },
   ...over,
 });

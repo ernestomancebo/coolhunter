@@ -11,7 +11,15 @@ const button =
   "rounded-xl px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:opacity-40 dark:focus-visible:outline-neutral-100";
 
 /** The full-screen frame: progress, a heading and body that slide between steps, Back, Next and Skip. */
-export function OnboardingScreen({ state, actions, colour }: { state: FlowState; actions: FlowActions; colour: ReactNode }) {
+export function OnboardingScreen({
+  state,
+  actions,
+  colour,
+}: {
+  state: FlowState;
+  actions: FlowActions;
+  colour: ReactNode;
+}) {
   const index = STEPS.indexOf(state.step);
   const percent = ((index + 1) / STEPS.length) * 100;
   // Focus follows the step: the new heading takes it on a change, never on first mount.
@@ -73,7 +81,9 @@ export function OnboardingScreen({ state, actions, colour }: { state: FlowState;
                 if (node) heading.current = node;
               }}
               className="text-center text-2xl font-semibold outline-none"
-            >{HEADINGS[state.step]}</h1>
+            >
+              {HEADINGS[state.step]}
+            </h1>
             <StepBody state={state} actions={actions} colour={colour} />
           </motion.section>
         </AnimatePresence>

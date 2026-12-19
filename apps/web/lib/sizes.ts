@@ -30,7 +30,8 @@ const SCALES: readonly FootwearScale[] = ["EU", "US", "UK"];
 const FOOTWEAR = /^(EU|US|UK)\s+(\d+(?:\.\d+)?)$/i;
 const WAIST_LENGTH = /^(\d{2,3})\s*[x/]\s*(\d{2,3})$/i;
 
-const filled = (value: string | undefined): value is string => value !== undefined && value.trim() !== "";
+const filled = (value: string | undefined): value is string =>
+  value !== undefined && value.trim() !== "";
 const clean = (value: string | undefined) => (filled(value) ? value.trim() : undefined);
 
 /** One stored (class, notation) a picker writes, and the value the pickers give it. */
@@ -106,7 +107,8 @@ export function toPatch(
     for (const slot of slots) {
       const value = slot.value(ui);
       if (!changed.includes(slot)) sizes.push(...stored(slot));
-      else if (value) sizes.push({ garment_class: slot.garment_class, notation: slot.notation, value });
+      else if (value)
+        sizes.push({ garment_class: slot.garment_class, notation: slot.notation, value });
     }
     const held = (s: SizeView) =>
       slots.some((slot) => slot.garment_class === s.garment_class && slot.notation === s.notation);
@@ -118,7 +120,11 @@ export function toPatch(
   };
 }
 
-function pick(sizes: readonly SizeView[], classes: readonly string[], notation: SizeView["notation"]) {
+function pick(
+  sizes: readonly SizeView[],
+  classes: readonly string[],
+  notation: SizeView["notation"],
+) {
   for (const garment_class of classes) {
     const found = sizes.find((s) => s.garment_class === garment_class && s.notation === notation);
     if (found) return found.value;
@@ -135,7 +141,10 @@ function compact(size: UiSize): UiSize | undefined {
 export function fromProfile(sizes: readonly SizeView[]): UiSizes {
   const ui: UiSizes = {};
   for (const cls of ["outer", "top"] as const) {
-    ui[cls] = compact({ letter: pick(sizes, [cls], "letter"), number: pick(sizes, [cls], "number") });
+    ui[cls] = compact({
+      letter: pick(sizes, [cls], "letter"),
+      number: pick(sizes, [cls], "number"),
+    });
   }
   const waistLength = WAIST_LENGTH.exec(pick(sizes, ["pants"], "waist_length")?.trim() ?? "");
   ui.bottom = compact({
@@ -162,5 +171,8 @@ export function summary(cls: UiClass, ui: UiSizes): string {
       parts.push(`${size.waist.trim()}x${size.length.trim()}`);
     }
   }
-  return parts.filter(filled).map((p) => p.trim()).join(", ");
+  return parts
+    .filter(filled)
+    .map((p) => p.trim())
+    .join(", ");
 }

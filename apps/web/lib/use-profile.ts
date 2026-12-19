@@ -13,7 +13,11 @@ export type ProfileEditing = {
 /** A thin React wrapper over ProfileController; leaving the page drops any save or read still settling. */
 export function useProfile(initial: ProfileView): ProfileEditing {
   const controller = useMemo(
-    () => new ProfileController(initial, { patch: (change) => patchProfile(change), get: () => getProfile() }),
+    () =>
+      new ProfileController(initial, {
+        patch: (change) => patchProfile(change),
+        get: () => getProfile(),
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the page edits the profile it loaded, once
     [],
   );
@@ -24,7 +28,11 @@ export function useProfile(initial: ProfileView): ProfileEditing {
     () => controller.state,
   );
   const actions = useMemo(
-    () => ({ pickGender: controller.pickGender, setSizes: controller.setSizes, setLocation: controller.setLocation }),
+    () => ({
+      pickGender: controller.pickGender,
+      setSizes: controller.setSizes,
+      setLocation: controller.setLocation,
+    }),
     [controller],
   );
   return { state, actions, refresh: controller.refresh };

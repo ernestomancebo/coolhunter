@@ -10,12 +10,15 @@ export function DangerZone({ onForget }: { onForget(): void }) {
   const trigger = useRef<HTMLButtonElement>(null);
   return (
     <section aria-labelledby="danger-zone" className="flex flex-col gap-2">
-      <h2 id="danger-zone" className="text-sm font-semibold text-red-800 dark:text-red-300">Danger zone</h2>
+      <h2 id="danger-zone" className="text-sm font-semibold text-red-800 dark:text-red-300">
+        Danger zone
+      </h2>
       <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-red-300 bg-white px-4 py-3.5 dark:border-red-900 dark:bg-neutral-950">
         <div className="min-w-0 flex-1">
           <p className="font-semibold">Forget my profile</p>
           <p className="text-sm text-neutral-700 dark:text-neutral-300">
-            Deletes your sizes, season, gender, country and your conversations. This cannot be undone.
+            Deletes your sizes, season, gender, country and your conversations. This cannot be
+            undone.
           </p>
         </div>
         <button
@@ -28,10 +31,16 @@ export function DangerZone({ onForget }: { onForget(): void }) {
         </button>
       </div>
       <AnimatePresence>
-        {open && <ForgetDialog onForget={onForget} returnFocus={trigger} onClose={() => {
-          trigger.current?.focus();
-          setOpen(false);
-        }} />}
+        {open && (
+          <ForgetDialog
+            onForget={onForget}
+            returnFocus={trigger}
+            onClose={() => {
+              trigger.current?.focus();
+              setOpen(false);
+            }}
+          />
+        )}
       </AnimatePresence>
     </section>
   );

@@ -8,7 +8,12 @@ import { useColourStudy } from "@/lib/use-colour-study";
 import { RedoStudyPanel } from "./redo-study-panel";
 
 /** Runs one open dialog: its own colour study, and a session that closes it and refreshes the page once. */
-function RedoStudyDialog({ saved, refresh, onClose, returnFocus }: {
+function RedoStudyDialog({
+  saved,
+  refresh,
+  onClose,
+  returnFocus,
+}: {
   saved: ColourView | null;
   refresh(): Promise<void>;
   onClose(): void;
@@ -35,11 +40,24 @@ function RedoStudyDialog({ saved, refresh, onClose, returnFocus }: {
       return study.confirm();
     },
   };
-  return <RedoStudyPanel study={guarded} saved={saved} returnFocus={returnFocus} onClose={() => session.close(study.state.kind)} />;
+  return (
+    <RedoStudyPanel
+      study={guarded}
+      saved={saved}
+      returnFocus={returnFocus}
+      onClose={() => session.close(study.state.kind)}
+    />
+  );
 }
 
 /** The colour row's button and the dialog it opens. */
-export function RedoStudyAction({ saved, refresh }: { saved: ColourView | null; refresh(): Promise<void> }) {
+export function RedoStudyAction({
+  saved,
+  refresh,
+}: {
+  saved: ColourView | null;
+  refresh(): Promise<void>;
+}) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   return (
@@ -53,10 +71,17 @@ export function RedoStudyAction({ saved, refresh }: { saved: ColourView | null; 
         {saved ? "Redo colour study" : "Start colour study"}
       </button>
       <AnimatePresence>
-        {open && <RedoStudyDialog saved={saved} refresh={refresh} returnFocus={trigger} onClose={() => {
-          trigger.current?.focus();
-          setOpen(false);
-        }} />}
+        {open && (
+          <RedoStudyDialog
+            saved={saved}
+            refresh={refresh}
+            returnFocus={trigger}
+            onClose={() => {
+              trigger.current?.focus();
+              setOpen(false);
+            }}
+          />
+        )}
       </AnimatePresence>
     </>
   );

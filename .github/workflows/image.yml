@@ -26,7 +26,7 @@ jobs:
     outputs:
       ref: ${{ steps.ref.outputs.ref }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: ref
         env:
           TEAM: ${{ vars.VERCEL_TEAM_SLUG }}

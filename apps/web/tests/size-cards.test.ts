@@ -2,20 +2,33 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SizeCards } from "@/components/profile/size-cards";
-import { canWiden, numberGroups, outsideOwnTable, pickedValue, pickerGender, setSlot } from "@/lib/size-pickers";
+import {
+  canWiden,
+  numberGroups,
+  outsideOwnTable,
+  pickedValue,
+  pickerGender,
+  setSlot,
+} from "@/lib/size-pickers";
 import { sizeOptions } from "@/lib/size-systems";
 import type { Gender } from "@/lib/profile";
 import type { UiClass, UiSizes } from "@/lib/sizes";
 
 const render = (props: { gender?: Gender | null; value?: UiSizes; initialOpen?: UiClass | null }) =>
   renderToStaticMarkup(
-    createElement(SizeCards, { gender: props.gender ?? null, value: props.value ?? {}, onChange: () => {}, ...props }),
+    createElement(SizeCards, {
+      gender: props.gender ?? null,
+      value: props.value ?? {},
+      onChange: () => {},
+      ...props,
+    }),
   );
 
 describe("size cards", () => {
   it("renders the four class cards", () => {
     const html = render({});
-    for (const label of ["Outerwear", "Top", "Bottom", "Feet"]) expect(html).toContain(`>${label}<`);
+    for (const label of ["Outerwear", "Top", "Bottom", "Feet"])
+      expect(html).toContain(`>${label}<`);
   });
 
   it("lists the picked values under each card and None for an empty class", () => {
@@ -43,7 +56,8 @@ describe("size cards", () => {
 
   it("offers waist and length pickers for Bottom and a scale picker for Feet", () => {
     const bottom = render({ initialOpen: "bottom", gender: "male" });
-    for (const col of ["Letters", "Numbers", "Waist", "Length"]) expect(bottom).toContain(`>${col}<`);
+    for (const col of ["Letters", "Numbers", "Waist", "Length"])
+      expect(bottom).toContain(`>${col}<`);
     const feet = render({ initialOpen: "feet", gender: "male" });
     expect(feet).toContain(">Scale<");
     expect(feet).toContain(">EU<");
@@ -51,7 +65,11 @@ describe("size cards", () => {
   });
 
   it("shows the feet number picker once a scale is picked, in that scale's range", () => {
-    const html = render({ initialOpen: "feet", gender: "male", value: { feet: { scale: "US", size: "9.5" } } });
+    const html = render({
+      initialOpen: "feet",
+      gender: "male",
+      value: { feet: { scale: "US", size: "9.5" } },
+    });
     expect(html).toContain(">9.5<");
     expect(html).toContain(">Size<");
   });
@@ -92,7 +110,9 @@ describe("size cards", () => {
 
 describe("setSlot", () => {
   it("sets a value and keeps the other slots", () => {
-    expect(setSlot({ top: { letter: "M" }, feet: { scale: "EU", size: "43" } }, "top", { number: "18" })).toEqual({
+    expect(
+      setSlot({ top: { letter: "M" }, feet: { scale: "EU", size: "43" } }, "top", { number: "18" }),
+    ).toEqual({
       top: { letter: "M", number: "18" },
       feet: { scale: "EU", size: "43" },
     });
@@ -112,8 +132,12 @@ describe("setSlot", () => {
   });
 
   it("drops the shoe size when the scale changes, and the whole feet entry when the scale is cleared", () => {
-    expect(setSlot({ feet: { scale: "EU", size: "43" } }, "feet", { scale: "US" })).toEqual({ feet: { scale: "US" } });
-    expect(setSlot({ feet: { scale: "EU", size: "43" } }, "feet", { scale: undefined })).toEqual({});
+    expect(setSlot({ feet: { scale: "EU", size: "43" } }, "feet", { scale: "US" })).toEqual({
+      feet: { scale: "US" },
+    });
+    expect(setSlot({ feet: { scale: "EU", size: "43" } }, "feet", { scale: undefined })).toEqual(
+      {},
+    );
   });
 });
 
@@ -156,7 +180,9 @@ describe("pickedValue", () => {
   it("clearing the feet scale by re-click drops the shoe size too", () => {
     const patch = { scale: pickedValue("EU", "EU") as undefined };
     expect(setSlot({ feet: { scale: "EU", size: "43" } }, "feet", patch)).toEqual({});
-    expect(setSlot({ feet: { scale: "EU", size: "43" } }, "feet", { size: pickedValue("43", "43") })).toEqual({ feet: { scale: "EU" } });
+    expect(
+      setSlot({ feet: { scale: "EU", size: "43" } }, "feet", { size: pickedValue("43", "43") }),
+    ).toEqual({ feet: { scale: "EU" } });
   });
 });
 
@@ -176,7 +202,10 @@ describe("show all sizes", () => {
     expect(wide).toEqual(sizeOptions(null, "top").numbers);
     expect(wide).toContain("40");
     expect(own).not.toContain("40");
-    expect(numberGroups(pickerGender("female", true), "top", wide).map((g) => g.label)).toEqual(["US women's", "EU men's"]);
+    expect(numberGroups(pickerGender("female", true), "top", wide).map((g) => g.label)).toEqual([
+      "US women's",
+      "EU men's",
+    ]);
   });
 
   it("knows a stored value outside the user's own table", () => {

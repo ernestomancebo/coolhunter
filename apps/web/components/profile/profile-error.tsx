@@ -5,7 +5,13 @@ import { useTransition } from "react";
 import { DashboardShell } from "@/components/dashboard-shell";
 
 /** My Profile when the profile could not be read: says so and offers a retry, never a redirect. */
-export function ProfileLoadError({ onRetry, pending = false }: { onRetry(): void; pending?: boolean }) {
+export function ProfileLoadError({
+  onRetry,
+  pending = false,
+}: {
+  onRetry(): void;
+  pending?: boolean;
+}) {
   return (
     <DashboardShell active="profile" incomplete={null}>
       <main className="mx-auto flex max-w-xl flex-col items-start gap-4 px-4 py-10">

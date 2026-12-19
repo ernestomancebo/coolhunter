@@ -24,7 +24,14 @@ export function CountryCurrency({
         {(c) => (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element -- a flag SVG shares a mask id, so it cannot be inlined or resized by next/image */}
-            <img src={flagUrl(c.code)} alt="" width={20} height={20} loading="lazy" className="size-5 shrink-0 rounded-full" />
+            <img
+              src={flagUrl(c.code)}
+              alt=""
+              width={20}
+              height={20}
+              loading="lazy"
+              className="size-5 shrink-0 rounded-full"
+            />
             <span>{c.name}</span>
           </>
         )}

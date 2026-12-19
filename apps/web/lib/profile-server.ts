@@ -10,14 +10,25 @@ type Options = { session: Session; apiUrl: string; fetchImpl?: typeof fetch; tim
 export const PROFILE_TIMEOUT_MS = 3000;
 
 /** The signed-in user's profile for a server page; null on any failure, so the page can fail open. */
-export async function fetchProfile({ session, apiUrl, fetchImpl, timeoutMs = PROFILE_TIMEOUT_MS }: Options): Promise<ProfileView | null> {
+export async function fetchProfile({
+  session,
+  apiUrl,
+  fetchImpl,
+  timeoutMs = PROFILE_TIMEOUT_MS,
+}: Options): Promise<ProfileView | null> {
   try {
-    const response = await forward(new Request("http://internal.invalid/", { method: "GET", signal: AbortSignal.timeout(timeoutMs) }), {
-      session,
-      apiUrl,
-      path: profilePath(),
-      fetchImpl,
-    });
+    const response = await forward(
+      new Request("http://internal.invalid/", {
+        method: "GET",
+        signal: AbortSignal.timeout(timeoutMs),
+      }),
+      {
+        session,
+        apiUrl,
+        path: profilePath(),
+        fetchImpl,
+      },
+    );
     return response.ok ? parseProfile(await response.json()) : null;
   } catch {
     return null;

@@ -97,7 +97,11 @@ function parseSize(raw: unknown): SizeView {
 function parseColour(raw: unknown): ColourView {
   const r = record(raw, "colour");
   const colours = (v: unknown) => list(v, "colour list", (c) => text(c, "colour"));
-  return { season: text(r.season, "season"), palette: colours(r.palette), neutrals: colours(r.neutrals) };
+  return {
+    season: text(r.season, "season"),
+    palette: colours(r.palette),
+    neutrals: colours(r.neutrals),
+  };
 }
 
 function parseOnboarding(raw: unknown): OnboardingView {
@@ -106,7 +110,10 @@ function parseOnboarding(raw: unknown): OnboardingView {
     needed: bool(r.needed, "onboarding needed"),
     onboarded: orNull(r.onboarded, (v) => {
       const o = record(v, "onboarded");
-      return { outcome: oneOf(o.outcome, OUTCOMES, "onboarded outcome"), at: text(o.at, "onboarded at") };
+      return {
+        outcome: oneOf(o.outcome, OUTCOMES, "onboarded outcome"),
+        at: text(o.at, "onboarded at"),
+      };
     }),
     incomplete: list(r.incomplete, "incomplete", (s) => oneOf(s, STEPS, "onboarding step")),
     signal: bool(r.signal, "onboarding signal"),
@@ -145,7 +152,11 @@ async function problemOf(response: Response): Promise<ProblemError> {
   let slug = "unknown";
   try {
     const body: unknown = await response.json();
-    if (typeof body === "object" && body !== null && typeof (body as { type?: unknown }).type === "string") {
+    if (
+      typeof body === "object" &&
+      body !== null &&
+      typeof (body as { type?: unknown }).type === "string"
+    ) {
       slug = (body as { type: string }).type;
     }
   } catch {
@@ -154,7 +165,12 @@ async function problemOf(response: Response): Promise<ProblemError> {
   return new ProblemError(slug, response.status);
 }
 
-async function call(fetchImpl: Fetch, method: string, path: string, body?: unknown): Promise<Response> {
+async function call(
+  fetchImpl: Fetch,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Response> {
   const response = await fetchImpl(path, {
     method,
     credentials: "same-origin",
@@ -184,7 +200,8 @@ export const sendSelfie = async (pathname: string, f: Fetch = fetch) =>
   asStudy(await call(f, "POST", `${STUDY}/selfie`, { pathname }));
 export const sendAnswers = async (jewellery: string, tan: string, f: Fetch = fetch) =>
   asStudy(await call(f, "POST", `${STUDY}/answers`, { jewellery, tan }));
-export const confirmStudy = async (f: Fetch = fetch) => asStudy(await call(f, "POST", `${STUDY}/confirm`));
+export const confirmStudy = async (f: Fetch = fetch) =>
+  asStudy(await call(f, "POST", `${STUDY}/confirm`));
 export const discardStudy = async (f: Fetch = fetch): Promise<void> => {
   await call(f, "DELETE", STUDY);
 };

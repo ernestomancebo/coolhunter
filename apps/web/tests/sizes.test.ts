@@ -7,7 +7,11 @@ import { fromProfile, summary, toPatch } from "@/lib/sizes";
 const LETTER = /^(?:\d+X[SL]|X{1,4}[SL]|[SML])$/i;
 const WAIST_LENGTH = /^\d{2,3}\s*[x/]\s*\d{2,3}$/i;
 const classify = (value: string) =>
-  LETTER.test(value.trim()) ? "letter" : WAIST_LENGTH.test(value.trim()) ? "waist_length" : "number";
+  LETTER.test(value.trim())
+    ? "letter"
+    : WAIST_LENGTH.test(value.trim())
+      ? "waist_length"
+      : "number";
 
 // Applies a PATCH the way the API does (profile_settings._apply): every class in
 // clear_sizes is dropped first, then each size replaces the one of its
@@ -15,7 +19,8 @@ const classify = (value: string) =>
 function apply(current: SizeView[], patch: ReturnType<typeof toPatch>): SizeView[] {
   let out = current.filter((s) => !patch.clear_sizes.includes(s.garment_class));
   for (const size of patch.sizes) {
-    const other = (s: SizeView) => s.garment_class !== size.garment_class || s.notation !== size.notation;
+    const other = (s: SizeView) =>
+      s.garment_class !== size.garment_class || s.notation !== size.notation;
     out = [...out.filter(other), size];
   }
   return out;
@@ -38,9 +43,9 @@ describe("toPatch", () => {
       ]),
     );
     expect(patch.sizes).toHaveLength(4);
-    expect(patch.sizes.filter((s) => s.notation === "waist_length").map((s) => s.garment_class)).toEqual([
-      "pants",
-    ]);
+    expect(
+      patch.sizes.filter((s) => s.notation === "waist_length").map((s) => s.garment_class),
+    ).toEqual(["pants"]);
     expect(patch.clear_sizes).toEqual(["pants", "shorts", "skirt"]);
   });
 
@@ -63,7 +68,9 @@ describe("toPatch", () => {
   });
 
   it("writes outer and top letters and numbers", () => {
-    expect(toPatch({ outer: { letter: "L" }, top: { letter: "M", number: "18" } }, []).sizes).toEqual([
+    expect(
+      toPatch({ outer: { letter: "L" }, top: { letter: "M", number: "18" } }, []).sizes,
+    ).toEqual([
       { garment_class: "outer", notation: "letter", value: "L" },
       { garment_class: "top", notation: "letter", value: "M" },
       { garment_class: "top", notation: "number", value: "18" },
@@ -230,18 +237,25 @@ describe("fromProfile", () => {
   });
 
   it("round-trips through toPatch", () => {
-    const ui = { top: { letter: "M", number: "18" }, bottom: { letter: "M", waist: "30", length: "30" } };
+    const ui = {
+      top: { letter: "M", number: "18" },
+      bottom: { letter: "M", waist: "30", length: "30" },
+    };
     expect(fromProfile(toPatch(ui, []).sizes)).toEqual(ui);
   });
 
   it("ignores a footwear size it cannot read as a scale and a size", () => {
-    expect(fromProfile([{ garment_class: "footwear", notation: "number", value: "43" }])).toEqual({});
+    expect(fromProfile([{ garment_class: "footwear", notation: "number", value: "43" }])).toEqual(
+      {},
+    );
   });
 });
 
 describe("summary", () => {
   it("lists the bottom letter and waist x length", () => {
-    expect(summary("bottom", { bottom: { letter: "M", waist: "30", length: "30" } })).toBe("M, 30x30");
+    expect(summary("bottom", { bottom: { letter: "M", waist: "30", length: "30" } })).toBe(
+      "M, 30x30",
+    );
   });
 
   it("lists the top letter and number", () => {

@@ -3,7 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CountryCurrency } from "@/components/profile/country-currency";
 import { CURRENCIES } from "@/lib/countries";
-import { filterCountries, filterCurrencies, nextIndex, pickCountry, sortedCountries } from "@/lib/country-picker";
+import {
+  filterCountries,
+  filterCurrencies,
+  nextIndex,
+  pickCountry,
+  sortedCountries,
+} from "@/lib/country-picker";
 
 const render = (country: string | null = null, currency: string | null = null) =>
   renderToStaticMarkup(createElement(CountryCurrency, { country, currency, onChange: () => {} }));

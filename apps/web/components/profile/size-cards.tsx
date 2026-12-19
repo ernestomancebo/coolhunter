@@ -72,17 +72,44 @@ function Columns({
     );
   }
   const options = sizeOptions(shown, cls);
-  const groups = numberGroups(shown, cls, options.numbers).map((g) => ({ caption: g.label, values: g.values }));
+  const groups = numberGroups(shown, cls, options.numbers).map((g) => ({
+    caption: g.label,
+    values: g.values,
+  }));
   return (
     <>
       {toggle}
-      <PickerColumn id={`${cls}-letters`} title="Letters" groups={plain(options.letters)} selected={size.letter} onPick={(letter) => set({ letter })} />
-      <PickerColumn id={`${cls}-numbers`} title="Numbers" groups={groups} selected={size.number} onPick={(number) => set({ number })} />
+      <PickerColumn
+        id={`${cls}-letters`}
+        title="Letters"
+        groups={plain(options.letters)}
+        selected={size.letter}
+        onPick={(letter) => set({ letter })}
+      />
+      <PickerColumn
+        id={`${cls}-numbers`}
+        title="Numbers"
+        groups={groups}
+        selected={size.number}
+        onPick={(number) => set({ number })}
+      />
       {options.waists.length > 0 && (
-        <PickerColumn id={`${cls}-waist`} title="Waist" groups={plain(options.waists)} selected={size.waist} onPick={(waist) => set({ waist })} />
+        <PickerColumn
+          id={`${cls}-waist`}
+          title="Waist"
+          groups={plain(options.waists)}
+          selected={size.waist}
+          onPick={(waist) => set({ waist })}
+        />
       )}
       {options.lengths.length > 0 && (
-        <PickerColumn id={`${cls}-length`} title="Length" groups={plain(options.lengths)} selected={size.length} onPick={(length) => set({ length })} />
+        <PickerColumn
+          id={`${cls}-length`}
+          title="Length"
+          groups={plain(options.lengths)}
+          selected={size.length}
+          onPick={(length) => set({ length })}
+        />
       )}
     </>
   );

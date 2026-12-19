@@ -24,49 +24,32 @@ async def _with_store(path, body):
         await store.close()
 
 
-def test_first_reserve_grants_wanted(tmp_path):
+@pytest.mark.parametrize(
+    ("reserves", "granted"),
+    [
+        pytest.param([("2026-12", 5, 10)], [5], id="first-grants-wanted"),
+        pytest.param(
+            [("2026-12", 8, 10), ("2026-12", 5, 10)], [8, 2], id="partial-at-the-limit"
+        ),
+        pytest.param([("2026-12", 50, 10)], [10], id="first-capped-at-the-limit"),
+        pytest.param(
+            [("2026-12", 10, 10), ("2026-12", 3, 10)], [10, 0], id="zero-when-exhausted"
+        ),
+        pytest.param(
+            [("2026-11", 10, 10), ("2026-12", 4, 10)],
+            [10, 4],
+            id="new-period-from-zero",
+        ),
+        pytest.param(
+            [("p", 0, 10), ("p", 3, -5)], [0, 0], id="wanted-zero-and-negative-limit"
+        ),
+    ],
+)
+def test_reserve_grants_up_to_the_limit(tmp_path, reserves, granted):
     async def body(store):
-        return await store.reserve("2026-12", 5, 10)
+        return [await store.reserve(*reserve) for reserve in reserves]
 
-    assert run(_with_store(tmp_path / "q.db", body)) == 5
-
-
-def test_partial_grant_at_the_limit(tmp_path):
-    async def body(store):
-        first = await store.reserve("2026-12", 8, 10)
-        return first, await store.reserve("2026-12", 5, 10)
-
-    assert run(_with_store(tmp_path / "q.db", body)) == (8, 2)
-
-
-def test_first_reserve_is_capped_at_the_limit(tmp_path):
-    async def body(store):
-        return await store.reserve("2026-12", 50, 10)
-
-    assert run(_with_store(tmp_path / "q.db", body)) == 10
-
-
-def test_zero_when_exhausted(tmp_path):
-    async def body(store):
-        await store.reserve("2026-12", 10, 10)
-        return await store.reserve("2026-12", 3, 10)
-
-    assert run(_with_store(tmp_path / "q.db", body)) == 0
-
-
-def test_new_period_starts_at_zero(tmp_path):
-    async def body(store):
-        await store.reserve("2026-11", 10, 10)
-        return await store.reserve("2026-12", 4, 10)
-
-    assert run(_with_store(tmp_path / "q.db", body)) == 4
-
-
-def test_wanted_zero_grants_zero_and_negative_limit_is_zero(tmp_path):
-    async def body(store):
-        return await store.reserve("p", 0, 10), await store.reserve("p", 3, -5)
-
-    assert run(_with_store(tmp_path / "q.db", body)) == (0, 0)
+    assert run(_with_store(tmp_path / "q.db", body)) == granted
 
 
 def test_50_concurrent_reserves_never_exceed_the_limit(tmp_path):

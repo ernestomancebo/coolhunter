@@ -28,11 +28,13 @@ export function ComboList<T>({
   const items = filter(query);
   const picked = items.findIndex((item) => keyOf(item) === selected);
   // The arrows' choice, else the picked option, else the first, so there is always one to act on.
-  const active = items.length === 0 ? -1 : Math.min(moved ?? (picked >= 0 ? picked : 0), items.length - 1);
+  const active =
+    items.length === 0 ? -1 : Math.min(moved ?? (picked >= 0 ? picked : 0), items.length - 1);
   const optionId = (index: number) => `${id}-option-${index}`;
 
   useEffect(() => {
-    if (moved !== null) document.getElementById(`${id}-option-${moved}`)?.scrollIntoView({ block: "nearest" });
+    if (moved !== null)
+      document.getElementById(`${id}-option-${moved}`)?.scrollIntoView({ block: "nearest" });
   }, [id, moved]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -58,7 +60,10 @@ export function ComboList<T>({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2">
-      <label htmlFor={`${id}-input`} className="text-sm font-medium text-neutral-800 dark:text-neutral-200">
+      <label
+        htmlFor={`${id}-input`}
+        className="text-sm font-medium text-neutral-800 dark:text-neutral-200"
+      >
         {label}
       </label>
       <input
@@ -107,7 +112,9 @@ export function ComboList<T>({
             </li>
           );
         })}
-        {items.length === 0 && <li className="px-3 py-2 text-sm text-neutral-600 dark:text-neutral-400">No match</li>}
+        {items.length === 0 && (
+          <li className="px-3 py-2 text-sm text-neutral-600 dark:text-neutral-400">No match</li>
+        )}
       </ul>
     </div>
   );

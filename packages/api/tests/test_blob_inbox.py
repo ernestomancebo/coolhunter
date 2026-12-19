@@ -7,9 +7,9 @@ from coolhunter_api.application.ports import SelfieInbox
 from coolhunter_api.infrastructure.blob_inbox import SELFIE_MAX_AGE, BlobSelfieInbox
 from coolhunter_api.infrastructure.blob_store import BlobConnection
 from coolhunter_api.platform.errors import InvalidPhoto, PhotoTooLarge, UpstreamError
+from coolhunter_api.testing import OWNER
 
 OIDC_TOKEN = "oidc.header.payload"
-OWNER = "user_2abcDEF"
 SELFIE = f"selfies/{OWNER}/0b6f7c1e-3a8e-4bb5-9a43-4f0cbb7d1f52"
 MAX_BYTES = 10_000
 

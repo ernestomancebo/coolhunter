@@ -22,7 +22,13 @@ const TAN: { value: Tan; label: string; Icon: IconType; tint: string }[] = [
   { value: "unsure", label: "Not sure", Icon: Question, tint: "" },
 ];
 
-function Row<T extends string>({ row, question, cards, picked, onPick }: {
+function Row<T extends string>({
+  row,
+  question,
+  cards,
+  picked,
+  onPick,
+}: {
   row: string;
   question: string;
   cards: { value: T; label: string; Icon: IconType; tint: string }[];
@@ -61,7 +67,12 @@ function Row<T extends string>({ row, question, cards, picked, onPick }: {
 }
 
 /** Two rows of cards, jewellery then tan. "Not sure" is an answer; clicking a picked card clears it. */
-export function StudyQuiz({ value, onChange, onDone, onRetake }: {
+export function StudyQuiz({
+  value,
+  onChange,
+  onDone,
+  onRetake,
+}: {
   value: QuizValue;
   onChange(next: QuizValue): void;
   onDone(): void;
@@ -70,11 +81,27 @@ export function StudyQuiz({ value, onChange, onDone, onRetake }: {
   const ready = value.jewellery !== null && value.tan !== null;
   return (
     <div className="flex flex-col">
-      <Row row="jewellery" question="Which jewellery suits you better?" cards={JEWELLERY} picked={value.jewellery} onPick={(jewellery) => onChange({ ...value, jewellery })} />
-      <Row row="tan" question="In the sun, do you tan or burn?" cards={TAN} picked={value.tan} onPick={(tan) => onChange({ ...value, tan })} />
+      <Row
+        row="jewellery"
+        question="Which jewellery suits you better?"
+        cards={JEWELLERY}
+        picked={value.jewellery}
+        onPick={(jewellery) => onChange({ ...value, jewellery })}
+      />
+      <Row
+        row="tan"
+        question="In the sun, do you tan or burn?"
+        cards={TAN}
+        picked={value.tan}
+        onPick={(tan) => onChange({ ...value, tan })}
+      />
       <div className="mt-3 flex items-center justify-between gap-3">
         {onRetake ? (
-          <button type="button" onClick={onRetake} className="text-sm text-neutral-700 underline dark:text-neutral-300">
+          <button
+            type="button"
+            onClick={onRetake}
+            className="text-sm text-neutral-700 underline dark:text-neutral-300"
+          >
             Retake photo
           </button>
         ) : (

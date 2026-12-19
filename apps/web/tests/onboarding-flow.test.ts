@@ -8,13 +8,32 @@ import { fromProfile } from "@/lib/sizes";
 import { profile } from "./profile-fixture";
 
 const noop = () => {};
-const actions = { pickGender: noop, setSizes: noop, setLocation: noop, next: noop, back: noop, skip: noop };
+const actions = {
+  pickGender: noop,
+  setSizes: noop,
+  setLocation: noop,
+  next: noop,
+  back: noop,
+  skip: noop,
+};
 
 function render(step: OnboardingStep, over: Partial<FlowState> = {}) {
   const p = profile();
-  const state: FlowState = { step, direction: 1, profile: p, sizes: fromProfile(p.sizes), error: null, recording: null, ...over };
+  const state: FlowState = {
+    step,
+    direction: 1,
+    profile: p,
+    sizes: fromProfile(p.sizes),
+    error: null,
+    recording: null,
+    ...over,
+  };
   return renderToStaticMarkup(
-    createElement(OnboardingScreen, { state, actions, colour: createElement("p", null, "colour slot") }),
+    createElement(OnboardingScreen, {
+      state,
+      actions,
+      colour: createElement("p", null, "colour slot"),
+    }),
   );
 }
 
@@ -62,7 +81,11 @@ describe("onboarding screen", () => {
   });
 
   it("shows an error as an alert and disables Skip while recording", () => {
-    expect(render("gender", { error: "Could not save." })).toMatch(/role="alert"[^>]*>Could not save\./);
-    expect(render("gender", { recording: "skipped" })).toMatch(/<button[^>]*disabled=""[^>]*>Skip to dashboard</);
+    expect(render("gender", { error: "Could not save." })).toMatch(
+      /role="alert"[^>]*>Could not save\./,
+    );
+    expect(render("gender", { recording: "skipped" })).toMatch(
+      /<button[^>]*disabled=""[^>]*>Skip to dashboard</,
+    );
   });
 });

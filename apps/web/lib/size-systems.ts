@@ -9,7 +9,12 @@ import type { Gender } from "@/lib/profile";
 import type { FootwearScale, UiClass } from "@/lib/sizes";
 
 export type { FootwearScale } from "@/lib/sizes";
-export type SizeOptions = { letters: string[]; numbers: string[]; waists: string[]; lengths: string[] };
+export type SizeOptions = {
+  letters: string[];
+  numbers: string[];
+  waists: string[];
+  lengths: string[];
+};
 
 const range = (from: number, to: number, step: number): string[] => {
   const out: string[] = [];
@@ -70,12 +75,22 @@ const CLOTHING: Record<Sex, Record<Exclude<UiClass, "feet">, SizeOptions>> = {
   female: {
     outer: { letters: LETTERS, numbers: FEMALE_NUMBERS, waists: [], lengths: [] },
     top: { letters: LETTERS, numbers: FEMALE_NUMBERS, waists: [], lengths: [] },
-    bottom: { letters: LETTERS, numbers: FEMALE_NUMBERS, waists: FEMALE_WAISTS, lengths: FEMALE_LENGTHS },
+    bottom: {
+      letters: LETTERS,
+      numbers: FEMALE_NUMBERS,
+      waists: FEMALE_WAISTS,
+      lengths: FEMALE_LENGTHS,
+    },
   },
   male: {
     outer: { letters: LETTERS, numbers: MALE_TOP_NUMBERS, waists: [], lengths: [] },
     top: { letters: LETTERS, numbers: MALE_TOP_NUMBERS, waists: [], lengths: [] },
-    bottom: { letters: LETTERS, numbers: MALE_BOTTOM_NUMBERS, waists: MALE_WAISTS, lengths: MALE_LENGTHS },
+    bottom: {
+      letters: LETTERS,
+      numbers: MALE_BOTTOM_NUMBERS,
+      waists: MALE_WAISTS,
+      lengths: MALE_LENGTHS,
+    },
   },
 };
 
@@ -117,7 +132,12 @@ export function sizeOptions(gender: Gender | null, cls: UiClass): SizeOptions {
   if (cls === "feet") return { ...NONE };
   const tables = sexes(gender).map((sex) => CLOTHING[sex][cls]);
   const of = (key: Notation) => union(tables.map((t) => t[key]));
-  return { letters: of("letters"), numbers: of("numbers"), waists: of("waists"), lengths: of("lengths") };
+  return {
+    letters: of("letters"),
+    numbers: of("numbers"),
+    waists: of("waists"),
+    lengths: of("lengths"),
+  };
 }
 
 /** The shoe sizes published for a scale. */

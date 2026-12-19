@@ -31,7 +31,12 @@ function IncompleteDot() {
  * /profile passes none. The chat picks a thread through client state in the assistant-ui runtime, so a
  * list on /profile could not open a conversation; moving the runtime to a shared layout would change the chat.
  */
-export function DashboardShell({ active, incomplete, conversations, children }: {
+export function DashboardShell({
+  active,
+  incomplete,
+  conversations,
+  children,
+}: {
   active: "chat" | "profile";
   incomplete: OnboardingStep[] | null;
   conversations?: ReactNode;
@@ -40,7 +45,10 @@ export function DashboardShell({ active, incomplete, conversations, children }: 
   const missing = incomplete && incomplete.length > 0 ? incomplete : null;
   return (
     <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[16rem_minmax(0,1fr)] md:grid-rows-1">
-      <nav aria-label="Dashboard" className="flex flex-col gap-1 overflow-y-auto border-b border-neutral-200 p-3 md:border-r md:border-b-0 dark:border-neutral-800">
+      <nav
+        aria-label="Dashboard"
+        className="flex flex-col gap-1 overflow-y-auto border-b border-neutral-200 p-3 md:border-r md:border-b-0 dark:border-neutral-800"
+      >
         <div className="flex gap-1 md:flex-col">
           <Link href="/chat" className={link} aria-current={active === "chat" ? "page" : undefined}>
             Chat
@@ -55,7 +63,11 @@ export function DashboardShell({ active, incomplete, conversations, children }: 
             {missing && <IncompleteDot />}
           </Link>
         </div>
-        {conversations && <div role="group" aria-label="Conversations" className="mt-3 hidden md:block">{conversations}</div>}
+        {conversations && (
+          <div role="group" aria-label="Conversations" className="mt-3 hidden md:block">
+            {conversations}
+          </div>
+        )}
       </nav>
       <div className="min-h-0 min-w-0">{children}</div>
     </div>

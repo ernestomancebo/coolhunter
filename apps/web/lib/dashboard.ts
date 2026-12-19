@@ -13,7 +13,9 @@ const inOrder = (steps: readonly OnboardingStep[]) => STEPS.filter((s) => steps.
 
 /** The missing items in words, ordered gender, sizes, colour palette, country. */
 export function missingLabel(missing: readonly OnboardingStep[]): string {
-  return inOrder(missing).map((s) => WORDS[s]).join(", ");
+  return inOrder(missing)
+    .map((s) => WORDS[s])
+    .join(", ");
 }
 
 /**

@@ -8,7 +8,7 @@ over httpx.MockTransport.
 import asyncio
 import json
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import httpx
@@ -42,6 +42,9 @@ from coolhunter_api.platform.errors import (
 )
 from coolhunter_api.platform.settings import Settings
 from coolhunter_api.testing import (
+    NOW,
+    OTHER_OWNER,
+    OWNER,
     FakeCatalog,
     FakeClock,
     FakeFaceAnalyser,
@@ -55,16 +58,13 @@ from coolhunter_api.testing import (
 )
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
 ISSUER = "https://example-frontend.clerk.accounts.test"
 JWKS_URL = f"{ISSUER}/.well-known/jwks.json"
 APP = "https://shopper.example.com"
-ALICE = "user_2alice"
-BOB = "user_2bob"
 SECRET = "k" * 32
 CRON = "c" * 32
 DATABASE_URL = "postgresql://shopper:pw@db.invalid:5432/shopper"
-SELFIE = f"selfies/{ALICE}/0b7c-4d.jpg"
+SELFIE = f"selfies/{OWNER}/0b7c-4d.jpg"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 SIZE_M = Intent(
@@ -98,7 +98,7 @@ _PAGE = CatalogPage(
 )
 
 
-def token(sub=ALICE, key=KEY, **overrides) -> str:
+def token(sub=OWNER, key=KEY, **overrides) -> str:
     now = int(time.time())
     claims = {
         "iss": ISSUER,
@@ -112,7 +112,7 @@ def token(sub=ALICE, key=KEY, **overrides) -> str:
     return jwt.encode(claims, key, algorithm="RS256", headers={"kid": "k1"})
 
 
-def bearer(sub=ALICE, **overrides) -> dict:
+def bearer(sub=OWNER, **overrides) -> dict:
     return {"authorization": f"Bearer {token(sub, **overrides)}"}
 
 
@@ -195,15 +195,15 @@ class Rig:
 
         return self.run(scenario)
 
-    def chat(self, text="I'm a size M in tops", sub=ALICE, **kwargs):
+    def chat(self, text="I'm a size M in tops", sub=OWNER, **kwargs):
         return self.call(
             "POST", "/v1/chat", json=chat_body(text, **kwargs), headers=bearer(sub)
         )
 
-    def key(self, sub=ALICE) -> str:
+    def key(self, sub=OWNER) -> str:
         return user_key(sub, SECRET)
 
-    def messages(self, conversation_id="chat-1", sub=ALICE):
+    def messages(self, conversation_id="chat-1", sub=OWNER):
         return asyncio.run(
             self.conversations.load_messages(self.key(sub), conversation_id)
         )
@@ -339,7 +339,7 @@ def test_the_first_chat_opens_the_conversation_under_the_body_id(clean_env):
     reply_id = events(response)[0]["messageId"]
     assert [(m.id, m.role) for m in stored] == [("u1", "user"), (reply_id, "assistant")]
     # rows are keyed by the HMAC of the Clerk id, never the id itself
-    assert asyncio.run(rig.conversations.list_conversations(ALICE)) == ()
+    assert asyncio.run(rig.conversations.list_conversations(OWNER)) == ()
 
 
 def test_the_next_chat_continues_the_same_conversation(clean_env):
@@ -382,13 +382,17 @@ def test_a_colour_study_turn_streams_the_study_step_then_takes_the_selfie(clean_
     assert ASK_JEWELLERY in events(second)[2]["delta"]
     assert {"type": "data-study", "data": {"step": "q_jewellery"}} in events(second)
     # the selfie is taken as the signed-in user's, then deleted
-    assert rig.inbox.takes == [(SELFIE, ALICE)]
+    assert rig.inbox.takes == [(SELFIE, OWNER)]
     assert rig.inbox.deleted == [SELFIE]
 
 
 def test_a_selfie_of_another_user_is_refused_before_the_turn(clean_env):
     rig = Rig([Intent(kind="colour_study")])
-    file = {"type": "file", "mediaType": "image/jpeg", "url": f"selfies/{BOB}/x.jpg"}
+    file = {
+        "type": "file",
+        "mediaType": "image/jpeg",
+        "url": f"selfies/{OTHER_OWNER}/x.jpg",
+    }
 
     response = rig.chat(None, files=[file])
 
@@ -399,15 +403,17 @@ def test_a_selfie_of_another_user_is_refused_before_the_turn(clean_env):
 
 def test_another_users_conversation_id_reads_as_not_found(clean_env):
     rig = Rig([SIZE_M])
-    rig.chat(id="chat-1", sub=ALICE)
+    rig.chat(id="chat-1", sub=OWNER)
 
-    response = rig.chat("hijack", id="chat-1", sub=BOB)
+    response = rig.chat("hijack", id="chat-1", sub=OTHER_OWNER)
 
     assert is_problem(response, 404, "conversation-not-found")
     assert [m.text for m in rig.messages("chat-1") if m.role == "user"] == [
         "I'm a size M in tops"
     ]
-    history = rig.call("GET", "/v1/conversations/chat-1/messages", headers=bearer(BOB))
+    history = rig.call(
+        "GET", "/v1/conversations/chat-1/messages", headers=bearer(OTHER_OWNER)
+    )
     assert is_problem(history, 404, "conversation-not-found")
 
 
@@ -506,7 +512,7 @@ def test_conversations_are_created_listed_renamed_archived_and_deleted(clean_env
             "/v1/conversations/t-1", json={"archived": True}, headers=h
         )
         listed = await client.get("/v1/conversations", headers=h)
-        others = await client.get("/v1/conversations", headers=bearer(BOB))
+        others = await client.get("/v1/conversations", headers=bearer(OTHER_OWNER))
         deleted = await client.delete("/v1/conversations/t-1", headers=h)
         gone = await client.get("/v1/conversations/t-1/messages", headers=h)
         again = await client.delete("/v1/conversations/t-1", headers=h)
@@ -541,10 +547,10 @@ def test_conversations_are_created_listed_renamed_archived_and_deleted(clean_env
 
 def test_creating_a_conversation_under_another_users_id_is_404(clean_env):
     rig = Rig()
-    rig.call("POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer(ALICE))
+    rig.call("POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer(OWNER))
 
     response = rig.call(
-        "POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer(BOB)
+        "POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer(OTHER_OWNER)
     )
 
     assert is_problem(response, 404, "conversation-not-found")
@@ -635,7 +641,7 @@ def test_purge_drops_idle_conversations_their_files_old_studies_and_stale_selfie
     rig = Rig()
     rig.inbox.stale = 3
     old = NOW - timedelta(days=31)
-    alice, bob = rig.key(ALICE), rig.key(BOB)
+    alice, bob = rig.key(OWNER), rig.key(OTHER_OWNER)
 
     async def seed():
         await rig.conversations.create_conversation(alice, old, conversation_id="old-a")
@@ -1140,9 +1146,9 @@ def test_patch_with_a_bad_currency_is_refused(clean_env):
 
 def test_one_users_profile_is_not_another_users(clean_env):
     rig = Rig()
-    rig.call("PATCH", "/v1/profile", json={"gender": "male"}, headers=bearer(ALICE))
+    rig.call("PATCH", "/v1/profile", json={"gender": "male"}, headers=bearer(OWNER))
 
-    bob = rig.call("GET", "/v1/profile", headers=bearer(BOB)).json()
+    bob = rig.call("GET", "/v1/profile", headers=bearer(OTHER_OWNER)).json()
 
     assert bob["gender"] is None
     assert bob["onboarding"]["needed"] is True
@@ -1165,7 +1171,7 @@ def test_delete_forgets_the_profile_and_conversations(clean_env):
     assert rig.call("GET", "/v1/conversations", headers=bearer()).json() == {
         "conversations": []
     }
-    assert rig.inbox.deleted_owners == [ALICE]
+    assert rig.inbox.deleted_owners == [OWNER]
     assert after["sizes"] == []
     assert after["onboarding"]["needed"] is True
 
@@ -1209,7 +1215,7 @@ def test_the_study_runs_start_selfie_answers_confirm_and_saves_the_season(clean_
     assert after.json()["step"] is None
     saved = asyncio.run(rig.profiles.load(rig.key()))
     assert saved.colour.season == season
-    assert rig.inbox.takes == [(SELFIE, ALICE)]
+    assert rig.inbox.takes == [(SELFIE, OWNER)]
 
 
 @pytest.mark.parametrize(
@@ -1235,7 +1241,7 @@ def test_an_unreadable_selfie_is_its_problem_and_the_study_awaits_another(
 
 def test_a_selfie_of_another_user_is_refused_and_not_deleted(clean_env):
     rig = Rig()
-    theirs = f"selfies/{BOB}/x.jpg"
+    theirs = f"selfies/{OTHER_OWNER}/x.jpg"
     rig.inbox.put(theirs)
 
     response = _study_call(rig, "POST", "/selfie", json={"pathname": theirs})
@@ -1315,7 +1321,7 @@ def test_starting_again_replaces_the_study_in_progress(clean_env):
 
 def test_an_oversized_selfie_pathname_is_422_invalid_request(clean_env):
     response = _study_call(
-        Rig(), "POST", "/selfie", json={"pathname": f"selfies/{ALICE}/" + "x" * 300}
+        Rig(), "POST", "/selfie", json={"pathname": f"selfies/{OWNER}/" + "x" * 300}
     )
 
     assert is_problem(response, 422, "invalid-request")

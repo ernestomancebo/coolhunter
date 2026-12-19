@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 import { GenderCards } from "@/components/profile/gender-cards";
 import * as icons from "@/components/profile/icons";
 
-const html = renderToStaticMarkup(createElement(GenderCards, { value: "male", onChange: () => {} }));
+const html = renderToStaticMarkup(
+  createElement(GenderCards, { value: "male", onChange: () => {} }),
+);
 
 describe("gender cards", () => {
   it("renders three labelled buttons and marks only the picked one pressed", () => {
@@ -19,14 +21,18 @@ describe("gender cards", () => {
   });
 
   it("marks none pressed when no gender is picked", () => {
-    const empty = renderToStaticMarkup(createElement(GenderCards, { value: null, onChange: () => {} }));
+    const empty = renderToStaticMarkup(
+      createElement(GenderCards, { value: null, onChange: () => {} }),
+    );
     expect(empty).not.toContain('aria-pressed="true"');
   });
 
   it("shows each face as a decorative image served from /onboarding/faces", () => {
     for (const name of ["female", "male", "non-binary"]) {
       expect(html).toContain(`src="/onboarding/faces/${name}.svg"`);
-      expect(existsSync(join(process.cwd(), "public", "onboarding", "faces", `${name}.svg`))).toBe(true);
+      expect(existsSync(join(process.cwd(), "public", "onboarding", "faces", `${name}.svg`))).toBe(
+        true,
+      );
     }
     expect(html.match(/alt=""/g)).toHaveLength(3);
   });
@@ -38,7 +44,8 @@ describe("gender cards", () => {
 
 describe("icons", () => {
   it("exports the outerwear icon and the Phosphor duotone garment icons", () => {
-    for (const name of ["OuterIcon", "TShirt", "Pants", "Sneaker"]) expect(name in icons).toBe(true);
+    for (const name of ["OuterIcon", "TShirt", "Pants", "Sneaker"])
+      expect(name in icons).toBe(true);
     const svg = renderToStaticMarkup(createElement(icons.OuterIcon, { className: "size-8" }));
     expect(svg).toContain("<svg");
     expect(svg).toContain("size-8");

@@ -11,7 +11,13 @@ const CARDS: { gender: Gender; label: string; face: string }[] = [
 ];
 
 /** Three neutral face cards; the picked one lifts and turns charcoal. Picking is immediate, the motion is cosmetic. */
-export function GenderCards({ value, onChange }: { value: Gender | null; onChange(gender: Gender): void }) {
+export function GenderCards({
+  value,
+  onChange,
+}: {
+  value: Gender | null;
+  onChange(gender: Gender): void;
+}) {
   return (
     <div className="flex flex-wrap justify-center gap-4">
       {CARDS.map(({ gender, label, face }) => {
@@ -33,7 +39,13 @@ export function GenderCards({ value, onChange }: { value: Gender | null; onChang
             }`}
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG, never resized by next/image */}
-            <img src={face} alt="" width={88} height={88} className="size-22 rounded-full object-cover object-top" />
+            <img
+              src={face}
+              alt=""
+              width={88}
+              height={88}
+              className="size-22 rounded-full object-cover object-top"
+            />
             {label}
           </motion.button>
         );

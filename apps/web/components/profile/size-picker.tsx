@@ -50,14 +50,25 @@ export function PickerColumn({
 }) {
   return (
     <LayoutGroup id={id}>
-      <div role="group" aria-label={title} className="flex max-h-60 flex-col gap-0.5 overflow-y-auto pr-1">
-        <h3 className="px-3 pb-1 text-xs font-medium uppercase tracking-wide text-neutral-500">{title}</h3>
+      <div
+        role="group"
+        aria-label={title}
+        className="flex max-h-60 flex-col gap-0.5 overflow-y-auto pr-1"
+      >
+        <h3 className="px-3 pb-1 text-xs font-medium uppercase tracking-wide text-neutral-500">
+          {title}
+        </h3>
         <Option label="None" selected={selected === undefined} onPick={() => onPick(undefined)} />
         {groups.map((group) => (
           <div key={group.caption ?? "all"} className="flex flex-col gap-0.5">
             {group.caption && <p className="px-3 pt-2 text-xs text-neutral-500">{group.caption}</p>}
             {group.values.map((value) => (
-              <Option key={value} label={value} selected={selected === value} onPick={() => onPick(pickedValue(selected, value))} />
+              <Option
+                key={value}
+                label={value}
+                selected={selected === value}
+                onPick={() => onPick(pickedValue(selected, value))}
+              />
             ))}
           </div>
         ))}
