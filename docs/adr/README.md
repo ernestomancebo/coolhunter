@@ -21,6 +21,7 @@ An ADR (architecture decision record) is a short note on one decision: what we c
 | [0015](0015-api-runs-beside-the-database.md) | The API runs in pdx1, beside the Neon database, and a chat turn overlaps its database calls | The API moves next to the database to cut round trips, and a turn overlaps its database calls. | |
 | [0016](0016-model-led-shopper-runs-on-deepseek-with-luna-as-fallback.md) | The shopper runs on deepseek-v4.1-flash, with gpt-6-luna as its fallback | The model-led agent will run on deepseek-v4.1-flash with gpt-6-luna as fallback, as the first eval baseline showed; the live shopper already uses the same pair. | |
 | [0017](0017-search-the-shopify-global-catalog-keep-ids-refetch-for-display.md) | The shopper searches the Shopify Global Catalog, keeps only ids, and refetches product details for display | Search words, filters and the ships-to country go to Shopify; product details live only in a cache that expires after 5 minutes. | |
+| [0018](0018-profile-is-edited-in-the-app-and-the-chat.md) | The profile is edited in the app and in the chat, the colour readout stays on the server, and gender filters while palettes only rank | Onboarding and My Profile edit the same profile as the chat, and only a confirmed "Yes, that's me" writes the season. | |
 
 Write an ADR when a decision is hard to reverse, would surprise a reader without its context, or is the result of a real trade-off.
 Leave out choices that are easy to change, and record a change of mind as a new ADR that names the one it amends or replaces.

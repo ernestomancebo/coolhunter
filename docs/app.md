@@ -27,9 +27,9 @@ sequenceDiagram
 
 The browser only talks to the web app. The Clerk session token, the backend URL and the Blob credentials stay on the server.
 
-- **Web app.** Next.js (App Router) with assistant-ui, in `apps/web`. Its pages are `/` (the public landing page; a signed-in visitor is sent on to `/chat`), `/chat` (the chat, which needs a session) and `/privacy` (public). Its API routes are `/api/chat`, `/api/conversations`, `/api/products`, `/api/selfie` and `/api/cron/purge`. `/api/products` requires sign-in and forwards only `ids` and `country`. Every call it proxies carries the Clerk session token, and without a session it answers 401 and never calls the API. Public paths, which need no session, are `/`, `/privacy`, `/sign-in`, `/sign-up`, `/waitlist`, `/.well-known/*` and `/api/cron/*` (`apps/web/lib/routes.ts`). The landing photos are WebP files in `apps/web/public/landing/`, credited on `/privacy`; `just shopper::landing-webp` rebuilds them from a folder of JPEG originals (default `.landing-originals`, not tracked) at 1920 px, quality 75, skipping files that are up to date (`--force`, `--src DIR` and `--quality N` are options). Routes and environment are in [apps/web/README.md](../apps/web/README.md).
+- **Web app.** Next.js (App Router) with assistant-ui, in `apps/web`. Its pages are `/` (the public landing page; a signed-in visitor is sent on to `/chat`), `/chat` (the chat, which needs a session), `/onboarding` and `/profile` (My Profile; both need a session, see [Onboarding and My Profile](#onboarding-and-my-profile)) and `/privacy` (public). Its API routes are `/api/chat`, `/api/conversations`, `/api/products`, `/api/profile`, `/api/selfie` and `/api/cron/purge`. `/api/products` requires sign-in and forwards only `ids` and `country`. Every call it proxies carries the Clerk session token, and without a session it answers 401 and never calls the API. Public paths, which need no session, are `/`, `/privacy`, `/sign-in`, `/sign-up`, `/waitlist`, `/.well-known/*` and `/api/cron/*` (`apps/web/lib/routes.ts`). The landing photos are WebP files in `apps/web/public/landing/`, credited on `/privacy`; `just shopper::landing-webp` rebuilds them from a folder of JPEG originals (default `.landing-originals`, not tracked) at 1920 px, quality 75, skipping files that are up to date (`--force`, `--src DIR` and `--quality N` are options). Routes and environment are in [apps/web/README.md](../apps/web/README.md).
 - **Clerk.** Signs users in.
-- **Shopper API.** FastAPI, in `packages/api`. `POST /v1/chat` runs one turn and streams the reply as server-sent events. `/v1/conversations` lists, opens, renames, archives and deletes conversations. `GET /v1/products?ids=<product_id>[:<variant_id>],…&country=XX` returns product cards for up to 24 ids, in request order; `variant_id` in the answer is the variant resolved. A bad request is 422, a busy catalog is 503 `catalog-busy`, and with `catalog_enabled` off the endpoint is 404. It runs as a container beside the database, so a turn does not cross the internet to reach its data ([ADR 0015](adr/0015-api-runs-beside-the-database.md)).
+- **Shopper API.** FastAPI, in `packages/api`. `POST /v1/chat` runs one turn and streams the reply as server-sent events. `/v1/conversations` lists, opens, renames, archives and deletes conversations. `GET /v1/products?ids=<product_id>[:<variant_id>],…&country=XX` returns product cards for up to 24 ids, in request order; `variant_id` in the answer is the variant resolved. A bad request is 422, a busy catalog is 503 `catalog-busy`, and with `catalog_enabled` off the endpoint is 404. `/v1/profile` reads and edits the profile, described below. It runs as a container beside the database, so a turn does not cross the internet to reach its data ([ADR 0015](adr/0015-api-runs-beside-the-database.md)).
 - **The turn.** The LangGraph turn decides what the shopper says. How it does that is in [agent.md](agent.md).
 - **Neon Postgres.** Stores the profiles, the colour studies and the conversations; what is kept and for how long is in [agent.md](agent.md#memory). Every row is stored under a key derived from the Clerk user id, and a user never sees another user's conversation.
 - **Private Vercel Blob.** Holds selfies. The browser uploads straight to a presigned, one-path URL; the API reads the file once and deletes it, and a daily purge sweeps any left behind ([ADR 0008](adr/0008-selfie-passes-through-private-blob.md)).
@@ -40,6 +40,32 @@ The browser only talks to the web app. The Clerk session token, the backend URL 
 - **Vercel Cron.** Calls `/api/cron/purge` daily at 04:00 (`vercel.json`); the web app forwards it to the API's `/internal/purge`, which needs `CRON_SECRET`.
 
 `vercel.json` describes one Vercel project with two services. `web` is public; `api` is a container with no public route of its own. The live site is `https://www.coolhunter.app`.
+
+## Onboarding and My Profile
+
+The profile has two editors on one store: the chat and the app ([ADR 0018](adr/0018-profile-is-edited-in-the-app-and-the-chat.md)). The app edits it through `/v1/profile` (`entrypoints/profile_api.py`, `application/profile_settings.py`, `application/colour_study_actions.py`), with no model call. All routes need sign-in.
+
+| Route | What it does |
+| --- | --- |
+| `GET /v1/profile` | The profile view: `gender`, `sizes` (class, notation, value), `colour` (season, palette, neutrals), `country`, `currency`, `joined_at` and `onboarding` (`needed`, `onboarded`, `incomplete`, `signal`). A first read records `joined_at`. |
+| `PATCH /v1/profile` | Sets any of `gender`, `sizes`, `clear_sizes` (classes to drop), `country`, `currency` and `onboarded` (`completed` or `skipped`; the first record wins). It returns the new view. A country, currency or size that is not valid is 422 `invalid-profile`. |
+| `DELETE /v1/profile` | Forget me: the same deletion as a confirmed "forget me" in the chat (below). 204. |
+| `GET /v1/profile/colour-study` | The study's state, for the readout and its playback. |
+| `POST /v1/profile/colour-study` | Starts a study. |
+| `POST /v1/profile/colour-study/selfie` | Measures the uploaded selfie by its Blob `pathname`. A photo that cannot be read answers its own problem (`too-dark`, `no-face-found`, `invalid-photo`, `photo-too-large`). |
+| `POST /v1/profile/colour-study/answers` | The two answers, `jewellery` and `tan`. |
+| `POST /v1/profile/colour-study/confirm` | "Yes, that's me": only now is the season written to the profile. |
+| `DELETE /v1/profile/colour-study` | Discards the study; the saved season stays. 204. |
+
+An answer, or a confirm with no readout to confirm, is 409 `study-not-ready`. The readout stays in the study's own server record; the browser keeps only the screen it is on.
+
+The web app proxies each route under `/api/profile` (`apps/web/app/api/profile`), with the Clerk token, as `/api/products` does. The selfie goes to the private Blob through `/api/selfie`, as in the chat.
+
+- **Onboarding** (`/onboarding`) has four steps: gender, sizes, colour and shopping (country). The API never marks a step done; `incomplete` is worked out from the facts: no gender, no size, no season, no country. `needed` is true only for a profile that is empty and has no onboarded record.
+- **My Profile** (`/profile`) shows a row each for gender, sizes, colour (season, "Your colours" and "Your neutrals", with "Redo colour study") and country, and a "Forget my profile" dialog. Each change is saved on its own, one at a time.
+- **Redirects.** `/chat` and `/profile` send a user to `/onboarding` when the API says `needed` and there is no record (`lib/onboarding.ts`); with no profile read, the chat opens. `/onboarding` stays open for anyone without an onboarded record, so a reload mid-flow resumes, and sends everyone else to `/chat`.
+- **The dashboard** is a sidebar with Chat and My Profile. My Profile carries a dot only when the user has onboarded and something is missing (`signal`), and its label names what, in the order gender, sizes, colour palette, country (`lib/dashboard.ts`). The dot goes when the missing facts are filled in, in the page or in the chat.
+- **Known limitation.** The conversation list is on `/chat` only. A user who leaves onboarding after saving a fact has `needed` false and no record, so `/chat` does not send them back.
 
 ## Run it locally
 
