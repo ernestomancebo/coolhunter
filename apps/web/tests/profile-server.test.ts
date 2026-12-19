@@ -23,17 +23,41 @@ describe("fetchProfile", () => {
         seen = init?.signal ?? undefined;
         seen?.addEventListener("abort", () => reject(new Error("aborted")));
       });
-    const result = await fetchProfile({ session, apiUrl: "http://api", fetchImpl: fetchImpl as typeof fetch, timeoutMs: 20 });
+    const result = await fetchProfile({
+      session,
+      apiUrl: "http://api",
+      fetchImpl: fetchImpl as typeof fetch,
+      timeoutMs: 20,
+    });
     expect(seen).toBeDefined();
     expect(result).toBeNull();
   });
 
   it("returns null on an API error, an unreadable body, a network failure or no session", async () => {
-    expect(await fetchProfile({ session, apiUrl: "http://api", fetchImpl: async () => json({}, 500) })).toBeNull();
-    expect(await fetchProfile({ session, apiUrl: "http://api", fetchImpl: async () => json({ nope: 1 }) })).toBeNull();
     expect(
-      await fetchProfile({ session, apiUrl: "http://api", fetchImpl: async () => { throw new Error("down"); } }),
+      await fetchProfile({ session, apiUrl: "http://api", fetchImpl: async () => json({}, 500) }),
     ).toBeNull();
-    expect(await fetchProfile({ session: { userId: null, getToken: async () => null }, apiUrl: "http://api" })).toBeNull();
+    expect(
+      await fetchProfile({
+        session,
+        apiUrl: "http://api",
+        fetchImpl: async () => json({ nope: 1 }),
+      }),
+    ).toBeNull();
+    expect(
+      await fetchProfile({
+        session,
+        apiUrl: "http://api",
+        fetchImpl: async () => {
+          throw new Error("down");
+        },
+      }),
+    ).toBeNull();
+    expect(
+      await fetchProfile({
+        session: { userId: null, getToken: async () => null },
+        apiUrl: "http://api",
+      }),
+    ).toBeNull();
   });
 });

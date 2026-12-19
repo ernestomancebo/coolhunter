@@ -5,13 +5,19 @@ import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { wrapFocus } from "@/lib/focus-trap";
 import { transitions } from "@/lib/motion";
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * A modal dialog: Tab stays inside it, Escape asks to close, and focus goes back to `returnFocus`
  * (else to what had focus when it opened) when it leaves. `onClose` must be safe to call twice.
  */
-export function Modal({ labelledBy, onClose, returnFocus, children }: {
+export function Modal({
+  labelledBy,
+  onClose,
+  returnFocus,
+  children,
+}: {
   labelledBy: string;
   onClose(): void;
   returnFocus?: RefObject<HTMLElement | null>;
@@ -35,7 +41,11 @@ export function Modal({ labelledBy, onClose, returnFocus, children }: {
         close.current();
       } else if (event.key === "Tab") {
         const items = controls();
-        const target = wrapFocus(items.indexOf(document.activeElement as HTMLElement), items.length, event.shiftKey);
+        const target = wrapFocus(
+          items.indexOf(document.activeElement as HTMLElement),
+          items.length,
+          event.shiftKey,
+        );
         if (target !== null) {
           event.preventDefault();
           items[target]?.focus();

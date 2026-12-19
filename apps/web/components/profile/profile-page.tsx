@@ -26,7 +26,13 @@ function LocationSummary({ country, currency }: ReturnType<typeof locationSummar
     <span className="flex items-center gap-2">
       {country && (
         // eslint-disable-next-line @next/next/no-img-element -- a flag SVG shares a mask id, so it cannot be inlined or resized by next/image
-        <img src={flagUrl(country.code)} alt="" width={20} height={20} className="size-5 shrink-0 rounded-full" />
+        <img
+          src={flagUrl(country.code)}
+          alt=""
+          width={20}
+          height={20}
+          className="size-5 shrink-0 rounded-full"
+        />
       )}
       <span className="truncate">{[country?.name, currency].filter(Boolean).join(" · ")}</span>
     </span>
@@ -34,7 +40,12 @@ function LocationSummary({ country, currency }: ReturnType<typeof locationSummar
 }
 
 /** The grouped list of rows. The colour row's action and the footer (the danger zone) come in as slots. */
-export function ProfileBody({ state, actions, colourAction, footer }: {
+export function ProfileBody({
+  state,
+  actions,
+  colourAction,
+  footer,
+}: {
   state: ProfileState;
   actions: Actions;
   colourAction: ReactNode;
@@ -47,7 +58,10 @@ export function ProfileBody({ state, actions, colourAction, footer }: {
   return (
     <div className="flex flex-col gap-6">
       {error && (
-        <p role="alert" className="rounded-lg border border-red-800 bg-red-50 px-3 py-2 text-sm text-red-900 dark:border-red-400 dark:bg-red-950 dark:text-red-200">
+        <p
+          role="alert"
+          className="rounded-lg border border-red-800 bg-red-50 px-3 py-2 text-sm text-red-900 dark:border-red-400 dark:bg-red-950 dark:text-red-200"
+        >
           {error}
         </p>
       )}
@@ -55,10 +69,20 @@ export function ProfileBody({ state, actions, colourAction, footer }: {
         <ProfileRow title="Gender" Icon={UserCircle} summary={gender} empty={gender === null}>
           <GenderCards value={profile.gender} onChange={actions.pickGender} />
         </ProfileRow>
-        <ProfileRow title="Sizes" Icon={Pants} summary={<span className="truncate">{sizeLine}</span>} empty={sizeLine === null}>
+        <ProfileRow
+          title="Sizes"
+          Icon={Pants}
+          summary={<span className="truncate">{sizeLine}</span>}
+          empty={sizeLine === null}
+        >
           <SizeCards gender={profile.gender} value={sizes} onChange={actions.setSizes} />
         </ProfileRow>
-        <ProfileRow title="Colour palette" Icon={Palette} summary={profile.colour?.season} empty={profile.colour === null}>
+        <ProfileRow
+          title="Colour palette"
+          Icon={Palette}
+          summary={profile.colour?.season}
+          empty={profile.colour === null}
+        >
           <div className="flex flex-col gap-4">
             {profile.colour ? (
               <>
@@ -72,8 +96,17 @@ export function ProfileBody({ state, actions, colourAction, footer }: {
             <div>{colourAction}</div>
           </div>
         </ProfileRow>
-        <ProfileRow title="Country and currency" Icon={Globe} summary={place && <LocationSummary {...place} />} empty={place === null}>
-          <CountryCurrency country={profile.country} currency={profile.currency} onChange={actions.setLocation} />
+        <ProfileRow
+          title="Country and currency"
+          Icon={Globe}
+          summary={place && <LocationSummary {...place} />}
+          empty={place === null}
+        >
+          <CountryCurrency
+            country={profile.country}
+            currency={profile.currency}
+            onChange={actions.setLocation}
+          />
         </ProfileRow>
       </div>
       {footer}
@@ -94,9 +127,13 @@ export function ProfilePage({ initial }: { initial: ProfileView }) {
         </header>
         <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
           <p className="text-sm text-neutral-700 dark:text-neutral-300">
-            What the shopper knows about you. Change anything here, or just tell the shopper in the chat.
+            What the shopper knows about you. Change anything here, or just tell the shopper in the
+            chat.
           </p>
-          <ProfileBody state={state} actions={actions} colourAction={<RedoStudyAction saved={state.profile.colour} refresh={refresh} />}
+          <ProfileBody
+            state={state}
+            actions={actions}
+            colourAction={<RedoStudyAction saved={state.profile.colour} refresh={refresh} />}
             footer={<DangerZone onForget={() => router.replace("/onboarding")} />}
           />
         </div>

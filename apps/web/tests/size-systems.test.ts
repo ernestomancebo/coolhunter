@@ -31,7 +31,8 @@ describe("size tables", () => {
     for (const gender of GENDERS) {
       for (const cls of CLASSES) {
         const o = sizeOptions(gender, cls);
-        for (const list of [o.letters, o.numbers, o.waists, o.lengths]) expect(ascending(list)).toBe(true);
+        for (const list of [o.letters, o.numbers, o.waists, o.lengths])
+          expect(ascending(list)).toBe(true);
       }
       for (const scale of SCALES) expect(ascending(footwearOptions(gender, scale))).toBe(true);
     }
@@ -63,7 +64,12 @@ describe("sizeOptions", () => {
   });
 
   it("gives no clothing sizes for feet", () => {
-    expect(sizeOptions("male", "feet")).toEqual({ letters: [], numbers: [], waists: [], lengths: [] });
+    expect(sizeOptions("male", "feet")).toEqual({
+      letters: [],
+      numbers: [],
+      waists: [],
+      lengths: [],
+    });
   });
 
   it("gives non-binary and unset users every female and male option", () => {

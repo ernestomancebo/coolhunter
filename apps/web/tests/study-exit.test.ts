@@ -20,11 +20,14 @@ describe("StudyExit", () => {
     expect(discard).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["questions", "measuring", "error", "no_reference", "timed_out", "result"] as const)("discards from %s", (kind) => {
-    const discard = vi.fn(async () => {});
-    new StudyExit(() => discard).leave(kind, false);
-    expect(discard).toHaveBeenCalledTimes(1);
-  });
+  it.each(["questions", "measuring", "error", "no_reference", "timed_out", "result"] as const)(
+    "discards from %s",
+    (kind) => {
+      const discard = vi.fn(async () => {});
+      new StudyExit(() => discard).leave(kind, false);
+      expect(discard).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("leaves an idle or confirmed study alone", () => {
     const discard = vi.fn(async () => {});

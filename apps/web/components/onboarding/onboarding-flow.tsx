@@ -12,7 +12,13 @@ export function OnboardingFlow({ initial }: { initial: ProfileView }) {
     <OnboardingScreen
       state={state}
       actions={actions}
-      colour={<ColourStep saved={state.profile.colour} onConfirmed={colourConfirmed} onKeep={actions.next} />}
+      colour={
+        <ColourStep
+          saved={state.profile.colour}
+          onConfirmed={colourConfirmed}
+          onKeep={actions.next}
+        />
+      }
     />
   );
 }

@@ -27,7 +27,11 @@ describe("cron purge", () => {
     "refuses authorization %s",
     async (authorization) => {
       const fetchImpl = api();
-      const response = await purge(cron(authorization), { secret: "s3cret", apiUrl: API, fetchImpl });
+      const response = await purge(cron(authorization), {
+        secret: "s3cret",
+        apiUrl: API,
+        fetchImpl,
+      });
       expect(response.status).toBe(401);
       expect(fetchImpl).not.toHaveBeenCalled();
     },
@@ -35,7 +39,11 @@ describe("cron purge", () => {
 
   it("posts the purge with the same bearer and returns its JSON", async () => {
     const fetchImpl = api();
-    const response = await purge(cron("Bearer s3cret"), { secret: "s3cret", apiUrl: API, fetchImpl });
+    const response = await purge(cron("Bearer s3cret"), {
+      secret: "s3cret",
+      apiUrl: API,
+      fetchImpl,
+    });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ conversations: 2, files_failed: 0, selfies: 1 });
     const [url, init] = fetchImpl.mock.calls[0]! as [string, RequestInit];

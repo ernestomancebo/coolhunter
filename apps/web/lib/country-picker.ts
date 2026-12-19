@@ -7,21 +7,32 @@ const SORTED: readonly Country[] = [...COUNTRIES].sort((a, b) => a.name.localeCo
 export const sortedCountries = (): readonly Country[] => SORTED;
 
 /** Lower case with accents removed, so "aland" finds "Åland". */
-const fold = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+const fold = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
 
 export function filterCountries(query: string): readonly Country[] {
   const q = fold(query.trim());
-  return q === "" ? SORTED : SORTED.filter((c) => fold(c.name).includes(q) || c.code.toLowerCase() === q);
+  return q === ""
+    ? SORTED
+    : SORTED.filter((c) => fold(c.name).includes(q) || c.code.toLowerCase() === q);
 }
 
 export function filterCurrencies(query: string): readonly Currency[] {
   const q = fold(query.trim());
   if (q === "") return CURRENCIES;
-  return CURRENCIES.filter((c) => [c.code, c.name, c.symbol].some((field) => fold(field).includes(q)));
+  return CURRENCIES.filter((c) =>
+    [c.code, c.name, c.symbol].some((field) => fold(field).includes(q)),
+  );
 }
 
 /** Picking a country selects its usual currency; with none known the current one stays. */
-export function pickCountry(code: string, currency: string | null): { country: string; currency: string | null } {
+export function pickCountry(
+  code: string,
+  currency: string | null,
+): { country: string; currency: string | null } {
   return { country: code, currency: usualCurrency(code) ?? currency };
 }
 

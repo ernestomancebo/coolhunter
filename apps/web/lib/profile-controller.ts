@@ -51,7 +51,10 @@ export class ProfileController {
     this.listeners.forEach((listener) => listener());
   }
 
-  private save(build: (server: ProfileView) => ProfileChange | null, shown: Partial<ProfileState>): void {
+  private save(
+    build: (server: ProfileView) => ProfileChange | null,
+    shown: Partial<ProfileState>,
+  ): void {
     if (this.disposed) return;
     this.set({ ...shown, error: null });
     this.inflight++;
@@ -71,7 +74,8 @@ export class ProfileController {
       this.inflight--;
       this.reads++;
       if (this.disposed) return;
-      if (this.inflight === 0) this.set({ profile: this.server, sizes: fromProfile(this.server.sizes) });
+      if (this.inflight === 0)
+        this.set({ profile: this.server, sizes: fromProfile(this.server.sizes) });
       this.set({ error: SAVE_FAILED });
     }
   }
@@ -79,13 +83,19 @@ export class ProfileController {
   pickGender = (gender: Gender): void =>
     this.save(() => ({ gender }), { profile: { ...this.state.profile, gender } });
 
-  setSizes = (sizes: UiSizes): void => this.save((server) => sizesChange(sizes, server.sizes), { sizes });
+  setSizes = (sizes: UiSizes): void =>
+    this.save((server) => sizesChange(sizes, server.sizes), { sizes });
 
-  setLocation = ({ country, currency }: { country: string | null; currency: string | null }): void =>
-    this.save(
-      () => ({ ...(country ? { country } : {}), ...(currency ? { currency } : {}) }),
-      { profile: { ...this.state.profile, country, currency } },
-    );
+  setLocation = ({
+    country,
+    currency,
+  }: {
+    country: string | null;
+    currency: string | null;
+  }): void =>
+    this.save(() => ({ ...(country ? { country } : {}), ...(currency ? { currency } : {}) }), {
+      profile: { ...this.state.profile, country, currency },
+    });
 
   /** Re-reads the profile (after the colour study confirmed); a stale or interrupted read changes nothing. */
   refresh = async (): Promise<void> => {

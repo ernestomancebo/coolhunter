@@ -14,7 +14,14 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const done = profile({ onboarding: { needed: false, onboarded: { outcome: "completed", at: "t" }, incomplete: ["colour"], signal: true } });
+const done = profile({
+  onboarding: {
+    needed: false,
+    onboarded: { outcome: "completed", at: "t" },
+    incomplete: ["colour"],
+    signal: true,
+  },
+});
 
 function setup(initial: ProfileView = done) {
   const calls: ProfileChange[] = [];
@@ -54,7 +61,10 @@ describe("ProfileController", () => {
   });
 
   it("builds a sizes change from the profile's current sizes, not the screen's", async () => {
-    const withSizes = { ...done, sizes: [{ garment_class: "top", notation: "letter" as const, value: "M" }] };
+    const withSizes = {
+      ...done,
+      sizes: [{ garment_class: "top", notation: "letter" as const, value: "M" }],
+    };
     const { controller, calls, gates } = setup(withSizes);
     controller.setSizes({ top: { letter: "M", number: "18" } });
     await tick();
@@ -65,7 +75,10 @@ describe("ProfileController", () => {
       ],
       clear_sizes: ["top"],
     });
-    gates[0]!.resolve({ ...withSizes, sizes: [...withSizes.sizes, { garment_class: "top", notation: "number", value: "18" }] });
+    gates[0]!.resolve({
+      ...withSizes,
+      sizes: [...withSizes.sizes, { garment_class: "top", notation: "number", value: "18" }],
+    });
     await tick();
     expect(controller.state.sizes.top).toEqual({ letter: "M", number: "18" });
   });
@@ -91,7 +104,10 @@ describe("ProfileController", () => {
 
   it("refresh takes the API's profile once and publishes it", async () => {
     const { controller, get } = setup();
-    get.mockResolvedValue({ ...done, colour: { season: "Soft Autumn", palette: ["olive"], neutrals: ["cream"] } });
+    get.mockResolvedValue({
+      ...done,
+      colour: { season: "Soft Autumn", palette: ["olive"], neutrals: ["cream"] },
+    });
     await controller.refresh();
     expect(get).toHaveBeenCalledTimes(1);
     expect(controller.state.profile.colour?.season).toBe("Soft Autumn");

@@ -45,7 +45,12 @@ export function studyReducer(state: StudyUi, event: StudyEvent): StudyUi {
       return state.kind === "no_reference" ? { kind: "questions" } : state;
     case "answered":
       if (state.kind !== "questions") return state;
-      return { kind: "result", season: event.season, palette: event.palette, neutrals: event.neutrals };
+      return {
+        kind: "result",
+        season: event.season,
+        palette: event.palette,
+        neutrals: event.neutrals,
+      };
     case "change_answers":
       return state.kind === "result" ? { kind: "questions" } : state;
     case "confirmed":

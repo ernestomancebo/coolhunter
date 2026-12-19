@@ -11,7 +11,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint . && tsc --noEmit",
+    "lint": "eslint . && biome format . && tsc --noEmit",
+    "format": "biome format --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -24,7 +25,7 @@
     "@vercel/blob": "2.9.0",
     "ai": "7.1.1",
     "assistant-stream": "0.3.59",
-    "motion": "15.0.3",
+    "motion": "15.0.2",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
@@ -32,6 +33,7 @@
   "devDependencies": {
     "@dicebear/core": "9.4.3",
     "@dicebear/open-peeps": "9.4.3",
+    "@biomejs/biome": "2.6.10",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",

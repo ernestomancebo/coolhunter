@@ -23,16 +23,16 @@ Vercel, the request's `x-vercel-oidc-token`. Without a session the routes answer
 
 ## Environment
 
-| Name | Where | What |
-| --- | --- | --- |
-| `NEXT_PUBLIC_COOLHUNTER_AUTHENTICATION_CLERK_PUBLISHABLE_KEY` | build + runtime | Clerk publishable key. Inlined into the client bundle at build time, so it must be set for the build that ships. |
-| `COOLHUNTER_AUTHENTICATION_CLERK_SECRET_KEY` | runtime | Clerk secret key, passed to `clerkMiddleware({ secretKey })`. |
-| `CLERK_ENCRYPTION_KEY` | runtime | **Required** by Clerk whenever `secretKey` is passed to `clerkMiddleware` (it encrypts the key it hands to `auth()`). 32 random bytes as hex: `openssl rand -hex 32`. |
-| `COOLHUNTER_BLOB_STORE_ID` | runtime | The private Blob store, reached by OIDC (`VERCEL_OIDC_TOKEN`, provided by Vercel). Passed as `storeId` to `issueSignedToken`. |
-| `COOLHUNTER_BLOB_READ_WRITE_TOKEN` | local only | A development store's read-write token. When set, the selfie route signs with it in place of OIDC, which only exists on Vercel. Never set it on Vercel. |
-| `API_URL` | runtime | The shopper API (Vercel services binding). Defaults to `http://127.0.0.1:8010`. |
-| `CRON_SECRET` | runtime | Vercel Cron's bearer. The API checks the same value on `/internal/purge`. Unset: the cron route answers 404. |
-| `BLOB_WEBHOOK_PUBLIC_KEY` | optional | Not needed: the selfie route asks for no upload-completed callback and turns every callback away. |
+| Name                                                          | Where           | What                                                                                                                                                                  |
+| ------------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_COOLHUNTER_AUTHENTICATION_CLERK_PUBLISHABLE_KEY` | build + runtime | Clerk publishable key. Inlined into the client bundle at build time, so it must be set for the build that ships.                                                      |
+| `COOLHUNTER_AUTHENTICATION_CLERK_SECRET_KEY`                  | runtime         | Clerk secret key, passed to `clerkMiddleware({ secretKey })`.                                                                                                         |
+| `CLERK_ENCRYPTION_KEY`                                        | runtime         | **Required** by Clerk whenever `secretKey` is passed to `clerkMiddleware` (it encrypts the key it hands to `auth()`). 32 random bytes as hex: `openssl rand -hex 32`. |
+| `COOLHUNTER_BLOB_STORE_ID`                                    | runtime         | The private Blob store, reached by OIDC (`VERCEL_OIDC_TOKEN`, provided by Vercel). Passed as `storeId` to `issueSignedToken`.                                         |
+| `COOLHUNTER_BLOB_READ_WRITE_TOKEN`                            | local only      | A development store's read-write token. When set, the selfie route signs with it in place of OIDC, which only exists on Vercel. Never set it on Vercel.               |
+| `API_URL`                                                     | runtime         | The shopper API (Vercel services binding). Defaults to `http://127.0.0.1:8010`.                                                                                       |
+| `CRON_SECRET`                                                 | runtime         | Vercel Cron's bearer. The API checks the same value on `/internal/purge`. Unset: the cron route answers 404.                                                          |
+| `BLOB_WEBHOOK_PUBLIC_KEY`                                     | optional        | Not needed: the selfie route asks for no upload-completed callback and turns every callback away.                                                                     |
 
 Clerk's own default names (`CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`)
 and Blob's (`BLOB_STORE_ID`, `BLOB_READ_WRITE_TOKEN`) are not read.
@@ -75,10 +75,10 @@ target Preview and Production only, not Development (see [Deploying](#deploying)
 One Vercel project, two [services](https://vercel.com/docs/services) (beta),
 described in `vercel.json` at the repo root:
 
-| Service | Built from | Public |
-| --- | --- | --- |
-| `web` | `apps/web`, Next.js, `pnpm install --frozen-lockfile` then `pnpm build` | Yes: the only top-level rewrite, `/(.*)`, goes here |
-| `api` | `packages/api/shopper.Dockerfile` on the [Container Runtime](https://vercel.com/docs/functions/runtimes/container) (beta); service root `.`, so the repo root is the build context | No: no rewrite targets it |
+| Service | Built from                                                                                                                                                                         | Public                                              |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `web`   | `apps/web`, Next.js, `pnpm install --frozen-lockfile` then `pnpm build`                                                                                                            | Yes: the only top-level rewrite, `/(.*)`, goes here |
+| `api`   | `packages/api/shopper.Dockerfile` on the [Container Runtime](https://vercel.com/docs/functions/runtimes/container) (beta); service root `.`, so the repo root is the build context | No: no rewrite targets it                           |
 
 - **`API_URL`** is a [service binding](https://vercel.com/docs/services/bindings)
   on `web`. Vercel generates it, per deployment (a preview's `web` reaches that
@@ -113,23 +113,23 @@ Variables are set on the project and target **Preview and Production** (no
 Development). The integrations use custom prefixes, so the names differ from
 their defaults.
 
-| Name | `web` | `api` | Comes from |
-| --- | :-: | :-: | --- |
-| `API_URL` | yes | | Generated by the services binding |
-| `VERCEL_OIDC_TOKEN` / `x-vercel-oidc-token` | yes | yes | Vercel (system). `web` forwards the request's token to the `api`, which uses it for Blob and AI Gateway |
-| `NEXT_PUBLIC_COOLHUNTER_AUTHENTICATION_CLERK_PUBLISHABLE_KEY` | yes | yes | Clerk Marketplace integration (prefix `COOLHUNTER_AUTHENTICATION_`). The `api` derives the issuer and JWKS URL from it |
-| `COOLHUNTER_AUTHENTICATION_CLERK_SECRET_KEY` | yes | | Clerk Marketplace integration |
-| `CLERK_ENCRYPTION_KEY` | yes | | **Owner**: `openssl rand -hex 32` |
-| `COOLHUNTER_CLERK_AUTHORIZED_PARTIES` | | yes | **Owner**, required: the web origin(s), comma-separated, e.g. `https://<project>.vercel.app,https://<custom domain>`. The `api` refuses to start without it, and rejects any token whose `azp` is missing or not listed |
-| `COOLHUNTER_BLOB_STORE_ID` | yes | yes | Blob store connection (prefix `COOLHUNTER_`); reached by OIDC, no read-write token |
-| `COOLHUNTER_STORAGE_DATABASE_URL` | | yes | Neon Marketplace integration (prefix `COOLHUNTER_STORAGE_`), pooled |
-| `COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED` | | yes | Neon Marketplace integration; migrations run on it at container start |
-| `COOLHUNTER_USER_KEY_SECRET` | | yes | **Owner**: `openssl rand -hex 32`. Keys every row (HMAC of the Clerk user id); changing it orphans all data |
-| `CRON_SECRET` | yes | yes | **Owner**: `openssl rand -hex 32`. Vercel Cron sends it; `web` forwards it; the `api` checks it |
-| `PORT` | | yes | **Owner**: `8000`. Next.js on Vercel ignores it |
-| `COOLHUNTER_SHOPPER_MODEL` | | yes | **Owner**, optional: an AI Gateway model id (default `openai/gpt-4.1-mini`) |
-| `AI_GATEWAY_API_KEY` | | yes | **Owner**, optional: only if OIDC isn't used for AI Gateway |
-| `COOLHUNTER_LOG_LEVEL` | | yes | Optional, default `INFO` |
+| Name                                                          | `web` | `api` | Comes from                                                                                                                                                                                                              |
+| ------------------------------------------------------------- | :---: | :---: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_URL`                                                     |  yes  |       | Generated by the services binding                                                                                                                                                                                       |
+| `VERCEL_OIDC_TOKEN` / `x-vercel-oidc-token`                   |  yes  |  yes  | Vercel (system). `web` forwards the request's token to the `api`, which uses it for Blob and AI Gateway                                                                                                                 |
+| `NEXT_PUBLIC_COOLHUNTER_AUTHENTICATION_CLERK_PUBLISHABLE_KEY` |  yes  |  yes  | Clerk Marketplace integration (prefix `COOLHUNTER_AUTHENTICATION_`). The `api` derives the issuer and JWKS URL from it                                                                                                  |
+| `COOLHUNTER_AUTHENTICATION_CLERK_SECRET_KEY`                  |  yes  |       | Clerk Marketplace integration                                                                                                                                                                                           |
+| `CLERK_ENCRYPTION_KEY`                                        |  yes  |       | **Owner**: `openssl rand -hex 32`                                                                                                                                                                                       |
+| `COOLHUNTER_CLERK_AUTHORIZED_PARTIES`                         |       |  yes  | **Owner**, required: the web origin(s), comma-separated, e.g. `https://<project>.vercel.app,https://<custom domain>`. The `api` refuses to start without it, and rejects any token whose `azp` is missing or not listed |
+| `COOLHUNTER_BLOB_STORE_ID`                                    |  yes  |  yes  | Blob store connection (prefix `COOLHUNTER_`); reached by OIDC, no read-write token                                                                                                                                      |
+| `COOLHUNTER_STORAGE_DATABASE_URL`                             |       |  yes  | Neon Marketplace integration (prefix `COOLHUNTER_STORAGE_`), pooled                                                                                                                                                     |
+| `COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED`                    |       |  yes  | Neon Marketplace integration; migrations run on it at container start                                                                                                                                                   |
+| `COOLHUNTER_USER_KEY_SECRET`                                  |       |  yes  | **Owner**: `openssl rand -hex 32`. Keys every row (HMAC of the Clerk user id); changing it orphans all data                                                                                                             |
+| `CRON_SECRET`                                                 |  yes  |  yes  | **Owner**: `openssl rand -hex 32`. Vercel Cron sends it; `web` forwards it; the `api` checks it                                                                                                                         |
+| `PORT`                                                        |       |  yes  | **Owner**: `8000`. Next.js on Vercel ignores it                                                                                                                                                                         |
+| `COOLHUNTER_SHOPPER_MODEL`                                    |       |  yes  | **Owner**, optional: an AI Gateway model id (default `openai/gpt-4.1-mini`)                                                                                                                                             |
+| `AI_GATEWAY_API_KEY`                                          |       |  yes  | **Owner**, optional: only if OIDC isn't used for AI Gateway                                                                                                                                                             |
+| `COOLHUNTER_LOG_LEVEL`                                        |       |  yes  | Optional, default `INFO`                                                                                                                                                                                                |
 
 Generate secrets locally and paste them into the dashboard (or
 `vercel env add NAME preview` / `production`) without echoing them.

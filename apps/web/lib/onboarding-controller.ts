@@ -7,7 +7,13 @@
  * and the flow ends once: after `completed` or `skipped` is sent, further picks and records are ignored.
  */
 import { autoAdvance, firstStep, isComplete, nextStep } from "./onboarding";
-import type { OnboardingOutcome, OnboardingStep, ProfileChange, ProfileView, Gender } from "./profile";
+import type {
+  OnboardingOutcome,
+  OnboardingStep,
+  ProfileChange,
+  ProfileView,
+  Gender,
+} from "./profile";
 import { SAVE_FAILED, sizesChange } from "./profile-edits";
 import { fromProfile, type UiSizes } from "./sizes";
 
@@ -66,7 +72,14 @@ export class OnboardingController {
   ) {
     this.server = initial;
     this.openComplete = isComplete(start, initial);
-    this.state = { step: start, direction: 1, profile: initial, sizes: fromProfile(initial.sizes), error: null, recording: null };
+    this.state = {
+      step: start,
+      direction: 1,
+      profile: initial,
+      sizes: fromProfile(initial.sizes),
+      error: null,
+      recording: null,
+    };
   }
 
   subscribe = (listener: Listener): (() => void) => {
@@ -135,7 +148,10 @@ export class OnboardingController {
   }
 
   /** Queues a save; `build` sees the latest confirmed profile and may return null for "nothing to send". */
-  private save(build: (server: ProfileView) => ProfileChange | null, shown: Partial<FlowState>): void {
+  private save(
+    build: (server: ProfileView) => ProfileChange | null,
+    shown: Partial<FlowState>,
+  ): void {
     if (!this.open()) return;
     // A pick inside the beat cancels it now; the beat restarts when the saves have settled.
     if (this.timer !== null) {
@@ -149,7 +165,11 @@ export class OnboardingController {
     this.queue = this.queue.then(() => this.send(build, step, visit));
   }
 
-  private async send(build: (server: ProfileView) => ProfileChange | null, step: OnboardingStep, visit: number): Promise<void> {
+  private async send(
+    build: (server: ProfileView) => ProfileChange | null,
+    step: OnboardingStep,
+    visit: number,
+  ): Promise<void> {
     const before = this.server;
     try {
       const change = build(before);
@@ -164,14 +184,20 @@ export class OnboardingController {
       this.inflight--;
       if (this.disposed) return;
       this.reads++;
-      if (this.inflight === 0) this.set({ profile: this.server, sizes: fromProfile(this.server.sizes) });
+      if (this.inflight === 0)
+        this.set({ profile: this.server, sizes: fromProfile(this.server.sizes) });
       if (this.inflight === 0) this.armed = false;
       this.set({ error: SAVE_FAILED });
       if (visit === this.visit && !isComplete(step, this.server)) this.clearBeat();
     }
   }
 
-  private afterSave(step: OnboardingStep, visit: number, before: ProfileView, after: ProfileView): void {
+  private afterSave(
+    step: OnboardingStep,
+    visit: number,
+    before: ProfileView,
+    after: ProfileView,
+  ): void {
     if (visit !== this.visit || !this.open()) return;
     if (this.armed) {
       if (this.inflight > 0) return;
@@ -186,11 +212,16 @@ export class OnboardingController {
   setSizes = (sizes: UiSizes): void =>
     this.save((server) => sizesChange(sizes, server.sizes), { sizes });
 
-  setLocation = ({ country, currency }: { country: string | null; currency: string | null }): void =>
-    this.save(
-      () => ({ ...(country ? { country } : {}), ...(currency ? { currency } : {}) }),
-      { profile: { ...this.state.profile, country, currency } },
-    );
+  setLocation = ({
+    country,
+    currency,
+  }: {
+    country: string | null;
+    currency: string | null;
+  }): void =>
+    this.save(() => ({ ...(country ? { country } : {}), ...(currency ? { currency } : {}) }), {
+      profile: { ...this.state.profile, country, currency },
+    });
 
   /** The study confirmed the season: reads the profile and, if this visit completed the step, moves on at once (true). */
   colourConfirmed = async (): Promise<boolean> => {

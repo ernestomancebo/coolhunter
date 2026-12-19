@@ -2,7 +2,12 @@
 
 export const SLIDE_MS = 6000;
 
-export type MotionState = { paused: boolean; reducedMotion: boolean; pageVisible: boolean; count: number };
+export type MotionState = {
+  paused: boolean;
+  reducedMotion: boolean;
+  pageVisible: boolean;
+  count: number;
+};
 
 /** The carousel advances only when nothing asks it to rest and there is more than one slide. */
 export function isMoving({ paused, reducedMotion, pageVisible, count }: MotionState): boolean {

@@ -1,6 +1,7 @@
 /** Forget my profile: the phrase that arms it, and the one delete it sends. */
 export const FORGET_PHRASE = "forget me";
-export const FORGET_FAILED = "We couldn't forget your profile. Check your connection and try again.";
+export const FORGET_FAILED =
+  "We couldn't forget your profile. Check your connection and try again.";
 
 /** True when the typed text is the phrase, ignoring case and spaces around it. */
 export const canForget = (text: string): boolean => text.trim().toLowerCase() === FORGET_PHRASE;
@@ -13,7 +14,10 @@ type Listener = () => void;
  */
 export class ForgetAction {
   /** Replaced on every change, so a store reading it sees the change. */
-  state: { phase: "idle" | "deleting" | "done"; error: string | null } = { phase: "idle", error: null };
+  state: { phase: "idle" | "deleting" | "done"; error: string | null } = {
+    phase: "idle",
+    error: null,
+  };
   private readonly listeners = new Set<Listener>();
 
   constructor(

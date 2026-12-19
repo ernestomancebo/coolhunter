@@ -41,7 +41,8 @@ describe("CURRENCIES", () => {
 
 describe("names", () => {
   it("have no leading or trailing whitespace", () => {
-    for (const { name } of [...COUNTRIES, ...CURRENCIES]) expect(name, JSON.stringify(name)).toBe(name.trim());
+    for (const { name } of [...COUNTRIES, ...CURRENCIES])
+      expect(name, JSON.stringify(name)).toBe(name.trim());
   });
 });
 

@@ -16,7 +16,12 @@ const DELETED = [
  * The confirmation for Forget my profile. The red button works only once "forget me" is typed;
  * `onForget` runs once after the delete worked (the page then leaves), and a failure stays here.
  */
-export function ForgetDialog({ onForget, onClose, returnFocus, forget }: {
+export function ForgetDialog({
+  onForget,
+  onClose,
+  returnFocus,
+  forget,
+}: {
   onForget(): void;
   onClose(): void;
   returnFocus?: RefObject<HTMLElement | null>;
@@ -47,8 +52,16 @@ export function ForgetDialog({ onForget, onClose, returnFocus, forget }: {
         }}
       >
         <div className="flex items-center border-b border-neutral-200 px-5 py-4 dark:border-neutral-800">
-          <h2 id={titleId} className="text-base font-semibold">Forget my profile</h2>
-          <button type="button" aria-label="Close" disabled={busy} onClick={close} className="ml-auto rounded-lg p-1 hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-neutral-800">
+          <h2 id={titleId} className="text-base font-semibold">
+            Forget my profile
+          </h2>
+          <button
+            type="button"
+            aria-label="Close"
+            disabled={busy}
+            onClick={close}
+            className="ml-auto rounded-lg p-1 hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-neutral-800"
+          >
             <Close aria-hidden="true" className="size-4" />
           </button>
         </div>
@@ -61,7 +74,9 @@ export function ForgetDialog({ onForget, onClose, returnFocus, forget }: {
           </ul>
           <p className="font-semibold text-red-800 dark:text-red-300">This cannot be undone.</p>
           <label htmlFor={inputId} className="flex flex-col gap-1">
-            <span>Type <b>{FORGET_PHRASE}</b> to confirm</span>
+            <span>
+              Type <b>{FORGET_PHRASE}</b> to confirm
+            </span>
             <input
               id={inputId}
               value={text}
@@ -73,13 +88,26 @@ export function ForgetDialog({ onForget, onClose, returnFocus, forget }: {
               className="rounded-lg border border-neutral-400 bg-white px-3 py-2 text-neutral-900 dark:border-neutral-600 dark:bg-neutral-950 dark:text-neutral-100"
             />
           </label>
-          {error && <p role="alert" className="text-red-800 dark:text-red-300">{error}</p>}
+          {error && (
+            <p role="alert" className="text-red-800 dark:text-red-300">
+              {error}
+            </p>
+          )}
         </div>
         <div className="flex justify-end gap-3 border-t border-neutral-200 px-5 py-3 dark:border-neutral-800">
-          <button type="button" disabled={busy} onClick={close} className="rounded-xl border border-neutral-600 px-4 py-2 text-sm disabled:opacity-40">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={close}
+            className="rounded-xl border border-neutral-600 px-4 py-2 text-sm disabled:opacity-40"
+          >
             Cancel
           </button>
-          <button type="submit" disabled={busy || !canForget(text)} className="rounded-xl bg-red-800 px-4 py-2 text-sm font-medium text-white disabled:opacity-40">
+          <button
+            type="submit"
+            disabled={busy || !canForget(text)}
+            className="rounded-xl bg-red-800 px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
+          >
             {phase === "idle" ? "Forget my profile" : "Forgetting..."}
           </button>
         </div>

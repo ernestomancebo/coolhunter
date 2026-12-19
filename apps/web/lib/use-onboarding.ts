@@ -5,7 +5,11 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { getProfile, patchProfile, type ProfileView } from "./profile";
 import { OnboardingController, type FlowActions, type FlowState } from "./onboarding-controller";
 
-export type Onboarding = { state: FlowState; actions: FlowActions; colourConfirmed(): Promise<boolean> };
+export type Onboarding = {
+  state: FlowState;
+  actions: FlowActions;
+  colourConfirmed(): Promise<boolean>;
+};
 
 /** A thin React wrapper over OnboardingController; leaving the page clears its beat. */
 export function useOnboarding(initial: ProfileView): Onboarding {

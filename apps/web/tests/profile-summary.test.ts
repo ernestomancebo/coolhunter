@@ -16,7 +16,10 @@ describe("profile summaries", () => {
     expect(sizesSummary(ui)).toBe("Top M, 18");
   });
   it("names the country with its currency, or either alone, or None", () => {
-    expect(locationSummary("ES", "EUR")).toEqual({ country: { code: "ES", name: "Spain" }, currency: "EUR" });
+    expect(locationSummary("ES", "EUR")).toEqual({
+      country: { code: "ES", name: "Spain" },
+      currency: "EUR",
+    });
     expect(locationSummary(null, "EUR")).toEqual({ country: null, currency: "EUR" });
     expect(locationSummary(null, null)).toBeNull();
   });

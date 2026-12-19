@@ -8,7 +8,11 @@ import { profile } from "./profile-fixture";
 
 const shell = (incomplete: OnboardingStep[] | null, active: "chat" | "profile" = "chat") =>
   renderToStaticMarkup(
-    createElement(DashboardShell, { active, incomplete, conversations: createElement("p", null, "list slot") }, createElement("p", null, "page body")),
+    createElement(
+      DashboardShell,
+      { active, incomplete, conversations: createElement("p", null, "list slot") },
+      createElement("p", null, "page body"),
+    ),
   );
 
 const onboarded = { outcome: "skipped" as const, at: "2026-12-18T10:00:00Z" };
@@ -17,7 +21,9 @@ const view = (incomplete: OnboardingStep[], signal: boolean, record = onboarded)
 
 describe("missingLabel", () => {
   it("names the items in words, in the order gender, sizes, colour, country", () => {
-    expect(missingLabel(["shopping", "colour", "sizes", "gender"])).toBe("gender, sizes, colour palette, country");
+    expect(missingLabel(["shopping", "colour", "sizes", "gender"])).toBe(
+      "gender, sizes, colour palette, country",
+    );
     expect(missingLabel(["colour", "shopping"])).toBe("colour palette, country");
   });
 });
@@ -44,7 +50,8 @@ describe("dashboard shell", () => {
   });
 
   it("marks the active item", () => {
-    const anchor = (html: string, href: string) => html.match(new RegExp(`<a [^>]*href="${href}"[^>]*>`))![0];
+    const anchor = (html: string, href: string) =>
+      html.match(new RegExp(`<a [^>]*href="${href}"[^>]*>`))![0];
     expect(anchor(shell(null, "profile"), "/profile")).toContain('aria-current="page"');
     expect(anchor(shell(null, "profile"), "/chat")).not.toContain("aria-current");
     expect(anchor(shell(null, "chat"), "/profile")).not.toContain("aria-current");

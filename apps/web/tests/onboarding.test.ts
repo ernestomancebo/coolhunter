@@ -1,11 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { autoAdvance, firstStep, isComplete, mayStayOnOnboarding, nextStep, shouldOnboard } from "@/lib/onboarding";
+import {
+  autoAdvance,
+  firstStep,
+  isComplete,
+  mayStayOnOnboarding,
+  nextStep,
+  shouldOnboard,
+} from "@/lib/onboarding";
 import type { SizeView } from "@/lib/profile";
 import { profile } from "./profile-fixture";
 
-const size = (garment_class: string, value = "M"): SizeView => ({ garment_class, notation: "letter", value });
+const size = (garment_class: string, value = "M"): SizeView => ({
+  garment_class,
+  notation: "letter",
+  value,
+});
 const THREE = [size("outer"), size("top"), size("pants")];
-const FOUR: SizeView[] = [...THREE, { garment_class: "footwear", notation: "number", value: "EU 43" }];
+const FOUR: SizeView[] = [
+  ...THREE,
+  { garment_class: "footwear", notation: "number", value: "EU 43" },
+];
 const colour = { season: "Soft Autumn", palette: ["olive"], neutrals: ["cream"] };
 
 describe("autoAdvance", () => {
@@ -26,7 +40,13 @@ describe("autoAdvance", () => {
   it("advances sizes only when the fourth class gets a value", () => {
     expect(autoAdvance("sizes", profile(), profile({ sizes: THREE }))).toBe(false);
     expect(autoAdvance("sizes", profile({ sizes: THREE }), profile({ sizes: FOUR }))).toBe(true);
-    expect(autoAdvance("sizes", profile({ sizes: FOUR }), profile({ sizes: [...FOUR, size("top", "L")] }))).toBe(false);
+    expect(
+      autoAdvance(
+        "sizes",
+        profile({ sizes: FOUR }),
+        profile({ sizes: [...FOUR, size("top", "L")] }),
+      ),
+    ).toBe(false);
   });
 
   it("advances colour when the season is confirmed, not when it was already", () => {
@@ -37,9 +57,15 @@ describe("autoAdvance", () => {
   it("advances shopping only when country and currency are both set", () => {
     expect(autoAdvance("shopping", profile(), profile({ country: "DE" }))).toBe(false);
     expect(autoAdvance("shopping", profile(), profile({ currency: "EUR" }))).toBe(false);
-    expect(autoAdvance("shopping", profile(), profile({ country: "DE", currency: "EUR" }))).toBe(true);
+    expect(autoAdvance("shopping", profile(), profile({ country: "DE", currency: "EUR" }))).toBe(
+      true,
+    );
     expect(
-      autoAdvance("shopping", profile({ country: "DE", currency: "EUR" }), profile({ country: "FR", currency: "EUR" })),
+      autoAdvance(
+        "shopping",
+        profile({ country: "DE", currency: "EUR" }),
+        profile({ country: "FR", currency: "EUR" }),
+      ),
     ).toBe(false);
   });
 });
@@ -66,14 +92,38 @@ describe("nextStep", () => {
 
 describe("firstStep", () => {
   it("resumes at the first incomplete step, gender when none is listed", () => {
-    expect(firstStep(profile({ onboarding: { needed: true, onboarded: null, incomplete: ["colour", "shopping"], signal: false } }))).toBe("colour");
-    expect(firstStep(profile({ currency: "EUR", onboarding: { needed: true, onboarded: null, incomplete: [], signal: false } }))).toBe("gender");
+    expect(
+      firstStep(
+        profile({
+          onboarding: {
+            needed: true,
+            onboarded: null,
+            incomplete: ["colour", "shopping"],
+            signal: false,
+          },
+        }),
+      ),
+    ).toBe("colour");
+    expect(
+      firstStep(
+        profile({
+          currency: "EUR",
+          onboarding: { needed: true, onboarded: null, incomplete: [], signal: false },
+        }),
+      ),
+    ).toBe("gender");
   });
 
   it("lands on shopping when a country is set but the currency is missing", () => {
-    const view = profile({ country: "DE", currency: null, onboarding: { needed: true, onboarded: null, incomplete: [], signal: false } });
+    const view = profile({
+      country: "DE",
+      currency: null,
+      onboarding: { needed: true, onboarded: null, incomplete: [], signal: false },
+    });
     expect(firstStep(view)).toBe("shopping");
-    expect(firstStep({ ...view, onboarding: { ...view.onboarding, incomplete: ["colour"] } })).toBe("colour");
+    expect(firstStep({ ...view, onboarding: { ...view.onboarding, incomplete: ["colour"] } })).toBe(
+      "colour",
+    );
   });
 });
 
@@ -84,8 +134,16 @@ describe("shouldOnboard", () => {
 
   it("never redirects a user with an onboarded record", () => {
     const onboarded = { outcome: "skipped" as const, at: "2026-12-18T10:00:00Z" };
-    expect(shouldOnboard(profile({ onboarding: { needed: true, onboarded, incomplete: [], signal: false } }))).toBe(false);
-    expect(shouldOnboard(profile({ onboarding: { needed: false, onboarded, incomplete: [], signal: true } }))).toBe(false);
+    expect(
+      shouldOnboard(
+        profile({ onboarding: { needed: true, onboarded, incomplete: [], signal: false } }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldOnboard(
+        profile({ onboarding: { needed: false, onboarded, incomplete: [], signal: true } }),
+      ),
+    ).toBe(false);
   });
 
   it("fails open when the profile could not be read", () => {
@@ -93,7 +151,11 @@ describe("shouldOnboard", () => {
   });
 
   it("does not redirect when onboarding is not needed", () => {
-    expect(shouldOnboard(profile({ onboarding: { needed: false, onboarded: null, incomplete: [], signal: false } }))).toBe(false);
+    expect(
+      shouldOnboard(
+        profile({ onboarding: { needed: false, onboarded: null, incomplete: [], signal: false } }),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -103,13 +165,24 @@ describe("mayStayOnOnboarding", () => {
   it("keeps a mid-flow user with facts and no record in the flow", () => {
     const mid = profile({
       gender: "male",
-      onboarding: { needed: false, onboarded: null, incomplete: ["sizes", "colour", "shopping"], signal: false },
+      onboarding: {
+        needed: false,
+        onboarded: null,
+        incomplete: ["sizes", "colour", "shopping"],
+        signal: false,
+      },
     });
     expect(mayStayOnOnboarding(mid)).toBe(true);
   });
 
   it("sends anyone with an onboarded record to the dashboard", () => {
-    expect(mayStayOnOnboarding(profile({ onboarding: { needed: false, onboarded: record, incomplete: [], signal: false } }))).toBe(false);
+    expect(
+      mayStayOnOnboarding(
+        profile({
+          onboarding: { needed: false, onboarded: record, incomplete: [], signal: false },
+        }),
+      ),
+    ).toBe(false);
   });
 
   it("sends an unreadable profile to the dashboard", () => {

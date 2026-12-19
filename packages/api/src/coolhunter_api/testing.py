@@ -33,6 +33,7 @@ from coolhunter_api.domain.catalog import (
     CatalogFilters,
     CatalogPage,
     CatalogProduct,
+    CatalogVariant,
     Gone,
     ProductRef,
 )
@@ -456,6 +457,29 @@ class FakeShoppingSearch:
         if query in self._fail_for:
             raise SearchFailed("fake search failure")
         return self._by_query.get(query, self._default)
+
+
+def catalog_product(n: int, variants: tuple[str, ...] = ("v1",)) -> CatalogProduct:
+    """The nth catalog product, with one available size M variant per name given."""
+    pid = f"gid://shopify/p/test-{n}"
+    return CatalogProduct(
+        id=pid,
+        title=f"Test jacket {n}",
+        image_url=None,
+        variants=tuple(
+            CatalogVariant(
+                id=f"{pid}-{v}",
+                title="M",
+                price=Decimal(10),
+                currency="GBP",
+                available=True,
+                seller="Test shop",
+                url="https://example.test/p",
+                options={"Size": "M"},
+            )
+            for v in variants
+        ),
+    )
 
 
 class FakeCatalog:

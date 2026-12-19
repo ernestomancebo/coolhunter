@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isPublicPath } from "@/lib/routes";
 import { profilePath } from "@/lib/api-route";
 
-const toShopper = vi.fn<(request: Request, path: string) => Promise<Response>>(async () => new Response("ok"));
+const toShopper = vi.fn<(request: Request, path: string) => Promise<Response>>(
+  async () => new Response("ok"),
+);
 vi.mock("@/lib/api-route", async (original) => ({
   ...(await original<typeof import("@/lib/api-route")>()),
   toShopper: (request: Request, path: string) => toShopper(request, path),

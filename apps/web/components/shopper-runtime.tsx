@@ -5,8 +5,8 @@ import { AssistantRuntimeProvider, useAui, useRemoteThreadListRuntime } from "@a
 import { useAuth } from "@clerk/nextjs";
 import { uploadPresigned } from "@vercel/blob/client";
 import { type ReactNode, useMemo } from "react";
-import { SelfieAttachmentAdapter } from "@/lib/selfie-attachments";
 import { shopperConversationList, shopperHistory } from "@/lib/conversations";
+import { SelfieAttachmentAdapter } from "@/lib/selfie-attachments";
 
 /**
  * The AI SDK runtime pointed at /api/chat, inside a conversation list backed by the

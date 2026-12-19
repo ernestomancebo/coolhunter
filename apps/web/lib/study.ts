@@ -1,5 +1,11 @@
 /** The colour study's steps as the API names them (StudyStep), in order. */
-export const STUDY_STEPS = ["awaiting_selfie", "q_jewellery", "q_tan", "playback", "confirmed"] as const;
+export const STUDY_STEPS = [
+  "awaiting_selfie",
+  "q_jewellery",
+  "q_tan",
+  "playback",
+  "confirmed",
+] as const;
 export type StudyStep = (typeof STUDY_STEPS)[number];
 
 export const STEP_LABELS: Record<StudyStep, string> = {

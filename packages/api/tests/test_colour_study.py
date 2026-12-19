@@ -1,5 +1,4 @@
 import asyncio
-from datetime import UTC, datetime
 
 import pytest
 from coolhunter_api.application.colour_study import (
@@ -28,6 +27,9 @@ from coolhunter_api.platform.errors import (
     UpstreamError,
 )
 from coolhunter_api.testing import (
+    NOW,
+    OWNER,
+    USER,
     FakeClock,
     FakeFaceAnalyser,
     FakeSelfieInbox,
@@ -37,9 +39,6 @@ from coolhunter_api.testing import (
 )
 from pydantic import ValidationError
 
-NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
-USER = "user-key-1"
-OWNER = "user_2abc"
 SELFIE = f"selfies/{OWNER}/0b7c.jpg"
 SAMPLES = RegionSamples(
     skin=(0.87, 0.70, 0.58),

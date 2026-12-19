@@ -41,7 +41,9 @@ export function parseProductsPart(data: unknown): ProductsPartData | null {
 
 /** The `/api/products` request for a part. */
 export function productsUrl(part: ProductsPartData): string {
-  const ids = part.items.map((i) => (i.variant_id ? `${i.product_id}:${i.variant_id}` : i.product_id));
+  const ids = part.items.map((i) =>
+    i.variant_id ? `${i.product_id}:${i.variant_id}` : i.product_id,
+  );
   const params = new URLSearchParams({ ids: ids.join(","), country: part.country });
   return `/api/products?${params.toString()}`;
 }

@@ -10,11 +10,17 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
-const source = join(dirname(createRequire(import.meta.url).resolve("circle-flags/package.json")), "flags");
+const source = join(
+  dirname(createRequire(import.meta.url).resolve("circle-flags/package.json")),
+  "flags",
+);
 const target = join(web, "public", "flags");
 
 const list = readFileSync(join(web, "lib", "countries.ts"), "utf8");
-const block = list.slice(list.indexOf("export const COUNTRIES"), list.indexOf("export const CURRENCIES"));
+const block = list.slice(
+  list.indexOf("export const COUNTRIES"),
+  list.indexOf("export const CURRENCIES"),
+);
 const codes = [...block.matchAll(/code: "([A-Z]{2})"/g)].map((m) => m[1].toLowerCase());
 if (codes.length === 0) throw new Error("no country codes found in lib/countries.ts");
 

@@ -5,7 +5,14 @@ import { SelfieDropzone } from "@/components/profile/selfie-dropzone";
 import { ERROR_COPY, type StudyUi } from "@/lib/study-flow";
 
 const render = (state: StudyUi) =>
-  renderToStaticMarkup(createElement(SelfieDropzone, { state, onFile: () => {}, onRetake: () => {}, onUseThisRead: () => {} }));
+  renderToStaticMarkup(
+    createElement(SelfieDropzone, {
+      state,
+      onFile: () => {},
+      onRetake: () => {},
+      onUseThisRead: () => {},
+    }),
+  );
 
 const escape = (text: string) => text.replace(/'/g, "&#x27;");
 const EMOJI = /\p{Extended_Pictographic}/u;
@@ -62,7 +69,10 @@ describe("selfie dropzone", () => {
       { kind: "measuring" },
       { kind: "no_reference" },
       { kind: "timed_out" },
-      ...(Object.keys(ERROR_COPY) as (keyof typeof ERROR_COPY)[]).map((slug) => ({ kind: "error" as const, slug })),
+      ...(Object.keys(ERROR_COPY) as (keyof typeof ERROR_COPY)[]).map((slug) => ({
+        kind: "error" as const,
+        slug,
+      })),
     ];
     for (const s of states) expect(render(s)).not.toMatch(EMOJI);
   });

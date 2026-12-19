@@ -19,10 +19,16 @@ export function pickerGender(gender: Gender | null, widened: boolean): Gender | 
 }
 
 /** True when a stored value of this class is missing from the user's own table (so it would not show). */
-export function outsideOwnTable(gender: Gender | null, cls: UiClass, size: UiSize | undefined): boolean {
+export function outsideOwnTable(
+  gender: Gender | null,
+  cls: UiClass,
+  size: UiSize | undefined,
+): boolean {
   if (!size || !canWiden(gender)) return false;
-  const missing = (list: string[], value: string | undefined) => value !== undefined && !list.includes(value);
-  if (cls === "feet") return size.scale !== undefined && missing(footwearOptions(gender, size.scale), size.size);
+  const missing = (list: string[], value: string | undefined) =>
+    value !== undefined && !list.includes(value);
+  if (cls === "feet")
+    return size.scale !== undefined && missing(footwearOptions(gender, size.scale), size.size);
   const own = sizeOptions(gender, cls);
   return (
     missing(own.letters, size.letter) ||
@@ -42,7 +48,11 @@ export function setSlot(value: UiSizes, cls: UiClass, patch: Partial<UiSize>): U
   if (cls === "feet" && "scale" in patch && patch.scale !== value.feet?.scale) delete next.size;
   if (cls === "feet" && !next.scale) return withClass(value, cls, undefined);
   const entries = Object.entries(next).filter(([, v]) => v !== undefined);
-  return withClass(value, cls, entries.length ? (Object.fromEntries(entries) as UiSize) : undefined);
+  return withClass(
+    value,
+    cls,
+    entries.length ? (Object.fromEntries(entries) as UiSize) : undefined,
+  );
 }
 
 function withClass(value: UiSizes, cls: UiClass, size: UiSize | undefined): UiSizes {
@@ -59,7 +69,11 @@ export type NumberGroup = { label: string | null; values: string[] };
  * users get the union of both tables, which mixes the women's US scale (00 to 20) and the men's EU
  * scale (40 to 64) for tops, outerwear and bottoms, so those are shown apart and captioned.
  */
-export function numberGroups(gender: Gender | null, cls: UiClass, numbers: string[]): NumberGroup[] {
+export function numberGroups(
+  gender: Gender | null,
+  cls: UiClass,
+  numbers: string[],
+): NumberGroup[] {
   const mixed = (gender === null || gender === "non-binary") && cls !== "feet";
   if (!mixed) return [{ label: null, values: numbers }];
   const women = numbers.filter((n) => Number(n) <= 20);

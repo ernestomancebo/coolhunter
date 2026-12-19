@@ -99,7 +99,10 @@ export class StudyController {
     if (this.busy || (this.state.kind !== "idle" && this.state.kind !== "error")) return;
     const check = checkFile(file);
     if (check !== "ok") {
-      return this.dispatch({ type: "failed", slug: check === "bad-type" ? "invalid-photo" : "photo-too-large" });
+      return this.dispatch({
+        type: "failed",
+        slug: check === "bad-type" ? "invalid-photo" : "photo-too-large",
+      });
     }
     const userId = this.deps.userId();
     if (!userId) return this.dispatch({ type: "failed", slug: "generic" });
@@ -128,7 +131,12 @@ export class StudyController {
       const study = await this.api.sendAnswers(jewellery, tan);
       if (!this.current(token)) return;
       if (study.season === null) throw new Error("No season in the study");
-      this.dispatch({ type: "answered", season: study.season, palette: study.palette, neutrals: study.neutrals });
+      this.dispatch({
+        type: "answered",
+        season: study.season,
+        palette: study.palette,
+        neutrals: study.neutrals,
+      });
     } catch (error) {
       if (this.current(token)) this.fail(error);
     }
