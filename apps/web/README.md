@@ -184,6 +184,18 @@ variables injected. Left to do:
   `public/flags/LICENSE.md`). `node scripts/make-flags.mjs` copies the
   flags for the countries in `lib/countries.ts` from the pinned devDependency.
   They are served from this app so no visit reaches a flag CDN.
+- `public/onboarding/faces/*.svg`: the gender cards' faces, from
+  [Open Peeps](https://www.openpeeps.com/) by Pablo Stanley, CC0 1.0 (public
+  domain), rendered with [DiceBear](https://www.dicebear.com/) (MIT; the
+  `@dicebear/core` 9.4.3 and `@dicebear/open-peeps` 9.4.3 devDependencies) and
+  recoloured to neutral greys. `node scripts/make-faces.mjs` regenerates them
+  deterministically.
+- `OuterIcon` in `components/profile/icons.tsx`: the `jacket-duotone` icon from
+  [Lucide Extended](https://github.com/applifted/lucide-extended) by Applifted
+  (ISC licence, copyright (c) 2026 Applifted and Lucide Icons and
+  Contributors), inlined. The other garment icons come from
+  [Phosphor Icons](https://phosphoricons.com/) (MIT) via `@phosphor-icons/react`
+  2.1.10, duotone weight.
 
 ## Pinned versions
 

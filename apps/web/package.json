@@ -20,6 +20,7 @@
     "@assistant-ui/ai-sdk": "0.0.20",
     "@assistant-ui/react": "0.15.38",
     "@clerk/nextjs": "7.12.2",
+    "@phosphor-icons/react": "2.1.10",
     "@vercel/blob": "2.9.0",
     "ai": "7.1.1",
     "assistant-stream": "0.3.59",
@@ -29,6 +30,8 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@dicebear/core": "9.4.3",
+    "@dicebear/open-peeps": "9.4.3",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",
