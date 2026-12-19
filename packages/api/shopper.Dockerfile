@@ -4,7 +4,7 @@
 # shopper.Dockerfile.dockerignore (beside this file) limits the context to what
 # the build copies. Settings and secrets come from the environment at run time.
 
-FROM python:3.14-slim AS build
+FROM python:3.15-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.1 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -87,7 +87,7 @@ ENV COOLHUNTER_SELFIE_SEGMENTER_WEIGHTS=/app/weights/mediapipe/selfie_multiclass
     COOLHUNTER_FACE_LANDMARKER_WEIGHTS=/app/weights/mediapipe/face_landmarker.task
 RUN /app/.venv/bin/python -m coolhunter_api.entrypoints.fetch_models
 
-FROM python:3.14-slim AS prod
+FROM python:3.15-slim AS prod
 # Shared libraries the wheels link but don't bundle, so importing fails without
 # them: cv2 (opencv-python) needs libGL, GLib and libxcb; libmediapipe needs EGL
 # and GLESv2. Nothing renders: the face analyser runs on the CPU.
