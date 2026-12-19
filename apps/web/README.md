@@ -176,6 +176,15 @@ variables injected. Left to do:
    owner's go. After the first production deploy, check the cron under the
    project's Schedules page (Cron Jobs tab) and run it once.
 
+## Third-party assets
+
+- `public/flags/*.svg`: country flags from
+  [circle-flags](https://github.com/HatScripts/circle-flags) 2.8.3 by HatScripts,
+  MIT licence (copyright (c) 2026 HatScripts; the full text is
+  `public/flags/LICENSE.md`). `node scripts/make-flags.mjs` copies the
+  flags for the countries in `lib/countries.ts` from the pinned devDependency.
+  They are served from this app so no visit reaches a flag CDN.
+
 ## Pinned versions
 
 Next.js 16.5.1, React 19.3.1, `@assistant-ui/react` 0.15.38, `@assistant-ui/ai-sdk`
