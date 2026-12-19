@@ -30,6 +30,13 @@ class InvalidPhoto(AppError):
     slug = "invalid-photo"
 
 
+class StudyNotReady(AppError):
+    """The colour study is not at the step this action needs."""
+
+    status = 409
+    slug = "study-not-ready"
+
+
 class PhotoTooLarge(AppError):
     """The upload exceeds the size limits."""
 
@@ -122,3 +129,10 @@ class Unauthorized(AppError):
 
     status = 401
     slug = "unauthorized"
+
+
+class InvalidProfileChange(AppError):
+    """A requested profile change names a country, currency or size that is not valid."""
+
+    status = 422
+    slug = "invalid-profile"

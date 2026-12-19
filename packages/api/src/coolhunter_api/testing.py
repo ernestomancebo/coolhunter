@@ -858,15 +858,22 @@ class FakeSelfieInbox:
         self.takes: list[tuple[str, str]] = []
         self.deleted: list[str] = []
         self.deleted_owners: list[str] = []
+        # blobs staged with put(); take removes one once the ownership check passes
+        self.stored: set[str] = set()
         self.discards: list[tuple[str, str]] = []
         # what sweep reports as deleted
         self.stale = 0
         self.sweeps: list[tuple[datetime, timedelta]] = []
 
+    def put(self, pathname: str) -> None:
+        """Stage a blob, so a test can see whether it was left in place."""
+        self.stored.add(pathname)
+
     async def take(self, pathname: str, owner: str) -> bytes:
         self.takes.append((pathname, owner))
         if not is_selfie_of(pathname, owner):
             raise InvalidPhoto("not this user's selfie")
+        self.stored.discard(pathname)
         try:
             if self._error is not None:
                 raise self._error

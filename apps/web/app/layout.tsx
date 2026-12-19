@@ -1,6 +1,7 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { MotionProvider } from "@/components/motion-provider";
 import { clerkPublishableKey } from "@/lib/env";
 import "./globals.css";
 
@@ -23,7 +24,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           signUpFallbackRedirectUrl="/chat"
           telemetry={false}
         >
-          {children}
+          <MotionProvider>{children}</MotionProvider>
         </ClerkProvider>
       </body>
     </html>

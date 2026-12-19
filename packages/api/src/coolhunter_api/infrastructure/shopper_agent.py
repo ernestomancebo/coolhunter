@@ -152,7 +152,15 @@ class ShopperTools:
         profiles, hunts = self._profiles, self._hunts
 
         async def save_profile_fact(
-            kind: Literal["size", "budget", "match", "country", "measurement"],
+            kind: Literal[
+                "size",
+                "budget",
+                "match",
+                "country",
+                "measurement",
+                "gender",
+                "currency",
+            ],
             value: str,
             garment: str | None = None,
             currency: str | None = None,
@@ -163,7 +171,9 @@ class ShopperTools:
             kind budget: value is the maximum amount, currency its ISO 4217 code.
             kind match: value is exact or style. kind country: value is the two-letter
             code. kind measurement: garment is height, chest, waist, hips or inseam
-            and value the number in centimetres.
+            and value the number in centimetres. kind gender: value is female, male or
+            non-binary, only the person's own, never for a gift or someone else. kind currency: value is the ISO 4217 code they want prices in.
+            A letter size (M) and a number size (42) of one class are both kept.
             """
             stated = _stated(kind, value, garment, currency)
             profile = await profiles.load(ctx.user_key)
@@ -311,6 +321,10 @@ def _stated(
             return StatedFacts(match=value)  # type: ignore[arg-type]
         case "country":
             return StatedFacts(country=value.upper())
+        case "gender":
+            return StatedFacts(gender=value.strip().lower())  # type: ignore[arg-type]
+        case "currency":
+            return StatedFacts(currency=value.strip().upper())
         case "measurement":
             fields = {
                 "height": "height_cm",

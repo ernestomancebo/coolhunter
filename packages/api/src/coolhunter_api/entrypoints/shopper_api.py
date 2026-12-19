@@ -7,6 +7,15 @@
     PATCH  /v1/conversations/{id}            {title?, archived?}
     DELETE /v1/conversations/{id}            the conversation, its messages and Blob files
     GET    /v1/conversations/{id}/messages   the history as AI SDK UIMessages
+    GET    /v1/profile                       the profile, joined and onboarded records
+    PATCH  /v1/profile                       change facts or record onboarding
+    DELETE /v1/profile                       forget everything about the user (204)
+    GET    /v1/profile/colour-study          where the colour study stands
+    POST   /v1/profile/colour-study          start (or restart) the study
+    POST   /v1/profile/colour-study/selfie   {pathname}: measure the selfie
+    POST   /v1/profile/colour-study/answers  {jewellery, tan}: the season to confirm
+    POST   /v1/profile/colour-study/confirm  save the season to the profile
+    DELETE /v1/profile/colour-study          drop the study, keep the saved season (204)
     GET    /v1/products                      card details for catalog ids (catalog_enabled only)
     POST   /internal/purge                   the daily sweep; needs CRON_SECRET
 
@@ -35,7 +44,9 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from coolhunter_api.application.colour_study_actions import ColourStudyActions
 from coolhunter_api.application.conversation_key import user_key
+from coolhunter_api.application.forget_me import ForgetMe
 from coolhunter_api.application.phrasebook import Phrase
 from coolhunter_api.application.ports import (
     CatalogSearch,
@@ -43,6 +54,7 @@ from coolhunter_api.application.ports import (
     Conversation,
     ConversationTitle,
 )
+from coolhunter_api.application.profile_settings import ProfileSettings
 from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
 from coolhunter_api.container import ShopperContainer
 from coolhunter_api.domain.catalog import (
@@ -59,6 +71,7 @@ from coolhunter_api.entrypoints.guard import (
     register_problem_handlers,
 )
 from coolhunter_api.entrypoints.lifespan import close_all
+from coolhunter_api.entrypoints.profile_api import profile_router
 from coolhunter_api.entrypoints.shopper_graph import (
     ShopperDeps,
     build_shopper_graph,
@@ -122,6 +135,9 @@ class Wiring:
     purge: PurgeExpired
     clock: Clock
     user_key_secret: str
+    profile_settings: ProfileSettings
+    study_actions: ColourStudyActions
+    forget_me: ForgetMe
     # the finder's cache (in-process or Redis), shared so a search warms the cards;
     # None while the catalog is off
     catalog: CatalogSearch | None = None
@@ -253,6 +269,9 @@ def _build(container: ShopperContainer) -> Wiring:
         purge=container.purge(),
         clock=container.platform.clock(),
         user_key_secret=secret.get_secret_value(),
+        profile_settings=container.profile_settings(),
+        study_actions=container.study_actions(),
+        forget_me=container.forget_me(),
         catalog=container.cached_catalog() if settings.catalog_enabled else None,
     )
 
@@ -319,6 +338,7 @@ def _card(ref: ProductRef, found: CatalogProduct | Gone) -> dict[str, Any]:
 def v1_router() -> APIRouter:
     """The signed-in routes: the chat turn and the user's conversations."""
     router = APIRouter(prefix="/v1")
+    router.include_router(profile_router(signed_in, _wiring))
 
     @router.post("/chat")
     async def chat(request: Request, user: CurrentUser):

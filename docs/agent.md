@@ -144,11 +144,20 @@ The live shopper keeps three things, in Postgres. Rows are stored under an HMAC 
 
 | What | Where | How long |
 |---|---|---|
-| The **profile**: sizes, measurements, budget, exact item or same style, the season and the ships-to country (which never goes stale; only "forget my country" clears it). It also notes a budget that waits for its currency and a pending "delete everything?" | `Profile` in `domain/profile.py`, `SqlProfileStore` | Until the person changes or deletes it |
+| The **profile**: gender, sizes (one per notation in a garment class), measurements, budget, exact item or same style, the season, the ships-to country (which never goes stale; only "forget my country" clears it) and the currency prices are shown in. It also notes a budget that waits for its currency, a pending "delete everything?", when the user joined (`joined_at`) and how they left onboarding (`onboarded`: `completed` or `skipped`, with a time). The last two are not facts | `Profile` in `domain/profile.py`, `SqlProfileStore` | Until the person changes or deletes it |
 | The **colour study** in progress: the step, the answers and the measured numbers, never the photo | `ColourStudy` in `application/ports.py`, `SqlColourStudyStore` | Cleared when the season is confirmed or the study is cancelled; deleted after 30 days idle |
 | The **conversations**: text messages and the data parts of each reply, including a search's ids but no product details | `SqlConversationHistory` | Deleted, with their files in Blob, after 30 days idle |
 
 The daily purge (`PurgeExpired` in `application/purge.py`) deletes conversations and colour studies idle for longer than `conversation_retention_days`, and sweeps uploads older than a day that no turn took. Vercel Cron starts it once a day ([app.md](app.md)). A selfie is never kept: the colour study measures it and deletes it at once.
+
+**The new facts.** The profile is also edited in the app, through `/v1/profile` ([app.md](app.md#onboarding-and-my-profile)), on the same store the chat writes ([ADR 0018](adr/0018-profile-is-edited-in-the-app-and-the-chat.md)).
+
+- **Gender** is female, male or non-binary. The stylist saves it only when the message says the user's own gender (`says_own_gender` in `infrastructure/gateway_intent.py`), never for a gift or someone else. The finder filters a search to the Female or Male department with it; non-binary or none applies no filter, and a gender stated in the message overrides the profile's for that search (`profile_gender_filter` in `application/find_products.py`).
+- **Currency** is an ISO 4217 code, the one the user wants prices in.
+- **Sizes** carry a notation: letter, number, or waist and length. A new size in a notation replaces only that notation's size for the class; one in another notation is kept beside it.
+- **The model-led tool `save_profile_fact`** (designed, not live) takes `gender` and `currency` like any other kind. Unlike the stylist, it has no code check that the message states the user's own gender; it relies on the tool's docstring ("only the person's own, never for a gift or someone else").
+
+**What forget-me clears.** "Forget my gender", "forget my currency" and "forget my country" each clear that fact only. A message that names every kind of fact reads as "forget me", but country, gender and currency are left out of that list (`_FORGET_ALL_KINDS` in `entrypoints/shopper_graph.py`), so naming sizes, measurements, budget, match and colour is enough to ask "delete everything?". A confirmed yes, or `DELETE /v1/profile` from the app, runs the same `ForgetMe`, which deletes the whole profile row, so gender, currency, country, `joined_at` and `onboarded` all go and onboarding starts again.
 
 The models see little of this. The Router sees the message, the study step and the last reply. The Stylist sees the profile as plain facts, without ids or dates. No model sees the whole conversation history.
 

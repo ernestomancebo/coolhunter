@@ -69,6 +69,8 @@ def facts(**given: Any) -> dict:
         "match": None,
         "season": None,
         "country": None,
+        "gender": None,
+        "currency": None,
         "confirm": [],
         "forget": [],
         "forget_sizes": [],
@@ -123,6 +125,28 @@ def test_structured_output_is_a_strict_json_schema():
     ((schema, kwargs),) = chat.calls
     assert kwargs == {"method": "json_schema", "strict": True, "include_raw": True}
     assert set(schema.model_json_schema()["properties"]) == {"text", "facts"}
+
+
+def test_the_stylist_schema_offers_gender_and_currency():
+    chat = FakeChat(outcomes=[answer(gender="female", currency="EUR")])
+
+    out = reply(chat, "I'm a woman and I want prices in EUR")
+
+    ((schema, _),) = chat.calls
+    props = schema.model_json_schema()["$defs"]["FactsReading"]["properties"]
+    assert {"gender", "currency"} <= set(props)
+    assert out.facts.gender == "female"
+    assert out.facts.currency == "EUR"
+    assert "gender" in SYSTEM_PROMPT and "currency" in SYSTEM_PROMPT
+
+
+def test_a_gender_or_currency_the_user_never_stated_is_dropped():
+    chat = FakeChat(outcomes=[answer(gender="female", currency="EUR")])
+
+    out = reply(chat, "I'm a size M")
+
+    assert out.facts.gender is None
+    assert out.facts.currency is None
 
 
 # --- the invented-fact rule ---------------------------------------------------
@@ -391,6 +415,17 @@ def test_the_prompt_forbids_invented_facts_links_and_prices():
     assert "link" in SYSTEM_PROMPT and "price" in SYSTEM_PROMPT
 
 
+def test_gender_and_currency_kinds_are_grounded_by_their_words():
+    from coolhunter_api.infrastructure.stylist import grounded
+
+    stated = StatedFacts(forget=("gender", "currency"), confirm=("gender",))
+    router = StatedFacts()
+    assert grounded(stated, "nothing relevant", router).forget == ()
+    said = grounded(stated, "forget my gender and the currency", router)
+    assert said.forget == ("gender", "currency")
+    assert said.confirm == ("gender",)
+
+
 def test_relationship_and_ownership_are_not_country_words():
     from coolhunter_api.infrastructure.stylist import grounded
 
@@ -398,3 +433,29 @@ def test_relationship_and_ownership_are_not_country_words():
     router = StatedFacts()
     assert grounded(stated, "my relationship, my ownership", router).forget == ()
     assert grounded(stated, "forget where it ships to", router).forget == ("country",)
+
+
+@pytest.mark.parametrize(
+    ("message", "kept"),
+    [
+        ("find me a men's coat for my dad", None),
+        ("a women's jacket for my sister", None),
+        ("my son is a boy, find him jeans", None),
+        ("a man in the photo wears this", None),
+        ("I shop women's for my sister", None),
+        ("I'm a girl dad", None),
+        ("I'm a boy's dad", None),
+        ("I'm a woman", "female"),
+        ("I am non-binary", "non-binary"),
+        ("I shop men's", "male"),
+        ("I identify as a guy", "male"),
+    ],
+)
+def test_a_gender_is_kept_only_when_the_user_says_it_of_themselves(message, kept):
+    gender = kept or "male"
+    chat = FakeChat(outcomes=[answer(gender=gender)])
+    router = Intent(kind="profile", facts=StatedFacts(gender=gender))
+
+    out = reply(chat, message, intent=router)
+
+    assert out.facts.gender == kept

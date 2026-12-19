@@ -12,6 +12,7 @@ browser ─Clerk session─▶ proxy.ts (clerkMiddleware)
    ├─ /api/chat ──────────────┼─▶ POST  ${API_URL}/v1/chat     (SSE, passed back unbuffered)
    ├─ /api/conversations[/{id}[/messages]] ─▶ /v1/conversations… (list, open, rename/archive, delete, history)
    ├─ /api/products?ids&country ─▶ GET ${API_URL}/v1/products (signed in; only ids and country forwarded)
+   ├─ /api/profile[/colour-study[/selfie|answers|confirm]] ─▶ /v1/profile… (My Profile and onboarding: read, edit, forget, colour study)
    ├─ /api/selfie ── presigned PUT URL for selfies/{userId}/{uuid} in the private Blob store
    └─ /api/cron/purge (Vercel Cron, Bearer CRON_SECRET) ─▶ POST ${API_URL}/internal/purge
 ```
@@ -175,6 +176,29 @@ variables injected. Left to do:
 4. Deploy a preview and repeat step 3. Then promote to production, with the
    owner's go. After the first production deploy, check the cron under the
    project's Schedules page (Cron Jobs tab) and run it once.
+
+## Third-party assets
+
+- `public/flags/*.svg`: country flags from
+  [circle-flags](https://github.com/HatScripts/circle-flags) 2.8.3 by HatScripts,
+  MIT licence (copyright (c) 2026 HatScripts; the full text is
+  `public/flags/LICENSE.md`). `node scripts/make-flags.mjs` copies the
+  flags for the countries in `lib/countries.ts` from the pinned devDependency.
+  They are served from this app so no visit reaches a flag CDN.
+- `public/onboarding/faces/*.svg`: the gender cards' faces, from
+  [Open Peeps](https://www.openpeeps.com/) by Pablo Stanley, CC0 1.0 (public
+  domain), rendered with [DiceBear](https://www.dicebear.com/) (MIT, copyright
+  (c) 2024 Florian Körner; the `@dicebear/core` 9.4.3 and
+  `@dicebear/open-peeps` 9.4.3 devDependencies). Skin and clothing are
+  recoloured to neutral greys; the linework and hair stay black.
+  `node scripts/make-faces.mjs` regenerates them deterministically.
+- `OuterIcon` in `components/profile/icons.tsx`: the `jacket-duotone` icon from
+  [Lucide Extended](https://github.com/applifted/lucide-extended) by Applifted,
+  ISC licence, inlined. The licence text and copyright lines are in
+  `components/profile/LICENSE-lucide-extended.md`.
+- The other garment icons come from [Phosphor Icons](https://phosphoricons.com/)
+  via `@phosphor-icons/react` 2.1.10 (MIT, copyright (c) 2020 Phosphor Icons;
+  text in `components/profile/LICENSE-phosphor-icons.md`), duotone weight.
 
 ## Pinned versions
 

@@ -78,14 +78,19 @@ export default function Privacy() {
           <p>
             Your messages are answered by AI models reached through Vercel&rsquo;s AI Gateway with
             zero data retention: the model providers keep nothing once they have answered. They see
-            your profile (sizes, measurements, budget, colours) only under an anonymous key, never
-            with your name, email or account id.
+            your profile (gender, sizes, measurements, budget, currency, colours) only under an
+            anonymous key, never with your name, email or account id.
           </p>
         </Section>
 
         <Section title="What we keep, and for how long">
           <ul className="list-disc space-y-2 pl-5">
-            <li>Your profile: until you change or delete it.</li>
+            <li>
+              Your profile: until you change or delete it. It holds your gender, sizes,
+              measurements, budget, the country you ship to, the currency for prices, your colour
+              season, the date you joined, and whether you finished or skipped the first-run setup,
+              with the time.
+            </li>
             <li>Your chats: deleted after 30 days without activity, with any photos in them.</li>
             <li>A colour study you leave unfinished: deleted after 30 days.</li>
           </ul>
@@ -95,8 +100,11 @@ export default function Privacy() {
         <Section title="Deleting everything">
           <p>
             Say &ldquo;forget me&rdquo; in the chat. After you confirm, we delete your profile, your
-            colour study, your chats and every photo you sent. You can also delete one conversation,
-            or ask Coolhunter to forget one detail.
+            colour study, your chats and every photo you sent. You can do the same from My Profile
+            with &ldquo;Forget my profile&rdquo;. Deleting your profile removes everything in it,
+            including your join date and your setup record, so the first-run setup starts again the
+            next time you visit. You can also delete one conversation, or ask Coolhunter to forget
+            one detail.
           </p>
         </Section>
 

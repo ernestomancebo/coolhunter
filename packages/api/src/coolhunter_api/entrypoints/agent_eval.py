@@ -52,7 +52,8 @@ from coolhunter_api.application.agent_context import (  # noqa: F401 - the notes
     memory_section,
     render_context,
 )
-from coolhunter_api.domain.profile import PALETTES, Season
+from coolhunter_api.domain.palette_match import PaletteFit, palette_fit
+from coolhunter_api.domain.profile import Season
 from coolhunter_api.entrypoints.intent_eval import percentile
 from coolhunter_api.infrastructure.gateway_llm import (
     GatewayChats,
@@ -369,7 +370,7 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
         garment: str | None = None,
         currency: str | None = None,
     ) -> dict[str, Any]:
-        """Save one profile fact the person stated: a size (value; garment is its class, exactly one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie), budget (value, currency), match, country or measurement."""
+        """Save one profile fact the person stated: a size (value; garment is its class, exactly one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie), budget (value, currency), match, country, measurement, gender (female, male or non-binary) or currency (value is its ISO 4217 code)."""
         if kind == "size":
             if not garment:
                 raise ValueError("a size needs its garment class")
@@ -438,18 +439,8 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
             )
         )
         season = state.profile.get("season")
-        clash = (
-            None
-            if not (colour and season)
-            else not (
-                set(re.findall(r"[a-z]+", colour.lower()))
-                & {
-                    word
-                    for name in PALETTES[Season(season)]
-                    for word in re.findall(r"[a-z]+", name)
-                }
-            )
-        )
+        fit = palette_fit(colour or "", Season(season) if season else None)
+        clash = None if fit == PaletteFit.UNKNOWN else fit == PaletteFit.CLASH
         return {
             "found": bool(listings),
             "count": len(listings),

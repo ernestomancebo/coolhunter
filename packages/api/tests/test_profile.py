@@ -5,17 +5,21 @@ import pytest
 from coolhunter_api.domain.garment import CLASS_NAMES
 from coolhunter_api.domain.profile import (
     FACT_KINDS,
+    NEUTRALS,
     PALETTES,
     STALENESS,
     BudgetPreference,
     ColourFact,
     CountryFact,
+    CurrencyFact,
+    GenderFact,
     MatchPreference,
     Measurements,
     PendingBudget,
     Profile,
     Season,
     SizeFact,
+    classify_size,
 )
 from pydantic import ValidationError
 
@@ -42,6 +46,8 @@ def _full(at=THEN):
         .set(MatchPreference(value="style", confirmed_at=at), at)
         .set(ColourFact(season=Season.SOFT_AUTUMN, confirmed_at=at), at)
         .set(CountryFact(code="GB", confirmed_at=at), at)
+        .set(GenderFact(value="female", confirmed_at=at), at)
+        .set(CurrencyFact(code="GBP", confirmed_at=at), at)
     )
 
 
@@ -56,7 +62,7 @@ def test_there_are_twelve_seasons():
 @pytest.mark.parametrize("season", list(Season))
 def test_every_season_has_a_palette_of_unique_plain_names(season):
     names = PALETTES[season]
-    assert 8 <= len(names) <= 12
+    assert 6 <= len(names) <= 12
     assert len(set(names)) == len(names)
     assert all(n and n == n.strip().lower() for n in names)
 
@@ -69,7 +75,39 @@ def test_palettes_cannot_be_changed():
 def test_colour_fact_derives_its_palette():
     fact = ColourFact(season=Season.SOFT_AUTUMN, confirmed_at=THEN)
     assert fact.palette == PALETTES[Season.SOFT_AUTUMN]
-    assert {"olive", "camel", "rust", "warm teal"} <= set(fact.palette)
+    assert {"muted olive", "muted rust", "muted teal", "sage"} <= set(fact.palette)
+
+
+@pytest.mark.parametrize("season", list(Season))
+def test_every_season_has_five_neutrals(season):
+    names = NEUTRALS[season]
+    assert len(names) == 5
+    assert len(set(names)) == 5
+    assert all(n and n == n.strip().lower() for n in names)
+
+
+@pytest.mark.parametrize("season", list(Season))
+def test_neutrals_and_palette_never_overlap_within_a_season(season):
+    assert not set(NEUTRALS[season]) & set(PALETTES[season])
+
+
+def test_soft_autumn_neutrals_are_cream_taupe_mushroom_khaki_camel():
+    assert NEUTRALS[Season.SOFT_AUTUMN] == (
+        "cream",
+        "taupe",
+        "mushroom",
+        "khaki",
+        "camel",
+    )
+
+
+def test_bright_winter_neutrals_end_with_icy_gray():
+    assert NEUTRALS[Season.BRIGHT_WINTER][-1] == "icy gray"
+
+
+def test_colour_fact_exposes_its_neutrals():
+    fact = ColourFact(season=Season.SOFT_AUTUMN, confirmed_at=THEN)
+    assert fact.neutrals == NEUTRALS[Season.SOFT_AUTUMN]
 
 
 # --- fact validation
@@ -379,6 +417,8 @@ def test_default_windows():
         "match": timedelta(days=180),
         "colour": None,
         "country": None,
+        "gender": None,
+        "currency": None,
     }
 
 
@@ -439,7 +479,7 @@ def test_stale_takes_its_windows_from_the_caller():
 def test_summary_of_a_full_profile():
     assert _full().summary() == (
         "size M (top), size 32/32 (pants), height 170 cm, waist 72 cm, "
-        "under 80 EUR, same style, Soft Autumn, ships to GB"
+        "under 80 EUR, same style, Soft Autumn, ships to GB, female, prices in GBP"
     )
 
 
@@ -504,3 +544,143 @@ def test_setting_a_fact_clears_the_open_country_question():
         asked.set(CountryFact(code="ES", confirmed_at=NOW), NOW).country_asked_at
         is None
     )
+
+
+# --- gender, currency, joined and onboarded
+
+
+def test_gender_is_set_confirmed_and_forgotten():
+    p = Profile().set(GenderFact(value="non-binary", confirmed_at=THEN), THEN)
+    assert p.gender and p.gender.value == "non-binary"
+    assert p.gender.confirmed_at == THEN
+    confirmed = p.confirm("gender", NOW)
+    assert confirmed.gender and confirmed.gender.confirmed_at == NOW
+    assert confirmed.forget("gender").gender is None
+    for bad in ("other", "Female", ""):
+        with pytest.raises(ValidationError):
+            GenderFact(value=bad, confirmed_at=THEN)
+
+
+def test_currency_is_validated_as_an_iso_code():
+    assert CurrencyFact(code="usd", confirmed_at=THEN).code == "USD"
+    for bad in ("US", "USDD", "U1D", ""):
+        with pytest.raises(ValidationError):
+            CurrencyFact(code=bad, confirmed_at=THEN)
+    p = Profile().set(CurrencyFact(code="EUR", confirmed_at=THEN), NOW)
+    assert p.currency and p.currency.code == "EUR"
+    assert p.confirm("currency", NOW).currency.confirmed_at == NOW
+    assert p.forget("currency").currency is None
+
+
+def test_gender_and_currency_never_go_stale():
+    p = (
+        Profile()
+        .set(GenderFact(value="female", confirmed_at=THEN), THEN)
+        .set(CurrencyFact(code="GBP", confirmed_at=THEN), THEN)
+    )
+    assert p.stale(THEN + timedelta(days=3650)) == ()
+
+
+def test_a_profile_with_only_a_gender_is_not_empty():
+    assert not Profile().set(GenderFact(value="male", confirmed_at=THEN), THEN).is_empty
+    assert not Profile().set(CurrencyFact(code="USD", confirmed_at=THEN), THEN).is_empty
+
+
+def test_joined_at_is_set_once():
+    p = Profile().joined(THEN)
+    assert p.joined_at == THEN
+    assert p.joined(NOW).joined_at == THEN
+
+
+def test_the_first_onboarded_record_wins():
+    p = Profile().mark_onboarded("completed", THEN).mark_onboarded("skipped", NOW)
+    assert p.onboarded and p.onboarded.outcome == "completed"
+    assert p.onboarded.at == THEN
+
+
+def test_joined_and_onboarded_do_not_make_a_profile_non_empty():
+    p = Profile().joined(THEN).mark_onboarded("skipped", THEN)
+    assert p.is_empty
+    assert p.summary() == ""
+
+
+def test_a_legacy_profile_json_loads_without_joined_or_onboarded():
+    stored = _full().model_dump(mode="json")
+    for key in ("gender", "currency", "joined_at", "onboarded"):
+        del stored[key]
+    loaded = Profile.model_validate(stored)
+    assert loaded.sizes == _full().sizes
+    assert loaded.joined_at is None
+    assert loaded.onboarded is None
+    assert loaded.gender is None
+    assert loaded.currency is None
+
+
+def test_the_summary_names_gender_and_currency():
+    p = (
+        Profile()
+        .set(GenderFact(value="non-binary", confirmed_at=THEN), THEN)
+        .set(CurrencyFact(code="EUR", confirmed_at=THEN), THEN)
+    )
+    assert p.summary() == "non-binary, prices in EUR"
+
+
+def test_a_legacy_profile_json_loads_and_classifies_sizes():
+    legacy = {
+        "sizes": [
+            {"garment_class": "top", "value": "M", "confirmed_at": THEN.isoformat()},
+            {
+                "garment_class": "pants",
+                "value": "30/32",
+                "confirmed_at": THEN.isoformat(),
+            },
+        ],
+        "country": {"code": "GB", "confirmed_at": THEN.isoformat()},
+    }
+    p = Profile.model_validate(legacy)
+    assert [(s.value, s.notation) for s in p.sizes] == [
+        ("M", "letter"),
+        ("30/32", "waist_length"),
+    ]
+    assert p.gender is None and p.currency is None
+
+
+def test_a_second_notation_is_added_not_replaced():
+    p = Profile().set(_size("top", "M"), NOW).set(_size("top", "18"), NOW)
+    assert [(s.value, s.notation) for s in p.sizes] == [
+        ("M", "letter"),
+        ("18", "number"),
+    ]
+    assert [s.value for s in p.sizes_for("top")] == ["M", "18"]
+    assert p.size_for("top").value == "M"
+
+
+def test_the_same_notation_is_replaced():
+    p = Profile().set(_size("top", "M"), THEN).set(_size("top", "L"), NOW)
+    assert [(s.value, s.confirmed_at) for s in p.sizes] == [("L", NOW)]
+
+
+def test_forget_size_drops_every_notation():
+    p = Profile().set(_size("top", "M"), NOW).set(_size("top", "18"), NOW)
+    assert p.forget_size("top").sizes == ()
+
+
+def test_two_facts_of_one_class_and_notation_are_refused():
+    with pytest.raises(ValidationError):
+        Profile(sizes=(_size("top", "M"), _size("top", "L")))
+
+
+@pytest.mark.parametrize(
+    ("value", "notation"),
+    [
+        ("M", "letter"),
+        ("XXL", "letter"),
+        ("3XL", "letter"),
+        ("30x30", "waist_length"),
+        ("32/32", "waist_length"),
+        ("18", "number"),
+        ("EU 43", "number"),
+    ],
+)
+def test_classify_size(value, notation):
+    assert classify_size(value) == notation

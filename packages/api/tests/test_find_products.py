@@ -24,12 +24,14 @@ from coolhunter_api.domain.catalog import (
     CatalogProduct,
     CatalogVariant,
 )
-from coolhunter_api.domain.palette_colours import SHOPIFY_COLOURS
+from coolhunter_api.domain.palette_colours import SHADES
 from coolhunter_api.domain.profile import (
+    NEUTRALS,
     PALETTES,
     BudgetPreference,
     ColourFact,
     CountryFact,
+    GenderFact,
     Profile,
     Season,
     SizeFact,
@@ -77,6 +79,16 @@ def _profile(country="GB", season=None, size=None, budget=None):
         if size is None
         else (SizeFact(garment_class=size[0], value=size[1], confirmed_at=NOW),),
         budget=budget,
+    )
+
+
+def _with_gender(value):
+    return _profile().model_copy(
+        update={
+            "gender": None
+            if value is None
+            else GenderFact(value=value, confirmed_at=NOW)
+        }
     )
 
 
@@ -233,14 +245,89 @@ async def test_revise_price_without_currency_uses_last_currency():
 
 
 @sync
-async def test_palette_matches_whole_words_only():
-    tailored = _product(1, colour="Grey", title="Test tailored coat")
-    red = _product(2, colour="Grey", title="Test red coat")
+async def test_palette_matches_whole_phrases_in_titles_when_variant_has_no_colour():
+    tailored = _product(1, colour="", title="Test tailored coat")
+    red = _product(2, colour="", title="Test true red coat")
     catalog = FakeCatalog(pages=[_page(tailored, red)])
     found = await FindProducts(catalog)(
-        _find(), _profile(season=Season.BRIGHT_SPRING), None
+        _find(), _profile(season=Season.BRIGHT_WINTER), None
     )
     assert [p.id for p in found.shown] == [red.id, tailored.id]
+
+
+@sync
+async def test_specific_shades_rank_ahead_of_generic_or_clashing_colours():
+    vivid = _product(1, colour="Vivid Emerald")
+    generic = _product(2, colour="Green")
+    sage = _product(3, colour="Sage Green")
+    found = await FindProducts(FakeCatalog(pages=[_page(vivid, generic, sage)]))(
+        _find(), _profile(season=Season.SOFT_AUTUMN), None
+    )
+    assert [p.id for p in found.shown] == [sage.id, generic.id, vivid.id]
+
+
+@sync
+async def test_palette_ranks_the_displayed_variant_and_not_an_unavailable_sibling():
+    pid = "gid://shopify/p/test-1"
+    product = CatalogProduct(
+        id=pid,
+        title="Sage coat",
+        image_url=None,
+        variants=(
+            _variant(pid, 0, "M", "Sage", ok=False),
+            _variant(pid, 1, "M", "Vivid Emerald"),
+        ),
+    )
+    sage = _product(2, colour="Sage")
+    found = await FindProducts(FakeCatalog(pages=[_page(product, sage)]))(
+        _find(search=SearchAsk(garment_class="outer")),
+        _profile(season=Season.SOFT_AUTUMN, size=("outer", "M")),
+        None,
+    )
+    assert [p.id for p in found.shown] == [sage.id, product.id]
+    assert found.items[1].variant_id == f"{pid}/v1"
+
+
+@sync
+async def test_palette_prefers_the_matching_variant_in_the_requested_size():
+    pid = "gid://shopify/p/test-1"
+    product = CatalogProduct(
+        id=pid,
+        title="Coat",
+        image_url=None,
+        variants=(
+            _variant(pid, 0, "M", "Vivid Emerald"),
+            _variant(pid, 1, "M", "Sage"),
+        ),
+    )
+    found = await FindProducts(FakeCatalog(pages=[_page(product)]))(
+        _find(search=SearchAsk(garment_class="outer")),
+        _profile(season=Season.SOFT_AUTUMN, size=("outer", "M")),
+        None,
+    )
+    assert found.items[0].variant_id == f"{pid}/v1"
+
+
+@sync
+async def test_explicit_colour_overrides_season_when_choosing_variant():
+    pid = "gid://shopify/p/test-1"
+    product = CatalogProduct(
+        id=pid,
+        title="Coat",
+        image_url=None,
+        variants=(
+            _variant(pid, 0, "M", "Sage"),
+            _variant(pid, 1, "M", "Vivid Emerald"),
+        ),
+    )
+    catalog = FakeCatalog(pages=[_page(product)])
+    found = await FindProducts(catalog)(
+        _find(search=SearchAsk(garment_class="outer", colour="vivid emerald")),
+        _profile(season=Season.SOFT_AUTUMN, size=("outer", "M")),
+        None,
+    )
+    assert catalog.searches[0][1].colours == ("vivid emerald",)
+    assert found.items[0].variant_id == f"{pid}/v1"
 
 
 @sync
@@ -308,9 +395,9 @@ async def test_keeps_six():
 
 
 def test_every_palette_colour_mapped():
-    names = {c for palette in PALETTES.values() for c in palette}
-    assert names <= set(SHOPIFY_COLOURS)
-    assert all(SHOPIFY_COLOURS[n] for n in names)
+    names = {c for palette in (*PALETTES.values(), *NEUTRALS.values()) for c in palette}
+    assert names <= set(SHADES)
+    assert all(SHADES[n].hex for n in names)
 
 
 @sync
@@ -461,3 +548,70 @@ async def test_country_from_a_stated_budget_currency():
 
     assert isinstance(found, NoResults)
     assert catalog.searches[0][1].country == "GB"
+
+
+@sync
+async def test_the_size_filter_carries_every_notation_of_the_class():
+    catalog = FakeCatalog()
+    profile = (
+        _profile()
+        .set(SizeFact(garment_class="outer", value="M", confirmed_at=NOW), NOW)
+        .set(SizeFact(garment_class="outer", value="48", confirmed_at=NOW), NOW)
+    )
+    intent = _find(search=SearchAsk(garment_class="outer"))
+    await FindProducts(catalog)(intent, profile, None)
+    assert catalog.searches[0][1].sizes == ("M", "48")
+
+
+@sync
+async def test_a_female_profile_searches_the_female_department():
+    catalog = FakeCatalog()
+
+    await FindProducts(catalog)(_find(), _with_gender("female"), None)
+
+    assert catalog.searches[0][1].gender == "Female"
+
+
+@sync
+async def test_a_male_profile_searches_the_male_department():
+    catalog = FakeCatalog()
+
+    await FindProducts(catalog)(_find(), _with_gender("male"), None)
+
+    assert catalog.searches[0][1].gender == "Male"
+
+
+@sync
+async def test_non_binary_and_unset_apply_no_gender_filter():
+    catalog = FakeCatalog()
+
+    await FindProducts(catalog)(_find(), _with_gender("non-binary"), None)
+    await FindProducts(catalog)(_find(), _with_gender(None), None)
+
+    assert [s[1].gender for s in catalog.searches] == [None, None]
+
+
+@sync
+async def test_a_stated_gender_beats_the_profile():
+    catalog = FakeCatalog()
+    intent = _find(search=SearchAsk(gender="Male"))
+
+    await FindProducts(catalog)(intent, _with_gender("female"), None)
+
+    assert catalog.searches[0][1].gender == "Male"
+
+
+@sync
+async def test_a_revise_keeps_the_last_gender():
+    catalog = FakeCatalog()
+    last = LastSearch(
+        query="coat", filters=CatalogFilters(country="GB", gender="Male"), cursor=None
+    )
+    revise = _find(kind="revise", facts=StatedFacts(country="GB"))
+
+    await FindProducts(catalog)(revise, _with_gender("female"), last)
+    stated = _find(kind="revise", search=SearchAsk(gender="Unisex"))
+    await FindProducts(catalog)(stated, _with_gender("female"), last)
+
+    assert catalog.searches[0][1].gender == "Male"
+    assert catalog.searches[1][1].gender == "Unisex"
