@@ -20,7 +20,7 @@ from coolhunter_api.domain.catalog import (
 )
 from coolhunter_api.domain.country import country_for_currency
 from coolhunter_api.domain.palette_colours import SHOPIFY_COLOURS
-from coolhunter_api.domain.profile import PALETTES, Profile
+from coolhunter_api.domain.profile import Profile
 from coolhunter_api.platform.errors import CatalogBusy, UpstreamError
 
 SHOWN = 6
@@ -141,7 +141,7 @@ def _max_price(intent: Intent, profile: Profile) -> tuple[Decimal | None, str | 
 def _palette_words(profile: Profile) -> tuple[str, ...]:
     if profile.colour is None:
         return ()
-    names = PALETTES[profile.colour.season]
+    names = profile.colour.palette + profile.colour.neutrals
     return tuple(w for name in names for w in SHOPIFY_COLOURS.get(name, ()))
 
 

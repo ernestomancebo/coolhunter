@@ -26,6 +26,7 @@ from coolhunter_api.domain.catalog import (
 )
 from coolhunter_api.domain.palette_colours import SHOPIFY_COLOURS
 from coolhunter_api.domain.profile import (
+    NEUTRALS,
     PALETTES,
     BudgetPreference,
     ColourFact,
@@ -234,8 +235,8 @@ async def test_revise_price_without_currency_uses_last_currency():
 
 @sync
 async def test_palette_matches_whole_words_only():
-    tailored = _product(1, colour="Grey", title="Test tailored coat")
-    red = _product(2, colour="Grey", title="Test red coat")
+    tailored = _product(1, colour="Lilac", title="Test tailored coat")
+    red = _product(2, colour="Lilac", title="Test red coat")
     catalog = FakeCatalog(pages=[_page(tailored, red)])
     found = await FindProducts(catalog)(
         _find(), _profile(season=Season.BRIGHT_SPRING), None
@@ -308,7 +309,7 @@ async def test_keeps_six():
 
 
 def test_every_palette_colour_mapped():
-    names = {c for palette in PALETTES.values() for c in palette}
+    names = {c for palette in (*PALETTES.values(), *NEUTRALS.values()) for c in palette}
     assert names <= set(SHOPIFY_COLOURS)
     assert all(SHOPIFY_COLOURS[n] for n in names)
 

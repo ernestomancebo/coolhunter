@@ -10,7 +10,7 @@ import re
 from collections.abc import Iterable
 
 from coolhunter_api.domain.catalog import CatalogProduct
-from coolhunter_api.domain.profile import PALETTES, BudgetPreference, ColourFact
+from coolhunter_api.domain.profile import BudgetPreference, ColourFact
 
 _WORD = re.compile(r"[a-z]+")
 
@@ -37,7 +37,7 @@ def _words(text: str) -> frozenset[str]:
 
 def colour_clash(colour: str | None, season: ColourFact | None) -> bool | None:
     """True when the asked colour shares no word with any colour of the season's
-    palette; None when no colour was asked or no season is saved. A heuristic on
+    palette or neutrals; None when no colour was asked or no season is saved. A heuristic on
     plain colour words: "navy" is outside a palette that never says it, so the model
     words it as "may feel off", never as a verdict."""
     if not colour or season is None:
@@ -45,4 +45,4 @@ def colour_clash(colour: str | None, season: ColourFact | None) -> bool | None:
     asked = _words(colour)
     if not asked:
         return None
-    return not any(asked & _words(name) for name in PALETTES[season.season])
+    return not any(asked & _words(name) for name in (*season.palette, *season.neutrals))

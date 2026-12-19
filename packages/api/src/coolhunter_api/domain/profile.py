@@ -90,10 +90,7 @@ PALETTES: Mapping[Season, tuple[str, ...]] = MappingProxyType(
             "butter yellow",
             "light aqua",
             "mint",
-            "ivory",
-            "camel",
             "periwinkle",
-            "light warm gray",
         ),
         Season.WARM_SPRING: (
             "coral",
@@ -102,9 +99,7 @@ PALETTES: Mapping[Season, tuple[str, ...]] = MappingProxyType(
             "tomato red",
             "warm green",
             "turquoise",
-            "camel",
             "ivory",
-            "light brown",
             "peach",
         ),
         Season.BRIGHT_SPRING: (
@@ -116,7 +111,6 @@ PALETTES: Mapping[Season, tuple[str, ...]] = MappingProxyType(
             "emerald",
             "sunflower yellow",
             "royal blue",
-            "navy",
             "warm white",
         ),
         Season.LIGHT_SUMMER: (
@@ -127,21 +121,14 @@ PALETTES: Mapping[Season, tuple[str, ...]] = MappingProxyType(
             "mint",
             "periwinkle",
             "dusty aqua",
-            "light gray",
-            "light navy",
-            "soft white",
         ),
         Season.COOL_SUMMER: (
-            "blue gray",
             "sky blue",
-            "soft navy",
             "teal",
             "raspberry",
             "cool pink",
             "lavender",
             "plum",
-            "charcoal",
-            "soft white",
         ),
         Season.SOFT_SUMMER: (
             "dusty rose",
@@ -151,37 +138,27 @@ PALETTES: Mapping[Season, tuple[str, ...]] = MappingProxyType(
             "gray blue",
             "slate",
             "soft plum",
-            "taupe",
             "cocoa",
             "soft white",
         ),
         Season.SOFT_AUTUMN: (
             "olive",
-            "camel",
             "rust",
             "warm teal",
             "sage",
-            "khaki",
             "terracotta",
             "salmon",
             "soft gold",
-            "mushroom",
-            "cream",
         ),
         Season.WARM_AUTUMN: (
             "rust",
             "mustard",
             "pumpkin",
-            "olive",
             "teal",
             "terracotta",
-            "camel",
-            "chocolate brown",
             "forest green",
-            "cream",
         ),
         Season.DEEP_AUTUMN: (
-            "chocolate brown",
             "burgundy",
             "forest green",
             "deep teal",
@@ -190,35 +167,25 @@ PALETTES: Mapping[Season, tuple[str, ...]] = MappingProxyType(
             "aubergine",
             "olive",
             "tomato red",
-            "cream",
         ),
         Season.DEEP_WINTER: (
-            "black",
-            "pure white",
             "burgundy",
             "ruby red",
             "emerald",
-            "navy",
             "royal blue",
             "deep purple",
-            "charcoal",
             "icy pink",
         ),
         Season.COOL_WINTER: (
-            "black",
-            "pure white",
             "true red",
             "fuchsia",
             "magenta",
             "royal blue",
             "icy blue",
             "emerald",
-            "charcoal",
             "icy pink",
         ),
         Season.BRIGHT_WINTER: (
-            "black",
-            "pure white",
             "hot pink",
             "true red",
             "electric blue",
@@ -226,6 +193,96 @@ PALETTES: Mapping[Season, tuple[str, ...]] = MappingProxyType(
             "emerald",
             "lemon yellow",
             "royal purple",
+        ),
+    }
+)
+
+
+# (call) five neutrals per season, shown apart from the palette; never also in it
+NEUTRALS: Mapping[Season, tuple[str, ...]] = MappingProxyType(
+    {
+        Season.LIGHT_SPRING: (
+            "ivory",
+            "light warm gray",
+            "camel",
+            "soft tan",
+            "light navy",
+        ),
+        Season.WARM_SPRING: (
+            "cream",
+            "camel",
+            "warm beige",
+            "khaki",
+            "light brown",
+        ),
+        Season.BRIGHT_SPRING: (
+            "ivory",
+            "warm gray",
+            "camel",
+            "navy",
+            "chocolate brown",
+        ),
+        Season.LIGHT_SUMMER: (
+            "soft white",
+            "light gray",
+            "light taupe",
+            "rose beige",
+            "light navy",
+        ),
+        Season.COOL_SUMMER: (
+            "soft white",
+            "blue gray",
+            "soft navy",
+            "cool taupe",
+            "charcoal",
+        ),
+        Season.SOFT_SUMMER: (
+            "mushroom",
+            "taupe",
+            "greige",
+            "rose beige",
+            "soft navy",
+        ),
+        Season.SOFT_AUTUMN: (
+            "cream",
+            "taupe",
+            "mushroom",
+            "khaki",
+            "camel",
+        ),
+        Season.WARM_AUTUMN: (
+            "cream",
+            "camel",
+            "chocolate brown",
+            "olive",
+            "warm navy",
+        ),
+        Season.DEEP_AUTUMN: (
+            "chocolate brown",
+            "espresso",
+            "deep olive",
+            "warm charcoal",
+            "cream",
+        ),
+        Season.DEEP_WINTER: (
+            "black",
+            "charcoal",
+            "navy",
+            "pure white",
+            "slate",
+        ),
+        Season.COOL_WINTER: (
+            "black",
+            "charcoal",
+            "navy",
+            "pure white",
+            "cool gray",
+        ),
+        Season.BRIGHT_WINTER: (
+            "black",
+            "pure white",
+            "navy",
+            "slate",
             "icy gray",
         ),
     }
@@ -396,6 +453,10 @@ class ColourFact(BaseModel):
     @property
     def palette(self) -> tuple[str, ...]:
         return PALETTES[self.season]
+
+    @property
+    def neutrals(self) -> tuple[str, ...]:
+        return NEUTRALS[self.season]
 
 
 class CountryFact(BaseModel):

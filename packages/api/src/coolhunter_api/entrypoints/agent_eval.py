@@ -52,7 +52,7 @@ from coolhunter_api.application.agent_context import (  # noqa: F401 - the notes
     memory_section,
     render_context,
 )
-from coolhunter_api.domain.profile import PALETTES, Season
+from coolhunter_api.domain.profile import NEUTRALS, PALETTES, Season
 from coolhunter_api.entrypoints.intent_eval import percentile
 from coolhunter_api.infrastructure.gateway_llm import (
     GatewayChats,
@@ -445,7 +445,7 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
                 set(re.findall(r"[a-z]+", colour.lower()))
                 & {
                     word
-                    for name in PALETTES[Season(season)]
+                    for name in (*PALETTES[Season(season)], *NEUTRALS[Season(season)])
                     for word in re.findall(r"[a-z]+", name)
                 }
             )

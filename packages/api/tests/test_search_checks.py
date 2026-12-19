@@ -50,8 +50,9 @@ def test_it_is_unknown_without_a_max_price_or_in_another_currency(
         ("icy pastel pink", True),
         ("pale lilac", True),
         (next(iter(PALETTES[Season.WARM_AUTUMN])), False),
+        ("camel", False),
     ],
-    ids=["icy", "pale", "in the palette"],
+    ids=["icy", "pale", "in the palette", "a neutral"],
 )
 def test_a_colour_outside_the_palette_is_a_clash_and_one_inside_is_not(colour, clash):
     assert colour_clash(colour, WARM_AUTUMN) is clash

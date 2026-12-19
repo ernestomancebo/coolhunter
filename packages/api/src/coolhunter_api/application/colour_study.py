@@ -161,7 +161,7 @@ INTENTS: Mapping[StudyStep, Mapping[str, str]] = {
 def playback_text(
     season: Season, balanced_by: Balance, hair_source: HairSource = "hair"
 ) -> str:
-    """'Soft Autumn: olive, camel, rust, warm teal. Right?'"""
+    """'Soft Autumn: olive, rust, warm teal, sage. Right?'"""
     colours = ", ".join(PALETTES[season][:PLAYBACK_COLOURS])
     line = f"{season}: {colours}. Right?"
     if hair_source == "eyebrows":

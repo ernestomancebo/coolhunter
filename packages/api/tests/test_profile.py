@@ -5,6 +5,7 @@ import pytest
 from coolhunter_api.domain.garment import CLASS_NAMES
 from coolhunter_api.domain.profile import (
     FACT_KINDS,
+    NEUTRALS,
     PALETTES,
     STALENESS,
     BudgetPreference,
@@ -61,7 +62,7 @@ def test_there_are_twelve_seasons():
 @pytest.mark.parametrize("season", list(Season))
 def test_every_season_has_a_palette_of_unique_plain_names(season):
     names = PALETTES[season]
-    assert 8 <= len(names) <= 12
+    assert 6 <= len(names) <= 12
     assert len(set(names)) == len(names)
     assert all(n and n == n.strip().lower() for n in names)
 
@@ -74,7 +75,39 @@ def test_palettes_cannot_be_changed():
 def test_colour_fact_derives_its_palette():
     fact = ColourFact(season=Season.SOFT_AUTUMN, confirmed_at=THEN)
     assert fact.palette == PALETTES[Season.SOFT_AUTUMN]
-    assert {"olive", "camel", "rust", "warm teal"} <= set(fact.palette)
+    assert {"olive", "rust", "warm teal", "sage"} <= set(fact.palette)
+
+
+@pytest.mark.parametrize("season", list(Season))
+def test_every_season_has_five_neutrals(season):
+    names = NEUTRALS[season]
+    assert len(names) == 5
+    assert len(set(names)) == 5
+    assert all(n and n == n.strip().lower() for n in names)
+
+
+@pytest.mark.parametrize("season", list(Season))
+def test_neutrals_and_palette_never_overlap_within_a_season(season):
+    assert not set(NEUTRALS[season]) & set(PALETTES[season])
+
+
+def test_soft_autumn_neutrals_are_cream_taupe_mushroom_khaki_camel():
+    assert NEUTRALS[Season.SOFT_AUTUMN] == (
+        "cream",
+        "taupe",
+        "mushroom",
+        "khaki",
+        "camel",
+    )
+
+
+def test_bright_winter_neutrals_end_with_icy_gray():
+    assert NEUTRALS[Season.BRIGHT_WINTER][-1] == "icy gray"
+
+
+def test_colour_fact_exposes_its_neutrals():
+    fact = ColourFact(season=Season.SOFT_AUTUMN, confirmed_at=THEN)
+    assert fact.neutrals == NEUTRALS[Season.SOFT_AUTUMN]
 
 
 # --- fact validation
