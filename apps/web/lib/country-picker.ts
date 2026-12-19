@@ -13,11 +13,21 @@ const fold = (text: string) =>
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase();
 
+/** Names people type that the display name does not contain. */
+const ALIASES: Record<string, string> = {
+  US: "usa america",
+  GB: "uk great britain england scotland wales",
+};
+
 export function filterCountries(query: string): readonly Country[] {
   const q = fold(query.trim());
-  return q === ""
-    ? SORTED
-    : SORTED.filter((c) => fold(c.name).includes(q) || c.code.toLowerCase() === q);
+  if (q === "") return SORTED;
+  return SORTED.filter(
+    (c) =>
+      fold(c.name).includes(q) ||
+      c.code.toLowerCase() === q ||
+      (ALIASES[c.code] ?? "").split(" ").some((word) => word.startsWith(q)),
+  );
 }
 
 export function filterCurrencies(query: string): readonly Currency[] {

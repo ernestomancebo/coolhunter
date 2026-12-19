@@ -14,6 +14,31 @@ import {
 const render = (country: string | null = null, currency: string | null = null) =>
   renderToStaticMarkup(createElement(CountryCurrency, { country, currency, onChange: () => {} }));
 
+describe("country names people look for", () => {
+  it("lists the United States and the United Kingdom under their full names", () => {
+    const names = sortedCountries().map((c) => c.name);
+    expect(names).toContain("United States");
+    expect(names).toContain("United Kingdom");
+    expect(names).not.toContain("US");
+    expect(names).not.toContain("UK");
+  });
+
+  it("finds them by full name, by abbreviation and by the usual nicknames", () => {
+    for (const query of ["united states", "states", "us", "usa", "america"])
+      expect(filterCountries(query).map((c) => c.code)).toContain("US");
+    for (const query of ["united kingdom", "uk", "gb", "britain", "england"])
+      expect(filterCountries(query).map((c) => c.code)).toContain("GB");
+  });
+
+  it("does not match the short codes inside unrelated names", () => {
+    expect(filterCountries("usa").map((c) => c.code)).not.toContain("AU");
+  });
+
+  it("uses the full name for Bosnia and Herzegovina", () => {
+    expect(sortedCountries().find((c) => c.code === "BA")?.name).toBe("Bosnia and Herzegovina");
+  });
+});
+
 describe("country picker data", () => {
   it("sorts the countries by name, locale-aware", () => {
     const names = sortedCountries().map((c) => c.name);
