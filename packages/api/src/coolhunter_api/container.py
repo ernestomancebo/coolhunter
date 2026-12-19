@@ -30,6 +30,7 @@ from coolhunter_api.application.ports import (
     GarmentFinder,
     ShoppingSearch,
 )
+from coolhunter_api.application.profile_settings import ProfileSettings
 from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
 from coolhunter_api.application.refine_listings import RefineListings
 from coolhunter_api.application.search_budget import SearchBudget
@@ -234,6 +235,11 @@ class ShopperContainer(containers.DeclarativeContainer):
         inbox=adapters.selfie_inbox,
         hunts=adapters.hunts,
         working=adapters.agent_memory,
+    )
+    profile_settings = providers.Singleton(
+        ProfileSettings,
+        profiles=adapters.profiles,
+        clock=platform.clock,
     )
     delete_conversation = providers.Singleton(
         DeleteConversation,

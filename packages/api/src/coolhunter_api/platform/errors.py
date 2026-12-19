@@ -122,3 +122,10 @@ class Unauthorized(AppError):
 
     status = 401
     slug = "unauthorized"
+
+
+class InvalidProfileChange(AppError):
+    """A requested profile change names a country, currency or size that is not valid."""
+
+    status = 422
+    slug = "invalid-profile"
