@@ -31,6 +31,7 @@ from coolhunter_api.domain.profile import (
     BudgetPreference,
     ColourFact,
     CountryFact,
+    GenderFact,
     Profile,
     Season,
     SizeFact,
@@ -78,6 +79,16 @@ def _profile(country="GB", season=None, size=None, budget=None):
         if size is None
         else (SizeFact(garment_class=size[0], value=size[1], confirmed_at=NOW),),
         budget=budget,
+    )
+
+
+def _with_gender(value):
+    return _profile().model_copy(
+        update={
+            "gender": None
+            if value is None
+            else GenderFact(value=value, confirmed_at=NOW)
+        }
     )
 
 
@@ -475,3 +486,57 @@ async def test_the_size_filter_carries_every_notation_of_the_class():
     intent = _find(search=SearchAsk(garment_class="outer"))
     await FindProducts(catalog)(intent, profile, None)
     assert catalog.searches[0][1].sizes == ("M", "48")
+
+
+@sync
+async def test_a_female_profile_searches_the_female_department():
+    catalog = FakeCatalog()
+
+    await FindProducts(catalog)(_find(), _with_gender("female"), None)
+
+    assert catalog.searches[0][1].gender == "Female"
+
+
+@sync
+async def test_a_male_profile_searches_the_male_department():
+    catalog = FakeCatalog()
+
+    await FindProducts(catalog)(_find(), _with_gender("male"), None)
+
+    assert catalog.searches[0][1].gender == "Male"
+
+
+@sync
+async def test_non_binary_and_unset_apply_no_gender_filter():
+    catalog = FakeCatalog()
+
+    await FindProducts(catalog)(_find(), _with_gender("non-binary"), None)
+    await FindProducts(catalog)(_find(), _with_gender(None), None)
+
+    assert [s[1].gender for s in catalog.searches] == [None, None]
+
+
+@sync
+async def test_a_stated_gender_beats_the_profile():
+    catalog = FakeCatalog()
+    intent = _find(search=SearchAsk(gender="Male"))
+
+    await FindProducts(catalog)(intent, _with_gender("female"), None)
+
+    assert catalog.searches[0][1].gender == "Male"
+
+
+@sync
+async def test_a_revise_keeps_the_last_gender():
+    catalog = FakeCatalog()
+    last = LastSearch(
+        query="coat", filters=CatalogFilters(country="GB", gender="Male"), cursor=None
+    )
+    revise = _find(kind="revise", facts=StatedFacts(country="GB"))
+
+    await FindProducts(catalog)(revise, _with_gender("female"), last)
+    stated = _find(kind="revise", search=SearchAsk(gender="Unisex"))
+    await FindProducts(catalog)(stated, _with_gender("female"), last)
+
+    assert catalog.searches[0][1].gender == "Male"
+    assert catalog.searches[1][1].gender == "Unisex"

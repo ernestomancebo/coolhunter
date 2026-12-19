@@ -8,6 +8,7 @@ title, query or price.
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -138,6 +139,13 @@ def _max_price(intent: Intent, profile: Profile) -> tuple[Decimal | None, str | 
     return None, None
 
 
+def profile_gender_filter(profile: Profile) -> Literal["Female", "Male"] | None:
+    """The catalog department the profile shops in; non-binary or unset applies none."""
+    if profile.gender is None:
+        return None
+    return {"female": "Female", "male": "Male"}.get(profile.gender.value)
+
+
 def _palette_words(profile: Profile) -> tuple[str, ...]:
     if profile.colour is None:
         return ()
@@ -210,7 +218,8 @@ class FindProducts:
         else:
             cursor = None
             sizes = colours = ()
-            gender = None
+            # the profile's gender stands in only when the message states none
+            gender = profile_gender_filter(profile)
         if ask.garment_class is not None:
             sizes = _sizes(intent, profile, ask.garment_class)
         if ask.colour is not None:
