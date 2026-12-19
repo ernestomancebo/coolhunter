@@ -40,7 +40,16 @@ export function autoAdvance(step: OnboardingStep, before: Facts, after: Facts): 
   return !isComplete(step, before) && isComplete(step, after);
 }
 
-/** Whether /chat sends the user to the onboarding. A missing profile never does: the chat opens. */
+/** Whether /onboarding keeps the user: only someone with no record, so a reload mid-flow resumes. */
+export function mayStayOnOnboarding(view: ProfileView | null): boolean {
+  return view !== null && view.onboarding.onboarded === null;
+}
+
+/**
+ * Whether /chat sends the user to the onboarding, by the API's `needed`. A missing profile never does:
+ * the chat opens. Known limitation: a user who left mid-flow after saving facts has `needed` false and
+ * no record, and cannot be told from an existing user with facts, so /chat does not send them back.
+ */
 export function shouldOnboard(view: ProfileView | null): boolean {
   return view !== null && view.onboarding.needed && view.onboarding.onboarded === null;
 }

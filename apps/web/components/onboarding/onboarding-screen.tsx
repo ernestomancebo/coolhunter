@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { STEPS } from "@/lib/onboarding";
 import type { FlowActions, FlowState } from "@/lib/onboarding-controller";
 import { transitions, variants } from "@/lib/motion";
@@ -14,6 +14,13 @@ const button =
 export function OnboardingScreen({ state, actions, colour }: { state: FlowState; actions: FlowActions; colour: ReactNode }) {
   const index = STEPS.indexOf(state.step);
   const percent = ((index + 1) / STEPS.length) * 100;
+  // Focus follows the step: the new heading takes it on a change, never on first mount.
+  const heading = useRef<HTMLHeadingElement | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    if (mounted.current) heading.current?.focus({ preventScroll: true });
+    mounted.current = true;
+  }, [state.step]);
   const last = index === STEPS.length - 1;
   return (
     <div className="flex min-h-dvh flex-col">
@@ -37,6 +44,7 @@ export function OnboardingScreen({ state, actions, colour }: { state: FlowState;
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={percent}
+          aria-valuetext={`Step ${index + 1} of ${STEPS.length}`}
           className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800"
         >
           <motion.div
@@ -47,8 +55,8 @@ export function OnboardingScreen({ state, actions, colour }: { state: FlowState;
           />
         </div>
       </header>
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center overflow-x-hidden px-4 py-8 sm:px-8">
-        <AnimatePresence mode="wait" initial={false} custom={state.direction}>
+      <main className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center overflow-x-hidden px-4 py-8 sm:px-8">
+        <AnimatePresence mode="popLayout" initial={false} custom={state.direction}>
           <motion.section
             key={state.step}
             custom={state.direction}
@@ -59,7 +67,13 @@ export function OnboardingScreen({ state, actions, colour }: { state: FlowState;
             transition={transitions.step}
             className="flex flex-col items-center gap-8"
           >
-            <h1 className="text-center text-2xl font-semibold">{HEADINGS[state.step]}</h1>
+            <h1
+              tabIndex={-1}
+              ref={(node) => {
+                if (node) heading.current = node;
+              }}
+              className="text-center text-2xl font-semibold outline-none"
+            >{HEADINGS[state.step]}</h1>
             <StepBody state={state} actions={actions} colour={colour} />
           </motion.section>
         </AnimatePresence>

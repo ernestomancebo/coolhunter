@@ -100,6 +100,46 @@ describe("OnboardingController auto-advance", () => {
     expect(controller.state.step).toBe("sizes");
   });
 
+  it("does not advance sizes after Back, clearing Feet and picking it again", async () => {
+    const { controller } = setup(profile({ gender: "male" }));
+    controller.next();
+    const base = { letter: "M" };
+    const feet = { scale: "EU" as const, size: "43" };
+    controller.setSizes({ outer: base, top: base, bottom: base, feet });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(controller.state.step).toBe("colour");
+    controller.back();
+    expect(controller.state.step).toBe("sizes");
+    controller.setSizes({ outer: base, top: base, bottom: base });
+    await vi.advanceTimersByTimeAsync(100);
+    controller.setSizes({ outer: base, top: base, bottom: base, feet });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(controller.state.step).toBe("sizes");
+  });
+
+  it("cancels the beat when a pick is made, not when it is saved", async () => {
+    let release: (p: ProfileView) => void = () => {};
+    let slow = false;
+    const base = setup();
+    const deps: FlowDeps = {
+      ...base.deps,
+      patch: (change) =>
+        slow ? new Promise<ProfileView>((resolve) => (release = resolve)) : base.deps.patch(change),
+    };
+    const controller = new OnboardingController(profile(), deps);
+    controller.pickGender("male");
+    await vi.advanceTimersByTimeAsync(300);
+    slow = true;
+    controller.pickGender("female");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(controller.state.step).toBe("gender");
+    release(profile({ gender: "female" }));
+    await vi.advanceTimersByTimeAsync(399);
+    expect(controller.state.step).toBe("gender");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(controller.state.step).toBe("sizes");
+  });
+
   it("does not advance an already-complete step opened with a pick", async () => {
     const { controller } = setup(profile({ gender: "female" }));
     controller.pickGender("male");
@@ -152,7 +192,7 @@ describe("OnboardingController auto-advance", () => {
     controller.next();
     expect(controller.state.step).toBe("colour");
     setServer(profile({ gender: "male", colour }));
-    await controller.colourConfirmed();
+    expect(await controller.colourConfirmed()).toBe(true);
     expect(controller.state.step).toBe("shopping");
   });
 
@@ -163,7 +203,7 @@ describe("OnboardingController auto-advance", () => {
     controller.next();
     controller.back();
     expect(controller.state.step).toBe("colour");
-    await controller.colourConfirmed();
+    expect(await controller.colourConfirmed()).toBe(false);
     expect(controller.state.step).toBe("colour");
   });
 

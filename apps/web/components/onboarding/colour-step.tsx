@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SelfieDropzone } from "@/components/profile/selfie-dropzone";
 import { StudyQuiz, type QuizValue } from "@/components/profile/study-quiz";
 import { StudyResult } from "@/components/profile/study-result";
@@ -14,7 +14,8 @@ import type { ColourView } from "@/lib/profile";
  */
 export function ColourStep({ saved, onConfirmed, onKeep }: {
   saved: ColourView | null;
-  onConfirmed(): void;
+  /** Resolves true when the flow moved on because of this confirmation. */
+  onConfirmed(): Promise<boolean>;
   onKeep(): void;
 }) {
   const study = useColourStudy();
@@ -22,9 +23,19 @@ export function ColourStep({ saved, onConfirmed, onKeep }: {
   const [redo, setRedo] = useState(false);
   const { state } = study;
 
+  const [stayed, setStayed] = useState(false);
+  const confirmed = useRef(onConfirmed);
   useEffect(() => {
-    if (state.kind === "confirmed") onConfirmed();
-  }, [state.kind, onConfirmed]);
+    confirmed.current = onConfirmed;
+  });
+  useEffect(() => {
+    if (state.kind !== "confirmed") return;
+    let live = true;
+    void confirmed.current().then((moved) => live && setStayed(!moved));
+    return () => {
+      live = false;
+    };
+  }, [state.kind]);
 
   const retake = () => {
     setRedo(true);
@@ -57,7 +68,11 @@ export function ColourStep({ saved, onConfirmed, onKeep }: {
         />
       );
     case "confirmed":
-      return <p className="text-center text-sm text-neutral-700 dark:text-neutral-300">Saved. Moving on.</p>;
+      return (
+        <p role="status" className="text-center text-sm text-neutral-700 dark:text-neutral-300">
+          {stayed ? "Your season is saved. Press Next to continue." : "Saving your season..."}
+        </p>
+      );
     default:
       return <SelfieDropzone state={state} onFile={(file) => void study.chooseFile(file)} onRetake={retake} onUseThisRead={study.useThisRead} />;
   }

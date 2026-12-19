@@ -4,7 +4,7 @@ import { flagUrl } from "@/lib/countries";
 import { filterCountries, filterCurrencies, pickCountry } from "@/lib/country-picker";
 import { ComboList } from "./combo-list";
 
-export type Location = { country: string | null; currency: string | null };
+type Location = { country: string | null; currency: string | null };
 
 /** Two searchable lists, country with flags and currency with code and symbol. Picking a country selects its usual currency, still editable. */
 export function CountryCurrency({

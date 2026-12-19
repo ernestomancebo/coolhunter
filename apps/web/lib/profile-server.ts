@@ -4,12 +4,15 @@ import { parseProfile, type ProfileView } from "./profile";
 import { profilePath } from "./api-route";
 import { clerkSession } from "./session";
 
-type Options = { session: Session; apiUrl: string; fetchImpl?: typeof fetch };
+type Options = { session: Session; apiUrl: string; fetchImpl?: typeof fetch; timeoutMs?: number };
+
+/** A server page waits this long for the API before it fails open. */
+export const PROFILE_TIMEOUT_MS = 3000;
 
 /** The signed-in user's profile for a server page; null on any failure, so the page can fail open. */
-export async function fetchProfile({ session, apiUrl, fetchImpl }: Options): Promise<ProfileView | null> {
+export async function fetchProfile({ session, apiUrl, fetchImpl, timeoutMs = PROFILE_TIMEOUT_MS }: Options): Promise<ProfileView | null> {
   try {
-    const response = await forward(new Request("http://internal.invalid/", { method: "GET" }), {
+    const response = await forward(new Request("http://internal.invalid/", { method: "GET", signal: AbortSignal.timeout(timeoutMs) }), {
       session,
       apiUrl,
       path: profilePath(),

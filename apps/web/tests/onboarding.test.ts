@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoAdvance, firstStep, isComplete, nextStep, shouldOnboard } from "@/lib/onboarding";
+import { autoAdvance, firstStep, isComplete, mayStayOnOnboarding, nextStep, shouldOnboard } from "@/lib/onboarding";
 import type { SizeView } from "@/lib/profile";
 import { profile } from "./profile-fixture";
 
@@ -88,5 +88,25 @@ describe("shouldOnboard", () => {
 
   it("does not redirect when onboarding is not needed", () => {
     expect(shouldOnboard(profile({ onboarding: { needed: false, onboarded: null, incomplete: [], signal: false } }))).toBe(false);
+  });
+});
+
+describe("mayStayOnOnboarding", () => {
+  const record = { outcome: "completed" as const, at: "2026-12-18T10:00:00Z" };
+
+  it("keeps a mid-flow user with facts and no record in the flow", () => {
+    const mid = profile({
+      gender: "male",
+      onboarding: { needed: false, onboarded: null, incomplete: ["sizes", "colour", "shopping"], signal: false },
+    });
+    expect(mayStayOnOnboarding(mid)).toBe(true);
+  });
+
+  it("sends anyone with an onboarded record to the dashboard", () => {
+    expect(mayStayOnOnboarding(profile({ onboarding: { needed: false, onboarded: record, incomplete: [], signal: false } }))).toBe(false);
+  });
+
+  it("sends an unreadable profile to the dashboard", () => {
+    expect(mayStayOnOnboarding(null)).toBe(false);
   });
 });

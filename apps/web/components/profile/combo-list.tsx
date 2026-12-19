@@ -32,8 +32,8 @@ export function ComboList<T>({
   const optionId = (index: number) => `${id}-option-${index}`;
 
   useEffect(() => {
-    if (moved !== null) document.getElementById(optionId(moved))?.scrollIntoView({ block: "nearest" });
-  });
+    if (moved !== null) document.getElementById(`${id}-option-${moved}`)?.scrollIntoView({ block: "nearest" });
+  }, [id, moved]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     const keys: Record<string, () => void> = {

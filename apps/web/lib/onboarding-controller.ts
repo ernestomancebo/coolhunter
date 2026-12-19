@@ -51,6 +51,10 @@ export class OnboardingController {
   private visit = 0;
   /** Bumped by every profile re-read; a read settling under an old value is dropped. */
   private reads = 0;
+  /** Whether the open step was complete when this visit began; such a step never advances by itself. */
+  private openComplete: boolean;
+  /** A pick cancelled a running beat; once the saves settle it restarts if the step is still complete. */
+  private armed = false;
   private queue: Promise<void> = Promise.resolve();
   private inflight = 0;
   private disposed = false;
@@ -61,6 +65,7 @@ export class OnboardingController {
     start: OnboardingStep = firstStep(initial),
   ) {
     this.server = initial;
+    this.openComplete = isComplete(start, initial);
     this.state = { step: start, direction: 1, profile: initial, sizes: fromProfile(initial.sizes), error: null, recording: null };
   }
 
@@ -104,7 +109,9 @@ export class OnboardingController {
     const step = nextStep(this.state.step, direction);
     if (step === null) return;
     this.visit++;
+    this.armed = false;
     this.clearBeat();
+    this.openComplete = isComplete(step, this.server);
     this.set({ step, direction, error: null });
     if (step === "colour") void this.refresh();
   }
@@ -130,6 +137,11 @@ export class OnboardingController {
   /** Queues a save; `build` sees the latest confirmed profile and may return null for "nothing to send". */
   private save(build: (server: ProfileView) => ProfileChange | null, shown: Partial<FlowState>): void {
     if (!this.open()) return;
+    // A pick inside the beat cancels it now; the beat restarts when the saves have settled.
+    if (this.timer !== null) {
+      this.clearBeat();
+      this.armed = true;
+    }
     this.set({ ...shown, error: null });
     const { step } = this.state;
     const visit = this.visit;
@@ -153,6 +165,7 @@ export class OnboardingController {
       if (this.disposed) return;
       this.reads++;
       if (this.inflight === 0) this.set({ profile: this.server, sizes: fromProfile(this.server.sizes) });
+      if (this.inflight === 0) this.armed = false;
       this.set({ error: SAVE_FAILED });
       if (visit === this.visit && !isComplete(step, this.server)) this.clearBeat();
     }
@@ -160,11 +173,11 @@ export class OnboardingController {
 
   private afterSave(step: OnboardingStep, visit: number, before: ProfileView, after: ProfileView): void {
     if (visit !== this.visit || !this.open()) return;
-    // A pick inside the beat restarts it; one that empties the step cancels it.
-    if (this.timer !== null) {
+    if (this.armed) {
+      if (this.inflight > 0) return;
+      this.armed = false;
       if (isComplete(step, after)) this.startBeat(visit);
-      else this.clearBeat();
-    } else if (autoAdvance(step, before, after)) this.startBeat(visit);
+    } else if (!this.openComplete && autoAdvance(step, before, after)) this.startBeat(visit);
   }
 
   pickGender = (gender: Gender): void =>
@@ -182,13 +195,16 @@ export class OnboardingController {
       { profile: { ...this.state.profile, country, currency } },
     );
 
-  /** The study confirmed the season: reads the profile and, if this visit completed the step, moves on at once. */
-  colourConfirmed = async (): Promise<void> => {
-    if (!this.open() || this.state.step !== "colour") return;
+  /** The study confirmed the season: reads the profile and, if this visit completed the step, moves on at once (true). */
+  colourConfirmed = async (): Promise<boolean> => {
+    if (!this.open() || this.state.step !== "colour") return false;
     const visit = this.visit;
     const before = this.server;
     const after = await this.refresh();
-    if (after && visit === this.visit && this.open() && autoAdvance("colour", before, after)) this.advance();
+    if (!after || visit !== this.visit || !this.open()) return false;
+    if (this.openComplete || !autoAdvance("colour", before, after)) return false;
+    this.advance();
+    return true;
   };
 
   next = (): void => {
@@ -207,6 +223,7 @@ export class OnboardingController {
   private record(outcome: OnboardingOutcome): void {
     if (!this.open()) return;
     this.visit++;
+    this.armed = false;
     this.clearBeat();
     this.set({ recording: outcome, error: null });
     this.queue = this.queue.then(async () => {
