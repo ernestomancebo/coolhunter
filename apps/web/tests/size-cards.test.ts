@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SizeCards } from "@/components/profile/size-cards";
-import { numberGroups, setSlot } from "@/lib/size-pickers";
+import { canWiden, numberGroups, outsideOwnTable, pickedValue, pickerGender, setSlot } from "@/lib/size-pickers";
 import { sizeOptions } from "@/lib/size-systems";
 import type { Gender } from "@/lib/profile";
 import type { UiClass, UiSizes } from "@/lib/sizes";
@@ -143,5 +143,63 @@ describe("numberGroups over the real tables", () => {
         expect(placed.toSorted()).toEqual(numbers.toSorted());
       }
     }
+  });
+});
+
+describe("pickedValue", () => {
+  it("picks a new value and clears one picked again", () => {
+    expect(pickedValue(undefined, "M")).toBe("M");
+    expect(pickedValue("S", "M")).toBe("M");
+    expect(pickedValue("M", "M")).toBeUndefined();
+  });
+
+  it("clearing the feet scale by re-click drops the shoe size too", () => {
+    const patch = { scale: pickedValue("EU", "EU") as undefined };
+    expect(setSlot({ feet: { scale: "EU", size: "43" } }, "feet", patch)).toEqual({});
+    expect(setSlot({ feet: { scale: "EU", size: "43" } }, "feet", { size: pickedValue("43", "43") })).toEqual({ feet: { scale: "EU" } });
+  });
+});
+
+describe("show all sizes", () => {
+  it("offers the control only to female and male users", () => {
+    expect(canWiden("female")).toBe(true);
+    expect(canWiden("male")).toBe(true);
+    expect(canWiden("non-binary")).toBe(false);
+    expect(canWiden(null)).toBe(false);
+  });
+
+  it("widens to the union used for non-binary and unset", () => {
+    expect(pickerGender("female", true)).toBeNull();
+    expect(pickerGender("female", false)).toBe("female");
+    const own = sizeOptions("female", "top").numbers;
+    const wide = sizeOptions(pickerGender("female", true), "top").numbers;
+    expect(wide).toEqual(sizeOptions(null, "top").numbers);
+    expect(wide).toContain("40");
+    expect(own).not.toContain("40");
+    expect(numberGroups(pickerGender("female", true), "top", wide).map((g) => g.label)).toEqual(["US women's", "EU men's"]);
+  });
+
+  it("knows a stored value outside the user's own table", () => {
+    expect(outsideOwnTable("female", "top", { number: "42" })).toBe(true);
+    expect(outsideOwnTable("female", "top", { number: "10", letter: "M" })).toBe(false);
+    expect(outsideOwnTable("male", "bottom", { waist: "24" })).toBe(true);
+    expect(outsideOwnTable("male", "feet", { scale: "US", size: "4" })).toBe(false);
+    expect(outsideOwnTable("female", "feet", { scale: "US", size: "15" })).toBe(true);
+    expect(outsideOwnTable(null, "top", { number: "42" })).toBe(false);
+  });
+
+  it("renders a Show all sizes button for female and male, collapsed by default", () => {
+    const html = render({ initialOpen: "top", gender: "female" });
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Show all sizes</);
+    expect(html).not.toContain(">42<");
+    expect(render({ initialOpen: "top", gender: "non-binary" })).not.toContain("Show all sizes");
+    expect(render({ initialOpen: "top", gender: null })).not.toContain("Show all");
+  });
+
+  it("opens widened, with Show fewer sizes, when the stored value is only in the other table", () => {
+    const html = render({ initialOpen: "top", gender: "female", value: { top: { number: "42" } } });
+    expect(html).toMatch(/<button[^>]*aria-expanded="true"[^>]*>Show fewer sizes</);
+    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>(<[^>]*>)*42</);
+    expect(html).toContain("EU men&#x27;s");
   });
 });

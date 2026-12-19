@@ -67,7 +67,13 @@ describe("nextStep", () => {
 describe("firstStep", () => {
   it("resumes at the first incomplete step, gender when none is listed", () => {
     expect(firstStep(profile({ onboarding: { needed: true, onboarded: null, incomplete: ["colour", "shopping"], signal: false } }))).toBe("colour");
-    expect(firstStep(profile({ onboarding: { needed: true, onboarded: null, incomplete: [], signal: false } }))).toBe("gender");
+    expect(firstStep(profile({ currency: "EUR", onboarding: { needed: true, onboarded: null, incomplete: [], signal: false } }))).toBe("gender");
+  });
+
+  it("lands on shopping when a country is set but the currency is missing", () => {
+    const view = profile({ country: "DE", currency: null, onboarding: { needed: true, onboarded: null, incomplete: [], signal: false } });
+    expect(firstStep(view)).toBe("shopping");
+    expect(firstStep({ ...view, onboarding: { ...view.onboarding, incomplete: ["colour"] } })).toBe("colour");
   });
 });
 

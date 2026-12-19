@@ -2,6 +2,7 @@
 
 import { LayoutGroup, motion } from "motion/react";
 import { transitions } from "@/lib/motion";
+import { pickedValue } from "@/lib/size-pickers";
 
 /** One option button; the selected one carries a highlight that slides between options (shared layoutId). */
 function Option({ label, selected, onPick }: { label: string; selected: boolean; onPick(): void }) {
@@ -56,7 +57,7 @@ export function PickerColumn({
           <div key={group.caption ?? "all"} className="flex flex-col gap-0.5">
             {group.caption && <p className="px-3 pt-2 text-xs text-neutral-500">{group.caption}</p>}
             {group.values.map((value) => (
-              <Option key={value} label={value} selected={selected === value} onPick={() => onPick(value)} />
+              <Option key={value} label={value} selected={selected === value} onPick={() => onPick(pickedValue(selected, value))} />
             ))}
           </div>
         ))}

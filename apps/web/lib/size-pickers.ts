@@ -1,6 +1,36 @@
 /** Pure helpers for the size pickers: updating one class's slots and grouping a mixed number range. */
 import type { Gender } from "@/lib/profile";
 import type { UiClass, UiSize, UiSizes } from "@/lib/sizes";
+import { footwearOptions, sizeOptions } from "@/lib/size-systems";
+
+/** What clicking `value` does to a slot: a new value picks it, the value already picked clears it. */
+export function pickedValue(selected: string | undefined, value: string): string | undefined {
+  return selected === value ? undefined : value;
+}
+
+/** Only female and male users see their own table first; everyone else already has the union. */
+export function canWiden(gender: Gender | null): boolean {
+  return gender === "female" || gender === "male";
+}
+
+/** The gender whose table a picker shows: null (the union) once "Show all sizes" is on. */
+export function pickerGender(gender: Gender | null, widened: boolean): Gender | null {
+  return widened ? null : gender;
+}
+
+/** True when a stored value of this class is missing from the user's own table (so it would not show). */
+export function outsideOwnTable(gender: Gender | null, cls: UiClass, size: UiSize | undefined): boolean {
+  if (!size || !canWiden(gender)) return false;
+  const missing = (list: string[], value: string | undefined) => value !== undefined && !list.includes(value);
+  if (cls === "feet") return size.scale !== undefined && missing(footwearOptions(gender, size.scale), size.size);
+  const own = sizeOptions(gender, cls);
+  return (
+    missing(own.letters, size.letter) ||
+    missing(own.numbers, size.number) ||
+    missing(own.waists, size.waist) ||
+    missing(own.lengths, size.length)
+  );
+}
 
 /**
  * `value` with `patch` applied to one class. A key set to `undefined` clears that slot; a class left

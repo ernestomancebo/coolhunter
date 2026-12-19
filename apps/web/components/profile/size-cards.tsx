@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState, type ComponentType } from "react";
 import type { Gender } from "@/lib/profile";
 import { transitions, variants } from "@/lib/motion";
-import { numberGroups, setSlot } from "@/lib/size-pickers";
+import { canWiden, numberGroups, outsideOwnTable, pickerGender, setSlot } from "@/lib/size-pickers";
 import { footwearOptions, sizeOptions } from "@/lib/size-systems";
 import { summary, UI_CLASSES, type FootwearScale, type UiClass, type UiSizes } from "@/lib/sizes";
 import { OuterIcon, Pants, Sneaker, TShirt } from "./icons";
@@ -33,10 +33,25 @@ function Columns({
   onChange(next: UiSizes): void;
 }) {
   const size = value[cls] ?? {};
+  const [chosen, setChosen] = useState<Partial<Record<UiClass, boolean>>>({});
+  // A stored value only in the other table opens the class widened, so it shows highlighted.
+  const widened = chosen[cls] ?? outsideOwnTable(gender, cls, value[cls]);
+  const shown = pickerGender(gender, widened);
   const set = (patch: Parameters<typeof setSlot>[2]) => onChange(setSlot(value, cls, patch));
+  const toggle = canWiden(gender) && (
+    <button
+      type="button"
+      aria-expanded={widened}
+      onClick={() => setChosen({ ...chosen, [cls]: !widened })}
+      className="self-start rounded-md px-3 py-1 text-xs text-neutral-600 underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-neutral-900 dark:text-neutral-400 dark:focus-visible:outline-neutral-100"
+    >
+      {widened ? "Show fewer sizes" : "Show all sizes"}
+    </button>
+  );
   if (cls === "feet") {
     return (
       <>
+        {toggle}
         <PickerColumn
           id="feet-scale"
           title="Scale"
@@ -48,7 +63,7 @@ function Columns({
           <PickerColumn
             id="feet-size"
             title="Size"
-            groups={plain(footwearOptions(gender, size.scale))}
+            groups={plain(footwearOptions(shown, size.scale))}
             selected={size.size}
             onPick={(next) => set({ size: next })}
           />
@@ -56,10 +71,11 @@ function Columns({
       </>
     );
   }
-  const options = sizeOptions(gender, cls);
-  const groups = numberGroups(gender, cls, options.numbers).map((g) => ({ caption: g.label, values: g.values }));
+  const options = sizeOptions(shown, cls);
+  const groups = numberGroups(shown, cls, options.numbers).map((g) => ({ caption: g.label, values: g.values }));
   return (
     <>
+      {toggle}
       <PickerColumn id={`${cls}-letters`} title="Letters" groups={plain(options.letters)} selected={size.letter} onPick={(letter) => set({ letter })} />
       <PickerColumn id={`${cls}-numbers`} title="Numbers" groups={groups} selected={size.number} onPick={(number) => set({ number })} />
       {options.waists.length > 0 && (

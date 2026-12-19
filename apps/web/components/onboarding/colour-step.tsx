@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { SelfieDropzone } from "@/components/profile/selfie-dropzone";
 import { StudyQuiz, type QuizValue } from "@/components/profile/study-quiz";
 import { StudyResult } from "@/components/profile/study-result";
+import { StudyExit } from "@/lib/study-exit";
 import { useColourStudy } from "@/lib/use-colour-study";
 import type { ColourView } from "@/lib/profile";
 
@@ -37,6 +38,23 @@ export function ColourStep({ saved, onConfirmed, onKeep }: {
     };
   }, [state.kind]);
 
+  // Leaving the step by any route (Next, Back, Skip, finishing) unmounts it: an open study must not
+  // stay on the server, where the chat would read the next message as its answer.
+  const kind = useRef(state.kind);
+  const discard = useRef(study.discard);
+  const confirming = useRef(false);
+  useEffect(() => {
+    kind.current = state.kind;
+    discard.current = study.discard;
+    if (state.kind !== "result") confirming.current = false;
+  });
+  const exit = useRef<StudyExit | null>(null);
+  useEffect(() => {
+    const session = (exit.current ??= new StudyExit(() => discard.current));
+    return () => session.leave(kind.current, confirming.current);
+    // the refs are read at unmount on purpose: they hold the latest screen, not the first
+  }, []);
+
   const retake = () => {
     setRedo(true);
     setQuiz({ jewellery: null, tan: null });
@@ -62,7 +80,10 @@ export function ColourStep({ saved, onConfirmed, onKeep }: {
           season={state.season}
           palette={state.palette}
           neutrals={state.neutrals}
-          onConfirm={() => void study.confirm()}
+          onConfirm={() => {
+            confirming.current = true;
+            void study.confirm();
+          }}
           onRetake={retake}
           onChangeAnswers={study.changeAnswers}
         />

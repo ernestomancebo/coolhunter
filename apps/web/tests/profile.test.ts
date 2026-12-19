@@ -11,7 +11,7 @@ import {
 const profile = {
   gender: "female",
   sizes: [{ garment_class: "top", notation: "letter", value: "M" }],
-  colour: { season: "light_spring", palette: ["#fff"], neutrals: ["#000"] },
+  colour: { season: "Light Spring", palette: ["#fff"], neutrals: ["#000"] },
   country: "ES",
   currency: "EUR",
   joined_at: "2026-12-01T10:00:00Z",
@@ -37,7 +37,7 @@ describe("parseProfile", () => {
 
 describe("parseStudyState", () => {
   it("accepts the state and refuses others", () => {
-    const state = { step: "playback", season: "light_spring", palette: ["#fff"], neutrals: [], white_reference: true, confirmed: false };
+    const state = { step: "playback", season: "Light Spring", palette: ["#fff"], neutrals: [], white_reference: true, confirmed: false };
     expect(parseStudyState(state)).toEqual(state);
     expect(parseStudyState({ step: null, season: null, palette: [], neutrals: [], white_reference: null, confirmed: false }).step).toBeNull();
     expect(() => parseStudyState({ ...state, step: "other" })).toThrow();

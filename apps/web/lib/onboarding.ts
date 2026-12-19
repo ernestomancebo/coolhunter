@@ -11,9 +11,14 @@ export function nextStep(step: OnboardingStep, direction: 1 | -1): OnboardingSte
   return STEPS[STEPS.indexOf(step) + direction] ?? null;
 }
 
-/** The step the flow opens on: the first whose facts are missing, else the first. */
+/**
+ * The step the flow opens on: the first whose facts are missing, else the first. The API's `incomplete`
+ * counts shopping done with a country alone, but the step needs the currency too.
+ */
 export function firstStep(view: ProfileView): OnboardingStep {
-  return view.onboarding.incomplete[0] ?? "gender";
+  const missing = new Set(view.onboarding.incomplete);
+  if (!view.currency) missing.add("shopping");
+  return STEPS.find((step) => missing.has(step)) ?? "gender";
 }
 
 /** True when the step's required data is in. */
