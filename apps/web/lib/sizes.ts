@@ -23,7 +23,7 @@ export type SizePatch = SizeView;
 export const UI_CLASSES: readonly UiClass[] = ["outer", "top", "bottom", "feet"];
 
 const BOTTOMS = ["pants", "shorts", "skirt"] as const;
-/** Every garment class the pickers own; a save replaces all of them. */
+/** The garment classes the pickers write, in the order clear_sizes lists them. */
 const OWNED = ["outer", "top", ...BOTTOMS, "footwear"] as const;
 const SCALES: readonly FootwearScale[] = ["EU", "US", "UK"];
 
@@ -31,31 +31,91 @@ const FOOTWEAR = /^(EU|US|UK)\s+(\d+(?:\.\d+)?)$/i;
 const WAIST_LENGTH = /^(\d{2,3})\s*[x/]\s*(\d{2,3})$/i;
 
 const filled = (value: string | undefined): value is string => value !== undefined && value.trim() !== "";
+const clean = (value: string | undefined) => (filled(value) ? value.trim() : undefined);
+
+/** One stored (class, notation) a picker writes, and the value the pickers give it. */
+type Slot = {
+  garment_class: string;
+  notation: SizeView["notation"];
+  value: (ui: UiSizes) => string | undefined;
+};
+
+const waistLength = (ui: UiSizes) => {
+  const waist = clean(ui.bottom?.waist);
+  const length = clean(ui.bottom?.length);
+  return waist && length ? `${waist}x${length}` : undefined;
+};
+const footwear = (ui: UiSizes) => {
+  const size = clean(ui.feet?.size);
+  return ui.feet?.scale && size ? `${ui.feet.scale} ${size}` : undefined;
+};
+
+const SLOTS: Record<UiClass, readonly Slot[]> = {
+  outer: [
+    { garment_class: "outer", notation: "letter", value: (ui) => clean(ui.outer?.letter) },
+    { garment_class: "outer", notation: "number", value: (ui) => clean(ui.outer?.number) },
+  ],
+  top: [
+    { garment_class: "top", notation: "letter", value: (ui) => clean(ui.top?.letter) },
+    { garment_class: "top", notation: "number", value: (ui) => clean(ui.top?.number) },
+  ],
+  bottom: [
+    ...(["letter", "number"] as const).flatMap((notation) =>
+      BOTTOMS.map((garment_class) => ({
+        garment_class,
+        notation,
+        value: (ui: UiSizes) => clean(ui.bottom?.[notation]),
+      })),
+    ),
+    { garment_class: "pants", notation: "waist_length", value: waistLength },
+  ],
+  feet: [{ garment_class: "footwear", notation: "number", value: footwear }],
+};
 
 /**
- * The PATCH body for the pickers' state. It clears every class the pickers own
- * and then writes what is picked, so a value taken away is gone. Bottom letter
- * and number go on pants, shorts and skirt; waist x length on pants only.
+ * The PATCH body that saves the pickers' state over the stored sizes `current`.
+ * It writes only what the user changed and keeps what the pickers cannot show.
+ *
+ * A picker class (Outerwear, Top, Bottom, Feet) whose values equal what
+ * `fromProfile(current)` shows is left alone: nothing is sent for it. A changed
+ * one has its garment classes cleared (the API clears before it sets, and a
+ * clear drops every notation of a class) and re-sent whole: for each slot the
+ * user changed, the new value (none if cleared); for each slot left as it was,
+ * the stored value as written ("32/32" stays "32/32", a shorts L under a pants
+ * M stays L); and every stored value no slot holds, as stored.
+ *
+ * Bottom shows one letter and one number, read from pants, then shorts, then
+ * skirt. Changing that letter or number writes it to all three; waist x length
+ * lives on pants only. Feet is footwear "EU 43", "US 9.5", "UK 8".
  */
-export function toPatch(ui: UiSizes): { sizes: SizePatch[]; clear_sizes: string[] } {
+export function toPatch(
+  ui: UiSizes,
+  current: readonly SizeView[],
+): { sizes: SizePatch[]; clear_sizes: string[] } {
+  const baseline = fromProfile(current);
   const sizes: SizePatch[] = [];
-  const put = (garment_class: string, notation: SizePatch["notation"], value: string | undefined) => {
-    if (filled(value)) sizes.push({ garment_class, notation, value: value.trim() });
+  const cleared = new Set<string>();
+  for (const cls of UI_CLASSES) {
+    const slots = SLOTS[cls];
+    const changed = slots.filter((slot) => slot.value(ui) !== slot.value(baseline));
+    if (changed.length === 0) continue;
+    const classes = new Set(slots.map((slot) => slot.garment_class));
+    classes.forEach((c) => cleared.add(c));
+    const stored = (slot: Slot) =>
+      current.filter((s) => s.garment_class === slot.garment_class && s.notation === slot.notation);
+    for (const slot of slots) {
+      const value = slot.value(ui);
+      if (!changed.includes(slot)) sizes.push(...stored(slot));
+      else if (value) sizes.push({ garment_class: slot.garment_class, notation: slot.notation, value });
+    }
+    const held = (s: SizeView) =>
+      slots.some((slot) => slot.garment_class === s.garment_class && slot.notation === s.notation);
+    sizes.push(...current.filter((s) => classes.has(s.garment_class) && !held(s)));
+  }
+  return {
+    sizes: sizes.map(({ garment_class, notation, value }) => ({ garment_class, notation, value })),
+    clear_sizes: OWNED.filter((c) => cleared.has(c)),
   };
-  for (const cls of ["outer", "top"] as const) {
-    put(cls, "letter", ui[cls]?.letter);
-    put(cls, "number", ui[cls]?.number);
-  }
-  const bottom = ui.bottom ?? {};
-  for (const notation of ["letter", "number"] as const) {
-    for (const garment_class of BOTTOMS) put(garment_class, notation, bottom[notation]);
-  }
-  if (filled(bottom.waist) && filled(bottom.length)) {
-    put("pants", "waist_length", `${bottom.waist.trim()}x${bottom.length.trim()}`);
-  }
-  const feet = ui.feet ?? {};
-  if (feet.scale && filled(feet.size)) put("footwear", "number", `${feet.scale} ${feet.size.trim()}`);
-  return { sizes, clear_sizes: [...OWNED] };
 }
 
 function pick(sizes: readonly SizeView[], classes: readonly string[], notation: SizeView["notation"]) {

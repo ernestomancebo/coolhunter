@@ -15,6 +15,7 @@ export const SWATCHES: Readonly<Record<string, string>> = {
   camel: "#c19a6b",
   charcoal: "#36454f",
   "chocolate brown": "#5a3825",
+  cobalt: "#0047ab",
   cocoa: "#7b5b45",
   "cool gray": "#9aa3ad",
   "cool pink": "#f4a7c3",
@@ -26,6 +27,7 @@ export const SWATCHES: Readonly<Record<string, string>> = {
   "deep teal": "#004d4d",
   "dusty aqua": "#86b7b5",
   "dusty rose": "#c4868c",
+  "electric blue": "#2a6fff",
   emerald: "#009b77",
   espresso: "#3a2318",
   "forest green": "#228b22",
@@ -41,6 +43,7 @@ export const SWATCHES: Readonly<Record<string, string>> = {
   "kelly green": "#4cbb17",
   khaki: "#c3b091",
   lavender: "#b9a7d9",
+  "lemon yellow": "#f7e23b",
   "light aqua": "#a8e4e0",
   "light brown": "#a67b5b",
   "light coral": "#f4a08f",
@@ -66,6 +69,7 @@ export const SWATCHES: Readonly<Record<string, string>> = {
   rose: "#e8879a",
   "rose beige": "#e0cdc4",
   "royal blue": "#2a4fd6",
+  "royal purple": "#6a2c91",
   "ruby red": "#9b111e",
   rust: "#b7410e",
   sage: "#9caf88",
@@ -96,7 +100,10 @@ export const SWATCHES: Readonly<Record<string, string>> = {
   "warm white": "#fbf6e9",
 };
 
-/** A CSS colour for a palette name; unknown names get a neutral gray. */
+/** The neutral gray shown for a name with no swatch. */
+export const FALLBACK = "#9ca3af";
+
+/** A CSS colour for a palette name; unknown names get FALLBACK. */
 export function swatch(name: string): string {
-  return SWATCHES[name.trim().toLowerCase()] ?? "#9ca3af";
+  return SWATCHES[name.trim().toLowerCase()] ?? FALLBACK;
 }

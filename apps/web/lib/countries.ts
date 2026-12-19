@@ -343,7 +343,7 @@ export const CURRENCIES: readonly Currency[] = [
   { code: "KES", name: "Kenyan Shilling", symbol: "KES" },
   { code: "KGS", name: "Som", symbol: "⃀" },
   { code: "KHR", name: "Riel", symbol: "៛" },
-  { code: "KMF", name: "Comorian Franc ", symbol: "CF" },
+  { code: "KMF", name: "Comorian Franc", symbol: "CF" },
   { code: "KPW", name: "North Korean Won", symbol: "₩" },
   { code: "KRW", name: "Won", symbol: "₩" },
   { code: "KWD", name: "Kuwaiti Dinar", symbol: "KWD" },

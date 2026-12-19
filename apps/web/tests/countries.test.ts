@@ -39,6 +39,12 @@ describe("CURRENCIES", () => {
   });
 });
 
+describe("names", () => {
+  it("have no leading or trailing whitespace", () => {
+    for (const { name } of [...COUNTRIES, ...CURRENCIES]) expect(name, JSON.stringify(name)).toBe(name.trim());
+  });
+});
+
 describe("usualCurrency", () => {
   it("is the euro for Germany", () => {
     expect(usualCurrency("DE")).toBe("EUR");
