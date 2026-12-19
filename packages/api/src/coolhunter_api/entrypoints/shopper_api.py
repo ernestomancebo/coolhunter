@@ -10,6 +10,12 @@
     GET    /v1/profile                       the profile, joined and onboarded records
     PATCH  /v1/profile                       change facts or record onboarding
     DELETE /v1/profile                       forget everything about the user (204)
+    GET    /v1/profile/colour-study          where the colour study stands
+    POST   /v1/profile/colour-study          start (or restart) the study
+    POST   /v1/profile/colour-study/selfie   {pathname}: measure the selfie
+    POST   /v1/profile/colour-study/answers  {jewellery, tan}: the season to confirm
+    POST   /v1/profile/colour-study/confirm  save the season to the profile
+    DELETE /v1/profile/colour-study          drop the study, keep the saved season (204)
     GET    /v1/products                      card details for catalog ids (catalog_enabled only)
     POST   /internal/purge                   the daily sweep; needs CRON_SECRET
 

@@ -33,7 +33,7 @@ from coolhunter_api.entrypoints.shopper_api import create_shopper_app
 from coolhunter_api.entrypoints.shopper_graph import SEARCH_SOON
 from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
 from coolhunter_api.infrastructure.vercel_oidc import oidc_token_source
-from coolhunter_api.platform.errors import UpstreamError
+from coolhunter_api.platform.errors import TooDark, UpstreamError
 from coolhunter_api.platform.settings import Settings
 from coolhunter_api.testing import (
     FakeCatalog,
@@ -1162,3 +1162,123 @@ def test_delete_forgets_the_profile_and_conversations(clean_env):
     assert rig.inbox.deleted_owners == [ALICE]
     assert after["sizes"] == []
     assert after["onboarding"]["needed"] is True
+
+
+# --- /v1/profile/colour-study
+
+STUDY = "/v1/profile/colour-study"
+
+
+def _study_call(rig, method, suffix="", **kwargs):
+    return rig.call(method, STUDY + suffix, headers=bearer(), **kwargs)
+
+
+def test_the_study_runs_start_selfie_answers_confirm_and_saves_the_season(clean_env):
+    rig = Rig()
+
+    async def scenario(client):
+        h = bearer()
+        return [
+            await client.post(STUDY, headers=h),
+            await client.post(STUDY + "/selfie", json={"pathname": SELFIE}, headers=h),
+            await client.post(
+                STUDY + "/answers",
+                json={"jewellery": "gold", "tan": "tans"},
+                headers=h,
+            ),
+            await client.post(STUDY + "/confirm", headers=h),
+            await client.get(STUDY, headers=h),
+        ]
+
+    started, selfie, answered, confirmed, after = rig.run(scenario)
+
+    assert started.json()["step"] == "awaiting_selfie"
+    assert selfie.json()["step"] == "q_jewellery"
+    assert answered.json()["step"] == "playback"
+    season = answered.json()["season"]
+    assert season is not None and answered.json()["palette"]
+    assert confirmed.status_code == 200
+    assert confirmed.json()["step"] == "confirmed"
+    assert confirmed.json()["confirmed"] is True
+    assert after.json()["step"] is None
+    saved = asyncio.run(rig.profiles.load(rig.key()))
+    assert saved.colour.season == season
+    assert rig.inbox.takes == [(SELFIE, ALICE)]
+
+
+def test_a_dark_selfie_is_422_too_dark_and_deleted(clean_env):
+    rig = Rig()
+    rig.analyser._error = TooDark("dark")
+
+    response = _study_call(rig, "POST", "/selfie", json={"pathname": SELFIE})
+
+    assert is_problem(response, 422, "too-dark")
+    assert rig.inbox.deleted == [SELFIE]
+    assert _study_call(rig, "GET").json()["step"] == "awaiting_selfie"
+
+
+def test_a_selfie_of_another_user_is_refused_and_not_deleted(clean_env):
+    rig = Rig()
+    theirs = f"selfies/{BOB}/x.jpg"
+
+    response = _study_call(rig, "POST", "/selfie", json={"pathname": theirs})
+
+    assert is_problem(response, 422, "invalid-photo")
+    assert rig.inbox.deleted == []
+    assert rig.inbox.takes == [(theirs, ALICE)]
+
+
+def test_confirm_without_a_study_is_409_study_not_ready(clean_env):
+    rig = Rig()
+
+    response = _study_call(rig, "POST", "/confirm")
+
+    assert is_problem(response, 409, "study-not-ready")
+    assert asyncio.run(rig.profiles.load(rig.key())).colour is None
+
+
+def test_a_study_the_user_discards_leaves_the_season(clean_env):
+    rig = Rig()
+    _study_call(rig, "POST")
+    _study_call(rig, "POST", "/selfie", json={"pathname": SELFIE})
+    _study_call(rig, "POST", "/answers", json={"jewellery": "gold", "tan": "tans"})
+    _study_call(rig, "POST", "/confirm")
+    season = asyncio.run(rig.profiles.load(rig.key())).colour.season
+    _study_call(rig, "POST")
+
+    response = _study_call(rig, "DELETE")
+
+    assert response.status_code == 204
+    assert _study_call(rig, "GET").json()["step"] is None
+    assert asyncio.run(rig.profiles.load(rig.key())).colour.season == season
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"jewellery": "platinum", "tan": "tans"},
+        {"jewellery": "gold", "tan": "tans", "extra": 1},
+        {"jewellery": "gold"},
+    ],
+)
+def test_answers_with_an_unknown_value_are_refused(clean_env, body):
+    response = _study_call(Rig(), "POST", "/answers", json=body)
+
+    assert is_problem(response, 422, "invalid-request")
+
+
+@pytest.mark.parametrize(
+    "method,suffix",
+    [
+        ("GET", ""),
+        ("POST", ""),
+        ("POST", "/selfie"),
+        ("POST", "/answers"),
+        ("POST", "/confirm"),
+        ("DELETE", ""),
+    ],
+)
+def test_the_colour_study_requires_auth(clean_env, method, suffix):
+    response = Rig().call(method, STUDY + suffix)
+
+    assert is_problem(response, 401, "unauthorized")

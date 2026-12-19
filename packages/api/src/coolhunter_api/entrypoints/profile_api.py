@@ -4,8 +4,26 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
+from pydantic import BaseModel, ConfigDict
 
+from coolhunter_api.application.colour_study_actions import StudyState
 from coolhunter_api.application.profile_settings import ProfileChange, ProfileView
+from coolhunter_api.domain.colour import Jewellery, Tan
+
+
+class SelfieBody(BaseModel):
+    """The Blob pathname of an uploaded selfie."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    pathname: str
+
+
+class AnswersBody(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    jewellery: Jewellery
+    tan: Tan
 
 
 def profile_router(
@@ -27,6 +45,39 @@ def profile_router(
     @router.delete("", status_code=204)
     async def forget(request: Request, user: User) -> Response:
         await wiring_of(request).forget_me(user.key, user.owner)
+        return Response(status_code=204)
+
+    study = "/colour-study"
+
+    @router.get(study)
+    async def study_state(request: Request, user: User) -> StudyState:
+        return await wiring_of(request).study_actions.state(user.key)
+
+    @router.post(study)
+    async def study_start(request: Request, user: User) -> StudyState:
+        return await wiring_of(request).study_actions.start(user.key)
+
+    @router.post(study + "/selfie")
+    async def study_selfie(
+        request: Request, body: SelfieBody, user: User
+    ) -> StudyState:
+        actions = wiring_of(request).study_actions
+        return await actions.selfie(user.key, body.pathname, user.owner)
+
+    @router.post(study + "/answers")
+    async def study_answers(
+        request: Request, body: AnswersBody, user: User
+    ) -> StudyState:
+        actions = wiring_of(request).study_actions
+        return await actions.answer(user.key, body.jewellery, body.tan)
+
+    @router.post(study + "/confirm")
+    async def study_confirm(request: Request, user: User) -> StudyState:
+        return await wiring_of(request).study_actions.confirm(user.key)
+
+    @router.delete(study, status_code=204)
+    async def study_discard(request: Request, user: User) -> Response:
+        await wiring_of(request).study_actions.discard(user.key)
         return Response(status_code=204)
 
     return router
