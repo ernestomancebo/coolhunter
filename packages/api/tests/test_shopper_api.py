@@ -8,7 +8,7 @@ over httpx.MockTransport.
 import asyncio
 import json
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import httpx
@@ -33,9 +33,18 @@ from coolhunter_api.entrypoints.shopper_api import create_shopper_app
 from coolhunter_api.entrypoints.shopper_graph import SEARCH_SOON
 from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
 from coolhunter_api.infrastructure.vercel_oidc import oidc_token_source
-from coolhunter_api.platform.errors import UpstreamError
+from coolhunter_api.platform.errors import (
+    InvalidPhoto,
+    NoFaceFound,
+    PhotoTooLarge,
+    TooDark,
+    UpstreamError,
+)
 from coolhunter_api.platform.settings import Settings
 from coolhunter_api.testing import (
+    NOW,
+    OTHER_OWNER,
+    OWNER,
     FakeCatalog,
     FakeClock,
     FakeFaceAnalyser,
@@ -49,16 +58,13 @@ from coolhunter_api.testing import (
 )
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
 ISSUER = "https://example-frontend.clerk.accounts.test"
 JWKS_URL = f"{ISSUER}/.well-known/jwks.json"
 APP = "https://shopper.example.com"
-ALICE = "user_2alice"
-BOB = "user_2bob"
 SECRET = "k" * 32
 CRON = "c" * 32
 DATABASE_URL = "postgresql://shopper:pw@db.invalid:5432/shopper"
-SELFIE = f"selfies/{ALICE}/0b7c-4d.jpg"
+SELFIE = f"selfies/{OWNER}/0b7c-4d.jpg"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 SIZE_M = Intent(
@@ -92,7 +98,7 @@ _PAGE = CatalogPage(
 )
 
 
-def token(sub=ALICE, key=KEY, **overrides) -> str:
+def token(sub=OWNER, key=KEY, **overrides) -> str:
     now = int(time.time())
     claims = {
         "iss": ISSUER,
@@ -106,7 +112,7 @@ def token(sub=ALICE, key=KEY, **overrides) -> str:
     return jwt.encode(claims, key, algorithm="RS256", headers={"kid": "k1"})
 
 
-def bearer(sub=ALICE, **overrides) -> dict:
+def bearer(sub=OWNER, **overrides) -> dict:
     return {"authorization": f"Bearer {token(sub, **overrides)}"}
 
 
@@ -136,14 +142,14 @@ def settings(**overrides) -> Settings:
 class Rig:
     """A ShopperContainer with fakes in every adapter slot but the Clerk verifier."""
 
-    def __init__(self, intents=(SIZE_M,), **setting_overrides) -> None:
+    def __init__(self, intents=(SIZE_M,), analyser=None, **setting_overrides) -> None:
         self.clock = FakeClock(NOW)
         self.profiles = InMemoryProfileStore()
         self.conversations = InMemoryConversationHistory()
         self.studies = InMemoryColourStudyStore()
         self.blobs = InMemoryConversationBlobs()
         self.inbox = FakeSelfieInbox()
-        self.analyser = FakeFaceAnalyser()
+        self.analyser = analyser or FakeFaceAnalyser()
         self.router = ScriptedIntentReader(intents)
         self.agent = ScriptedStylist()
         self.catalog = FakeCatalog([_PAGE])
@@ -189,15 +195,15 @@ class Rig:
 
         return self.run(scenario)
 
-    def chat(self, text="I'm a size M in tops", sub=ALICE, **kwargs):
+    def chat(self, text="I'm a size M in tops", sub=OWNER, **kwargs):
         return self.call(
             "POST", "/v1/chat", json=chat_body(text, **kwargs), headers=bearer(sub)
         )
 
-    def key(self, sub=ALICE) -> str:
+    def key(self, sub=OWNER) -> str:
         return user_key(sub, SECRET)
 
-    def messages(self, conversation_id="chat-1", sub=ALICE):
+    def messages(self, conversation_id="chat-1", sub=OWNER):
         return asyncio.run(
             self.conversations.load_messages(self.key(sub), conversation_id)
         )
@@ -333,7 +339,7 @@ def test_the_first_chat_opens_the_conversation_under_the_body_id(clean_env):
     reply_id = events(response)[0]["messageId"]
     assert [(m.id, m.role) for m in stored] == [("u1", "user"), (reply_id, "assistant")]
     # rows are keyed by the HMAC of the Clerk id, never the id itself
-    assert asyncio.run(rig.conversations.list_conversations(ALICE)) == ()
+    assert asyncio.run(rig.conversations.list_conversations(OWNER)) == ()
 
 
 def test_the_next_chat_continues_the_same_conversation(clean_env):
@@ -376,13 +382,17 @@ def test_a_colour_study_turn_streams_the_study_step_then_takes_the_selfie(clean_
     assert ASK_JEWELLERY in events(second)[2]["delta"]
     assert {"type": "data-study", "data": {"step": "q_jewellery"}} in events(second)
     # the selfie is taken as the signed-in user's, then deleted
-    assert rig.inbox.takes == [(SELFIE, ALICE)]
+    assert rig.inbox.takes == [(SELFIE, OWNER)]
     assert rig.inbox.deleted == [SELFIE]
 
 
 def test_a_selfie_of_another_user_is_refused_before_the_turn(clean_env):
     rig = Rig([Intent(kind="colour_study")])
-    file = {"type": "file", "mediaType": "image/jpeg", "url": f"selfies/{BOB}/x.jpg"}
+    file = {
+        "type": "file",
+        "mediaType": "image/jpeg",
+        "url": f"selfies/{OTHER_OWNER}/x.jpg",
+    }
 
     response = rig.chat(None, files=[file])
 
@@ -393,15 +403,17 @@ def test_a_selfie_of_another_user_is_refused_before_the_turn(clean_env):
 
 def test_another_users_conversation_id_reads_as_not_found(clean_env):
     rig = Rig([SIZE_M])
-    rig.chat(id="chat-1", sub=ALICE)
+    rig.chat(id="chat-1", sub=OWNER)
 
-    response = rig.chat("hijack", id="chat-1", sub=BOB)
+    response = rig.chat("hijack", id="chat-1", sub=OTHER_OWNER)
 
     assert is_problem(response, 404, "conversation-not-found")
     assert [m.text for m in rig.messages("chat-1") if m.role == "user"] == [
         "I'm a size M in tops"
     ]
-    history = rig.call("GET", "/v1/conversations/chat-1/messages", headers=bearer(BOB))
+    history = rig.call(
+        "GET", "/v1/conversations/chat-1/messages", headers=bearer(OTHER_OWNER)
+    )
     assert is_problem(history, 404, "conversation-not-found")
 
 
@@ -500,7 +512,7 @@ def test_conversations_are_created_listed_renamed_archived_and_deleted(clean_env
             "/v1/conversations/t-1", json={"archived": True}, headers=h
         )
         listed = await client.get("/v1/conversations", headers=h)
-        others = await client.get("/v1/conversations", headers=bearer(BOB))
+        others = await client.get("/v1/conversations", headers=bearer(OTHER_OWNER))
         deleted = await client.delete("/v1/conversations/t-1", headers=h)
         gone = await client.get("/v1/conversations/t-1/messages", headers=h)
         again = await client.delete("/v1/conversations/t-1", headers=h)
@@ -535,10 +547,10 @@ def test_conversations_are_created_listed_renamed_archived_and_deleted(clean_env
 
 def test_creating_a_conversation_under_another_users_id_is_404(clean_env):
     rig = Rig()
-    rig.call("POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer(ALICE))
+    rig.call("POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer(OWNER))
 
     response = rig.call(
-        "POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer(BOB)
+        "POST", "/v1/conversations", json={"id": "t-1"}, headers=bearer(OTHER_OWNER)
     )
 
     assert is_problem(response, 404, "conversation-not-found")
@@ -629,7 +641,7 @@ def test_purge_drops_idle_conversations_their_files_old_studies_and_stale_selfie
     rig = Rig()
     rig.inbox.stale = 3
     old = NOW - timedelta(days=31)
-    alice, bob = rig.key(ALICE), rig.key(BOB)
+    alice, bob = rig.key(OWNER), rig.key(OTHER_OWNER)
 
     async def seed():
         await rig.conversations.create_conversation(alice, old, conversation_id="old-a")
@@ -1039,3 +1051,324 @@ def test_search_then_products_hits_cache(clean_env):
     assert response.status_code == 200
     assert response.json()["products"][0]["title"] == "Test shirt"
     assert rig.catalog.lookups == []
+
+
+# --- /v1/profile
+
+
+@pytest.mark.parametrize("method", ["GET", "PATCH", "DELETE"])
+def test_profile_requires_auth(clean_env, method):
+    response = Rig().call(method, "/v1/profile", json={} if method == "PATCH" else None)
+
+    assert is_problem(response, 401, "unauthorized")
+
+
+def test_a_new_user_gets_an_empty_profile_that_needs_onboarding(clean_env):
+    response = Rig().call("GET", "/v1/profile", headers=bearer())
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["gender"] is None
+    assert body["sizes"] == []
+    assert body["onboarding"]["needed"] is True
+    assert body["onboarding"]["onboarded"] is None
+
+
+def test_the_first_get_records_when_the_user_joined(clean_env):
+    rig = Rig()
+
+    first = rig.call("GET", "/v1/profile", headers=bearer()).json()
+    rig.clock.advance(86400)
+    second = rig.call("GET", "/v1/profile", headers=bearer()).json()
+
+    assert first["joined_at"] is not None
+    assert second["joined_at"] == first["joined_at"]
+    assert asyncio.run(rig.profiles.load(rig.key())).joined_at == NOW
+
+
+def test_patch_onboarded_skipped_stops_onboarding_and_survives_a_second_patch(
+    clean_env,
+):
+    rig = Rig()
+
+    first = rig.call(
+        "PATCH", "/v1/profile", json={"onboarded": "skipped"}, headers=bearer()
+    )
+    second = rig.call(
+        "PATCH", "/v1/profile", json={"onboarded": "completed"}, headers=bearer()
+    )
+
+    assert first.status_code == 200
+    assert first.json()["onboarding"]["needed"] is False
+    assert first.json()["onboarding"]["onboarded"]["outcome"] == "skipped"
+    assert second.json()["onboarding"]["onboarded"]["outcome"] == "skipped"
+
+
+def test_patch_saves_gender_and_sizes_and_the_agent_sees_them(clean_env):
+    rig = Rig()
+    change = {
+        "gender": "female",
+        "sizes": [{"garment_class": "top", "notation": "letter", "value": "M"}],
+    }
+
+    response = rig.call("PATCH", "/v1/profile", json=change, headers=bearer())
+
+    stored = asyncio.run(rig.profiles.load(rig.key()))
+    assert response.status_code == 200
+    assert response.json()["gender"] == "female"
+    assert response.json()["sizes"][0]["value"] == "M"
+    assert stored.gender is not None
+    assert stored.sizes[0].value == "M"
+
+
+def test_chat_facts_show_in_the_profile(clean_env):
+    rig = Rig([SIZE_M])
+    rig.chat()
+
+    body = rig.call("GET", "/v1/profile", headers=bearer()).json()
+
+    assert [s["value"] for s in body["sizes"]] == ["M"]
+
+
+def test_patch_with_an_unknown_field_is_refused(clean_env):
+    response = Rig().call("PATCH", "/v1/profile", json={"shoe": 42}, headers=bearer())
+
+    assert is_problem(response, 422, "invalid-request")
+
+
+def test_patch_with_a_bad_currency_is_refused(clean_env):
+    response = Rig().call(
+        "PATCH", "/v1/profile", json={"currency": "dollars"}, headers=bearer()
+    )
+
+    assert is_problem(response, 422, "invalid-profile")
+
+
+def test_one_users_profile_is_not_another_users(clean_env):
+    rig = Rig()
+    rig.call("PATCH", "/v1/profile", json={"gender": "male"}, headers=bearer(OWNER))
+
+    bob = rig.call("GET", "/v1/profile", headers=bearer(OTHER_OWNER)).json()
+
+    assert bob["gender"] is None
+    assert bob["onboarding"]["needed"] is True
+
+
+def test_delete_forgets_the_profile_and_conversations(clean_env):
+    rig = Rig([SIZE_M])
+    rig.chat()
+    rig.call("PATCH", "/v1/profile", json={"onboarded": "skipped"}, headers=bearer())
+    asyncio.run(
+        rig.studies.save(rig.key(), ColourStudy(step="awaiting_selfie", updated_at=NOW))
+    )
+
+    deleted = rig.call("DELETE", "/v1/profile", headers=bearer())
+    after = rig.call("GET", "/v1/profile", headers=bearer()).json()
+
+    assert deleted.status_code == 204
+    assert deleted.content == b""
+    assert asyncio.run(rig.studies.load(rig.key())) is None
+    assert rig.call("GET", "/v1/conversations", headers=bearer()).json() == {
+        "conversations": []
+    }
+    assert rig.inbox.deleted_owners == [OWNER]
+    assert after["sizes"] == []
+    assert after["onboarding"]["needed"] is True
+
+
+# --- /v1/profile/colour-study
+
+STUDY = "/v1/profile/colour-study"
+
+
+def _study_call(rig, method, suffix="", **kwargs):
+    return rig.call(method, STUDY + suffix, headers=bearer(), **kwargs)
+
+
+def test_the_study_runs_start_selfie_answers_confirm_and_saves_the_season(clean_env):
+    rig = Rig()
+
+    async def scenario(client):
+        h = bearer()
+        return [
+            await client.post(STUDY, headers=h),
+            await client.post(STUDY + "/selfie", json={"pathname": SELFIE}, headers=h),
+            await client.post(
+                STUDY + "/answers",
+                json={"jewellery": "gold", "tan": "tans"},
+                headers=h,
+            ),
+            await client.post(STUDY + "/confirm", headers=h),
+            await client.get(STUDY, headers=h),
+        ]
+
+    started, selfie, answered, confirmed, after = rig.run(scenario)
+
+    assert started.json()["step"] == "awaiting_selfie"
+    assert selfie.json()["step"] == "q_jewellery"
+    assert answered.json()["step"] == "playback"
+    season = answered.json()["season"]
+    assert season is not None and answered.json()["palette"]
+    assert confirmed.status_code == 200
+    assert confirmed.json()["step"] == "confirmed"
+    assert confirmed.json()["confirmed"] is True
+    assert after.json()["step"] is None
+    saved = asyncio.run(rig.profiles.load(rig.key()))
+    assert saved.colour.season == season
+    assert rig.inbox.takes == [(SELFIE, OWNER)]
+
+
+@pytest.mark.parametrize(
+    "error,status,slug",
+    [
+        (TooDark("dark"), 422, "too-dark"),
+        (NoFaceFound("none"), 422, "no-face-found"),
+        (InvalidPhoto("bad"), 422, "invalid-photo"),
+        (PhotoTooLarge("big"), 413, "photo-too-large"),
+    ],
+)
+def test_an_unreadable_selfie_is_its_problem_and_the_study_awaits_another(
+    clean_env, error, status, slug
+):
+    rig = Rig(analyser=FakeFaceAnalyser(error=error))
+
+    response = _study_call(rig, "POST", "/selfie", json={"pathname": SELFIE})
+
+    assert is_problem(response, status, slug)
+    assert rig.inbox.deleted == [SELFIE]
+    assert _study_call(rig, "GET").json()["step"] == "awaiting_selfie"
+
+
+def test_a_selfie_of_another_user_is_refused_and_not_deleted(clean_env):
+    rig = Rig()
+    theirs = f"selfies/{OTHER_OWNER}/x.jpg"
+    rig.inbox.put(theirs)
+
+    response = _study_call(rig, "POST", "/selfie", json={"pathname": theirs})
+
+    assert is_problem(response, 422, "invalid-photo")
+    assert theirs in rig.inbox.stored
+    assert rig.inbox.deleted == []
+    assert rig.analyser.calls == []
+    assert _study_call(rig, "GET").json()["step"] == "awaiting_selfie"
+
+
+def _colour(rig):
+    return asyncio.run(rig.profiles.load(rig.key())).colour
+
+
+def test_confirm_without_a_study_is_409_study_not_ready(clean_env):
+    rig = Rig()
+
+    response = _study_call(rig, "POST", "/confirm")
+
+    assert is_problem(response, 409, "study-not-ready")
+    assert _colour(rig) is None
+
+
+def test_confirm_before_the_selfie_or_the_answers_is_409(clean_env):
+    rig = Rig()
+    _study_call(rig, "POST")
+    awaiting = _study_call(rig, "POST", "/confirm")
+    _study_call(rig, "POST", "/selfie", json={"pathname": SELFIE})
+    asked = _study_call(rig, "POST", "/confirm")
+
+    assert is_problem(awaiting, 409, "study-not-ready")
+    assert is_problem(asked, 409, "study-not-ready")
+    assert _colour(rig) is None
+    assert _study_call(rig, "GET").json()["step"] == "q_jewellery"
+
+
+def test_confirm_after_the_answers_saves_the_season_and_a_second_confirm_is_409(
+    clean_env,
+):
+    rig = Rig()
+    _study_call(rig, "POST", "/selfie", json={"pathname": SELFIE})
+    answered = _study_call(
+        rig, "POST", "/answers", json={"jewellery": "gold", "tan": "tans"}
+    )
+
+    first = _study_call(rig, "POST", "/confirm")
+    saved = _colour(rig)
+    second = _study_call(rig, "POST", "/confirm")
+
+    assert first.status_code == 200
+    assert saved.season == answered.json()["season"]
+    assert is_problem(second, 409, "study-not-ready")
+    assert _colour(rig) == saved
+
+
+def test_answers_before_a_selfie_are_409_study_not_ready(clean_env):
+    rig = Rig()
+    _study_call(rig, "POST")
+
+    response = _study_call(
+        rig, "POST", "/answers", json={"jewellery": "gold", "tan": "tans"}
+    )
+
+    assert is_problem(response, 409, "study-not-ready")
+
+
+def test_starting_again_replaces_the_study_in_progress(clean_env):
+    rig = Rig()
+    _study_call(rig, "POST", "/selfie", json={"pathname": SELFIE})
+
+    restarted = _study_call(rig, "POST")
+
+    assert restarted.json()["step"] == "awaiting_selfie"
+    assert _study_call(rig, "GET").json()["step"] == "awaiting_selfie"
+
+
+def test_an_oversized_selfie_pathname_is_422_invalid_request(clean_env):
+    response = _study_call(
+        Rig(), "POST", "/selfie", json={"pathname": f"selfies/{OWNER}/" + "x" * 300}
+    )
+
+    assert is_problem(response, 422, "invalid-request")
+
+
+def test_a_study_the_user_discards_leaves_the_season(clean_env):
+    rig = Rig()
+    _study_call(rig, "POST")
+    _study_call(rig, "POST", "/selfie", json={"pathname": SELFIE})
+    _study_call(rig, "POST", "/answers", json={"jewellery": "gold", "tan": "tans"})
+    _study_call(rig, "POST", "/confirm")
+    season = asyncio.run(rig.profiles.load(rig.key())).colour.season
+    _study_call(rig, "POST")
+
+    response = _study_call(rig, "DELETE")
+
+    assert response.status_code == 204
+    assert _study_call(rig, "GET").json()["step"] is None
+    assert asyncio.run(rig.profiles.load(rig.key())).colour.season == season
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"jewellery": "platinum", "tan": "tans"},
+        {"jewellery": "gold", "tan": "tans", "extra": 1},
+        {"jewellery": "gold"},
+    ],
+)
+def test_answers_with_an_unknown_value_are_refused(clean_env, body):
+    response = _study_call(Rig(), "POST", "/answers", json=body)
+
+    assert is_problem(response, 422, "invalid-request")
+
+
+@pytest.mark.parametrize(
+    "method,suffix",
+    [
+        ("GET", ""),
+        ("POST", ""),
+        ("POST", "/selfie"),
+        ("POST", "/answers"),
+        ("POST", "/confirm"),
+        ("DELETE", ""),
+    ],
+)
+def test_the_colour_study_requires_auth(clean_env, method, suffix):
+    response = Rig().call(method, STUDY + suffix)
+
+    assert is_problem(response, 401, "unauthorized")

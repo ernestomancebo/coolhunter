@@ -22,6 +22,8 @@ from coolhunter_api.application.ports import (
 from coolhunter_api.domain.profile import (
     BudgetPreference,
     CountryFact,
+    CurrencyFact,
+    GenderFact,
     MatchPreference,
     Measurements,
     PendingBudget,
@@ -31,6 +33,8 @@ from coolhunter_api.domain.profile import (
 )
 from coolhunter_api.platform.errors import ChatFailed
 from coolhunter_api.testing import (
+    NOW,
+    USER,
     FakeClock,
     InMemoryProfileStore,
     ScriptedStylist,
@@ -38,8 +42,6 @@ from coolhunter_api.testing import (
 from pydantic import ValidationError
 
 THEN = datetime(2026, 1, 1, tzinfo=UTC)
-NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
-USER = "user-key-1"
 
 
 def _profile():
@@ -534,3 +536,44 @@ def test_forget_country():
     assert forgotten.country is None
     assert forgotten.country_asked_at is None
     assert "ships to" not in summary_line(forgotten)
+
+
+def test_stating_a_gender_saves_it():
+    profile = apply_stated(Profile(), StatedFacts(gender="non-binary"), NOW)
+    assert profile.gender == GenderFact(value="non-binary", confirmed_at=NOW)
+    with pytest.raises(ValidationError):
+        StatedFacts(gender="other")
+
+
+def test_stating_a_currency_saves_it():
+    facts = StatedFacts(currency="EUR")
+    assert facts.sets_anything
+    profile = apply_stated(Profile(), facts, NOW)
+    assert profile.currency == CurrencyFact(code="EUR", confirmed_at=NOW)
+    with pytest.raises(ValidationError):
+        StatedFacts(currency="euro")
+
+
+def test_a_stated_letter_size_keeps_the_saved_number_size():
+    known = Profile().set(
+        SizeFact(garment_class="top", value="42", confirmed_at=THEN), THEN
+    )
+    facts = StatedFacts(sizes=(StatedSize(garment_class="top", value="M"),))
+    sizes = apply_stated(known, facts, NOW).sizes
+    assert [(s.value, s.notation) for s in sizes] == [("42", "number"), ("M", "letter")]
+    again = apply_stated(
+        apply_stated(known, facts, NOW),
+        StatedFacts(sizes=(StatedSize(garment_class="top", value="L"),)),
+        NOW,
+    )
+    assert [(s.value, s.notation) for s in again.sizes] == [
+        ("42", "number"),
+        ("L", "letter"),
+    ]
+
+
+def test_forgetting_gender_works():
+    known = apply_stated(Profile(), StatedFacts(gender="female", currency="USD"), THEN)
+    profile = apply_stated(known, StatedFacts(forget=("gender", "currency")), NOW)
+    assert profile.gender is None
+    assert profile.currency is None

@@ -5,7 +5,7 @@
   "workspaceFolder": "/workspaces/coolhunter-vision",
   "remoteUser": "vscode",
   "features": {
-    "ghcr.io/devcontainers/features/node:1": {
+    "ghcr.io/devcontainers/features/node:2": {
       "version": "24",
       "pnpmVersion": "10.33.2"
     }
@@ -19,10 +19,15 @@
       "extensions": [
         "ms-python.python",
         "charliermarsh.ruff",
-        "dbaeumer.vscode-eslint"
+        "dbaeumer.vscode-eslint",
+        "biomejs.biome"
       ],
       "settings": {
-        "python.defaultInterpreterPath": "/home/vscode/.venv-linux/bin/python"
+        "python.defaultInterpreterPath": "/home/vscode/.venv-linux/bin/python",
+        "[typescript]": { "editor.defaultFormatter": "biomejs.biome" },
+        "[typescriptreact]": { "editor.defaultFormatter": "biomejs.biome" },
+        "[javascript]": { "editor.defaultFormatter": "biomejs.biome" },
+        "[json]": { "editor.defaultFormatter": "biomejs.biome" }
       }
     }
   }

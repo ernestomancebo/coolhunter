@@ -115,11 +115,6 @@ def test_hostname_with_empty_or_malformed_label_is_rejected(clean_env, host):
         Settings(_env_file=None, thumbnail_hosts=(host,))
 
 
-def test_hostname_with_empty_label_is_rejected(clean_env):
-    with pytest.raises(ValidationError):
-        Settings(_env_file=None, thumbnail_hosts=("a..b",))
-
-
 def test_search_engine_setting_is_gone(clean_env):
     assert "search_engine" not in Settings.model_fields
 

@@ -111,7 +111,7 @@ _Avoid_: Fix, override, feedback
 ### The shopper
 
 **Profile**:
-What the shopper knows about one user and keeps until the user changes or deletes it: sizes, measurements, budget, whether they want the exact item or the same style, and their season and palette.
+What the shopper knows about one user and keeps until the user changes or deletes it: gender, sizes, measurements, budget, whether they want the exact item or the same style, their country and currency, and their season and palette. The user edits it in the app (My Profile) or in the chat, and both write the same store.
 _Avoid_: Account, user data, memory (that is the conversation's)
 
 **Fact**:
@@ -127,7 +127,7 @@ A user's body measurements, such as chest, waist, hips and inseam, kept as facts
 _Avoid_: Sizing (that is sizes)
 
 **Size**:
-The clothing size a user wears in one garment class, such as M in tops, kept as a fact. A user who says "sizing" means these.
+The clothing size a user wears in one garment class, such as M in tops, kept as a fact. A class holds one size per notation (letter, number, or waist and length), so M and 42 can both be kept for tops. A size stated in another notation is added beside the stored one; one in the same notation replaces it. A user who says "sizing" means these.
 _Avoid_: Measurements (those are the body's)
 
 **Season**:
@@ -135,8 +135,20 @@ One of 12 seasonal colour types, such as Soft Autumn, that sums up a user's colo
 _Avoid_: Colour type, tone
 
 **Palette**:
-The named colours that suit a season. It ranks results; it never hides one.
+The named colours that suit a season. It ranks results; it never hides one. The season's neutrals are kept apart from it.
 _Avoid_: Colours, swatch (that is how it is shown)
+
+**Neutrals**:
+Exactly five neutral colours per season, shown in their own row beside the palette. Like the palette they only rank results; they never filter.
+_Avoid_: Basics, base colours
+
+**Gender**:
+The gender a user shops for: female, male or non-binary, kept as a fact. It filters catalog searches to the Female or Male department; non-binary, or none saved, applies no filter. A gender stated in a message overrides the profile's for that search. It is saved only from the user's own first-person statement, never for a gift or someone else. Unlike the palette, it hides results.
+_Avoid_: Sex, department (that is the catalog's word)
+
+**Onboarding**:
+The first-run flow of four steps (gender, sizes, colour, shopping) that a new user sees before the chat. It records `completed` or `skipped` with a time, and the first record wins. A user's `joined_at` is the time the profile was first read or written. Neither is a fact.
+_Avoid_: Setup, tour, wizard
 
 **Focus**:
 What the shopper is looking at in a conversation right now: the people and garments of the last photo, the ones the user has chosen, and a question waiting for the user's pick. Narrowing and revision work on it.

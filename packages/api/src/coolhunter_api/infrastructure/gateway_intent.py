@@ -17,7 +17,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from coolhunter_api.application.currency import stated_currency
+from coolhunter_api.application.currency import currencies_in, stated_currency
 from coolhunter_api.application.ports import (
     Intent,
     IntentContext,
@@ -29,7 +29,7 @@ from coolhunter_api.application.ports import (
     StatedSize,
 )
 from coolhunter_api.domain.garment import CLASS_NAMES
-from coolhunter_api.domain.profile import FactKind, Season
+from coolhunter_api.domain.profile import FactKind, Gender, Season
 from coolhunter_api.infrastructure.llm_guard import (
     clip,
     content_text,
@@ -56,7 +56,7 @@ Intents (kind):
 - pick: chooses persons or garments of the last photo ("just the second one", "the jacket", "1 and 3").
 - revise: changes the last results: a price band, a max price, "show more".
 - correction: describes, in their own words, a garment we did not find.
-- profile: states, changes, confirms or asks about their own details: sizes, measurements, budget, exact item or same style, colour season.
+- profile: states, changes, confirms or asks about their own details: gender, currency, sizes, measurements, budget, exact item or same style, colour season.
 - colour_study: wants their colours or season found, or answers the colour study's questions.
 - forget: asks to delete everything we keep about them.
 - help: greetings, questions about the app, anything else or unclear.
@@ -67,6 +67,8 @@ Facts: fill only what the message itself states; never guess, leave the rest emp
 - budget: max_price, or middle_band for "the middle band"; currency: the ISO code only if the message names the currency, else null. A bare "$" or "dollars" names none.
 - match: exact (the exact item) or style (the same style).
 - country: the country they want things shipped to or live in, as an ISO 3166-1 alpha-2 code, only if the message names it.
+- gender: female, male or non-binary, only if the user says which gender they are or shop for themselves; never from a gift, a search ("men's coat") or someone else.
+- currency: an ISO code, only if the user says which currency they want prices in; a budget like "under 80 EUR" is a budget, not this.
 - confirm: kinds the user says still hold. forget, forget_sizes: kinds or garment classes to remove.
 persons: the person numbers named, as on the numbered photo. garments: garments named, in the user's words. query: what to search for, in the user's words, or null.
 search: for find and revise only. garment_class: the garment's class; colour: a colour the message names; gender: only if the message says women's, men's or unisex; more: true when they ask for more of the last results.
@@ -118,6 +120,10 @@ class FactsReading(BaseModel):
     match: Literal["exact", "style"] | None
     season: Season | None
     country: str | None
+    gender: Gender | None
+    currency: str | None = Field(
+        description="ISO 4217 code of the currency they want prices in, if stated"
+    )
     confirm: list[FactKind]
     forget: list[FactKind]
     forget_sizes: list[GarmentClass]  # type: ignore[valid-type]
@@ -199,6 +205,48 @@ def _country(read: str | None) -> str | None:
     return code if re.fullmatch(r"[A-Z]{2}", code) else None
 
 
+_OWN_GENDER_WORDS: dict[str, str] = {
+    "female": r"female|woman|girl|lady",
+    "male": r"male|man|guy|boy",
+    "non-binary": r"non-binary|nonbinary|non binary|enby",
+}
+_SHOPS_FOR_WORDS: dict[str, str] = {
+    "female": r"women'?s|womens|women",
+    "male": r"men'?s|mens|men",
+    "non-binary": r"non-binary|nonbinary|non binary",
+}
+
+
+def says_own_gender(text: str, gender: str | None) -> bool:
+    """True when the message gives `gender` as the user's own: "I'm a woman",
+    "I identify as non-binary", "my gender is male", "I shop men's". A search
+    ("men's coat") or another person ("my dad", "my son is a boy") is not."""
+    if gender is None:
+        return False
+    plain = " ".join(text.casefold().replace("\u2019", "'").split())
+    own, shops = _OWN_GENDER_WORDS[gender], _SHOPS_FOR_WORDS[gender]
+    # the word ends the clause or goes on to what they want: not "girl dad", "boy's dad"
+    end = (
+        r"(?=\s*(?:$|[,.;:!?]|\s(?:and|but|so|who|please|person|looking|searching|"
+        r"shopping|here|need|want|wanting|trying|with)\b))"
+    )
+    shop_end = r"(?![\w'-])"
+    other = r"(?!.*\b(?:for (?:my|his|her|their|a|someone|him|them|our)|whose?)\b)"
+    patterns = (
+        rf"\bi(?: am|'m|m)\s+(?:a |an )?(?:{own}){end}",
+        rf"\bi\s+identify\s+as\s+(?:a |an )?(?:{own}){end}",
+        rf"\bmy gender is\s+(?:{own}){end}",
+        rf"\bi\s+(?:only\s+)?(?:shop|buy)\s+(?:for\s+)?(?:{shops}){shop_end}{other}",
+    )
+    return any(re.search(pattern, plain) for pattern in patterns)
+
+
+def _currency(read: str | None, text: str) -> str | None:
+    """A currency code the message itself names; anything else is dropped."""
+    code = (read or "").strip().upper()
+    return code if code in currencies_in(text) else None
+
+
 _URL = re.compile(r"https?://|www\.", re.IGNORECASE)
 
 
@@ -225,6 +273,8 @@ def stated_facts(read: FactsReading, text: str) -> StatedFacts:
         match=read.match,
         season=read.season,
         country=_country(read.country),
+        gender=read.gender if says_own_gender(text, read.gender) else None,
+        currency=_currency(read.currency, text),
         confirm=_unique(read.confirm),
         forget=_unique(read.forget),
         forget_sizes=_unique(read.forget_sizes),

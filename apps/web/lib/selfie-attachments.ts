@@ -30,8 +30,30 @@ export type Uploader = (
 
 export class SelfieRejected extends Error {}
 
+/**
+ * Uploads one selfie to selfies/{userId}/{uuid} through the presigned token route and returns the
+ * stored blob. The chat adapter and the colour study screens both use it.
+ */
+export async function uploadSelfie(
+  file: File,
+  userId: string,
+  upload: Uploader,
+  newId: () => string = () => crypto.randomUUID(),
+  contentType: string = file.type,
+): Promise<PutBlobResult> {
+  return upload(selfiePathname(userId, newId()), file, {
+    access: "private",
+    handleUploadUrl: SELFIE_UPLOAD_ROUTE,
+    contentType,
+  });
+}
+
 /** The file part the API expects for one uploaded selfie. */
-export function selfieFilePart(pathname: string, mediaType: string, filename: string): FileMessagePart {
+export function selfieFilePart(
+  pathname: string,
+  mediaType: string,
+  filename: string,
+): FileMessagePart {
   return {
     type: "file",
     data: pathname,
@@ -73,11 +95,7 @@ export class SelfieAttachmentAdapter implements AttachmentAdapter {
     const userId = this.userId();
     if (!userId) throw new SelfieRejected("Sign in to send a photo.");
     const contentType = attachment.contentType ?? attachment.file.type;
-    const blob = await this.upload(selfiePathname(userId, this.newId()), attachment.file, {
-      access: "private",
-      handleUploadUrl: SELFIE_UPLOAD_ROUTE,
-      contentType,
-    });
+    const blob = await uploadSelfie(attachment.file, userId, this.upload, this.newId, contentType);
     return {
       id: attachment.id,
       type: "image",

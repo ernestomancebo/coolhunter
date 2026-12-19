@@ -4,7 +4,6 @@ import asyncio
 import functools
 import json
 from datetime import UTC, datetime
-from decimal import Decimal
 
 import fakeredis
 import fakeredis.aioredis
@@ -15,12 +14,11 @@ from coolhunter_api.domain.catalog import (
     CatalogFilters,
     CatalogPage,
     CatalogProduct,
-    CatalogVariant,
     Gone,
     ProductRef,
 )
 from coolhunter_api.infrastructure.redis_catalog_cache import RedisCatalogCache
-from coolhunter_api.testing import FakeCatalog, FakeClock
+from coolhunter_api.testing import FakeCatalog, FakeClock, catalog_product
 
 FILTERS = CatalogFilters(country="GB")
 
@@ -33,28 +31,6 @@ def sync(fn):
         asyncio.run(fn(**fixtures))
 
     return run
-
-
-def _product(n: int, variants: tuple[str, ...] = ("v1",)) -> CatalogProduct:
-    pid = f"gid://shopify/p/test-{n}"
-    return CatalogProduct(
-        id=pid,
-        title=f"Test jacket {n}",
-        image_url=None,
-        variants=tuple(
-            CatalogVariant(
-                id=f"{pid}-{v}",
-                title="M",
-                price=Decimal(10),
-                currency="GBP",
-                available=True,
-                seller="Test shop",
-                url="https://example.test/p",
-                options={"Size": "M"},
-            )
-            for v in variants
-        ),
-    )
 
 
 def _ref(product: CatalogProduct, variant: str | None = None) -> ProductRef:
@@ -80,7 +56,7 @@ def make_cache(request):
 
 @sync
 async def test_lookup_served_from_cache_after_search(make_cache):
-    p = _product(1)
+    p = catalog_product(1)
     inner = FakeCatalog(pages=[CatalogPage(products=(p,), cursor=None)])
     cache = make_cache(inner)
     assert isinstance(cache, CatalogSearch)
@@ -91,7 +67,7 @@ async def test_lookup_served_from_cache_after_search(make_cache):
 
 @sync
 async def test_cache_is_per_country(make_cache):
-    p = _product(1)
+    p = catalog_product(1)
     inner = FakeCatalog(
         pages=[CatalogPage(products=(p,), cursor=None)], known={p.id: p}
     )
@@ -115,7 +91,7 @@ async def test_gone_not_cached(make_cache):
 
 @sync
 async def test_variant_ref_misses_when_cached_product_lacks_variant(make_cache):
-    p = _product(1, variants=("v1", "v2"))
+    p = catalog_product(1, variants=("v1", "v2"))
     inner = FakeCatalog(
         pages=[CatalogPage(products=(p,), cursor=None)], known={p.id: p}
     )
@@ -129,7 +105,7 @@ async def test_variant_ref_misses_when_cached_product_lacks_variant(make_cache):
 
 @sync
 async def test_lookup_keeps_ref_order_mixing_hits_and_misses(make_cache):
-    a, b, c = _product(1), _product(2), _product(3)
+    a, b, c = catalog_product(1), catalog_product(2), catalog_product(3)
     inner = FakeCatalog(
         pages=[CatalogPage(products=(b,), cursor=None)],
         known={a.id: a, c.id: c},
@@ -143,7 +119,7 @@ async def test_lookup_keeps_ref_order_mixing_hits_and_misses(make_cache):
 
 @sync
 async def test_looked_up_products_are_cached_for_the_next_lookup(make_cache):
-    p = _product(1)
+    p = catalog_product(1)
     inner = FakeCatalog(known={p.id: p})
     cache = make_cache(inner)
     await cache.lookup([_ref(p)], "GB")
@@ -153,7 +129,7 @@ async def test_looked_up_products_are_cached_for_the_next_lookup(make_cache):
 
 @sync
 async def test_short_inner_answer_leaves_missing_refs_gone(make_cache):
-    a, b = _product(1), _product(2)
+    a, b = catalog_product(1), catalog_product(2)
 
     class Short:
         async def search(self, query, filters, cursor=None):
@@ -168,7 +144,7 @@ async def test_short_inner_answer_leaves_missing_refs_gone(make_cache):
 
 @sync
 async def test_product_is_cached_under_its_own_id_only(make_cache):
-    a, b = _product(1), _product(2)
+    a, b = catalog_product(1), catalog_product(2)
     inner = FakeCatalog(known={a.id: b})  # the inner answers a's ref with b
     cache = make_cache(inner)
     await cache.lookup([_ref(a)], "GB")
@@ -184,7 +160,7 @@ async def test_product_is_cached_under_its_own_id_only(make_cache):
 @sync
 async def test_every_write_carries_the_expiry():
     client = fakeredis.aioredis.FakeRedis()
-    a, b = _product(1), _product(2)
+    a, b = catalog_product(1), catalog_product(2)
     inner = FakeCatalog(
         pages=[CatalogPage(products=(a,), cursor=None)], known={b.id: b}
     )
@@ -200,7 +176,7 @@ async def test_every_write_carries_the_expiry():
 @sync
 async def test_key_is_prefix_country_product_id():
     client = fakeredis.aioredis.FakeRedis()
-    p = _product(1)
+    p = catalog_product(1)
     inner = FakeCatalog(pages=[CatalogPage(products=(p,), cursor=None)])
     await _redis_cache(inner, client).search("jacket", FILTERS)
     assert await client.exists(f"catalog:GB:{p.id}") == 1
@@ -211,7 +187,7 @@ async def test_redis_down_reads_as_miss():
     server = fakeredis.FakeServer()
     server.connected = False
     client = fakeredis.aioredis.FakeRedis(server=server)
-    p = _product(1)
+    p = catalog_product(1)
     inner = FakeCatalog(
         pages=[CatalogPage(products=(p,), cursor=None)], known={p.id: p}
     )
@@ -226,7 +202,7 @@ async def test_redis_down_reads_as_miss():
 async def test_failures_log_only_the_exception_type(caplog):
     server = fakeredis.FakeServer()
     server.connected = False
-    p = _product(1)
+    p = catalog_product(1)
     inner = FakeCatalog(known={p.id: p})
     cache = _redis_cache(inner, fakeredis.aioredis.FakeRedis(server=server))
     await cache.lookup([_ref(p)], "GB")
@@ -237,7 +213,7 @@ async def test_failures_log_only_the_exception_type(caplog):
 @sync
 async def test_unparseable_value_is_a_miss():
     client = fakeredis.aioredis.FakeRedis()
-    p = _product(1)
+    p = catalog_product(1)
     await client.set(f"catalog:GB:{p.id}", b"{not json")
     inner = FakeCatalog(known={p.id: p})
     cache = _redis_cache(inner, client)
@@ -248,7 +224,7 @@ async def test_unparseable_value_is_a_miss():
 @sync
 async def test_value_for_another_product_is_a_miss():
     client = fakeredis.aioredis.FakeRedis()
-    a, b = _product(1), _product(2)
+    a, b = catalog_product(1), catalog_product(2)
     await client.set(f"catalog:GB:{a.id}", b.model_dump_json())
     inner = FakeCatalog(known={a.id: a})
     assert await _redis_cache(inner, client).lookup([_ref(a)], "GB") == (a,)
@@ -258,7 +234,7 @@ async def test_value_for_another_product_is_a_miss():
 @sync
 async def test_values_hold_no_user_data():
     client = fakeredis.aioredis.FakeRedis()
-    p = _product(1)
+    p = catalog_product(1)
     inner = FakeCatalog(pages=[CatalogPage(products=(p,), cursor=None)])
     await _redis_cache(inner, client).search("secret query", FILTERS)
     raw = await client.get(f"catalog:GB:{p.id}")

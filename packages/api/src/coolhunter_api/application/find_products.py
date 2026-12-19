@@ -8,6 +8,7 @@ title, query or price.
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -19,8 +20,12 @@ from coolhunter_api.domain.catalog import (
     ProductRef,
 )
 from coolhunter_api.domain.country import country_for_currency
-from coolhunter_api.domain.palette_colours import SHOPIFY_COLOURS
-from coolhunter_api.domain.profile import PALETTES, Profile
+from coolhunter_api.domain.palette_match import (
+    PaletteFit,
+    matches_requested_colour,
+    palette_fit,
+)
+from coolhunter_api.domain.profile import Profile, Season
 from coolhunter_api.platform.errors import CatalogBusy, UpstreamError
 
 SHOWN = 6
@@ -138,29 +143,57 @@ def _max_price(intent: Intent, profile: Profile) -> tuple[Decimal | None, str | 
     return None, None
 
 
-def _palette_words(profile: Profile) -> tuple[str, ...]:
-    if profile.colour is None:
-        return ()
-    names = PALETTES[profile.colour.season]
-    return tuple(w for name in names for w in SHOPIFY_COLOURS.get(name, ()))
+def profile_gender_filter(profile: Profile) -> Literal["Female", "Male"] | None:
+    """The catalog department the profile shops in; non-binary or unset applies none."""
+    if profile.gender is None:
+        return None
+    return {"female": "Female", "male": "Male"}.get(profile.gender.value)
 
 
 def _in_size(variant: CatalogVariant, sizes: set[str]) -> bool:
     return variant.options.get("Size", "").casefold() in sizes
 
 
-def _on_palette(product: CatalogProduct, words: tuple[str, ...]) -> bool:
-    texts = [product.title] + [v.options.get("Color", "") for v in product.variants]
-    tokens = {t for text in texts for t in re.findall(r"[a-z]+", text.lower())}
-    return any(w in tokens for w in words)
+def _variant_colour(variant: CatalogVariant | None) -> str:
+    if variant is None:
+        return ""
+    return next(
+        (
+            value.strip()
+            for name, value in variant.options.items()
+            if name.casefold() in {"color", "colour"} and value.strip()
+        ),
+        "",
+    )
 
 
-def _best_variant(product: CatalogProduct, sizes: set[str]) -> CatalogVariant | None:
-    if not product.variants:
-        return None
+def _rank(
+    product: CatalogProduct,
+    variant: CatalogVariant | None,
+    sizes: set[str],
+    season: Season | None,
+    requested: tuple[str, ...],
+) -> tuple[bool, bool, bool, PaletteFit]:
+    colour = _variant_colour(variant)
+    text = colour or product.title
+    return (
+        not matches_requested_colour(text, requested, title=not colour),
+        not (variant is not None and _in_size(variant, sizes)),
+        not (variant is not None and variant.available),
+        palette_fit(text, season, title=not colour),
+    )
+
+
+def _best_variant(
+    product: CatalogProduct,
+    sizes: set[str],
+    season: Season | None,
+    requested: tuple[str, ...],
+) -> CatalogVariant | None:
     return min(
         product.variants,
-        key=lambda v: (not _in_size(v, sizes), not v.available),
+        key=lambda variant: _rank(product, variant, sizes, season, requested),
+        default=None,
     )
 
 
@@ -210,7 +243,8 @@ class FindProducts:
         else:
             cursor = None
             sizes = colours = ()
-            gender = None
+            # the profile's gender stands in only when the message states none
+            gender = profile_gender_filter(profile)
         if ask.garment_class is not None:
             sizes = _sizes(intent, profile, ask.garment_class)
         if ask.colour is not None:
@@ -249,22 +283,24 @@ class FindProducts:
             return NoResults(search=search)
 
         size_set = {s.casefold() for s in sizes}
-        words = _palette_words(profile)
+        season = profile.colour.season if profile.colour else None
+        candidates = [
+            (product, _best_variant(product, size_set, season, filters.colours))
+            for product in page.products
+        ]
 
-        def rank(product: CatalogProduct) -> tuple[bool, bool]:
-            fits = any(_in_size(v, size_set) for v in product.variants)
-            return (not fits, not _on_palette(product, words))
-
-        shown = tuple(sorted(page.products, key=rank)[:SHOWN])
-        items: list[ProductRef] = []
-        for product in shown:
-            best = _best_variant(product, size_set)
-            items.append(
-                ProductRef(
-                    product_id=product.id,
-                    variant_id=None if best is None else best.id,
-                )
+        def product_rank(pair: tuple[CatalogProduct, CatalogVariant | None]):
+            requested, size, _available, fit = _rank(
+                pair[0], pair[1], size_set, season, filters.colours
             )
+            return requested, size, fit
+
+        ranked = sorted(candidates, key=product_rank)[:SHOWN]
+        shown = tuple(product for product, _ in ranked)
+        items = [
+            ProductRef(product_id=product.id, variant_id=best.id if best else None)
+            for product, best in ranked
+        ]
         return Results(
             search=search,
             items=tuple(items),

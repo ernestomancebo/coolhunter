@@ -33,6 +33,7 @@ from coolhunter_api.domain.catalog import (
     CatalogFilters,
     CatalogPage,
     CatalogProduct,
+    CatalogVariant,
     Gone,
     ProductRef,
 )
@@ -458,6 +459,29 @@ class FakeShoppingSearch:
         return self._by_query.get(query, self._default)
 
 
+def catalog_product(n: int, variants: tuple[str, ...] = ("v1",)) -> CatalogProduct:
+    """The nth catalog product, with one available size M variant per name given."""
+    pid = f"gid://shopify/p/test-{n}"
+    return CatalogProduct(
+        id=pid,
+        title=f"Test jacket {n}",
+        image_url=None,
+        variants=tuple(
+            CatalogVariant(
+                id=f"{pid}-{v}",
+                title="M",
+                price=Decimal(10),
+                currency="GBP",
+                available=True,
+                seller="Test shop",
+                url="https://example.test/p",
+                options={"Size": "M"},
+            )
+            for v in variants
+        ),
+    )
+
+
 class FakeCatalog:
     """Answers searches with the given pages in order, then empty pages."""
 
@@ -834,15 +858,22 @@ class FakeSelfieInbox:
         self.takes: list[tuple[str, str]] = []
         self.deleted: list[str] = []
         self.deleted_owners: list[str] = []
+        # blobs staged with put(); take removes one once the ownership check passes
+        self.stored: set[str] = set()
         self.discards: list[tuple[str, str]] = []
         # what sweep reports as deleted
         self.stale = 0
         self.sweeps: list[tuple[datetime, timedelta]] = []
 
+    def put(self, pathname: str) -> None:
+        """Stage a blob, so a test can see whether it was left in place."""
+        self.stored.add(pathname)
+
     async def take(self, pathname: str, owner: str) -> bytes:
         self.takes.append((pathname, owner))
         if not is_selfie_of(pathname, owner):
             raise InvalidPhoto("not this user's selfie")
+        self.stored.discard(pathname)
         try:
             if self._error is not None:
                 raise self._error

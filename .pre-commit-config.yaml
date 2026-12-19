@@ -7,7 +7,7 @@ repos:
         # pnpm writes its lockfile in its own layout; reformatting it churns every install
         exclude: (^|/)pnpm-lock\.yaml$
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.30.0
+    rev: v8.30.1
     hooks:
       - id: gitleaks
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -17,8 +17,18 @@ repos:
       - id: end-of-file-fixer
       - id: check-merge-conflict
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.7
     hooks:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
+  - repo: https://github.com/biomejs/pre-commit
+    rev: v2.6.10
+    hooks:
+      - id: biome-format
+        name: biome format (apps/web)
+        # Biome rejects apps/web/biome.json as a second root when run from here
+        entry: >-
+          bash -c 'cd apps/web && exec biome format --write --no-errors-on-unmatched "${@#apps/web/}"' --
+        files: ^apps/web/.*\.(ts|tsx|js|jsx|mjs|json|css)$
+        exclude: ^apps/web/(pnpm-lock\.yaml|.*\.tsbuildinfo)$

@@ -6,12 +6,13 @@ callers pass `now`, and every timestamp must carry a timezone.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AwareDatetime,
@@ -27,7 +28,16 @@ from coolhunter_api.domain.garment import CLASS_NAMES
 
 _MODEL = ConfigDict(frozen=True, extra="forbid")
 
-FactKind = Literal["sizes", "measurements", "budget", "match", "colour", "country"]
+FactKind = Literal[
+    "sizes",
+    "measurements",
+    "budget",
+    "match",
+    "colour",
+    "country",
+    "gender",
+    "currency",
+]
 FACT_KINDS: tuple[FactKind, ...] = (
     "sizes",
     "measurements",
@@ -35,6 +45,8 @@ FACT_KINDS: tuple[FactKind, ...] = (
     "match",
     "colour",
     "country",
+    "gender",
+    "currency",
 )
 
 # (call) how long a Fact holds before the shopper asks whether it still does;
@@ -47,6 +59,8 @@ STALENESS: Mapping[FactKind, timedelta | None] = MappingProxyType(
         "match": timedelta(days=180),
         "colour": None,
         "country": None,
+        "gender": None,
+        "currency": None,
     }
 )
 
@@ -75,11 +89,8 @@ PALETTES: Mapping[Season, tuple[str, ...]] = MappingProxyType(
             "warm pink",
             "butter yellow",
             "light aqua",
-            "mint",
-            "ivory",
-            "camel",
-            "periwinkle",
-            "light warm gray",
+            "spring mint",
+            "light periwinkle",
         ),
         Season.WARM_SPRING: (
             "coral",
@@ -88,130 +99,190 @@ PALETTES: Mapping[Season, tuple[str, ...]] = MappingProxyType(
             "tomato red",
             "warm green",
             "turquoise",
-            "camel",
-            "ivory",
-            "light brown",
+            "grass green",
             "peach",
         ),
         Season.BRIGHT_SPRING: (
             "bright coral",
             "poppy red",
-            "hot pink",
+            "warm hot pink",
             "bright turquoise",
             "kelly green",
-            "emerald",
+            "bright spring green",
             "sunflower yellow",
             "royal blue",
-            "navy",
-            "warm white",
+            "golden lime",
         ),
         Season.LIGHT_SUMMER: (
             "powder blue",
             "lavender",
             "soft pink",
-            "rose",
-            "mint",
+            "cool rose",
+            "cool mint",
             "periwinkle",
             "dusty aqua",
-            "light gray",
-            "light navy",
-            "soft white",
         ),
         Season.COOL_SUMMER: (
-            "blue gray",
             "sky blue",
-            "soft navy",
-            "teal",
+            "cool teal",
             "raspberry",
             "cool pink",
             "lavender",
             "plum",
-            "charcoal",
-            "soft white",
         ),
         Season.SOFT_SUMMER: (
             "dusty rose",
             "mauve",
-            "sage",
+            "cool sage",
             "soft teal",
             "gray blue",
             "slate",
             "soft plum",
-            "taupe",
-            "cocoa",
-            "soft white",
+            "cool cocoa",
+            "dusty blue",
         ),
         Season.SOFT_AUTUMN: (
-            "olive",
-            "camel",
-            "rust",
-            "warm teal",
+            "muted olive",
+            "muted rust",
+            "muted teal",
             "sage",
-            "khaki",
-            "terracotta",
-            "salmon",
+            "muted terracotta",
+            "dusty salmon",
             "soft gold",
-            "mushroom",
-            "cream",
         ),
         Season.WARM_AUTUMN: (
-            "rust",
-            "mustard",
-            "pumpkin",
-            "olive",
-            "teal",
+            "warm rust",
+            "ochre",
+            "burnt orange",
+            "warm teal",
             "terracotta",
-            "camel",
-            "chocolate brown",
-            "forest green",
-            "cream",
+            "moss green",
         ),
         Season.DEEP_AUTUMN: (
-            "chocolate brown",
-            "burgundy",
-            "forest green",
-            "deep teal",
-            "rust",
-            "mustard",
+            "warm burgundy",
+            "deep moss",
+            "deep warm teal",
+            "deep rust",
+            "deep ochre",
             "aubergine",
-            "olive",
-            "tomato red",
-            "cream",
+            "dark bronze",
+            "deep warm red",
         ),
         Season.DEEP_WINTER: (
-            "black",
-            "pure white",
-            "burgundy",
+            "black cherry",
             "ruby red",
-            "emerald",
-            "navy",
-            "royal blue",
+            "deep emerald",
+            "deep sapphire",
             "deep purple",
-            "charcoal",
             "icy pink",
         ),
         Season.COOL_WINTER: (
-            "black",
-            "pure white",
             "true red",
             "fuchsia",
             "magenta",
-            "royal blue",
+            "sapphire",
             "icy blue",
-            "emerald",
-            "charcoal",
+            "cool emerald",
             "icy pink",
         ),
         Season.BRIGHT_WINTER: (
-            "black",
-            "pure white",
             "hot pink",
             "true red",
             "electric blue",
             "cobalt",
-            "emerald",
+            "vivid emerald",
             "lemon yellow",
             "royal purple",
+        ),
+    }
+)
+
+
+# (call) five neutrals per season, shown apart from the palette; never also in it
+NEUTRALS: Mapping[Season, tuple[str, ...]] = MappingProxyType(
+    {
+        Season.LIGHT_SPRING: (
+            "ivory",
+            "light warm gray",
+            "camel",
+            "soft tan",
+            "light navy",
+        ),
+        Season.WARM_SPRING: (
+            "cream",
+            "camel",
+            "warm beige",
+            "khaki",
+            "light brown",
+        ),
+        Season.BRIGHT_SPRING: (
+            "ivory",
+            "warm gray",
+            "camel",
+            "navy",
+            "chocolate brown",
+        ),
+        Season.LIGHT_SUMMER: (
+            "soft white",
+            "light gray",
+            "light taupe",
+            "rose beige",
+            "light navy",
+        ),
+        Season.COOL_SUMMER: (
+            "soft white",
+            "blue gray",
+            "soft navy",
+            "cool taupe",
+            "charcoal",
+        ),
+        Season.SOFT_SUMMER: (
+            "soft white",
+            "taupe",
+            "greige",
+            "rose beige",
+            "soft navy",
+        ),
+        Season.SOFT_AUTUMN: (
+            "cream",
+            "taupe",
+            "mushroom",
+            "khaki",
+            "camel",
+        ),
+        Season.WARM_AUTUMN: (
+            "cream",
+            "camel",
+            "chocolate brown",
+            "olive",
+            "warm navy",
+        ),
+        Season.DEEP_AUTUMN: (
+            "chocolate brown",
+            "espresso",
+            "deep olive",
+            "warm charcoal",
+            "cream",
+        ),
+        Season.DEEP_WINTER: (
+            "black",
+            "charcoal",
+            "navy",
+            "cool white",
+            "gunmetal",
+        ),
+        Season.COOL_WINTER: (
+            "black",
+            "charcoal",
+            "cool navy",
+            "pure white",
+            "cool gray",
+        ),
+        Season.BRIGHT_WINTER: (
+            "black",
+            "pure white",
+            "navy",
+            "sharp taupe",
             "icy gray",
         ),
     }
@@ -233,14 +304,46 @@ SizeValue = Annotated[
 ]
 
 
+SizeNotation = Literal["letter", "number", "waist_length"]
+# (call) the order size_for prefers when a class holds several notations
+_NOTATION_ORDER: tuple[SizeNotation, ...] = ("letter", "number", "waist_length")
+
+_LETTER_SIZE = re.compile(r"^(?:\d+X[SL]|X{1,4}[SL]|[SML])$", re.IGNORECASE)
+_WAIST_LENGTH_SIZE = re.compile(r"^\d{2,3}\s*[x/]\s*\d{2,3}$", re.IGNORECASE)
+
+
+def classify_size(value: str) -> SizeNotation:
+    """ "M", "XL", "3XL" are letter; "30x30", "32/32" waist_length; the rest number."""
+    value = value.strip()
+    if _LETTER_SIZE.match(value):
+        return "letter"
+    if _WAIST_LENGTH_SIZE.match(value):
+        return "waist_length"
+    return "number"
+
+
 class SizeFact(BaseModel):
-    """A size for one garment class, in the user's own words ("M", "EU 42", "32/32")."""
+    """A size for one garment class, in the user's own words ("M", "EU 42", "32/32").
+
+    A class holds one size per notation. A stored size without a notation takes
+    the one `classify_size` reads from its value.
+    """
 
     model_config = _MODEL
 
     garment_class: str
     value: SizeValue
+    notation: SizeNotation
     confirmed_at: AwareDatetime
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fill_notation(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "notation" not in data:
+            value = data.get("value")
+            if isinstance(value, str):
+                return {**data, "notation": classify_size(value)}
+        return data
 
     @field_validator("garment_class")
     @classmethod
@@ -351,6 +454,10 @@ class ColourFact(BaseModel):
     def palette(self) -> tuple[str, ...]:
         return PALETTES[self.season]
 
+    @property
+    def neutrals(self) -> tuple[str, ...]:
+        return NEUTRALS[self.season]
+
 
 class CountryFact(BaseModel):
     """The country the user wants things shipped to, as an ISO 3166-1 alpha-2 code."""
@@ -361,6 +468,45 @@ class CountryFact(BaseModel):
     confirmed_at: AwareDatetime
 
 
+Gender = Literal["female", "male", "non-binary"]
+OnboardingStep = Literal["gender", "sizes", "colour", "shopping"]
+
+
+class GenderFact(BaseModel):
+    """The gender the user shops for."""
+
+    model_config = _MODEL
+
+    value: Gender
+    confirmed_at: AwareDatetime
+
+
+class CurrencyFact(BaseModel):
+    """The currency the user wants prices in, as an ISO 4217 code."""
+
+    model_config = _MODEL
+
+    code: str = Field(pattern=r"^[A-Z]{3}$")
+    confirmed_at: AwareDatetime
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def _upper(cls, value: object) -> object:
+        return value.strip().upper() if isinstance(value, str) else value
+
+
+OnboardingOutcome = Literal["completed", "skipped"]
+
+
+class OnboardedRecord(BaseModel):
+    """How the user left onboarding, and when. Not a Fact."""
+
+    model_config = _MODEL
+
+    outcome: OnboardingOutcome
+    at: AwareDatetime
+
+
 Fact = (
     SizeFact
     | Measurements
@@ -368,6 +514,8 @@ Fact = (
     | MatchPreference
     | ColourFact
     | CountryFact
+    | GenderFact
+    | CurrencyFact
 )
 
 _FIELD: Mapping[type, FactKind] = MappingProxyType(
@@ -377,6 +525,8 @@ _FIELD: Mapping[type, FactKind] = MappingProxyType(
         MatchPreference: "match",
         ColourFact: "colour",
         CountryFact: "country",
+        GenderFact: "gender",
+        CurrencyFact: "currency",
     }
 )
 
@@ -394,6 +544,8 @@ class Profile(BaseModel):
     everything?" and still waits for the answer, and `forget_asked_in` the
     conversation it asked in; not Facts either. `country_asked_at` is when the
     shopper asked which country to ship to; setting any Fact clears it.
+    `joined_at` and `onboarded` record when the user joined and how they left
+    onboarding; not Facts either, so they leave the Profile empty.
     """
 
     model_config = _MODEL
@@ -408,12 +560,16 @@ class Profile(BaseModel):
     forget_asked_at: AwareDatetime | None = None
     forget_asked_in: str | None = None
     country_asked_at: AwareDatetime | None = None
+    gender: GenderFact | None = None
+    currency: CurrencyFact | None = None
+    joined_at: AwareDatetime | None = None
+    onboarded: OnboardedRecord | None = None
 
     @model_validator(mode="after")
-    def _one_size_per_class(self) -> Profile:
-        classes = [s.garment_class for s in self.sizes]
-        if len(set(classes)) != len(classes):
-            raise ValueError("a profile holds one size per garment class")
+    def _one_size_per_class_and_notation(self) -> Profile:
+        keys = [(s.garment_class, s.notation) for s in self.sizes]
+        if len(set(keys)) != len(keys):
+            raise ValueError("a profile holds one size per garment class and notation")
         return self
 
     @property
@@ -422,19 +578,26 @@ class Profile(BaseModel):
             getattr(self, kind) is None for kind in FACT_KINDS if kind != "sizes"
         )
 
+    def sizes_for(self, garment_class: str) -> tuple[SizeFact, ...]:
+        """Every size held for the class, letter first, then number, then waist_length."""
+        held = [s for s in self.sizes if s.garment_class == garment_class]
+        return tuple(sorted(held, key=lambda s: _NOTATION_ORDER.index(s.notation)))
+
     def size_for(self, garment_class: str) -> SizeFact | None:
-        return next((s for s in self.sizes if s.garment_class == garment_class), None)
+        return next(iter(self.sizes_for(garment_class)), None)
 
     def set(self, fact: Fact, now: datetime) -> Profile:
-        """Save a Fact as confirmed at `now`; a size replaces only its own class."""
+        """Save a Fact as confirmed at `now`; a size replaces only its own class
+        and notation."""
         stamped = _stamp(fact, _aware(now))
         if isinstance(stamped, SizeFact):
-            cls = stamped.garment_class
-            if self.size_for(cls) is None:
+            key = (stamped.garment_class, stamped.notation)
+            if all((s.garment_class, s.notation) != key for s in self.sizes):
                 sizes = (*self.sizes, stamped)
             else:
                 sizes = tuple(
-                    stamped if s.garment_class == cls else s for s in self.sizes
+                    stamped if (s.garment_class, s.notation) == key else s
+                    for s in self.sizes
                 )
             return self.model_copy(update={"sizes": sizes, "country_asked_at": None})
         kind = _FIELD[type(stamped)]
@@ -442,6 +605,22 @@ class Profile(BaseModel):
         if kind == "budget":
             update["pending_budget"] = None
         return self.model_copy(update=update)
+
+    def joined(self, now: datetime) -> Profile:
+        """Record when the user joined; only the first call counts."""
+        now = _aware(now)
+        if self.joined_at is not None:
+            return self
+        return self.model_copy(update={"joined_at": now})
+
+    def mark_onboarded(self, outcome: OnboardingOutcome, now: datetime) -> Profile:
+        """Record how the user left onboarding; the first record wins."""
+        now = _aware(now)
+        if self.onboarded is not None:
+            return self
+        return self.model_copy(
+            update={"onboarded": OnboardedRecord(outcome=outcome, at=now)}
+        )
 
     def ask_country(self, now: datetime) -> Profile:
         """Note that the user was asked which country to ship to, at `now`."""
@@ -494,6 +673,7 @@ class Profile(BaseModel):
         )
 
     def forget_size(self, garment_class: str) -> Profile:
+        """Drop every notation of the class."""
         sizes = tuple(s for s in self.sizes if s.garment_class != garment_class)
         return self.model_copy(update={"sizes": sizes})
 
@@ -542,6 +722,10 @@ class Profile(BaseModel):
             parts.append(str(self.colour.season))
         if self.country is not None:
             parts.append(f"ships to {self.country.code}")
+        if self.gender is not None:
+            parts.append(self.gender.value)
+        if self.currency is not None:
+            parts.append(f"prices in {self.currency.code}")
         return ", ".join(parts)
 
 

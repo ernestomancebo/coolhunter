@@ -14,6 +14,7 @@ from redis.asyncio import Redis
 
 from coolhunter_api.application.catalog_cache import CachedCatalog
 from coolhunter_api.application.colour_study import ColourStudyFlow
+from coolhunter_api.application.colour_study_actions import ColourStudyActions
 from coolhunter_api.application.describe_garment import DescribeGarment
 from coolhunter_api.application.describe_people import DescribePeople
 from coolhunter_api.application.facts import FactsTurn
@@ -30,6 +31,7 @@ from coolhunter_api.application.ports import (
     GarmentFinder,
     ShoppingSearch,
 )
+from coolhunter_api.application.profile_settings import ProfileSettings
 from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
 from coolhunter_api.application.refine_listings import RefineListings
 from coolhunter_api.application.search_budget import SearchBudget
@@ -205,6 +207,14 @@ class ShopperContainer(containers.DeclarativeContainer):
         classifier=adapters.intent_classifier,
         phrases=phrases,
     )
+    study_actions = providers.Singleton(
+        ColourStudyActions,
+        studies=adapters.studies,
+        profiles=adapters.profiles,
+        inbox=adapters.selfie_inbox,
+        analyser=adapters.face_analyser,
+        clock=platform.clock,
+    )
     # the one catalog cache: the finder's searches warm it, the cards read it
     cached_catalog = providers.Singleton(
         _cached_catalog,
@@ -234,6 +244,11 @@ class ShopperContainer(containers.DeclarativeContainer):
         inbox=adapters.selfie_inbox,
         hunts=adapters.hunts,
         working=adapters.agent_memory,
+    )
+    profile_settings = providers.Singleton(
+        ProfileSettings,
+        profiles=adapters.profiles,
+        clock=platform.clock,
     )
     delete_conversation = providers.Singleton(
         DeleteConversation,

@@ -293,3 +293,14 @@ def test_a_search_tells_the_model_the_budget_and_colour_facts_never_a_listing(
     ]
     assert "Secret" not in json.dumps(tool_results(model))
     assert len(reply.searches) == 1
+
+
+def test_the_save_tool_can_state_gender_and_currency():
+    from coolhunter_api.infrastructure.shopper_agent import _stated
+
+    assert _stated("gender", "Non-Binary", None, None).gender == "non-binary"
+    assert _stated("currency", "eur", None, None).currency == "EUR"
+    with pytest.raises(ValueError):
+        _stated("gender", "other", None, None)
+    with pytest.raises(ValueError):
+        _stated("currency", "euro", None, None)

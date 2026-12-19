@@ -1,5 +1,4 @@
 import asyncio
-from datetime import UTC, datetime
 
 import pytest
 from coolhunter_api.application.colour_study import (
@@ -28,6 +27,9 @@ from coolhunter_api.platform.errors import (
     UpstreamError,
 )
 from coolhunter_api.testing import (
+    NOW,
+    OWNER,
+    USER,
     FakeClock,
     FakeFaceAnalyser,
     FakeSelfieInbox,
@@ -37,9 +39,6 @@ from coolhunter_api.testing import (
 )
 from pydantic import ValidationError
 
-NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
-USER = "user-key-1"
-OWNER = "user_2abc"
 SELFIE = f"selfies/{OWNER}/0b7c.jpg"
 SAMPLES = RegionSamples(
     skin=(0.87, 0.70, 0.58),
@@ -432,15 +431,17 @@ def test_an_answer_with_no_study_says_so():
 def test_playback_text_names_the_season_and_four_colours():
     assert (
         playback_text(Season.SOFT_AUTUMN, "paper")
-        == "Soft Autumn: olive, camel, rust, warm teal. Right?"
+        == "Soft Autumn: muted olive, muted rust, muted teal, sage. Right?"
     )
     rough = playback_text(Season.SOFT_AUTUMN, "gray_world")
-    assert rough.endswith("Soft Autumn: olive, camel, rust, warm teal. Right?")
+    assert rough.endswith(
+        "Soft Autumn: muted olive, muted rust, muted teal, sage. Right?"
+    )
     assert "white paper" in rough
 
 
 def test_playback_says_when_the_hair_colour_came_from_the_eyebrows():
-    line = "Soft Autumn: olive, camel, rust, warm teal. Right?"
+    line = "Soft Autumn: muted olive, muted rust, muted teal, sage. Right?"
     assert playback_text(Season.SOFT_AUTUMN, "paper", "hair") == line
     brows = playback_text(Season.SOFT_AUTUMN, "paper", "eyebrows")
     assert brows.endswith(line)

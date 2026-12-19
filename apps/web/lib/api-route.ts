@@ -11,3 +11,8 @@ export async function toShopper(request: Request, path: string): Promise<Respons
 export function conversationPath(id: string, suffix = ""): string | null {
   return /^[A-Za-z0-9_-]{1,200}$/.test(id) ? `/v1/conversations/${id}${suffix}` : null;
 }
+
+/** A path under the profile API, e.g. `profilePath("/colour-study")`. */
+export function profilePath(suffix = ""): string {
+  return `/v1/profile${suffix}`;
+}

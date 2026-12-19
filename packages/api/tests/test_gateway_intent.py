@@ -19,6 +19,7 @@ from coolhunter_api.domain.profile import Season
 from coolhunter_api.infrastructure.gateway_intent import (
     SYSTEM_PROMPT,
     GatewayIntentReader,
+    says_own_gender,
 )
 from coolhunter_api.infrastructure.gateway_llm import GatewayChats
 from coolhunter_api.platform.errors import ChatFailed
@@ -80,6 +81,8 @@ def facts(**given: Any) -> dict:
         "budget": None,
         "match": None,
         "country": None,
+        "gender": None,
+        "currency": None,
         "season": None,
         "confirm": [],
         "forget": [],
@@ -510,3 +513,67 @@ def test_unknown_garment_class_rejected_to_none():
 def test_the_prompt_describes_the_search_fields():
     assert "garment_class" in SYSTEM_PROMPT
     assert "under 50" in SYSTEM_PROMPT
+
+
+def test_reading_maps_gender_and_a_currency_the_message_names():
+    said = answer(kind="profile", facts=facts(gender="female", currency="EUR"))
+
+    named = read(FakeChat(outcomes=[said]), "I shop women's, prices in EUR").facts
+    unnamed = read(FakeChat(outcomes=[said]), "I shop women's").facts
+
+    assert (named.gender, named.currency) == ("female", "EUR")
+    assert (unnamed.gender, unnamed.currency) == ("female", None)
+
+
+@pytest.mark.parametrize(
+    ("message", "kept"),
+    [
+        ("find me a men's coat for my dad", None),
+        ("a women's jacket for my sister", None),
+        ("my son is a boy, find him jeans", None),
+        ("I'm a man", "male"),
+    ],
+)
+def test_the_router_keeps_a_gender_only_when_the_user_says_it_of_themselves(
+    message, kept
+):
+    chat = FakeChat(outcomes=[answer(kind="profile", facts=facts(gender="male"))])
+    assert read(chat, message).facts.gender == kept
+
+
+def test_the_router_prompt_explains_gender_and_currency():
+    assert "- gender:" in SYSTEM_PROMPT and "- currency:" in SYSTEM_PROMPT
+
+
+OWN_GENDER = [
+    ("I shop women's for my sister", "female", False),
+    ("I buy men's coats for my dad", "male", False),
+    ("I shop men's for my dad", "male", False),
+    ("I'm a boy's dad", "male", False),
+    ("I am a woman's tailor", "female", False),
+    ("I'm a girl dad", "female", False),
+    ("I'm not a man", "male", False),
+    ("I am a mother", "female", False),
+    ("find me a men's coat for my dad", "male", False),
+    ("I'm buying for my dad who is a man", "male", False),
+    ("I'm a woman", "female", True),
+    ("Im a woman", "female", True),
+    ("i'm female", "female", True),
+    ("I am a man looking for boots", "male", True),
+    ("I'm a non-binary person", "non-binary", True),
+    ("I shop men's", "male", True),
+    ("I shop for women's clothes", "female", True),
+    ("I only shop women's", "female", True),
+    ("my wife is a woman and I'm a man", "male", True),
+]
+
+
+@pytest.mark.parametrize(("message", "gender", "own"), OWN_GENDER)
+def test_says_own_gender_prefers_missing_to_guessing(message, gender, own):
+    assert says_own_gender(message, gender) is own
+
+
+@pytest.mark.parametrize(("message", "gender", "own"), OWN_GENDER)
+def test_the_router_applies_says_own_gender(message, gender, own):
+    chat = FakeChat(outcomes=[answer(kind="profile", facts=facts(gender=gender))])
+    assert (read(chat, message).facts.gender == gender) is own

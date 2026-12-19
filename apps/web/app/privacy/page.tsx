@@ -15,7 +15,10 @@ const CACHE_PROVIDER = "Upstash (Upstash, Inc.)";
 
 const PROCESSORS = [
   ["Clerk", "Your account and the waitlist."],
-  ["Vercel", "Hosting, private file storage for photos you send, and the AI Gateway that reaches the AI models."],
+  [
+    "Vercel",
+    "Hosting, private file storage for photos you send, and the AI Gateway that reaches the AI models.",
+  ],
   ["Neon", "The database that holds your profile and chats."],
   [
     "Shopify",
@@ -25,7 +28,10 @@ const PROCESSORS = [
     CACHE_PROVIDER,
     "Holds product details (title, price, image, seller, shop link) for 5 minutes to show product cards. Never your account or what you type. Runs in the US (Oregon).",
   ],
-  ["Pydantic Logfire", "Operational traces: timings, status codes and your account id. Not your chat text and not your profile."],
+  [
+    "Pydantic Logfire",
+    "Operational traces: timings, status codes and your account id. Not your chat text and not your profile.",
+  ],
 ] as const;
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -49,36 +55,42 @@ export default function Privacy() {
         </p>
         <h1 className="mt-6 text-3xl font-semibold sm:text-4xl">Privacy</h1>
         <p className="mt-4 text-lg text-neutral-700 dark:text-neutral-300">
-          Coolhunter is a personal shopper you chat with. Here is what it keeps, what it never does, and who helps us run
-          it.
+          Coolhunter is a personal shopper you chat with. Here is what it keeps, what it never does,
+          and who helps us run it.
         </p>
 
         <Section title="We never train on your data">
           <p>
-            Nothing you tell Coolhunter, and no photo you send, is used to train AI models, ours or anyone else&rsquo;s. We
-            do not sell your data.
+            Nothing you tell Coolhunter, and no photo you send, is used to train AI models, ours or
+            anyone else&rsquo;s. We do not sell your data.
           </p>
         </Section>
 
         <Section title="Your colour study stays on our server">
           <p>
-            The colour study runs on our own server with computer vision. Your selfie is never sent to any AI model. It is
-            measured, and then deleted the moment the measuring is done. We keep only the numbers and your answers, until
-            you confirm your season or cancel.
+            The colour study runs on our own server with computer vision. Your selfie is never sent
+            to any AI model. It is measured, and then deleted the moment the measuring is done. We
+            keep only the numbers and your answers, until you confirm your season or cancel.
           </p>
         </Section>
 
         <Section title="How your chat is answered">
           <p>
-            Your messages are answered by AI models reached through Vercel&rsquo;s AI Gateway with zero data retention: the
-            model providers keep nothing once they have answered. They see your profile (sizes, measurements, budget,
-            colours) only under an anonymous key, never with your name, email or account id.
+            Your messages are answered by AI models reached through Vercel&rsquo;s AI Gateway with
+            zero data retention: the model providers keep nothing once they have answered. They see
+            your profile (gender, sizes, measurements, budget, currency, colours) only under an
+            anonymous key, never with your name, email or account id.
           </p>
         </Section>
 
         <Section title="What we keep, and for how long">
           <ul className="list-disc space-y-2 pl-5">
-            <li>Your profile: until you change or delete it.</li>
+            <li>
+              Your profile: until you change or delete it. It holds your gender, sizes,
+              measurements, budget, the country you ship to, the currency for prices, your colour
+              season, the date you joined, and whether you finished or skipped the first-run setup,
+              with the time.
+            </li>
             <li>Your chats: deleted after 30 days without activity, with any photos in them.</li>
             <li>A colour study you leave unfinished: deleted after 30 days.</li>
           </ul>
@@ -87,8 +99,12 @@ export default function Privacy() {
 
         <Section title="Deleting everything">
           <p>
-            Say &ldquo;forget me&rdquo; in the chat. After you confirm, we delete your profile, your colour study, your chats
-            and every photo you sent. You can also delete one conversation, or ask Coolhunter to forget one detail.
+            Say &ldquo;forget me&rdquo; in the chat. After you confirm, we delete your profile, your
+            colour study, your chats and every photo you sent. You can do the same from My Profile
+            with &ldquo;Forget my profile&rdquo;. Deleting your profile removes everything in it,
+            including your join date and your setup record, so the first-run setup starts again the
+            next time you visit. You can also delete one conversation, or ask Coolhunter to forget
+            one detail.
           </p>
         </Section>
 
@@ -109,7 +125,11 @@ export default function Privacy() {
               {LANDING_IMAGES.map((image) => (
                 <li key={image.src}>
                   Photo by{" "}
-                  <a href={image.source} className="underline underline-offset-4" rel="noopener noreferrer">
+                  <a
+                    href={image.source}
+                    className="underline underline-offset-4"
+                    rel="noopener noreferrer"
+                  >
                     {image.photographer}
                   </a>
                   , {image.licence}
