@@ -1,0 +1,140 @@
+# Dependabot: one weekly round of PRs per ecosystem (issue #18).
+#
+# Titles read `chore(deps): ...` (prefix chore, scope deps). release-please counts
+# chore as a patch (see #39), so every merged bump cuts a patch release. That is
+# intended: a version bump can break the app, and the release makes it visible.
+#
+# Minor and patch updates share one PR per ecosystem; majors come on their own.
+# The ML stack has its own group in uv, because those bumps need a training
+# check, not only CI.
+#
+# Pins that must agree across files (uv, Node, postgres) are checked by
+# tests/test_pinned_versions.py: when Dependabot bumps one, that test fails
+# until the others follow.
+#
+# Not covered: packages/api/shopper.Dockerfile. Dependabot only reads files
+# named Dockerfile or Dockerfile.*, so its uv pin is bumped by hand, with the test above.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    labels:
+      - dependencies
+      - uv
+    groups:
+      ml-stack:
+        patterns:
+          - torch
+          - torchvision
+          - ultralytics
+          - transformers
+          - timm
+          - open-clip-torch
+      uv-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+        exclude-patterns:
+          - torch
+          - torchvision
+          - ultralytics
+          - transformers
+          - timm
+          - open-clip-torch
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    labels:
+      - dependencies
+      - npm
+    groups:
+      npm-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    labels:
+      - dependencies
+      - github-actions
+    groups:
+      github-actions-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+  - package-ecosystem: docker
+    directories:
+      - /packages/api
+      - /.devcontainer
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    labels:
+      - dependencies
+      - docker
+    groups:
+      docker-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+  - package-ecosystem: docker-compose
+    directory: /.devcontainer
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    labels:
+      - dependencies
+      - docker-compose
+    groups:
+      docker-compose-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+  - package-ecosystem: devcontainers
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    labels:
+      - dependencies
+      - devcontainers
+    groups:
+      devcontainers-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    labels:
+      - dependencies
+      - pre-commit
+    groups:
+      pre-commit-minor-and-patch:
+        update-types:
+          - minor
+          - patch
