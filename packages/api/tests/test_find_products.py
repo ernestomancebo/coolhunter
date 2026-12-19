@@ -24,7 +24,7 @@ from coolhunter_api.domain.catalog import (
     CatalogProduct,
     CatalogVariant,
 )
-from coolhunter_api.domain.palette_colours import SHOPIFY_COLOURS
+from coolhunter_api.domain.palette_colours import SHADES
 from coolhunter_api.domain.profile import (
     NEUTRALS,
     PALETTES,
@@ -245,14 +245,89 @@ async def test_revise_price_without_currency_uses_last_currency():
 
 
 @sync
-async def test_palette_matches_whole_words_only():
-    tailored = _product(1, colour="Lilac", title="Test tailored coat")
-    red = _product(2, colour="Lilac", title="Test red coat")
+async def test_palette_matches_whole_phrases_in_titles_when_variant_has_no_colour():
+    tailored = _product(1, colour="", title="Test tailored coat")
+    red = _product(2, colour="", title="Test true red coat")
     catalog = FakeCatalog(pages=[_page(tailored, red)])
     found = await FindProducts(catalog)(
-        _find(), _profile(season=Season.BRIGHT_SPRING), None
+        _find(), _profile(season=Season.BRIGHT_WINTER), None
     )
     assert [p.id for p in found.shown] == [red.id, tailored.id]
+
+
+@sync
+async def test_specific_shades_rank_ahead_of_generic_or_clashing_colours():
+    vivid = _product(1, colour="Vivid Emerald")
+    generic = _product(2, colour="Green")
+    sage = _product(3, colour="Sage Green")
+    found = await FindProducts(FakeCatalog(pages=[_page(vivid, generic, sage)]))(
+        _find(), _profile(season=Season.SOFT_AUTUMN), None
+    )
+    assert [p.id for p in found.shown] == [sage.id, generic.id, vivid.id]
+
+
+@sync
+async def test_palette_ranks_the_displayed_variant_and_not_an_unavailable_sibling():
+    pid = "gid://shopify/p/test-1"
+    product = CatalogProduct(
+        id=pid,
+        title="Sage coat",
+        image_url=None,
+        variants=(
+            _variant(pid, 0, "M", "Sage", ok=False),
+            _variant(pid, 1, "M", "Vivid Emerald"),
+        ),
+    )
+    sage = _product(2, colour="Sage")
+    found = await FindProducts(FakeCatalog(pages=[_page(product, sage)]))(
+        _find(search=SearchAsk(garment_class="outer")),
+        _profile(season=Season.SOFT_AUTUMN, size=("outer", "M")),
+        None,
+    )
+    assert [p.id for p in found.shown] == [sage.id, product.id]
+    assert found.items[1].variant_id == f"{pid}/v1"
+
+
+@sync
+async def test_palette_prefers_the_matching_variant_in_the_requested_size():
+    pid = "gid://shopify/p/test-1"
+    product = CatalogProduct(
+        id=pid,
+        title="Coat",
+        image_url=None,
+        variants=(
+            _variant(pid, 0, "M", "Vivid Emerald"),
+            _variant(pid, 1, "M", "Sage"),
+        ),
+    )
+    found = await FindProducts(FakeCatalog(pages=[_page(product)]))(
+        _find(search=SearchAsk(garment_class="outer")),
+        _profile(season=Season.SOFT_AUTUMN, size=("outer", "M")),
+        None,
+    )
+    assert found.items[0].variant_id == f"{pid}/v1"
+
+
+@sync
+async def test_explicit_colour_overrides_season_when_choosing_variant():
+    pid = "gid://shopify/p/test-1"
+    product = CatalogProduct(
+        id=pid,
+        title="Coat",
+        image_url=None,
+        variants=(
+            _variant(pid, 0, "M", "Sage"),
+            _variant(pid, 1, "M", "Vivid Emerald"),
+        ),
+    )
+    catalog = FakeCatalog(pages=[_page(product)])
+    found = await FindProducts(catalog)(
+        _find(search=SearchAsk(garment_class="outer", colour="vivid emerald")),
+        _profile(season=Season.SOFT_AUTUMN, size=("outer", "M")),
+        None,
+    )
+    assert catalog.searches[0][1].colours == ("vivid emerald",)
+    assert found.items[0].variant_id == f"{pid}/v1"
 
 
 @sync
@@ -321,8 +396,8 @@ async def test_keeps_six():
 
 def test_every_palette_colour_mapped():
     names = {c for palette in (*PALETTES.values(), *NEUTRALS.values()) for c in palette}
-    assert names <= set(SHOPIFY_COLOURS)
-    assert all(SHOPIFY_COLOURS[n] for n in names)
+    assert names <= set(SHADES)
+    assert all(SHADES[n].hex for n in names)
 
 
 @sync

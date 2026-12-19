@@ -6,13 +6,11 @@ their season's palette. The model words the check-in; it never sees a price,
 title or shop.
 """
 
-import re
 from collections.abc import Iterable
 
 from coolhunter_api.domain.catalog import CatalogProduct
+from coolhunter_api.domain.palette_match import PaletteFit, palette_fit
 from coolhunter_api.domain.profile import BudgetPreference, ColourFact
-
-_WORD = re.compile(r"[a-z]+")
 
 
 def over_budget_count(
@@ -31,18 +29,11 @@ def over_budget_count(
     return over
 
 
-def _words(text: str) -> frozenset[str]:
-    return frozenset(_WORD.findall(text.lower()))
-
-
 def colour_clash(colour: str | None, season: ColourFact | None) -> bool | None:
-    """True when the asked colour shares no word with any colour of the season's
-    palette or neutrals; None when no colour was asked or no season is saved. A heuristic on
-    plain colour words: "navy" is outside a palette that never says it, so the model
-    words it as "may feel off", never as a verdict."""
+    """Warn only about a resolved shade outside the confirmed palette."""
     if not colour or season is None:
         return None
-    asked = _words(colour)
-    if not asked:
+    fit = palette_fit(colour, season.season)
+    if fit == PaletteFit.UNKNOWN:
         return None
-    return not any(asked & _words(name) for name in (*season.palette, *season.neutrals))
+    return fit == PaletteFit.CLASH

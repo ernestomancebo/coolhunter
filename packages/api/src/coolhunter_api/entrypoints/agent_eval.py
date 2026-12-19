@@ -52,7 +52,8 @@ from coolhunter_api.application.agent_context import (  # noqa: F401 - the notes
     memory_section,
     render_context,
 )
-from coolhunter_api.domain.profile import NEUTRALS, PALETTES, Season
+from coolhunter_api.domain.palette_match import PaletteFit, palette_fit
+from coolhunter_api.domain.profile import Season
 from coolhunter_api.entrypoints.intent_eval import percentile
 from coolhunter_api.infrastructure.gateway_llm import (
     GatewayChats,
@@ -438,18 +439,8 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
             )
         )
         season = state.profile.get("season")
-        clash = (
-            None
-            if not (colour and season)
-            else not (
-                set(re.findall(r"[a-z]+", colour.lower()))
-                & {
-                    word
-                    for name in (*PALETTES[Season(season)], *NEUTRALS[Season(season)])
-                    for word in re.findall(r"[a-z]+", name)
-                }
-            )
-        )
+        fit = palette_fit(colour or "", Season(season) if season else None)
+        clash = None if fit == PaletteFit.UNKNOWN else fit == PaletteFit.CLASH
         return {
             "found": bool(listings),
             "count": len(listings),

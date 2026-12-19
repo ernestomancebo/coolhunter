@@ -75,7 +75,7 @@ def test_palettes_cannot_be_changed():
 def test_colour_fact_derives_its_palette():
     fact = ColourFact(season=Season.SOFT_AUTUMN, confirmed_at=THEN)
     assert fact.palette == PALETTES[Season.SOFT_AUTUMN]
-    assert {"olive", "rust", "warm teal", "sage"} <= set(fact.palette)
+    assert {"muted olive", "muted rust", "muted teal", "sage"} <= set(fact.palette)
 
 
 @pytest.mark.parametrize("season", list(Season))

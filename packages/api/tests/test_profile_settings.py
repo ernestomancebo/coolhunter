@@ -188,7 +188,7 @@ def test_view_lists_neutrals_with_the_season():
     )
     view = Rig(profile).view()
     assert view.colour.season == Season.DEEP_WINTER
-    assert "burgundy" in view.colour.palette
+    assert "black cherry" in view.colour.palette
     assert "black" in view.colour.neutrals
     assert set(view.colour.palette).isdisjoint(view.colour.neutrals)
 
