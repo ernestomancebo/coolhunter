@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from coolhunter_api.application.ports import ColourStudy, ConversationMessage
@@ -11,6 +11,9 @@ from coolhunter_api.application.purge import (
 )
 from coolhunter_api.platform.errors import UpstreamError
 from coolhunter_api.testing import (
+    NOW,
+    OTHER_USER,
+    USER,
     FakeClock,
     FakeSelfieInbox,
     InMemoryColourStudyStore,
@@ -18,10 +21,8 @@ from coolhunter_api.testing import (
     InMemoryConversationHistory,
 )
 
-NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
 RETENTION = timedelta(days=30)
 OLD = NOW - RETENTION - timedelta(days=1)
-ALICE, BOB = "key-alice", "key-bob"
 
 
 class OrderCheckingBlobs(InMemoryConversationBlobs):
@@ -59,16 +60,16 @@ class Rig:
     def seed(self):
         async def go():
             await self.conversations.create_conversation(
-                ALICE, OLD, conversation_id="old-a"
+                USER, OLD, conversation_id="old-a"
             )
             await self.conversations.create_conversation(
-                BOB, OLD, conversation_id="old-b"
+                OTHER_USER, OLD, conversation_id="old-b"
             )
             await self.conversations.create_conversation(
-                ALICE, OLD, conversation_id="busy"
+                USER, OLD, conversation_id="busy"
             )
             await self.conversations.append_message(
-                ALICE,
+                USER,
                 "busy",
                 ConversationMessage(id="m", role="user", text="hi", created_at=NOW),
             )
@@ -89,8 +90,8 @@ def test_files_go_before_the_rows_of_each_expired_conversation():
 
     assert purged == Purged(conversations=2, files_failed=0, studies=0, selfies=0)
     assert rig.blobs.rows_present == {"old-a": True, "old-b": True}
-    assert rig.ids(ALICE) == ["busy"]
-    assert rig.ids(BOB) == []
+    assert rig.ids(USER) == ["busy"]
+    assert rig.ids(OTHER_USER) == []
 
 
 def test_a_conversation_whose_files_fail_keeps_its_rows_for_the_next_run():
@@ -100,12 +101,12 @@ def test_a_conversation_whose_files_fail_keeps_its_rows_for_the_next_run():
     purged = asyncio.run(rig.purge())
 
     assert purged == Purged(conversations=1, files_failed=1, studies=0, selfies=0)
-    assert sorted(rig.ids(ALICE)) == ["busy", "old-a"]
-    assert rig.ids(BOB) == []
+    assert sorted(rig.ids(USER)) == ["busy", "old-a"]
+    assert rig.ids(OTHER_USER) == []
 
     rig.blobs.failing.clear()
     assert asyncio.run(rig.purge()).conversations == 1
-    assert rig.ids(ALICE) == ["busy"]
+    assert rig.ids(USER) == ["busy"]
 
 
 def test_abandoned_colour_studies_go_with_the_old_conversations():
@@ -113,17 +114,19 @@ def test_abandoned_colour_studies_go_with_the_old_conversations():
 
     async def seed():
         await rig.studies.save(
-            ALICE, ColourStudy(step="awaiting_selfie", updated_at=OLD)
+            USER, ColourStudy(step="awaiting_selfie", updated_at=OLD)
         )
-        await rig.studies.save(BOB, ColourStudy(step="awaiting_selfie", updated_at=NOW))
+        await rig.studies.save(
+            OTHER_USER, ColourStudy(step="awaiting_selfie", updated_at=NOW)
+        )
 
     asyncio.run(seed())
 
     purged = asyncio.run(rig.purge())
 
     assert purged.studies == 1
-    assert asyncio.run(rig.studies.load(ALICE)) is None
-    assert asyncio.run(rig.studies.load(BOB)) is not None
+    assert asyncio.run(rig.studies.load(USER)) is None
+    assert asyncio.run(rig.studies.load(OTHER_USER)) is not None
 
 
 def test_stale_selfies_are_swept_with_the_selfie_max_age():
@@ -140,24 +143,24 @@ def test_stale_selfies_are_swept_with_the_selfie_max_age():
 def test_a_conversation_is_deleted_with_its_files_first():
     conversations = InMemoryConversationHistory()
     blobs = OrderCheckingBlobs(conversations)
-    asyncio.run(conversations.create_conversation(ALICE, NOW, conversation_id="t-1"))
+    asyncio.run(conversations.create_conversation(USER, NOW, conversation_id="t-1"))
 
-    asyncio.run(DeleteConversation(conversations, blobs)(ALICE, "t-1"))
+    asyncio.run(DeleteConversation(conversations, blobs)(USER, "t-1"))
 
     assert blobs.rows_present == {"t-1": True}
-    assert blobs.deleted_conversations == [(ALICE, "t-1")]
-    assert asyncio.run(conversations.get_conversation(ALICE, "t-1")) is None
+    assert blobs.deleted_conversations == [(USER, "t-1")]
+    assert asyncio.run(conversations.get_conversation(USER, "t-1")) is None
 
 
 def test_a_conversation_whose_files_fail_is_kept_and_the_error_surfaces():
     conversations = InMemoryConversationHistory()
     blobs = OrderCheckingBlobs(conversations, failing={"t-1"})
-    asyncio.run(conversations.create_conversation(ALICE, NOW, conversation_id="t-1"))
+    asyncio.run(conversations.create_conversation(USER, NOW, conversation_id="t-1"))
 
     with pytest.raises(UpstreamError):
-        asyncio.run(DeleteConversation(conversations, blobs)(ALICE, "t-1"))
+        asyncio.run(DeleteConversation(conversations, blobs)(USER, "t-1"))
 
-    assert asyncio.run(conversations.get_conversation(ALICE, "t-1")) is not None
+    assert asyncio.run(conversations.get_conversation(USER, "t-1")) is not None
 
 
 PRODUCTS_PART = {
@@ -177,9 +180,9 @@ def test_purge_removes_conversation_with_products_part():
     rig = Rig()
 
     async def go():
-        await rig.conversations.create_conversation(ALICE, OLD, conversation_id="old")
+        await rig.conversations.create_conversation(USER, OLD, conversation_id="old")
         await rig.conversations.append_message(
-            ALICE,
+            USER,
             "old",
             ConversationMessage(
                 id="m",
@@ -194,6 +197,6 @@ def test_purge_removes_conversation_with_products_part():
     purged = asyncio.run(go())
 
     assert purged.conversations == 1
-    assert rig.ids(ALICE) == []
-    assert asyncio.run(rig.conversations.get_conversation(ALICE, "old")) is None
+    assert rig.ids(USER) == []
+    assert asyncio.run(rig.conversations.get_conversation(USER, "old")) is None
     assert "old" not in rig.conversations._messages

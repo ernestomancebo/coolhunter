@@ -15,7 +15,14 @@ function adapter(userId: string | null = USER) {
     contentDisposition: "",
     etag: "e",
   }));
-  return { upload, adapter: new SelfieAttachmentAdapter(() => userId, upload, () => ids.shift()!) };
+  return {
+    upload,
+    adapter: new SelfieAttachmentAdapter(
+      () => userId,
+      upload,
+      () => ids.shift()!,
+    ),
+  };
 }
 
 const photo = (type = "image/jpeg", size = 1024) =>
@@ -56,7 +63,11 @@ describe("SelfieAttachmentAdapter", () => {
     expect(pathname).toBe(`selfies/${USER}/${IDS[1]}`);
     expect(isSelfiePathname(pathname, USER)).toBe(true);
     expect(body).toBe(pending.file);
-    expect(options).toEqual({ access: "private", handleUploadUrl: "/api/selfie", contentType: "image/png" });
+    expect(options).toEqual({
+      access: "private",
+      handleUploadUrl: "/api/selfie",
+      contentType: "image/png",
+    });
 
     expect(complete).toEqual({
       id: IDS[0],

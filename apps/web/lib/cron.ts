@@ -4,7 +4,7 @@
  * the shopper API, which checks the same bearer.
  */
 import { timingSafeEqual } from "node:crypto";
-import { CORRELATION_HEADER, OIDC_HEADER, correlationId } from "./backend";
+import { CORRELATION_HEADER, correlationId, OIDC_HEADER } from "./backend";
 import { problem, unauthorized } from "./problem";
 
 export type PurgeOptions = {

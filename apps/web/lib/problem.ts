@@ -10,5 +10,4 @@ export function problem(
   });
 }
 
-export const unauthorized = () =>
-  problem(401, "Unauthorized", { "www-authenticate": "Bearer" });
+export const unauthorized = () => problem(401, "Unauthorized", { "www-authenticate": "Bearer" });

@@ -1,6 +1,11 @@
 import type { ThreadMessage } from "@assistant-ui/react";
 import { describe, expect, it, vi } from "vitest";
-import { shopperConversationList, shopperHistory, titleFrom, toMetadata } from "@/lib/conversations";
+import {
+  shopperConversationList,
+  shopperHistory,
+  titleFrom,
+  toMetadata,
+} from "@/lib/conversations";
 
 const CONVERSATION = {
   id: "t1",
@@ -35,7 +40,10 @@ describe("conversations", () => {
     ) as unknown as typeof fetch;
     const adapter = shopperConversationList(fetchImpl);
     expect((await adapter.list()).threads.map((t) => t.remoteId)).toEqual(["t1"]);
-    expect(await adapter.initialize("__LOCALID_x")).toEqual({ remoteId: "new1", externalId: undefined });
+    expect(await adapter.initialize("__LOCALID_x")).toEqual({
+      remoteId: "new1",
+      externalId: undefined,
+    });
   });
 
   it("titles a conversation from the user's first words", () => {

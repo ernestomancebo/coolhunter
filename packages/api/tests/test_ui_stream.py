@@ -7,7 +7,6 @@ messageId}, with UIMessage parts such as {type: "file", mediaType, url}).
 """
 
 import json
-from datetime import UTC, datetime
 
 import pytest
 from coolhunter_api.application.ports import ConversationMessage
@@ -25,10 +24,9 @@ from coolhunter_api.entrypoints.ui_stream import (
     ui_message,
 )
 from coolhunter_api.platform.errors import InvalidPhoto
+from coolhunter_api.testing import NOW, OWNER
 
-OWNER = "user_2abc"
 SELFIE = f"selfies/{OWNER}/0b7c-4d.jpg"
-NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
 PALETTE = {
     "type": "data-palette",
     "data": {"season": "Soft Autumn", "colours": ["#a0522d"], "confirmed": False},
