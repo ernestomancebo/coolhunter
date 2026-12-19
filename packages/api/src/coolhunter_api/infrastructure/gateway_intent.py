@@ -17,7 +17,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from coolhunter_api.application.currency import stated_currency
+from coolhunter_api.application.currency import currencies_in, stated_currency
 from coolhunter_api.application.ports import (
     Intent,
     IntentContext,
@@ -29,7 +29,7 @@ from coolhunter_api.application.ports import (
     StatedSize,
 )
 from coolhunter_api.domain.garment import CLASS_NAMES
-from coolhunter_api.domain.profile import FactKind, Season
+from coolhunter_api.domain.profile import FactKind, Gender, Season
 from coolhunter_api.infrastructure.llm_guard import (
     clip,
     content_text,
@@ -118,6 +118,10 @@ class FactsReading(BaseModel):
     match: Literal["exact", "style"] | None
     season: Season | None
     country: str | None
+    gender: Gender | None
+    currency: str | None = Field(
+        description="ISO 4217 code of the currency they want prices in, if stated"
+    )
     confirm: list[FactKind]
     forget: list[FactKind]
     forget_sizes: list[GarmentClass]  # type: ignore[valid-type]
@@ -199,6 +203,12 @@ def _country(read: str | None) -> str | None:
     return code if re.fullmatch(r"[A-Z]{2}", code) else None
 
 
+def _currency(read: str | None, text: str) -> str | None:
+    """A currency code the message itself names; anything else is dropped."""
+    code = (read or "").strip().upper()
+    return code if code in currencies_in(text) else None
+
+
 _URL = re.compile(r"https?://|www\.", re.IGNORECASE)
 
 
@@ -225,6 +235,8 @@ def stated_facts(read: FactsReading, text: str) -> StatedFacts:
         match=read.match,
         season=read.season,
         country=_country(read.country),
+        gender=read.gender,
+        currency=_currency(read.currency, text),
         confirm=_unique(read.confirm),
         forget=_unique(read.forget),
         forget_sizes=_unique(read.forget_sizes),

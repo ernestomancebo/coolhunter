@@ -69,6 +69,8 @@ def facts(**given: Any) -> dict:
         "match": None,
         "season": None,
         "country": None,
+        "gender": None,
+        "currency": None,
         "confirm": [],
         "forget": [],
         "forget_sizes": [],
@@ -123,6 +125,28 @@ def test_structured_output_is_a_strict_json_schema():
     ((schema, kwargs),) = chat.calls
     assert kwargs == {"method": "json_schema", "strict": True, "include_raw": True}
     assert set(schema.model_json_schema()["properties"]) == {"text", "facts"}
+
+
+def test_the_stylist_schema_offers_gender_and_currency():
+    chat = FakeChat(outcomes=[answer(gender="female", currency="EUR")])
+
+    out = reply(chat, "I'm a woman and I want prices in EUR")
+
+    ((schema, _),) = chat.calls
+    props = schema.model_json_schema()["$defs"]["FactsReading"]["properties"]
+    assert {"gender", "currency"} <= set(props)
+    assert out.facts.gender == "female"
+    assert out.facts.currency == "EUR"
+    assert "gender" in SYSTEM_PROMPT and "currency" in SYSTEM_PROMPT
+
+
+def test_a_gender_or_currency_the_user_never_stated_is_dropped():
+    chat = FakeChat(outcomes=[answer(gender="female", currency="EUR")])
+
+    out = reply(chat, "I'm a size M")
+
+    assert out.facts.gender is None
+    assert out.facts.currency is None
 
 
 # --- the invented-fact rule ---------------------------------------------------

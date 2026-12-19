@@ -46,8 +46,11 @@ from coolhunter_api.domain.profile import (
     BudgetPreference,
     ColourFact,
     CountryFact,
+    CurrencyFact,
     Fact,
     FactKind,
+    Gender,
+    GenderFact,
     MatchPreference,
     Measurements,
     PendingBudget,
@@ -55,6 +58,7 @@ from coolhunter_api.domain.profile import (
     Season,
     SizeFact,
     SizeValue,
+    classify_size,
 )
 from coolhunter_api.platform.errors import UpstreamError
 
@@ -691,7 +695,9 @@ class StatedSize(BaseModel):
         return self
 
     def fact(self, now: datetime) -> SizeFact:
-        return SizeFact(**self.model_dump(), confirmed_at=now)
+        return SizeFact(
+            **self.model_dump(), notation=classify_size(self.value), confirmed_at=now
+        )
 
 
 class StatedMeasurements(BaseModel):
@@ -760,6 +766,8 @@ class StatedFacts(BaseModel):
     match: Literal["exact", "style"] | None = None
     season: Season | None = None
     country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
+    gender: Gender | None = None
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     confirm: tuple[FactKind, ...] = ()
     forget: tuple[FactKind, ...] = ()
     # garment classes whose size to forget
@@ -774,6 +782,8 @@ class StatedFacts(BaseModel):
             or self.match is not None
             or self.season is not None
             or self.country is not None
+            or self.gender is not None
+            or self.currency is not None
         )
 
     @property
@@ -801,6 +811,10 @@ class StatedFacts(BaseModel):
             facts.append(ColourFact(season=self.season, confirmed_at=now))
         if self.country is not None:
             facts.append(CountryFact(code=self.country, confirmed_at=now))
+        if self.gender is not None:
+            facts.append(GenderFact(value=self.gender, confirmed_at=now))
+        if self.currency is not None:
+            facts.append(CurrencyFact(code=self.currency, confirmed_at=now))
         return tuple(facts)
 
 

@@ -369,7 +369,7 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
         garment: str | None = None,
         currency: str | None = None,
     ) -> dict[str, Any]:
-        """Save one profile fact the person stated: a size (value; garment is its class, exactly one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie), budget (value, currency), match, country or measurement."""
+        """Save one profile fact the person stated: a size (value; garment is its class, exactly one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie), budget (value, currency), match, country, measurement, gender (female, male or non-binary) or currency (value is its ISO 4217 code)."""
         if kind == "size":
             if not garment:
                 raise ValueError("a size needs its garment class")

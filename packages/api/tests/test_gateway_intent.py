@@ -80,6 +80,8 @@ def facts(**given: Any) -> dict:
         "budget": None,
         "match": None,
         "country": None,
+        "gender": None,
+        "currency": None,
         "season": None,
         "confirm": [],
         "forget": [],
@@ -510,3 +512,13 @@ def test_unknown_garment_class_rejected_to_none():
 def test_the_prompt_describes_the_search_fields():
     assert "garment_class" in SYSTEM_PROMPT
     assert "under 50" in SYSTEM_PROMPT
+
+
+def test_reading_maps_gender_and_a_currency_the_message_names():
+    said = answer(kind="profile", facts=facts(gender="female", currency="EUR"))
+
+    named = read(FakeChat(outcomes=[said]), "I shop women's, prices in EUR").facts
+    unnamed = read(FakeChat(outcomes=[said]), "I shop women's").facts
+
+    assert (named.gender, named.currency) == ("female", "EUR")
+    assert (unnamed.gender, unnamed.currency) == ("female", None)
