@@ -225,11 +225,18 @@ def says_own_gender(text: str, gender: str | None) -> bool:
         return False
     plain = " ".join(text.casefold().replace("\u2019", "'").split())
     own, shops = _OWN_GENDER_WORDS[gender], _SHOPS_FOR_WORDS[gender]
+    # the word ends the clause or goes on to what they want: not "girl dad", "boy's dad"
+    end = (
+        r"(?=\s*(?:$|[,.;:!?]|\s(?:and|but|so|who|please|person|looking|searching|"
+        r"shopping|here|need|want|wanting|trying|with)\b))"
+    )
+    shop_end = r"(?![\w'-])"
+    other = r"(?!.*\b(?:for (?:my|his|her|their|a|someone|him|them|our)|whose?)\b)"
     patterns = (
-        rf"\bi(?: am|'m|m)\s+(?:a |an )?(?:{own})\b",
-        rf"\bi\s+identify\s+as\s+(?:a |an )?(?:{own})\b",
-        rf"\bmy gender is\s+(?:{own})\b",
-        rf"\bi\s+(?:shop|buy)\s+(?:for\s+)?(?:{shops})(?![\w'])",
+        rf"\bi(?: am|'m|m)\s+(?:a |an )?(?:{own}){end}",
+        rf"\bi\s+identify\s+as\s+(?:a |an )?(?:{own}){end}",
+        rf"\bmy gender is\s+(?:{own}){end}",
+        rf"\bi\s+(?:only\s+)?(?:shop|buy)\s+(?:for\s+)?(?:{shops}){shop_end}{other}",
     )
     return any(re.search(pattern, plain) for pattern in patterns)
 

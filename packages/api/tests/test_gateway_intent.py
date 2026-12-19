@@ -19,6 +19,7 @@ from coolhunter_api.domain.profile import Season
 from coolhunter_api.infrastructure.gateway_intent import (
     SYSTEM_PROMPT,
     GatewayIntentReader,
+    says_own_gender,
 )
 from coolhunter_api.infrastructure.gateway_llm import GatewayChats
 from coolhunter_api.platform.errors import ChatFailed
@@ -542,3 +543,37 @@ def test_the_router_keeps_a_gender_only_when_the_user_says_it_of_themselves(
 
 def test_the_router_prompt_explains_gender_and_currency():
     assert "- gender:" in SYSTEM_PROMPT and "- currency:" in SYSTEM_PROMPT
+
+
+OWN_GENDER = [
+    ("I shop women's for my sister", "female", False),
+    ("I buy men's coats for my dad", "male", False),
+    ("I shop men's for my dad", "male", False),
+    ("I'm a boy's dad", "male", False),
+    ("I am a woman's tailor", "female", False),
+    ("I'm a girl dad", "female", False),
+    ("I'm not a man", "male", False),
+    ("I am a mother", "female", False),
+    ("find me a men's coat for my dad", "male", False),
+    ("I'm buying for my dad who is a man", "male", False),
+    ("I'm a woman", "female", True),
+    ("Im a woman", "female", True),
+    ("i'm female", "female", True),
+    ("I am a man looking for boots", "male", True),
+    ("I'm a non-binary person", "non-binary", True),
+    ("I shop men's", "male", True),
+    ("I shop for women's clothes", "female", True),
+    ("I only shop women's", "female", True),
+    ("my wife is a woman and I'm a man", "male", True),
+]
+
+
+@pytest.mark.parametrize(("message", "gender", "own"), OWN_GENDER)
+def test_says_own_gender_prefers_missing_to_guessing(message, gender, own):
+    assert says_own_gender(message, gender) is own
+
+
+@pytest.mark.parametrize(("message", "gender", "own"), OWN_GENDER)
+def test_the_router_applies_says_own_gender(message, gender, own):
+    chat = FakeChat(outcomes=[answer(kind="profile", facts=facts(gender=gender))])
+    assert (read(chat, message).facts.gender == gender) is own
