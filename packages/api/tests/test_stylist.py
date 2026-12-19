@@ -433,3 +433,26 @@ def test_relationship_and_ownership_are_not_country_words():
     router = StatedFacts()
     assert grounded(stated, "my relationship, my ownership", router).forget == ()
     assert grounded(stated, "forget where it ships to", router).forget == ("country",)
+
+
+@pytest.mark.parametrize(
+    ("message", "kept"),
+    [
+        ("find me a men's coat for my dad", None),
+        ("a women's jacket for my sister", None),
+        ("my son is a boy, find him jeans", None),
+        ("a man in the photo wears this", None),
+        ("I'm a woman", "female"),
+        ("I am non-binary", "non-binary"),
+        ("I shop men's", "male"),
+        ("I identify as a guy", "male"),
+    ],
+)
+def test_a_gender_is_kept_only_when_the_user_says_it_of_themselves(message, kept):
+    gender = kept or "male"
+    chat = FakeChat(outcomes=[answer(gender=gender)])
+    router = Intent(kind="profile", facts=StatedFacts(gender=gender))
+
+    out = reply(chat, message, intent=router)
+
+    assert out.facts.gender == kept

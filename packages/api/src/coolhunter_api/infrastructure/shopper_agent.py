@@ -172,7 +172,7 @@ class ShopperTools:
             kind match: value is exact or style. kind country: value is the two-letter
             code. kind measurement: garment is height, chest, waist, hips or inseam
             and value the number in centimetres. kind gender: value is female, male or
-            non-binary. kind currency: value is the ISO 4217 code they want prices in.
+            non-binary, only the person's own, never for a gift or someone else. kind currency: value is the ISO 4217 code they want prices in.
             A letter size (M) and a number size (42) of one class are both kept.
             """
             stated = _stated(kind, value, garment, currency)

@@ -522,3 +522,23 @@ def test_reading_maps_gender_and_a_currency_the_message_names():
 
     assert (named.gender, named.currency) == ("female", "EUR")
     assert (unnamed.gender, unnamed.currency) == ("female", None)
+
+
+@pytest.mark.parametrize(
+    ("message", "kept"),
+    [
+        ("find me a men's coat for my dad", None),
+        ("a women's jacket for my sister", None),
+        ("my son is a boy, find him jeans", None),
+        ("I'm a man", "male"),
+    ],
+)
+def test_the_router_keeps_a_gender_only_when_the_user_says_it_of_themselves(
+    message, kept
+):
+    chat = FakeChat(outcomes=[answer(kind="profile", facts=facts(gender="male"))])
+    assert read(chat, message).facts.gender == kept
+
+
+def test_the_router_prompt_explains_gender_and_currency():
+    assert "- gender:" in SYSTEM_PROMPT and "- currency:" in SYSTEM_PROMPT
