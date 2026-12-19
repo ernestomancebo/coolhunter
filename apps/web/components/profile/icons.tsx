@@ -1,4 +1,21 @@
-import { Pants as PhosphorPants, Sneaker as PhosphorSneaker, TShirt as PhosphorTShirt } from "@phosphor-icons/react";
+import {
+  CheckCircle as PhosphorCheckCircle,
+  CircleNotch as PhosphorCircleNotch,
+  Diamond as PhosphorDiamond,
+  Fire as PhosphorFire,
+  ImageSquare as PhosphorImageSquare,
+  Medal as PhosphorMedal,
+  Moon as PhosphorMoon,
+  Pants as PhosphorPants,
+  Question as PhosphorQuestion,
+  Sneaker as PhosphorSneaker,
+  Sun as PhosphorSun,
+  SunHorizon as PhosphorSunHorizon,
+  TShirt as PhosphorTShirt,
+  UploadSimple as PhosphorUploadSimple,
+  UserFocus as PhosphorUserFocus,
+  Warning as PhosphorWarning,
+} from "@phosphor-icons/react";
 import type { IconProps } from "@phosphor-icons/react";
 import type { SVGProps } from "react";
 
@@ -6,6 +23,21 @@ import type { SVGProps } from "react";
 export const TShirt = (props: IconProps) => <PhosphorTShirt weight="duotone" {...props} />;
 export const Pants = (props: IconProps) => <PhosphorPants weight="duotone" {...props} />;
 export const Sneaker = (props: IconProps) => <PhosphorSneaker weight="duotone" {...props} />;
+
+// The colour study's icons, same weight: the dropzone and status icons, then the quiz cards.
+export const UploadSimple = (props: IconProps) => <PhosphorUploadSimple weight="duotone" {...props} />;
+export const CircleNotch = (props: IconProps) => <PhosphorCircleNotch weight="duotone" {...props} />;
+export const Moon = (props: IconProps) => <PhosphorMoon weight="duotone" {...props} />;
+export const UserFocus = (props: IconProps) => <PhosphorUserFocus weight="duotone" {...props} />;
+export const Warning = (props: IconProps) => <PhosphorWarning weight="duotone" {...props} />;
+export const CheckCircle = (props: IconProps) => <PhosphorCheckCircle weight="duotone" {...props} />;
+export const ImageSquare = (props: IconProps) => <PhosphorImageSquare weight="duotone" {...props} />;
+export const Medal = (props: IconProps) => <PhosphorMedal weight="duotone" {...props} />;
+export const Diamond = (props: IconProps) => <PhosphorDiamond weight="duotone" {...props} />;
+export const Sun = (props: IconProps) => <PhosphorSun weight="duotone" {...props} />;
+export const Fire = (props: IconProps) => <PhosphorFire weight="duotone" {...props} />;
+export const SunHorizon = (props: IconProps) => <PhosphorSunHorizon weight="duotone" {...props} />;
+export const Question = (props: IconProps) => <PhosphorQuestion weight="duotone" {...props} />;
 
 /**
  * The `jacket-duotone` icon from Lucide Extended (https://github.com/applifted/lucide-extended,
