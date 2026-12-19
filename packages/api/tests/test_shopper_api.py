@@ -33,7 +33,13 @@ from coolhunter_api.entrypoints.shopper_api import create_shopper_app
 from coolhunter_api.entrypoints.shopper_graph import SEARCH_SOON
 from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
 from coolhunter_api.infrastructure.vercel_oidc import oidc_token_source
-from coolhunter_api.platform.errors import TooDark, UpstreamError
+from coolhunter_api.platform.errors import (
+    InvalidPhoto,
+    NoFaceFound,
+    PhotoTooLarge,
+    TooDark,
+    UpstreamError,
+)
 from coolhunter_api.platform.settings import Settings
 from coolhunter_api.testing import (
     FakeCatalog,
@@ -136,14 +142,14 @@ def settings(**overrides) -> Settings:
 class Rig:
     """A ShopperContainer with fakes in every adapter slot but the Clerk verifier."""
 
-    def __init__(self, intents=(SIZE_M,), **setting_overrides) -> None:
+    def __init__(self, intents=(SIZE_M,), analyser=None, **setting_overrides) -> None:
         self.clock = FakeClock(NOW)
         self.profiles = InMemoryProfileStore()
         self.conversations = InMemoryConversationHistory()
         self.studies = InMemoryColourStudyStore()
         self.blobs = InMemoryConversationBlobs()
         self.inbox = FakeSelfieInbox()
-        self.analyser = FakeFaceAnalyser()
+        self.analyser = analyser or FakeFaceAnalyser()
         self.router = ScriptedIntentReader(intents)
         self.agent = ScriptedStylist()
         self.catalog = FakeCatalog([_PAGE])
@@ -1206,13 +1212,23 @@ def test_the_study_runs_start_selfie_answers_confirm_and_saves_the_season(clean_
     assert rig.inbox.takes == [(SELFIE, ALICE)]
 
 
-def test_a_dark_selfie_is_422_too_dark_and_deleted(clean_env):
-    rig = Rig()
-    rig.analyser._error = TooDark("dark")
+@pytest.mark.parametrize(
+    "error,status,slug",
+    [
+        (TooDark("dark"), 422, "too-dark"),
+        (NoFaceFound("none"), 422, "no-face-found"),
+        (InvalidPhoto("bad"), 422, "invalid-photo"),
+        (PhotoTooLarge("big"), 413, "photo-too-large"),
+    ],
+)
+def test_an_unreadable_selfie_is_its_problem_and_the_study_awaits_another(
+    clean_env, error, status, slug
+):
+    rig = Rig(analyser=FakeFaceAnalyser(error=error))
 
     response = _study_call(rig, "POST", "/selfie", json={"pathname": SELFIE})
 
-    assert is_problem(response, 422, "too-dark")
+    assert is_problem(response, status, slug)
     assert rig.inbox.deleted == [SELFIE]
     assert _study_call(rig, "GET").json()["step"] == "awaiting_selfie"
 
@@ -1220,12 +1236,19 @@ def test_a_dark_selfie_is_422_too_dark_and_deleted(clean_env):
 def test_a_selfie_of_another_user_is_refused_and_not_deleted(clean_env):
     rig = Rig()
     theirs = f"selfies/{BOB}/x.jpg"
+    rig.inbox.put(theirs)
 
     response = _study_call(rig, "POST", "/selfie", json={"pathname": theirs})
 
     assert is_problem(response, 422, "invalid-photo")
+    assert theirs in rig.inbox.stored
     assert rig.inbox.deleted == []
-    assert rig.inbox.takes == [(theirs, ALICE)]
+    assert rig.analyser.calls == []
+    assert _study_call(rig, "GET").json()["step"] == "awaiting_selfie"
+
+
+def _colour(rig):
+    return asyncio.run(rig.profiles.load(rig.key())).colour
 
 
 def test_confirm_without_a_study_is_409_study_not_ready(clean_env):
@@ -1234,7 +1257,68 @@ def test_confirm_without_a_study_is_409_study_not_ready(clean_env):
     response = _study_call(rig, "POST", "/confirm")
 
     assert is_problem(response, 409, "study-not-ready")
-    assert asyncio.run(rig.profiles.load(rig.key())).colour is None
+    assert _colour(rig) is None
+
+
+def test_confirm_before_the_selfie_or_the_answers_is_409(clean_env):
+    rig = Rig()
+    _study_call(rig, "POST")
+    awaiting = _study_call(rig, "POST", "/confirm")
+    _study_call(rig, "POST", "/selfie", json={"pathname": SELFIE})
+    asked = _study_call(rig, "POST", "/confirm")
+
+    assert is_problem(awaiting, 409, "study-not-ready")
+    assert is_problem(asked, 409, "study-not-ready")
+    assert _colour(rig) is None
+    assert _study_call(rig, "GET").json()["step"] == "q_jewellery"
+
+
+def test_confirm_after_the_answers_saves_the_season_and_a_second_confirm_is_409(
+    clean_env,
+):
+    rig = Rig()
+    _study_call(rig, "POST", "/selfie", json={"pathname": SELFIE})
+    answered = _study_call(
+        rig, "POST", "/answers", json={"jewellery": "gold", "tan": "tans"}
+    )
+
+    first = _study_call(rig, "POST", "/confirm")
+    saved = _colour(rig)
+    second = _study_call(rig, "POST", "/confirm")
+
+    assert first.status_code == 200
+    assert saved.season == answered.json()["season"]
+    assert is_problem(second, 409, "study-not-ready")
+    assert _colour(rig) == saved
+
+
+def test_answers_before_a_selfie_are_409_study_not_ready(clean_env):
+    rig = Rig()
+    _study_call(rig, "POST")
+
+    response = _study_call(
+        rig, "POST", "/answers", json={"jewellery": "gold", "tan": "tans"}
+    )
+
+    assert is_problem(response, 409, "study-not-ready")
+
+
+def test_starting_again_replaces_the_study_in_progress(clean_env):
+    rig = Rig()
+    _study_call(rig, "POST", "/selfie", json={"pathname": SELFIE})
+
+    restarted = _study_call(rig, "POST")
+
+    assert restarted.json()["step"] == "awaiting_selfie"
+    assert _study_call(rig, "GET").json()["step"] == "awaiting_selfie"
+
+
+def test_an_oversized_selfie_pathname_is_422_invalid_request(clean_env):
+    response = _study_call(
+        Rig(), "POST", "/selfie", json={"pathname": f"selfies/{ALICE}/" + "x" * 300}
+    )
+
+    assert is_problem(response, 422, "invalid-request")
 
 
 def test_a_study_the_user_discards_leaves_the_season(clean_env):

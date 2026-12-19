@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from coolhunter_api.application.colour_study_actions import StudyState
 from coolhunter_api.application.profile_settings import ProfileChange, ProfileView
@@ -16,7 +16,7 @@ class SelfieBody(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    pathname: str
+    pathname: str = Field(max_length=300)
 
 
 class AnswersBody(BaseModel):
