@@ -33,7 +33,7 @@ export function RedoStudyPanel({ study, saved, onClose, returnFocus }: {
   return (
     <Modal labelledBy={titleId} onClose={onClose} returnFocus={returnFocus}>
       <div className="flex items-center border-b border-neutral-200 px-5 py-4 dark:border-neutral-800">
-        <h2 id={titleId} className="text-base font-semibold">Redo colour study</h2>
+        <h2 id={titleId} className="text-base font-semibold">{saved ? "Redo colour study" : "Start colour study"}</h2>
         <button type="button" aria-label="Close" onClick={onClose} className="ml-auto rounded-lg p-1 hover:bg-neutral-100 dark:hover:bg-neutral-800">
           <Close aria-hidden="true" className="size-4" />
         </button>

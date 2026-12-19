@@ -28,7 +28,10 @@ export function DangerZone({ onForget }: { onForget(): void }) {
         </button>
       </div>
       <AnimatePresence>
-        {open && <ForgetDialog onForget={onForget} returnFocus={trigger} onClose={() => setOpen(false)} />}
+        {open && <ForgetDialog onForget={onForget} returnFocus={trigger} onClose={() => {
+          trigger.current?.focus();
+          setOpen(false);
+        }} />}
       </AnimatePresence>
     </section>
   );

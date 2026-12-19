@@ -38,7 +38,7 @@ export function ProfileRow({ title, Icon, summary, empty, children }: {
             {empty ? (
               <>
                 <span className="text-neutral-500 italic">None</span>
-                <span data-add-tag="" className="rounded-full border border-neutral-400 px-2 py-0.5 text-xs text-neutral-700 dark:border-neutral-500 dark:text-neutral-300">
+                <span data-add-tag="" onClick={(event) => { event.stopPropagation(); setOpen(true); }} className="rounded-full border border-neutral-400 px-2 py-0.5 text-xs text-neutral-700 dark:border-neutral-500 dark:text-neutral-300">
                   Add
                 </span>
               </>

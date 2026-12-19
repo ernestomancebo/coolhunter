@@ -37,6 +37,42 @@ describe("redoStep", () => {
   });
 });
 
+describe("RedoSession with a confirm in flight", () => {
+  it("ignores every close until the confirm settles, then refreshes once and closes once", async () => {
+    const gate = deferred();
+    const { s, discard, close, refresh } = session(() => gate.promise);
+    s.requestConfirm();
+    s.close("result");
+    s.close("result");
+    expect(discard).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    void s.confirmed();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    gate.resolve();
+    await tick();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it("lets the user close (and discard once) after the confirm failed", () => {
+    const { s, discard, close } = session();
+    s.requestConfirm();
+    s.confirmFailed();
+    s.close("error");
+    s.close("error");
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes in the result screen with no confirm pending by discarding once", () => {
+    const { s, discard } = session();
+    s.close("result");
+    s.close("result");
+    expect(discard).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("RedoSession", () => {
   it("discards the open study once when closed mid-study, however often it is closed", () => {
     const { s, discard, close } = session();
@@ -149,6 +185,10 @@ describe("redo study panel markup", () => {
     const html = panel({ kind: "idle" });
     expect(html).toContain(">Cancel<");
     expect(html).toContain('aria-label="Close"');
+  });
+
+  it("titles the dialog Start colour study when no season is saved", () => {
+    expect(panel({ kind: "idle" }, null)).toContain(">Start colour study<");
   });
 
   it("does not offer to keep a season when there is none", () => {

@@ -27,7 +27,9 @@ function IncompleteDot() {
 /**
  * The sidebar (Chat, My Profile, the conversation list) around a page. `incomplete` is the missing items
  * from `incompleteFor`; a non-empty list puts the dot on My Profile and names the items in its label.
- * The conversation list needs the chat runtime, so the page that has one passes it in.
+ * The conversation list needs the chat runtime, so the page that has one passes it in. Known limitation:
+ * /profile passes none. The chat picks a thread through client state in the assistant-ui runtime, so a
+ * list on /profile could not open a conversation; moving the runtime to a shared layout would change the chat.
  */
 export function DashboardShell({ active, incomplete, conversations, children }: {
   active: "chat" | "profile";
@@ -53,7 +55,7 @@ export function DashboardShell({ active, incomplete, conversations, children }: 
             {missing && <IncompleteDot />}
           </Link>
         </div>
-        {conversations && <div className="mt-3 hidden md:block">{conversations}</div>}
+        {conversations && <div role="group" aria-label="Conversations" className="mt-3 hidden md:block">{conversations}</div>}
       </nav>
       <div className="min-h-0 min-w-0">{children}</div>
     </div>

@@ -25,6 +25,18 @@ export type RedoDeps = {
 export class RedoSession {
   private closed = false;
   private confirming = false;
+  /** "Yes, that's me" was sent and has not settled: closing now would discard the study under it. */
+  private pending = false;
+
+  /** Call when the confirm request is sent; close requests are ignored until it settles. */
+  requestConfirm(): void {
+    this.pending = true;
+  }
+
+  /** The confirm request failed: the dialog may be closed (and the study discarded) again. */
+  confirmFailed(): void {
+    this.pending = false;
+  }
 
   constructor(private deps: RedoDeps) {}
 
@@ -44,7 +56,7 @@ export class RedoSession {
    * The first screen untouched, and a confirmed study (already saved), have nothing to discard.
    */
   close(kind: StudyUi["kind"]): void {
-    if (this.closed) return;
+    if (this.closed || this.pending) return;
     if (kind !== "idle" && kind !== "confirmed") void this.deps.discard().catch(() => {});
     this.finish();
   }
@@ -53,6 +65,7 @@ export class RedoSession {
   async confirmed(): Promise<void> {
     if (this.closed || this.confirming) return;
     this.confirming = true;
+    this.pending = false;
     try {
       await this.deps.refresh();
     } catch {

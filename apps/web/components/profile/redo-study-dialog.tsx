@@ -25,8 +25,17 @@ function RedoStudyDialog({ saved, refresh, onClose, returnFocus }: {
   const kind = study.state.kind;
   useEffect(() => {
     if (kind === "confirmed") void session.confirmed();
+    else if (kind !== "result") session.confirmFailed();
   }, [kind, session]);
-  return <RedoStudyPanel study={study} saved={saved} returnFocus={returnFocus} onClose={() => session.close(study.state.kind)} />;
+  // Sending the confirm is recorded first, so a close that follows waits for it instead of discarding.
+  const guarded = {
+    ...study,
+    confirm: () => {
+      session.requestConfirm();
+      return study.confirm();
+    },
+  };
+  return <RedoStudyPanel study={guarded} saved={saved} returnFocus={returnFocus} onClose={() => session.close(study.state.kind)} />;
 }
 
 /** The colour row's button and the dialog it opens. */
@@ -44,7 +53,10 @@ export function RedoStudyAction({ saved, refresh }: { saved: ColourView | null; 
         {saved ? "Redo colour study" : "Start colour study"}
       </button>
       <AnimatePresence>
-        {open && <RedoStudyDialog saved={saved} refresh={refresh} returnFocus={trigger} onClose={() => setOpen(false)} />}
+        {open && <RedoStudyDialog saved={saved} refresh={refresh} returnFocus={trigger} onClose={() => {
+          trigger.current?.focus();
+          setOpen(false);
+        }} />}
       </AnimatePresence>
     </>
   );
