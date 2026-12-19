@@ -1,11 +1,16 @@
 import { UserButton } from "@clerk/nextjs";
+import { redirect } from "next/navigation";
 import { ShopperRuntime } from "@/components/shopper-runtime";
 import { Conversation } from "@/components/conversation";
 import { ConversationList } from "@/components/conversation-list";
+import { shouldOnboard } from "@/lib/onboarding";
+import { currentProfile } from "@/lib/profile-server";
 
 export const dynamic = "force-dynamic";
 
-export default function Home() {
+export default async function Home() {
+  // A failed profile read opens the chat: the onboarding never blocks it.
+  if (shouldOnboard(await currentProfile())) redirect("/onboarding");
   return (
     <ShopperRuntime>
       <div className="grid h-dvh grid-cols-1 md:grid-cols-[16rem_1fr]">
