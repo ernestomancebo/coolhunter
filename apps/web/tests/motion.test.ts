@@ -10,15 +10,14 @@ describe("motion presets", () => {
   it.each(Object.entries(transitions))(
     "%s transition lasts at most four tenths of a second",
     (_name, transition) => {
-      const t = transition as { duration?: number; visualDuration?: number };
-      const seconds = t.duration ?? t.visualDuration;
+      const seconds = (transition as { duration?: number }).duration;
       expect(seconds).toBeTypeOf("number");
       expect(seconds as number).toBeGreaterThan(0);
       expect(seconds as number).toBeLessThanOrEqual(MAX_SECONDS);
     },
   );
 
-  it("every transition lasts at most four tenths of a second", () => {
+  it("defines the expected transition presets", () => {
     expect(Object.keys(transitions).sort()).toEqual(["card", "dialog", "picker", "row", "step"]);
   });
 
@@ -27,6 +26,7 @@ describe("motion presets", () => {
     expect(staggerDelay(1)).toBeCloseTo(0.04);
     expect(staggerDelay(5)).toBeCloseTo(0.2);
     expect(staggerDelay(10)).toBeCloseTo(0.4);
+    expect(staggerDelay(11)).toBe(0.4);
     expect(staggerDelay(50)).toBe(0.4);
   });
 

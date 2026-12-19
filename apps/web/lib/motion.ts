@@ -1,9 +1,9 @@
 import type { Transition, Variants } from "motion/react";
 
-/** Every duration here is in seconds and at most 0.4. Nothing waits for an animation. */
+/** Every transition is a tween with a numeric duration in seconds, at most 0.4. Nothing waits for an animation. */
 export const transitions = {
   step: { duration: 0.25, ease: "easeOut" },
-  card: { type: "spring", visualDuration: 0.3, bounce: 0.2 },
+  card: { duration: 0.3, ease: [0.34, 1.3, 0.64, 1] },
   row: { duration: 0.2, ease: "easeInOut" },
   dialog: { duration: 0.2, ease: "easeOut" },
   picker: { duration: 0.25, ease: "easeInOut" },
@@ -19,6 +19,7 @@ export const variants = {
     hidden: { opacity: 0, scale: 0.9 },
     show: { opacity: 1, scale: 1 },
   },
+  // The consuming picker element must set `overflow-hidden whitespace-nowrap` (owned by the picker component).
   picker: {
     closed: { width: 0, opacity: 0 },
     open: { width: "auto", opacity: 1 },
