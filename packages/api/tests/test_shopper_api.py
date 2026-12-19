@@ -729,14 +729,13 @@ def test_the_slim_app_never_builds_the_matching_pipeline(clean_env, monkeypatch)
     """Real shopper adapters (lazy, no network); every matching adapter explodes."""
     from coolhunter_api.infrastructure import (
         chat_agent,
-        conversation_store,
         core_finder,
         describer,
         embedders,
         keiki,
         lazy_yolo,
         person_describer,
-        quota,
+        pg_matcher_stores,
         redis_stores,
         serpapi,
         thumbnails,
@@ -748,14 +747,14 @@ def test_the_slim_app_never_builds_the_matching_pipeline(clean_env, monkeypatch)
 
     for cls in (
         chat_agent.LangGraphChatAgent,
-        conversation_store.SqliteConversationStore,
+        pg_matcher_stores.SqlConversationStore,
         core_finder.CoreGarmentFinder,
         describer.LangChainDescriber,
         embedders.CoreEmbedder,
         keiki.KeikiClient,
         lazy_yolo.LazyYolo,
         person_describer.LangChainPersonDescriber,
-        quota.SqliteQuotaStore,
+        pg_matcher_stores.SqlQuotaStore,
         redis_stores.RedisCache,
         redis_stores.RedisCropStore,
         serpapi.SerpApiSearch,

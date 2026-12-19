@@ -9,15 +9,14 @@ RUN uv sync --locked --no-dev --package coolhunter-api --no-editable
 
 FROM python:3.14-slim AS prod
 RUN useradd --system --uid 10001 --create-home --home-dir /home/app app \
-    && mkdir -p /app /data /models/hf \
-    && chown app:app /data /models/hf
+    && mkdir -p /app /models/hf \
+    && chown app:app /models/hf
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     HF_HOME=/models/hf \
     COOLHUNTER_HOST=0.0.0.0 \
-    COOLHUNTER_QUOTA_DB_PATH=/data/quota.db \
     COOLHUNTER_SEGMENTER_WEIGHTS=/app/weights/segmenter.pt \
     COOLHUNTER_PERSON_WEIGHTS=/app/weights/yolo11n-seg.pt
 USER app

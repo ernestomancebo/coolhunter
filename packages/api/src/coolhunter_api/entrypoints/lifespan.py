@@ -1,9 +1,9 @@
 """Start and stop the shared resources the container owns.
 
 `adapters.closers` lists the close callables of what was really built (the httpx and
-Redis clients register themselves when first resolved; `startup` registers the quota
-store), so `shutdown` closes only those, newest first, attempts every close even when
-one fails, and is safe to call twice. Resources replaced by overrides are not
+Redis clients and the Postgres engine register themselves when first resolved), so
+`shutdown` closes only those, newest first, attempts every close even when one fails,
+and is safe to call twice. Resources replaced by overrides are not
 registered: whoever supplied them closes them.
 """
 
@@ -55,12 +55,9 @@ def _stop(task: asyncio.Task[None]):
 
 async def startup(container: ApplicationContainer) -> None:
     try:
-        store = container.adapters.quota_store()
-        container.adapters.closers().append(store.close)
-        await store.start()
-        conversations = container.adapters.conversation_store()
-        container.adapters.closers().append(conversations.close)
-        await conversations.start()
+        # Resolved now, so a missing database URL stops the start-up, not the first chat.
+        container.adapters.quota_store()
+        container.adapters.conversation_store()
         # Purge once now, then every 24 h; the task is cancelled before the store closes.
         task = asyncio.create_task(_purge_daily(container))
         container.adapters.closers().append(_stop(task))

@@ -151,9 +151,7 @@ def create_engine(url: str) -> AsyncEngine:
 
 
 @asynccontextmanager
-async def _transaction(
-    engine: AsyncEngine, what: str
-) -> AsyncIterator[AsyncConnection]:
+async def transaction(engine: AsyncEngine, what: str) -> AsyncIterator[AsyncConnection]:
     """One transaction; a database failure raises UpstreamError with no detail."""
     try:
         async with engine.begin() as connection:
@@ -170,7 +168,7 @@ class SqlProfileStore:
         self._engine = engine
 
     async def load(self, user_key: str) -> Profile:
-        async with _transaction(self._engine, "profile load") as connection:
+        async with transaction(self._engine, "profile load") as connection:
             stored = await connection.scalar(
                 select(profiles.c.profile).where(profiles.c.user_key == user_key)
             )
@@ -178,7 +176,7 @@ class SqlProfileStore:
 
     async def save(self, user_key: str, profile: Profile) -> None:
         document = profile.model_dump(mode="json")
-        async with _transaction(self._engine, "profile save") as connection:
+        async with transaction(self._engine, "profile save") as connection:
             await connection.execute(
                 insert(profiles)
                 .values(user_key=user_key, profile=document, updated_at=func.now())
@@ -189,7 +187,7 @@ class SqlProfileStore:
             )
 
     async def forget(self, user_key: str) -> None:
-        async with _transaction(self._engine, "profile forget") as connection:
+        async with transaction(self._engine, "profile forget") as connection:
             await connection.execute(
                 delete(profiles).where(profiles.c.user_key == user_key)
             )
@@ -246,7 +244,7 @@ class SqlConversationHistory:
         return _conversation(row)
 
     async def list_conversations(self, user_key: str) -> tuple[Conversation, ...]:
-        async with _transaction(self._engine, "conversation list") as connection:
+        async with transaction(self._engine, "conversation list") as connection:
             rows = (
                 await connection.execute(
                     select(*_CONVERSATION_COLUMNS)
@@ -259,7 +257,7 @@ class SqlConversationHistory:
     async def get_conversation(
         self, user_key: str, conversation_id: str
     ) -> Conversation | None:
-        async with _transaction(self._engine, "conversation get") as connection:
+        async with transaction(self._engine, "conversation get") as connection:
             row = (
                 await connection.execute(
                     select(*_CONVERSATION_COLUMNS).where(
@@ -283,7 +281,7 @@ class SqlConversationHistory:
             created_at=at,
             updated_at=at,
         )
-        async with _transaction(self._engine, "conversation create") as connection:
+        async with transaction(self._engine, "conversation create") as connection:
             created = await connection.scalar(
                 insert(conversations)
                 .values(
@@ -315,7 +313,7 @@ class SqlConversationHistory:
     async def rename_conversation(
         self, user_key: str, conversation_id: str, title: str
     ) -> None:
-        async with _transaction(self._engine, "conversation rename") as connection:
+        async with transaction(self._engine, "conversation rename") as connection:
             await self._lock_owned(connection, user_key, conversation_id)
             await connection.execute(
                 update(conversations)
@@ -326,7 +324,7 @@ class SqlConversationHistory:
     async def set_archived(
         self, user_key: str, conversation_id: str, archived: bool
     ) -> None:
-        async with _transaction(self._engine, "conversation archive") as connection:
+        async with transaction(self._engine, "conversation archive") as connection:
             await self._lock_owned(connection, user_key, conversation_id)
             await connection.execute(
                 update(conversations)
@@ -335,7 +333,7 @@ class SqlConversationHistory:
             )
 
     async def delete_conversation(self, user_key: str, conversation_id: str) -> None:
-        async with _transaction(self._engine, "conversation delete") as connection:
+        async with transaction(self._engine, "conversation delete") as connection:
             await connection.execute(
                 delete(conversations).where(
                     conversations.c.id == conversation_id,
@@ -346,7 +344,7 @@ class SqlConversationHistory:
     async def load_messages(
         self, user_key: str, conversation_id: str
     ) -> tuple[ConversationMessage, ...]:
-        async with _transaction(self._engine, "messages load") as connection:
+        async with transaction(self._engine, "messages load") as connection:
             owned = await connection.scalar(
                 select(conversations.c.id).where(
                     conversations.c.id == conversation_id,
@@ -382,7 +380,7 @@ class SqlConversationHistory:
             "parts": list(message.model_dump(mode="json")["parts"]),
             "created_at": message.created_at,
         }
-        async with _transaction(self._engine, "message append") as connection:
+        async with transaction(self._engine, "message append") as connection:
             await self._lock_owned(connection, user_key, conversation_id)
             await connection.execute(
                 insert(conversation_messages)
@@ -411,7 +409,7 @@ class SqlConversationHistory:
             )
 
     async def expired(self, older_than: datetime) -> tuple[ConversationRef, ...]:
-        async with _transaction(self._engine, "expired conversations") as connection:
+        async with transaction(self._engine, "expired conversations") as connection:
             rows = (
                 await connection.execute(
                     select(conversations.c.user_key, conversations.c.id)
@@ -425,7 +423,7 @@ class SqlConversationHistory:
         )
 
     async def forget(self, user_key: str) -> None:
-        async with _transaction(self._engine, "conversation forget") as connection:
+        async with transaction(self._engine, "conversation forget") as connection:
             await connection.execute(
                 delete(conversations).where(conversations.c.user_key == user_key)
             )
@@ -436,7 +434,7 @@ class SqlColourStudyStore:
         self._engine = engine
 
     async def load(self, user_key: str) -> ColourStudy | None:
-        async with _transaction(self._engine, "study load") as connection:
+        async with transaction(self._engine, "study load") as connection:
             stored = await connection.scalar(
                 select(colour_studies.c.study).where(
                     colour_studies.c.user_key == user_key
@@ -449,7 +447,7 @@ class SqlColourStudyStore:
             "study": study.model_dump(mode="json"),
             "updated_at": study.updated_at,
         }
-        async with _transaction(self._engine, "study save") as connection:
+        async with transaction(self._engine, "study save") as connection:
             await connection.execute(
                 insert(colour_studies)
                 .values(user_key=user_key, **values)
@@ -459,13 +457,13 @@ class SqlColourStudyStore:
             )
 
     async def clear(self, user_key: str) -> None:
-        async with _transaction(self._engine, "study clear") as connection:
+        async with transaction(self._engine, "study clear") as connection:
             await connection.execute(
                 delete(colour_studies).where(colour_studies.c.user_key == user_key)
             )
 
     async def purge(self, older_than: datetime) -> int:
-        async with _transaction(self._engine, "study purge") as connection:
+        async with transaction(self._engine, "study purge") as connection:
             result = await connection.execute(
                 delete(colour_studies).where(colour_studies.c.updated_at < older_than)
             )

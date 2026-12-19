@@ -133,9 +133,7 @@ class Settings(BaseSettings):
     redis_url: RedisDsn = RedisDsn("redis://127.0.0.1:6379/0")
 
     # Quota and description
-    quota_db_path: Path = Path("data/quota.db")
     # Chat memory (ADR 0007): text only, deleted after the retention period.
-    conversation_db_path: Path = Path("data/conversations.db")
     conversation_retention_days: int = Field(30, ge=1)
     describe_with_class_hint: bool = False
     # Describe each person once from their person crop (ADR 0006): needs a loopback VLM.

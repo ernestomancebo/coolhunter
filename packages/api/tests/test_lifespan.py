@@ -28,11 +28,7 @@ class Recorder:
 def container(clean_env, tmp_path):
     c = ApplicationContainer()
     c.platform.settings.override(
-        Settings(
-            _env_file=None,
-            quota_db_path=tmp_path / "q.db",
-            conversation_db_path=tmp_path / "c.db",
-        )
+        Settings(_env_file=None, database_url="postgresql://u:p@db.invalid/db")
     )
     return c
 
@@ -91,13 +87,25 @@ def test_resolved_clients_are_registered_and_closed_once(container):
 
 def test_failing_startup_closes_what_it_opened(container):
     log = []
-    container.adapters.quota_store.override(providers.Object(Recorder("q", log, True)))
+
+    def unreachable():
+        raise OSError("start")
+
+    container.adapters.conversation_store.override(providers.Callable(unreachable))
     container.adapters.closers().append(Recorder("earlier", log).aclose)
 
     with pytest.raises(OSError, match="start"):
         asyncio.run(startup(container))
 
-    assert log == ["start-q", "q", "earlier"]
+    assert log == ["earlier"]
+
+
+def test_startup_without_a_database_url_says_so(clean_env):
+    c = ApplicationContainer()
+    c.platform.settings.override(Settings(_env_file=None))
+
+    with pytest.raises(RuntimeError, match="COOLHUNTER_DATABASE_URL"):
+        asyncio.run(startup(c))
 
 
 def _purge_task_running():
@@ -125,13 +133,15 @@ def test_startup_purges_now_and_daily_and_shuts_down_in_order(container, monkeyp
                 self.event.set()
             return 0
 
-        async def close(self):
-            log.append(f"conv(purge task running={_purge_task_running()})")
-
     container.platform.clock.override(providers.Object(FakeClock(now)))
     container.adapters.quota_store.override(providers.Object(Recorder("q", log)))
     store = Store("conv", log)
     container.adapters.conversation_store.override(providers.Object(store))
+
+    async def earlier():
+        log.append(f"earlier(purge task running={_purge_task_running()})")
+
+    container.adapters.closers().append(earlier)
 
     async def scenario():
         store.event = second_purge()
@@ -146,12 +156,8 @@ def test_startup_purges_now_and_daily_and_shuts_down_in_order(container, monkeyp
 
     assert after == seen  # the loop stopped with shutdown
     assert purged[0] == now - timedelta(days=30)
-    assert log == [
-        "start-q",
-        "start-conv",
-        "conv(purge task running=False)",  # the purge task is cancelled first
-        "q",
-    ]
+    # the purge task is cancelled before what was opened earlier
+    assert log == ["earlier(purge task running=False)"]
     assert container.adapters.closers() == []
 
 
@@ -189,4 +195,4 @@ def test_a_failing_purge_does_not_stop_startup(container):
         await shutdown(container)
 
     asyncio.run(scenario())
-    assert "start-conv" in log
+    assert container.adapters.closers() == []
