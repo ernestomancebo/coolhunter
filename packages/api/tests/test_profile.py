@@ -18,6 +18,7 @@ from coolhunter_api.domain.profile import (
     Profile,
     Season,
     SizeFact,
+    classify_size,
 )
 from pydantic import ValidationError
 
@@ -589,3 +590,64 @@ def test_the_summary_names_gender_and_currency():
         .set(CurrencyFact(code="EUR", confirmed_at=THEN), THEN)
     )
     assert p.summary() == "non-binary, prices in EUR"
+
+
+def test_a_legacy_profile_json_loads_and_classifies_sizes():
+    legacy = {
+        "sizes": [
+            {"garment_class": "top", "value": "M", "confirmed_at": THEN.isoformat()},
+            {
+                "garment_class": "pants",
+                "value": "30/32",
+                "confirmed_at": THEN.isoformat(),
+            },
+        ],
+        "country": {"code": "GB", "confirmed_at": THEN.isoformat()},
+    }
+    p = Profile.model_validate(legacy)
+    assert [(s.value, s.notation) for s in p.sizes] == [
+        ("M", "letter"),
+        ("30/32", "waist_length"),
+    ]
+    assert p.gender is None and p.currency is None
+
+
+def test_a_second_notation_is_added_not_replaced():
+    p = Profile().set(_size("top", "M"), NOW).set(_size("top", "18"), NOW)
+    assert [(s.value, s.notation) for s in p.sizes] == [
+        ("M", "letter"),
+        ("18", "number"),
+    ]
+    assert [s.value for s in p.sizes_for("top")] == ["M", "18"]
+    assert p.size_for("top").value == "M"
+
+
+def test_the_same_notation_is_replaced():
+    p = Profile().set(_size("top", "M"), THEN).set(_size("top", "L"), NOW)
+    assert [(s.value, s.confirmed_at) for s in p.sizes] == [("L", NOW)]
+
+
+def test_forget_size_drops_every_notation():
+    p = Profile().set(_size("top", "M"), NOW).set(_size("top", "18"), NOW)
+    assert p.forget_size("top").sizes == ()
+
+
+def test_two_facts_of_one_class_and_notation_are_refused():
+    with pytest.raises(ValidationError):
+        Profile(sizes=(_size("top", "M"), _size("top", "L")))
+
+
+@pytest.mark.parametrize(
+    ("value", "notation"),
+    [
+        ("M", "letter"),
+        ("XXL", "letter"),
+        ("3XL", "letter"),
+        ("30x30", "waist_length"),
+        ("32/32", "waist_length"),
+        ("18", "number"),
+        ("EU 43", "number"),
+    ],
+)
+def test_classify_size(value, notation):
+    assert classify_size(value) == notation

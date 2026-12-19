@@ -461,3 +461,16 @@ async def test_country_from_a_stated_budget_currency():
 
     assert isinstance(found, NoResults)
     assert catalog.searches[0][1].country == "GB"
+
+
+@sync
+async def test_the_size_filter_carries_every_notation_of_the_class():
+    catalog = FakeCatalog()
+    profile = (
+        _profile()
+        .set(SizeFact(garment_class="outer", value="M", confirmed_at=NOW), NOW)
+        .set(SizeFact(garment_class="outer", value="48", confirmed_at=NOW), NOW)
+    )
+    intent = _find(search=SearchAsk(garment_class="outer"))
+    await FindProducts(catalog)(intent, profile, None)
+    assert catalog.searches[0][1].sizes == ("M", "48")

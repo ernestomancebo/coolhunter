@@ -6,12 +6,13 @@ callers pass `now`, and every timestamp must carry a timezone.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AwareDatetime,
@@ -246,14 +247,46 @@ SizeValue = Annotated[
 ]
 
 
+SizeNotation = Literal["letter", "number", "waist_length"]
+# (call) the order size_for prefers when a class holds several notations
+_NOTATION_ORDER: tuple[SizeNotation, ...] = ("letter", "number", "waist_length")
+
+_LETTER_SIZE = re.compile(r"^(?:\d+X[SL]|X{1,4}[SL]|[SML])$", re.IGNORECASE)
+_WAIST_LENGTH_SIZE = re.compile(r"^\d{2,3}\s*[x/]\s*\d{2,3}$", re.IGNORECASE)
+
+
+def classify_size(value: str) -> SizeNotation:
+    """ "M", "XL", "3XL" are letter; "30x30", "32/32" waist_length; the rest number."""
+    value = value.strip()
+    if _LETTER_SIZE.match(value):
+        return "letter"
+    if _WAIST_LENGTH_SIZE.match(value):
+        return "waist_length"
+    return "number"
+
+
 class SizeFact(BaseModel):
-    """A size for one garment class, in the user's own words ("M", "EU 42", "32/32")."""
+    """A size for one garment class, in the user's own words ("M", "EU 42", "32/32").
+
+    A class holds one size per notation. A stored size without a notation takes
+    the one `classify_size` reads from its value.
+    """
 
     model_config = _MODEL
 
     garment_class: str
     value: SizeValue
+    notation: SizeNotation
     confirmed_at: AwareDatetime
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fill_notation(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "notation" not in data:
+            value = data.get("value")
+            if isinstance(value, str):
+                return {**data, "notation": classify_size(value)}
+        return data
 
     @field_validator("garment_class")
     @classmethod
@@ -472,10 +505,10 @@ class Profile(BaseModel):
     onboarded: OnboardedRecord | None = None
 
     @model_validator(mode="after")
-    def _one_size_per_class(self) -> Profile:
-        classes = [s.garment_class for s in self.sizes]
-        if len(set(classes)) != len(classes):
-            raise ValueError("a profile holds one size per garment class")
+    def _one_size_per_class_and_notation(self) -> Profile:
+        keys = [(s.garment_class, s.notation) for s in self.sizes]
+        if len(set(keys)) != len(keys):
+            raise ValueError("a profile holds one size per garment class and notation")
         return self
 
     @property
@@ -484,19 +517,26 @@ class Profile(BaseModel):
             getattr(self, kind) is None for kind in FACT_KINDS if kind != "sizes"
         )
 
+    def sizes_for(self, garment_class: str) -> tuple[SizeFact, ...]:
+        """Every size held for the class, letter first, then number, then waist_length."""
+        held = [s for s in self.sizes if s.garment_class == garment_class]
+        return tuple(sorted(held, key=lambda s: _NOTATION_ORDER.index(s.notation)))
+
     def size_for(self, garment_class: str) -> SizeFact | None:
-        return next((s for s in self.sizes if s.garment_class == garment_class), None)
+        return next(iter(self.sizes_for(garment_class)), None)
 
     def set(self, fact: Fact, now: datetime) -> Profile:
-        """Save a Fact as confirmed at `now`; a size replaces only its own class."""
+        """Save a Fact as confirmed at `now`; a size replaces only its own class
+        and notation."""
         stamped = _stamp(fact, _aware(now))
         if isinstance(stamped, SizeFact):
-            cls = stamped.garment_class
-            if self.size_for(cls) is None:
+            key = (stamped.garment_class, stamped.notation)
+            if all((s.garment_class, s.notation) != key for s in self.sizes):
                 sizes = (*self.sizes, stamped)
             else:
                 sizes = tuple(
-                    stamped if s.garment_class == cls else s for s in self.sizes
+                    stamped if (s.garment_class, s.notation) == key else s
+                    for s in self.sizes
                 )
             return self.model_copy(update={"sizes": sizes, "country_asked_at": None})
         kind = _FIELD[type(stamped)]
@@ -572,6 +612,7 @@ class Profile(BaseModel):
         )
 
     def forget_size(self, garment_class: str) -> Profile:
+        """Drop every notation of the class."""
         sizes = tuple(s for s in self.sizes if s.garment_class != garment_class)
         return self.model_copy(update={"sizes": sizes})
 
