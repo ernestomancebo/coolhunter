@@ -16,13 +16,13 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai-sdk/react": "4.0.196",
-    "@assistant-ui/ai-sdk": "0.0.20",
-    "@assistant-ui/react": "0.15.38",
-    "@clerk/nextjs": "7.12.2",
+    "@ai-sdk/react": "4.0.200",
+    "@assistant-ui/ai-sdk": "0.0.21",
+    "@assistant-ui/react": "0.15.40",
+    "@clerk/nextjs": "7.15.0",
     "@vercel/blob": "2.9.0",
-    "ai": "7.1.1",
-    "assistant-stream": "0.3.59",
+    "ai": "7.1.4",
+    "assistant-stream": "0.3.60",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
