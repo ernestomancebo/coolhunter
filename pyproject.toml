@@ -23,6 +23,9 @@ dependencies = [
 ]
 
 [tool.uv]
+# a release must be a week old before it is resolved, so a yanked or hijacked
+# upload is gone before it reaches the lockfile
+exclude-newer = "7 days"
 # mediapipe's Tasks vision API needs neither of these. opencv-contrib-python would
 # install a second cv2 over the opencv-python that coolhunter-core already brings,
 # and sounddevice (audio tasks only) needs PortAudio in the image.
