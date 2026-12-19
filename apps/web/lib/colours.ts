@@ -1,6 +1,7 @@
 /**
- * Swatch colours for the palette names the shopper uses (domain/profile.py
- * PALETTES). The names are what the user reads; these are only for display.
+ * Swatch colours for the palette and neutral names the shopper uses
+ * (domain/profile.py PALETTES and NEUTRALS). The names are what the user
+ * reads; these are only for display.
  */
 export const SWATCHES: Readonly<Record<string, string>> = {
   apricot: "#fbb67d",
@@ -15,20 +16,26 @@ export const SWATCHES: Readonly<Record<string, string>> = {
   charcoal: "#36454f",
   "chocolate brown": "#5a3825",
   cocoa: "#7b5b45",
+  "cool gray": "#9aa3ad",
   "cool pink": "#f4a7c3",
+  "cool taupe": "#a99c93",
   coral: "#ff7f50",
   cream: "#fffdd0",
+  "deep olive": "#3e4322",
   "deep purple": "#4b1c6b",
   "deep teal": "#004d4d",
   "dusty aqua": "#86b7b5",
   "dusty rose": "#c4868c",
   emerald: "#009b77",
+  espresso: "#3a2318",
   "forest green": "#228b22",
   fuchsia: "#d6339b",
   "golden yellow": "#ffc72c",
   "gray blue": "#8a9db5",
+  greige: "#b7ab9c",
   "hot pink": "#ff3e9a",
   "icy blue": "#d6ecf5",
+  "icy gray": "#dfe3e8",
   "icy pink": "#fbe3ec",
   ivory: "#fffff0",
   "kelly green": "#4cbb17",
@@ -39,6 +46,7 @@ export const SWATCHES: Readonly<Record<string, string>> = {
   "light coral": "#f4a08f",
   "light gray": "#d3d3d3",
   "light navy": "#3b4f7a",
+  "light taupe": "#c7b8ac",
   "light warm gray": "#cfc7bc",
   magenta: "#c2185b",
   mauve: "#b784a7",
@@ -56,6 +64,7 @@ export const SWATCHES: Readonly<Record<string, string>> = {
   "pure white": "#ffffff",
   raspberry: "#c2185b",
   rose: "#e8879a",
+  "rose beige": "#e0cdc4",
   "royal blue": "#2a4fd6",
   "ruby red": "#9b111e",
   rust: "#b7410e",
@@ -67,6 +76,7 @@ export const SWATCHES: Readonly<Record<string, string>> = {
   "soft navy": "#3c4a6b",
   "soft pink": "#f6c1cc",
   "soft plum": "#9b6b8e",
+  "soft tan": "#d8bfa3",
   "soft teal": "#5f9ea0",
   "soft white": "#f7f5ee",
   "sunflower yellow": "#ffc512",
@@ -76,7 +86,11 @@ export const SWATCHES: Readonly<Record<string, string>> = {
   "tomato red": "#ff4d36",
   "true red": "#d0021b",
   turquoise: "#30d5c8",
+  "warm beige": "#d8c09a",
+  "warm charcoal": "#33302b",
+  "warm gray": "#9a948c",
   "warm green": "#6b8e23",
+  "warm navy": "#2e3a46",
   "warm pink": "#f78fa7",
   "warm teal": "#2a8c82",
   "warm white": "#fbf6e9",
