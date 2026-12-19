@@ -5,7 +5,7 @@
   "workspaceFolder": "/workspaces/coolhunter-vision",
   "remoteUser": "vscode",
   "features": {
-    "ghcr.io/devcontainers/features/node:1": {
+    "ghcr.io/devcontainers/features/node:2": {
       "version": "24",
       "pnpmVersion": "10.33.2"
     }
