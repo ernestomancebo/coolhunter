@@ -1,0 +1,190 @@
+/** The profile as the API sends it (snake_case), and a client for the web app's /api/profile routes. */
+
+export type Gender = "female" | "male" | "non-binary";
+export type SizeNotation = "letter" | "number" | "waist_length";
+export type OnboardingStep = "gender" | "sizes" | "colour" | "shopping";
+export type OnboardingOutcome = "completed" | "skipped";
+export type StudyStep = "awaiting_selfie" | "q_jewellery" | "q_tan" | "playback" | "confirmed";
+
+export type SizeView = { garment_class: string; notation: SizeNotation; value: string };
+export type ColourView = { season: string; palette: string[]; neutrals: string[] };
+export type OnboardingView = {
+  needed: boolean;
+  onboarded: { outcome: OnboardingOutcome; at: string } | null;
+  incomplete: OnboardingStep[];
+  signal: boolean;
+};
+export type ProfileView = {
+  gender: Gender | null;
+  sizes: SizeView[];
+  colour: ColourView | null;
+  country: string | null;
+  currency: string | null;
+  joined_at: string | null;
+  onboarding: OnboardingView;
+};
+export type ProfileChange = {
+  gender?: Gender;
+  sizes?: SizeView[];
+  clear_sizes?: string[];
+  country?: string;
+  currency?: string;
+  onboarded?: OnboardingOutcome;
+};
+export type StudyState = {
+  step: StudyStep | null;
+  season: string | null;
+  palette: string[];
+  neutrals: string[];
+  white_reference: boolean | null;
+  confirmed: boolean;
+};
+
+/** A problem+json response from the API; `slug` is its `type`. */
+export class ProblemError extends Error {
+  constructor(
+    readonly slug: string,
+    readonly status: number,
+  ) {
+    super(`${slug} (${status})`);
+    this.name = "ProblemError";
+  }
+}
+
+const GENDERS = ["female", "male", "non-binary"] as const;
+const NOTATIONS = ["letter", "number", "waist_length"] as const;
+const STEPS = ["gender", "sizes", "colour", "shopping"] as const;
+const OUTCOMES = ["completed", "skipped"] as const;
+const STUDY_STEPS = ["awaiting_selfie", "q_jewellery", "q_tan", "playback", "confirmed"] as const;
+
+function fail(what: string): never {
+  throw new Error(`Unexpected ${what}`);
+}
+
+function record(raw: unknown, what: string): Record<string, unknown> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) fail(what);
+  return raw as Record<string, unknown>;
+}
+
+function text(value: unknown, what: string): string {
+  return typeof value === "string" ? value : fail(what);
+}
+
+function bool(value: unknown, what: string): boolean {
+  return typeof value === "boolean" ? value : fail(what);
+}
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
+  return allowed.includes(value as T) ? (value as T) : fail(what);
+}
+
+function list<T>(value: unknown, what: string, item: (entry: unknown) => T): T[] {
+  return Array.isArray(value) ? value.map(item) : fail(what);
+}
+
+const orNull = <T>(value: unknown, read: (v: unknown) => T): T | null =>
+  value === null ? null : read(value);
+
+function parseSize(raw: unknown): SizeView {
+  const r = record(raw, "size");
+  return {
+    garment_class: text(r.garment_class, "size garment_class"),
+    notation: oneOf(r.notation, NOTATIONS, "size notation"),
+    value: text(r.value, "size value"),
+  };
+}
+
+function parseColour(raw: unknown): ColourView {
+  const r = record(raw, "colour");
+  const colours = (v: unknown) => list(v, "colour list", (c) => text(c, "colour"));
+  return { season: text(r.season, "season"), palette: colours(r.palette), neutrals: colours(r.neutrals) };
+}
+
+function parseOnboarding(raw: unknown): OnboardingView {
+  const r = record(raw, "onboarding");
+  return {
+    needed: bool(r.needed, "onboarding needed"),
+    onboarded: orNull(r.onboarded, (v) => {
+      const o = record(v, "onboarded");
+      return { outcome: oneOf(o.outcome, OUTCOMES, "onboarded outcome"), at: text(o.at, "onboarded at") };
+    }),
+    incomplete: list(r.incomplete, "incomplete", (s) => oneOf(s, STEPS, "onboarding step")),
+    signal: bool(r.signal, "onboarding signal"),
+  };
+}
+
+export function parseProfile(raw: unknown): ProfileView {
+  const r = record(raw, "profile");
+  return {
+    gender: orNull(r.gender, (v) => oneOf(v, GENDERS, "gender")),
+    sizes: list(r.sizes, "sizes", parseSize),
+    colour: orNull(r.colour, parseColour),
+    country: orNull(r.country, (v) => text(v, "country")),
+    currency: orNull(r.currency, (v) => text(v, "currency")),
+    joined_at: orNull(r.joined_at, (v) => text(v, "joined_at")),
+    onboarding: parseOnboarding(r.onboarding),
+  };
+}
+
+export function parseStudyState(raw: unknown): StudyState {
+  const r = record(raw, "study state");
+  const colours = (v: unknown) => list(v, "colour list", (c) => text(c, "colour"));
+  return {
+    step: orNull(r.step, (v) => oneOf(v, STUDY_STEPS, "study step")),
+    season: orNull(r.season, (v) => text(v, "season")),
+    palette: colours(r.palette),
+    neutrals: colours(r.neutrals),
+    white_reference: orNull(r.white_reference, (v) => bool(v, "white_reference")),
+    confirmed: bool(r.confirmed, "confirmed"),
+  };
+}
+
+type Fetch = typeof fetch;
+
+async function problemOf(response: Response): Promise<ProblemError> {
+  let slug = "unknown";
+  try {
+    const body: unknown = await response.json();
+    if (typeof body === "object" && body !== null && typeof (body as { type?: unknown }).type === "string") {
+      slug = (body as { type: string }).type;
+    }
+  } catch {
+    // not JSON: keep the status alone
+  }
+  return new ProblemError(slug, response.status);
+}
+
+async function call(fetchImpl: Fetch, method: string, path: string, body?: unknown): Promise<Response> {
+  const response = await fetchImpl(path, {
+    method,
+    credentials: "same-origin",
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) throw await problemOf(response);
+  return response;
+}
+
+const PROFILE = "/api/profile";
+const STUDY = "/api/profile/colour-study";
+
+const asProfile = async (r: Response) => parseProfile(await r.json());
+const asStudy = async (r: Response) => parseStudyState(await r.json());
+
+export const getProfile = async (f: Fetch = fetch) => asProfile(await call(f, "GET", PROFILE));
+export const patchProfile = async (change: ProfileChange, f: Fetch = fetch) =>
+  asProfile(await call(f, "PATCH", PROFILE, change));
+export const deleteProfile = async (f: Fetch = fetch): Promise<void> => {
+  await call(f, "DELETE", PROFILE);
+};
+
+export const getStudy = async (f: Fetch = fetch) => asStudy(await call(f, "GET", STUDY));
+export const startStudy = async (f: Fetch = fetch) => asStudy(await call(f, "POST", STUDY));
+export const sendSelfie = async (pathname: string, f: Fetch = fetch) =>
+  asStudy(await call(f, "POST", `${STUDY}/selfie`, { pathname }));
+export const sendAnswers = async (jewellery: string, tan: string, f: Fetch = fetch) =>
+  asStudy(await call(f, "POST", `${STUDY}/answers`, { jewellery, tan }));
+export const confirmStudy = async (f: Fetch = fetch) => asStudy(await call(f, "POST", `${STUDY}/confirm`));
+export const discardStudy = async (f: Fetch = fetch): Promise<void> => {
+  await call(f, "DELETE", STUDY);
+};
