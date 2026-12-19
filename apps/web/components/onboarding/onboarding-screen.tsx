@@ -87,6 +87,21 @@ export function OnboardingScreen({
             <StepBody state={state} actions={actions} colour={colour} />
           </motion.section>
         </AnimatePresence>
+        <AnimatePresence>
+          {state.notice && (
+            <motion.p
+              role="status"
+              aria-live="polite"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 16 }}
+              transition={transitions.dialog}
+              className="fixed bottom-24 left-1/2 z-10 -translate-x-1/2 rounded-xl bg-neutral-900 px-5 py-3 text-sm font-medium text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
+            >
+              {state.notice}
+            </motion.p>
+          )}
+        </AnimatePresence>
         {state.error && (
           <p role="alert" className="mt-6 text-center text-sm text-red-700 dark:text-red-400">
             {state.error}

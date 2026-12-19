@@ -26,6 +26,7 @@ function render(step: OnboardingStep, over: Partial<FlowState> = {}) {
     sizes: fromProfile(p.sizes),
     error: null,
     recording: null,
+    notice: null,
     ...over,
   };
   return renderToStaticMarkup(
@@ -78,6 +79,12 @@ describe("onboarding screen", () => {
       expect(html.toLowerCase()).not.toContain("ship");
       expect(html).not.toMatch(/\p{Extended_Pictographic}/u);
     }
+  });
+
+  it("shows the ready notice as a status message", () => {
+    const html = render("shopping", { recording: "completed", notice: "Your profile is ready" });
+    expect(html).toMatch(/role="status"[^>]*>[^<]*Your profile is ready/);
+    expect(render("shopping")).not.toContain("Your profile is ready");
   });
 
   it("shows an error as an alert and disables Skip while recording", () => {

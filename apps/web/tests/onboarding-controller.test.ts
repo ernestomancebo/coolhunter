@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OnboardingController, type FlowDeps } from "@/lib/onboarding-controller";
+import {
+  OnboardingController,
+  READY_MS,
+  READY_NOTICE,
+  type FlowDeps,
+} from "@/lib/onboarding-controller";
 import type { ProfileChange, ProfileView } from "@/lib/profile";
 import { profile } from "./profile-fixture";
 
@@ -250,6 +255,7 @@ describe("OnboardingController auto-advance", () => {
     await vi.advanceTimersByTimeAsync(400);
     await flush();
     expect(changes.filter((c) => c.onboarded)).toEqual([{ onboarded: "completed" }]);
+    await vi.advanceTimersByTimeAsync(READY_MS);
     expect(navigate).toHaveBeenCalledWith("/chat");
   });
 });
@@ -289,6 +295,49 @@ describe("OnboardingController re-entry", () => {
   });
 });
 
+describe("OnboardingController ready notice", () => {
+  const finish = async (c: OnboardingController) => {
+    for (let i = 0; i < 4; i++) c.next();
+    await flush();
+  };
+
+  it("tells the user the profile is ready and goes to the dashboard after a moment", async () => {
+    const { controller, navigate } = setup();
+    await finish(controller);
+    expect(controller.state.notice).toBe(READY_NOTICE);
+    expect(navigate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(READY_MS - 1);
+    expect(navigate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith("/chat");
+  });
+
+  it("shows no notice and goes straight to the dashboard when the user skips", async () => {
+    const { controller, navigate } = setup();
+    controller.skip();
+    await flush();
+    expect(controller.state.notice).toBeNull();
+    expect(navigate).toHaveBeenCalledWith("/chat");
+  });
+
+  it("does not navigate if the page is left during the notice", async () => {
+    const { controller, navigate } = setup();
+    await finish(controller);
+    controller.dispose();
+    await vi.advanceTimersByTimeAsync(READY_MS * 2);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("shows no notice when recording completed fails", async () => {
+    const { controller } = setup(profile(), {
+      patch: vi.fn(async () => Promise.reject(new Error("x"))),
+    });
+    await finish(controller);
+    expect(controller.state.notice).toBeNull();
+  });
+});
+
 describe("OnboardingController recording", () => {
   it("skips with skipped once, then goes to the dashboard", async () => {
     const { controller, changes, navigate } = setup();
@@ -310,6 +359,7 @@ describe("OnboardingController recording", () => {
     controller.skip();
     await flush();
     expect(changes).toEqual([{ onboarded: "completed" }]);
+    await vi.advanceTimersByTimeAsync(READY_MS);
     expect(navigate).toHaveBeenCalledTimes(1);
   });
 

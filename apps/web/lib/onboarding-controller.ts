@@ -19,6 +19,9 @@ import { fromProfile, type UiSizes } from "./sizes";
 
 export const DASHBOARD = "/chat";
 export const BEAT_MS = 400;
+/** How long the "profile is ready" notice shows before the dashboard opens (completed only). */
+export const READY_MS = 1600;
+export const READY_NOTICE = "Your profile is ready";
 
 export type FlowState = {
   step: OnboardingStep;
@@ -27,6 +30,8 @@ export type FlowState = {
   sizes: UiSizes;
   error: string | null;
   recording: OnboardingOutcome | null;
+  /** A message shown over the flow, set once the profile is complete and before the dashboard opens. */
+  notice: string | null;
 };
 
 export type FlowDeps = {
@@ -53,6 +58,7 @@ export class OnboardingController {
   private server: ProfileView;
   private readonly listeners = new Set<Listener>();
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private leaving: ReturnType<typeof setTimeout> | null = null;
   /** Bumped when the user leaves a step, records, or the flow is disposed; a settle under an old value starts no beat. */
   private visit = 0;
   /** Bumped by every profile re-read; a read settling under an old value is dropped. */
@@ -79,6 +85,7 @@ export class OnboardingController {
       sizes: fromProfile(initial.sizes),
       error: null,
       recording: null,
+      notice: null,
     };
   }
 
@@ -96,6 +103,8 @@ export class OnboardingController {
     this.disposed = true;
     this.visit++;
     this.clearBeat();
+    if (this.leaving !== null) clearTimeout(this.leaving);
+    this.leaving = null;
   };
 
   private set(patch: Partial<FlowState>): void {
@@ -261,7 +270,13 @@ export class OnboardingController {
     this.queue = this.queue.then(async () => {
       try {
         await this.deps.patch({ onboarded: outcome });
-        if (!this.disposed) this.deps.navigate(DASHBOARD);
+        if (this.disposed) return;
+        if (outcome === "skipped") return this.deps.navigate(DASHBOARD);
+        this.set({ notice: READY_NOTICE });
+        this.leaving = setTimeout(() => {
+          this.leaving = null;
+          if (!this.disposed) this.deps.navigate(DASHBOARD);
+        }, READY_MS);
       } catch {
         if (!this.disposed) this.set({ recording: null, error: SAVE_FAILED });
       }
