@@ -32,13 +32,15 @@ export function Swatches({ label, names, align = "center" }: { label: string; na
 }
 
 /** The season, the palette and the neutrals, with the choice to confirm, retake or change the answers. */
-export function StudyResult({ season, palette, neutrals, onConfirm, onRetake, onChangeAnswers }: {
+export function StudyResult({ season, palette, neutrals, onConfirm, onRetake, onChangeAnswers, onKeep }: {
   season: string;
   palette: string[];
   neutrals: string[];
   onConfirm(): void;
   onRetake(): void;
   onChangeAnswers(): void;
+  /** Offers to leave a saved season as it is (My Profile's dialog). */
+  onKeep?: () => void;
 }) {
   return (
     <div className="flex flex-col items-center gap-4 text-center">
@@ -50,6 +52,11 @@ export function StudyResult({ season, palette, neutrals, onConfirm, onRetake, on
         <button type="button" onClick={onConfirm} className="rounded-xl bg-neutral-900 px-4 py-2 text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:bg-neutral-100 dark:text-neutral-900 dark:focus-visible:outline-neutral-100">
           Yes, that&apos;s me
         </button>
+        {onKeep && (
+          <button type="button" onClick={onKeep} className="rounded-xl border border-neutral-700 px-4 py-2 text-sm text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:border-neutral-300 dark:text-neutral-100 dark:focus-visible:outline-neutral-100">
+            Keep my current season
+          </button>
+        )}
         <button type="button" onClick={onRetake} className="text-sm text-neutral-700 underline dark:text-neutral-300">Retake the photo</button>
         <button type="button" onClick={onChangeAnswers} className="text-sm text-neutral-700 underline dark:text-neutral-300">Change my answers</button>
       </div>

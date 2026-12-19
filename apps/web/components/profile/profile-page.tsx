@@ -1,6 +1,7 @@
 "use client";
 
 import { UserButton } from "@clerk/nextjs";
+import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { incompleteFor } from "@/lib/dashboard";
@@ -10,9 +11,11 @@ import { flagUrl } from "@/lib/countries";
 import { genderLabel, locationSummary, sizesSummary } from "@/lib/profile-summary";
 import { useProfile } from "@/lib/use-profile";
 import { CountryCurrency } from "./country-currency";
+import { DangerZone } from "./danger-zone";
 import { GenderCards } from "./gender-cards";
 import { Globe, Palette, Pants, UserCircle } from "./icons";
 import { ProfileRow } from "./profile-row";
+import { RedoStudyAction } from "./redo-study-dialog";
 import { SizeCards } from "./size-cards";
 import { Swatches } from "./study-result";
 
@@ -80,7 +83,8 @@ export function ProfileBody({ state, actions, colourAction, footer }: {
 
 /** My Profile inside the dashboard: what the shopper knows, editable here or in the chat. */
 export function ProfilePage({ initial }: { initial: ProfileView }) {
-  const { state, actions } = useProfile(initial);
+  const { state, actions, refresh } = useProfile(initial);
+  const router = useRouter();
   return (
     <DashboardShell active="profile" incomplete={incompleteFor(state.profile)}>
       <main className="h-full overflow-y-auto">
@@ -92,7 +96,9 @@ export function ProfilePage({ initial }: { initial: ProfileView }) {
           <p className="text-sm text-neutral-700 dark:text-neutral-300">
             What the shopper knows about you. Change anything here, or just tell the shopper in the chat.
           </p>
-          <ProfileBody state={state} actions={actions} colourAction={null} footer={null} />
+          <ProfileBody state={state} actions={actions} colourAction={<RedoStudyAction saved={state.profile.colour} refresh={refresh} />}
+            footer={<DangerZone onForget={() => router.replace("/onboarding")} />}
+          />
         </div>
       </main>
     </DashboardShell>
