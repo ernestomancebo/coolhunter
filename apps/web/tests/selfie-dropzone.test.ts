@@ -21,6 +21,17 @@ describe("selfie dropzone", () => {
     expect(html.match(/<button/g)!.length).toBeGreaterThanOrEqual(2);
   });
 
+  it("labels the file inputs and keeps them inert unless idle or error", () => {
+    expect(render({ kind: "idle" })).toContain('aria-label="Choose a photo"');
+    expect(render({ kind: "idle" })).toContain('aria-label="Take a photo"');
+    expect(render({ kind: "idle" })).not.toMatch(/<input[^>]*disabled/);
+    expect(render({ kind: "error", slug: "too-dark" })).not.toMatch(/<input[^>]*disabled/);
+    for (const kind of ["uploading", "measuring", "no_reference"] as const) {
+      expect(render({ kind })).toMatch(/<input[^>]*disabled/);
+      expect(render({ kind })).toContain('aria-live="polite"');
+    }
+  });
+
   it("shows a spinner and a progress bar while measuring", () => {
     const html = render({ kind: "measuring" });
     expect(html).toContain("Measuring your colours");

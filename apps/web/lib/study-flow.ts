@@ -31,6 +31,8 @@ export type StudyEvent =
   | { type: "retake" };
 
 export function studyReducer(state: StudyUi, event: StudyEvent): StudyUi {
+  // A saved season is final: only a retake leaves it, never a late failure or timeout.
+  if (state.kind === "confirmed" && event.type !== "retake") return state;
   switch (event.type) {
     case "picked":
       return { kind: "uploading" };

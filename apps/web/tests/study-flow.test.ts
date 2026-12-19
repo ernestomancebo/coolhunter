@@ -34,6 +34,14 @@ describe("studyReducer", () => {
     expect(run([{ type: "retake" }], state).kind).toBe("idle");
   });
 
+  it("keeps confirmed terminal: late failures, timeouts and picks are ignored, retake leaves", () => {
+    const done: StudyUi = { kind: "confirmed" };
+    expect(run([{ type: "failed", slug: "generic" }], done)).toBe(done);
+    expect(run([{ type: "timed_out" }], done)).toBe(done);
+    expect(run([{ type: "picked" }], done)).toBe(done);
+    expect(run([{ type: "retake" }], done).kind).toBe("idle");
+  });
+
   it("goes back from the result to the questions", () => {
     const result: StudyUi = { kind: "result", season: "s", palette: [], neutrals: [] };
     expect(run([{ type: "change_answers" }], result).kind).toBe("questions");

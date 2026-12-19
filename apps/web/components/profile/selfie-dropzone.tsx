@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useRef, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { SELFIE_CONTENT_TYPES } from "@/lib/selfie";
 import { transitions } from "@/lib/motion";
 import { ERROR_COPY, GENERIC_ERROR, isErrorSlug, type StudyUi } from "@/lib/study-flow";
@@ -32,14 +32,16 @@ const button =
 const primary = `${button} bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900`;
 const secondary = `${button} border border-neutral-700 text-neutral-900 dark:border-neutral-300 dark:text-neutral-100`;
 
-function Screen({ tone, Icon, spin, title, hint, children }: {
+type ScreenProps = {
   tone: Tone;
   Icon: IconType;
   spin?: boolean;
   title: string;
   hint: string;
   children?: ReactNode;
-}) {
+};
+
+function Screen({ tone, Icon, spin, title, hint, children }: ScreenProps) {
   return (
     <>
       <Icon className={`size-14 ${ICON_TONE[tone]} ${spin ? "animate-spin motion-reduce:animate-none" : ""}`} />
@@ -75,13 +77,15 @@ export function SelfieDropzone({ state, onFile, onRetake, onUseThisRead }: {
   const pick = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  // Only an empty box or an error takes a new photo; while one is in flight the box ignores drops and clicks.
+  const open = state.kind === "idle" || state.kind === "error";
   const take = (list: FileList | null) => {
     const file = list?.[0];
-    if (file) onFile(file);
+    if (file && open) onFile(file);
   };
 
   let tone: Tone = "neutral";
-  let screen: ReactNode;
+  let screen: ReactElement<ScreenProps>;
   switch (state.kind) {
     case "uploading":
     case "measuring":
@@ -128,17 +132,19 @@ export function SelfieDropzone({ state, onFile, onRetake, onUseThisRead }: {
             <button type="button" className={primary} onClick={() => pick.current?.click()}>Choose a photo</button>
             <button type="button" className={secondary} onClick={() => camera.current?.click()}>Use the camera</button>
           </span>
-          <span className="text-xs text-neutral-600 dark:text-neutral-400">JPEG, PNG, HEIC, up to 10 MB</span>
+          <span className="text-xs text-neutral-600 dark:text-neutral-400">JPEG, PNG, WebP or HEIC, up to 10 MB</span>
           <span className="text-xs text-neutral-600 dark:text-neutral-400">Measured, then deleted right away. Never sent to an AI model.</span>
         </Screen>
       );
   }
 
+  const status = `${screen.props.title}. ${screen.props.hint}`;
+
   return (
     <div
       onDragOver={(e) => {
         e.preventDefault();
-        setOver(true);
+        if (open) setOver(true);
       }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => {
@@ -148,9 +154,12 @@ export function SelfieDropzone({ state, onFile, onRetake, onUseThisRead }: {
       }}
       className={`flex min-h-60 flex-col items-center justify-center rounded-2xl border-2 p-5 text-center ${BOX[tone]} ${over ? "ring-2 ring-neutral-900 dark:ring-neutral-100" : ""}`}
     >
-      <input ref={pick} type="file" hidden accept={SELFIE_CONTENT_TYPES.join(",")} onChange={(e) => { take(e.target.files); e.target.value = ""; }} />
-      <input ref={camera} type="file" hidden accept="image/*" capture="user" onChange={(e) => { take(e.target.files); e.target.value = ""; }} />
-      <div aria-live="polite" className="flex w-full flex-col items-center gap-2">
+      <input ref={pick} type="file" hidden aria-label="Choose a photo" disabled={!open} accept={SELFIE_CONTENT_TYPES.join(",")} onChange={(e) => { take(e.target.files); e.target.value = ""; }} />
+      <input ref={camera} type="file" hidden aria-label="Take a photo" disabled={!open} accept="image/*" capture="user" onChange={(e) => { take(e.target.files); e.target.value = ""; }} />
+      <p aria-live="polite" className="sr-only">
+        {status}
+      </p>
+      <div className="flex w-full flex-col items-center gap-2">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={state.kind === "error" ? `error-${state.slug}` : state.kind === "uploading" ? "measuring" : state.kind}

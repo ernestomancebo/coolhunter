@@ -12,7 +12,12 @@ import type {
   PendingAttachment,
 } from "@assistant-ui/react";
 import type { PutBlobResult } from "@vercel/blob";
-import { isSelfieContentType, MAX_SELFIE_BYTES, SELFIE_CONTENT_TYPES, selfiePathname } from "./selfie";
+import {
+  isSelfieContentType,
+  MAX_SELFIE_BYTES,
+  SELFIE_CONTENT_TYPES,
+  selfiePathname,
+} from "./selfie";
 
 export const SELFIE_UPLOAD_ROUTE = "/api/selfie";
 export const PATHNAME_PROVIDER = "coolhunter";

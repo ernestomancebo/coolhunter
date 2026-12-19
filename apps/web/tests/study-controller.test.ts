@@ -129,4 +129,75 @@ describe("StudyController", () => {
     expect(api.discardStudy).toHaveBeenCalled();
     expect(controller.state.kind).toBe("idle");
   });
+
+  describe("races", () => {
+    const deferred = <T>() => {
+      let resolve!: (v: T) => void;
+      let reject!: (e: unknown) => void;
+      const promise = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)));
+      return { promise, resolve, reject };
+    };
+
+    it("ignores a second confirm: one request, and the state stays confirmed", async () => {
+      const first = deferred<StudyState>();
+      const confirmStudy = vi
+        .fn<StudyApi["confirmStudy"]>()
+        .mockReturnValueOnce(first.promise)
+        .mockRejectedValue(new ProblemError("study-not-ready", 409));
+      const { controller } = setup({ confirmStudy });
+      await controller.chooseFile(photo());
+      await controller.answer("gold", "tans");
+      const one = controller.confirm();
+      const two = controller.confirm();
+      first.resolve(study({ step: "confirmed", confirmed: true }));
+      await Promise.all([one, two]);
+      await controller.confirm();
+      expect(confirmStudy).toHaveBeenCalledTimes(1);
+      expect(controller.state.kind).toBe("confirmed");
+    });
+
+    it("ignores a second choose while uploading: one upload", async () => {
+      const gate = deferred<StudyState>();
+      const { controller, upload } = setup({ sendSelfie: () => gate.promise });
+      const one = controller.chooseFile(photo());
+      await controller.chooseFile(photo());
+      gate.resolve(study());
+      await one;
+      expect(upload).toHaveBeenCalledTimes(1);
+      expect(controller.state.kind).toBe("questions");
+    });
+
+    it("drops a failure that arrives after retake", async () => {
+      const gate = deferred<StudyState>();
+      const { controller } = setup({ sendSelfie: () => gate.promise });
+      const pending = controller.chooseFile(photo());
+      await Promise.resolve();
+      controller.retake();
+      gate.reject(new ProblemError("too-dark", 422));
+      await pending;
+      expect(controller.state.kind).toBe("idle");
+    });
+
+    it("drops a success that arrives after discard, keeping no result", async () => {
+      const gate = deferred<StudyState>();
+      const { controller, seen } = setup({ sendSelfie: () => gate.promise });
+      const pending = controller.chooseFile(photo());
+      await Promise.resolve();
+      await controller.discard();
+      gate.resolve(study());
+      await pending;
+      expect(controller.state.kind).toBe("idle");
+      expect(seen.map((s) => s.kind)).not.toContain("questions");
+    });
+
+    it("treats answer, confirm and useThisRead from the wrong screen as no-ops", async () => {
+      const { controller, api } = setup();
+      await controller.answer("gold", "tans");
+      await controller.confirm();
+      controller.useThisRead();
+      expect(api.sendAnswers).not.toHaveBeenCalled();
+      expect(api.confirmStudy).not.toHaveBeenCalled();
+      expect(controller.state.kind).toBe("idle");
+    });
+  });
 });
