@@ -22,3 +22,13 @@ repos:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
+  - repo: https://github.com/biomejs/pre-commit
+    rev: v2.6.11
+    hooks:
+      - id: biome-format
+        name: biome format (apps/web)
+        # Biome rejects apps/web/biome.json as a second root when run from here
+        entry: >-
+          bash -c 'cd apps/web && exec biome format --write --no-errors-on-unmatched "${@#apps/web/}"' --
+        files: ^apps/web/.*\.(ts|tsx|js|jsx|mjs|json|css)$
+        exclude: ^apps/web/(pnpm-lock\.yaml|.*\.tsbuildinfo)$

@@ -7,11 +7,7 @@
  */
 import type { IssuedSignedToken, IssueSignedTokenOptions } from "@vercel/blob";
 import type { HandleUploadPresignedOptions } from "@vercel/blob/client";
-import {
-  isSelfiePathname,
-  MAX_SELFIE_BYTES,
-  SELFIE_CONTENT_TYPES,
-} from "./selfie";
+import { isSelfiePathname, MAX_SELFIE_BYTES, SELFIE_CONTENT_TYPES } from "./selfie";
 
 /** How long the delegation lives, and the one URL made from it. */
 export const TOKEN_VALIDITY_MS = 5 * 60 * 1000;
