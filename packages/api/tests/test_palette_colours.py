@@ -99,6 +99,8 @@ def test_legacy_shade_without_current_membership_is_uncertain(name):
     ("text", "requested", "title"),
     [
         ("warm beige", "beige", False),
+        ("bright green", "green", False),
+        ("navy blue", "navy", False),
         ("cool teal", "teal", False),
         ("black cherry", "red", False),
         ("Classic Green Coat", "green", True),

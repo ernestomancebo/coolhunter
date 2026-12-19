@@ -13,7 +13,7 @@
 - [x] Resolve named shades with whole-phrase matching and explicit HEX values through CIELAB distance. Unrecognized and broad labels remain uncertain.
 - [x] Rank products using the displayed variant's colour and preserve explicit shopper requests and size priority. Share the decision with colour clash detection.
 - [x] Add an offline evaluation harness, synthetic measurement probes and independent-label metrics. Document a consented validation dataset protocol.
-- [ ] Verify API, imports, web tests, lint and production build. Review the palette visually.
+- [x] Verify API, imports, web tests, lint and production build. Review the palette visually. The default Turbopack build could not bind a local worker port in this environment. The webpack production build completed.
 - [ ] Open a stacked PR against the onboarding branch.
 
 The current classifier thresholds remain in use until a labelled evaluation supports changes. The separate personal style quiz will use the colour registry and shade-aware Finder ranking when its profile fact is implemented.

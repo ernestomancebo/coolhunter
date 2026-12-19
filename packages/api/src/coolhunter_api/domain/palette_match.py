@@ -138,11 +138,7 @@ def matches_requested_colour(
     shade = resolve_shade(text, title=title)
     for value in requested:
         asked = _words(value)
-        if asked and (
-            words == asked
-            or title
-            and any(words[i : i + len(asked)] == asked for i in range(len(words)))
-        ):
+        if asked and any(words[i : i + len(asked)] == asked for i in range(len(words))):
             return True
         if shade is None:
             continue
