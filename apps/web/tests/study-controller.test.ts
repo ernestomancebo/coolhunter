@@ -173,6 +173,7 @@ describe("StudyController", () => {
       const pending = controller.chooseFile(photo());
       await Promise.resolve();
       controller.retake();
+      gate.promise.catch(() => {}); // the controller may not be awaiting it yet; the rejection is the point
       gate.reject(new ProblemError("too-dark", 422));
       await pending;
       expect(controller.state.kind).toBe("idle");
