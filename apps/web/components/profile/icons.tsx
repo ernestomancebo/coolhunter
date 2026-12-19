@@ -1,11 +1,14 @@
 import {
+  CaretDown as PhosphorCaretDown,
   CheckCircle as PhosphorCheckCircle,
   CircleNotch as PhosphorCircleNotch,
   Diamond as PhosphorDiamond,
   Fire as PhosphorFire,
+  GlobeHemisphereWest as PhosphorGlobe,
   ImageSquare as PhosphorImageSquare,
   Medal as PhosphorMedal,
   Moon as PhosphorMoon,
+  Palette as PhosphorPalette,
   Pants as PhosphorPants,
   Question as PhosphorQuestion,
   Sneaker as PhosphorSneaker,
@@ -13,8 +16,10 @@ import {
   SunHorizon as PhosphorSunHorizon,
   TShirt as PhosphorTShirt,
   UploadSimple as PhosphorUploadSimple,
+  UserCircle as PhosphorUserCircle,
   UserFocus as PhosphorUserFocus,
   Warning as PhosphorWarning,
+  X as PhosphorX,
 } from "@phosphor-icons/react";
 import type { IconProps } from "@phosphor-icons/react";
 import type { SVGProps } from "react";
@@ -37,6 +42,12 @@ export const Diamond = (props: IconProps) => <PhosphorDiamond weight="duotone" {
 export const Sun = (props: IconProps) => <PhosphorSun weight="duotone" {...props} />;
 export const Fire = (props: IconProps) => <PhosphorFire weight="duotone" {...props} />;
 export const SunHorizon = (props: IconProps) => <PhosphorSunHorizon weight="duotone" {...props} />;
+// My Profile's row icons, its chevron and the dialogs' close mark.
+export const UserCircle = (props: IconProps) => <PhosphorUserCircle weight="duotone" {...props} />;
+export const Palette = (props: IconProps) => <PhosphorPalette weight="duotone" {...props} />;
+export const Globe = (props: IconProps) => <PhosphorGlobe weight="duotone" {...props} />;
+export const CaretDown = (props: IconProps) => <PhosphorCaretDown weight="bold" {...props} />;
+export const Close = (props: IconProps) => <PhosphorX weight="bold" {...props} />;
 export const Question = (props: IconProps) => <PhosphorQuestion weight="duotone" {...props} />;
 
 /**

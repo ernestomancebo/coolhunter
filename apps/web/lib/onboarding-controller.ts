@@ -8,11 +8,11 @@
  */
 import { autoAdvance, firstStep, isComplete, nextStep } from "./onboarding";
 import type { OnboardingOutcome, OnboardingStep, ProfileChange, ProfileView, Gender } from "./profile";
-import { fromProfile, toPatch, type UiSizes } from "./sizes";
+import { SAVE_FAILED, sizesChange } from "./profile-edits";
+import { fromProfile, type UiSizes } from "./sizes";
 
 export const DASHBOARD = "/chat";
 export const BEAT_MS = 400;
-const SAVE_FAILED = "We couldn't save that. Check your connection and try again.";
 
 export type FlowState = {
   step: OnboardingStep;
@@ -184,10 +184,7 @@ export class OnboardingController {
     this.save(() => ({ gender }), { profile: { ...this.state.profile, gender } });
 
   setSizes = (sizes: UiSizes): void =>
-    this.save((server) => {
-      const patch = toPatch(sizes, server.sizes);
-      return patch.sizes.length === 0 && patch.clear_sizes.length === 0 ? null : patch;
-    }, { sizes });
+    this.save((server) => sizesChange(sizes, server.sizes), { sizes });
 
   setLocation = ({ country, currency }: { country: string | null; currency: string | null }): void =>
     this.save(

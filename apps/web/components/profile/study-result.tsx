@@ -7,11 +7,11 @@ import { swatch } from "@/lib/colours";
 /** The reveal stays under half a second: the stagger stops growing after the eighth swatch. */
 const LAST_STAGGERED = 7;
 
-function Swatches({ label, names }: { label: string; names: string[] }) {
+export function Swatches({ label, names, align = "center" }: { label: string; names: string[]; align?: "start" | "center" }) {
   return (
     <section className="flex flex-col gap-2">
       <h3 className="text-xs font-medium tracking-wide text-neutral-700 uppercase dark:text-neutral-300">{label}</h3>
-      <ul className="flex flex-wrap justify-center gap-2">
+      <ul className={`flex flex-wrap gap-2 ${align === "center" ? "justify-center" : ""}`}>
         {names.map((name, i) => (
           <motion.li
             key={name}
