@@ -4176,14 +4176,14 @@ wheels = [
 
 [[package]]
 name = "types-pycocotools"
-version = "2.0.0.20261122"
+version = "2.0.0.20261206"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ae/40/7cec02702c997be3ef013bf1b69900eda30214964ad0df54d9d8160c9466/types_pycocotools-2.0.0.20261122.tar.gz", hash = "sha256:c84b976717b5ad590d7b4c2055acb0101f573a008308a88da4497192204bf63d", size = 9920, upload-time = "2026-11-22T09:00:31.671Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/11/de/e15774db41a9f190e6c586b412adc1fceab9fd56c66cd7e4f1291f81dcf1/types_pycocotools-2.0.0.20261206.tar.gz", hash = "sha256:95b4090902e16500ab39861f892f3978dc062d0b6392f1f5b43054fa91b59447", size = 9897, upload-time = "2026-12-06T09:36:08.529Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2b/3c/23b8261f155f3442e1bdf2086e6a5dccbb3e402bb7ee422178e098e107a9/types_pycocotools-2.0.0.20261122-py3-none-any.whl", hash = "sha256:a9fa95a68e69e598519ba3abce4b5eefb5dc6d1e08715564c94b93eeb0e84e0e", size = 9963, upload-time = "2026-11-22T09:00:30.945Z" },
+    { url = "https://files.pythonhosted.org/packages/ba/96/1f974d1272d36506b9bdfc298f13316bc01d659bc35d312c0f51af3c9ca8/types_pycocotools-2.0.0.20261206-py3-none-any.whl", hash = "sha256:e8b156d2f8d8189d5eb80f7d650bbcfd647be56a7246e86d53f891cd5af230cc", size = 9929, upload-time = "2026-12-06T09:36:07.9Z" },
 ]
 
 [[package]]
