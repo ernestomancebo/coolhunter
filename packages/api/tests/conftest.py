@@ -37,10 +37,10 @@ class FakeBlobServer:
     """
 
     def __init__(self) -> None:
-        from datetime import UTC, datetime
+        from coolhunter_api.testing import NOW
 
         self.store_id = STORE_ID
-        self.now = datetime(2026, 12, 7, 12, tzinfo=UTC)
+        self.now = NOW
         self.blobs: dict[str, tuple[bytes, object]] = {}
         self.page_limit = 1000
         self.requests: list = []

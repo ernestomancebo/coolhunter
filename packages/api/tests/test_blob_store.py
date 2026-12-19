@@ -11,11 +11,10 @@ from coolhunter_api.infrastructure.blob_store import (
 from coolhunter_api.infrastructure.vercel_oidc import OIDC_TOKEN_ENV, request_oidc_token
 from coolhunter_api.platform.errors import UpstreamError
 from coolhunter_api.platform.settings import Settings
+from coolhunter_api.testing import OTHER_USER, USER
 
 OIDC_TOKEN = "oidc.header.payload"
 SECRET = "s3cr3tPart"
-USER = "a" * 64
-OTHER_USER = "b" * 64
 
 
 def rw_token(server) -> str:
