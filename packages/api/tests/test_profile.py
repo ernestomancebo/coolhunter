@@ -575,6 +575,7 @@ def test_a_legacy_profile_json_loads_without_joined_or_onboarded():
     for key in ("gender", "currency", "joined_at", "onboarded"):
         del stored[key]
     loaded = Profile.model_validate(stored)
+    assert loaded.sizes == _full().sizes
     assert loaded.joined_at is None
     assert loaded.onboarded is None
     assert loaded.gender is None

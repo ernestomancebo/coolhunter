@@ -391,6 +391,17 @@ def test_the_prompt_forbids_invented_facts_links_and_prices():
     assert "link" in SYSTEM_PROMPT and "price" in SYSTEM_PROMPT
 
 
+def test_gender_and_currency_kinds_are_grounded_by_their_words():
+    from coolhunter_api.infrastructure.stylist import grounded
+
+    stated = StatedFacts(forget=("gender", "currency"), confirm=("gender",))
+    router = StatedFacts()
+    assert grounded(stated, "nothing relevant", router).forget == ()
+    said = grounded(stated, "forget my gender and the currency", router)
+    assert said.forget == ("gender", "currency")
+    assert said.confirm == ("gender",)
+
+
 def test_relationship_and_ownership_are_not_country_words():
     from coolhunter_api.infrastructure.stylist import grounded
 

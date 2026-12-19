@@ -401,12 +401,15 @@ class CurrencyFact(BaseModel):
         return value.strip().upper() if isinstance(value, str) else value
 
 
+OnboardingOutcome = Literal["completed", "skipped"]
+
+
 class OnboardedRecord(BaseModel):
     """How the user left onboarding, and when. Not a Fact."""
 
     model_config = _MODEL
 
-    outcome: Literal["completed", "skipped"]
+    outcome: OnboardingOutcome
     at: AwareDatetime
 
 
@@ -509,9 +512,7 @@ class Profile(BaseModel):
             return self
         return self.model_copy(update={"joined_at": now})
 
-    def mark_onboarded(
-        self, outcome: Literal["completed", "skipped"], now: datetime
-    ) -> Profile:
+    def mark_onboarded(self, outcome: OnboardingOutcome, now: datetime) -> Profile:
         """Record how the user left onboarding; the first record wins."""
         now = _aware(now)
         if self.onboarded is not None:
