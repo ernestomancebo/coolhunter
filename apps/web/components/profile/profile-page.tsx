@@ -10,6 +10,7 @@ import type { ProfileController, ProfileState } from "@/lib/profile-controller";
 import { flagUrl } from "@/lib/countries";
 import {
   genderLabel,
+  fragranceLabels,
   locationSummary,
   sizesSummary,
   styleLabels,
@@ -23,6 +24,9 @@ import { CoatHanger, Globe, Palette, Pants, UserCircle } from "./icons";
 import { ProfileRow } from "./profile-row";
 import { RedoStudyAction } from "./redo-study-dialog";
 import { StyleRowActions } from "./style-row-actions";
+import { FragranceRowActions } from "./fragrance-row-actions";
+import { PerfumeIcon } from "@/components/fragrance-quiz/fragrance-icons";
+import { FragranceCredit } from "@/components/fragrance-quiz/favorite-search";
 import { SizeCards } from "./size-cards";
 import { Swatches } from "./study-result";
 
@@ -85,6 +89,7 @@ export function ProfileBody({
   actions,
   colourAction,
   styleActions,
+  fragranceActions,
   footer,
 }: {
   state: ProfileState;
@@ -92,6 +97,7 @@ export function ProfileBody({
   colourAction: ReactNode;
   /** The My Style row's actions (retake and clear). */
   styleActions: ReactNode;
+  fragranceActions: ReactNode;
   footer: ReactNode;
 }) {
   const { profile, sizes, error } = state;
@@ -100,6 +106,7 @@ export function ProfileBody({
   const place = locationSummary(profile.country, profile.currency);
   const styleLine = styleSummary(profile.personal_style);
   const style = profile.personal_style ? styleLabels(profile.personal_style) : null;
+  const fragrance = profile.fragrance ? fragranceLabels(profile.fragrance) : null;
   return (
     <div className="flex flex-col gap-6">
       {error && (
@@ -173,6 +180,48 @@ export function ProfileBody({
           </div>
         </ProfileRow>
         <ProfileRow
+          title="My Fragrance"
+          Icon={PerfumeIcon}
+          summary={<span className="truncate">{fragrance?.title}</span>}
+          empty={fragrance === null}
+        >
+          <div className="flex flex-col gap-4">
+            {fragrance ? (
+              <>
+                <p className="text-lg font-semibold">{fragrance.title}</p>
+                {fragrance.title !== "Fragrance-free" && (
+                  <>
+                    <StyleTags label="Scents you like" tags={fragrance.notes} />
+                    <StyleTags label="Occasions" tags={fragrance.occasions} />
+                    <StyleTags label="Scents you avoid" tags={fragrance.avoids} />
+                    {fragrance.favourites.length > 0 && (
+                      <div className="space-y-1">
+                        <h3 className="text-xs font-semibold tracking-wide text-neutral-600 uppercase dark:text-neutral-400">
+                          Fragrances you enjoy
+                        </h3>
+                        <ul className="space-y-1 text-sm">
+                          {fragrance.favourites.map((f) => (
+                            <li key={f.provider_id ?? f.label}>
+                              {f.label}
+                              {!f.provider_id && " (unverified name)"}
+                            </li>
+                          ))}
+                        </ul>
+                        {fragrance.favourites.some((f) => f.provider_id) && <FragranceCredit />}
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                Discover the scent families and notes you gravitate towards.
+              </p>
+            )}
+            <div>{fragranceActions}</div>
+          </div>
+        </ProfileRow>
+        <ProfileRow
           title="Country and currency"
           Icon={Globe}
           summary={place && <LocationSummary {...place} />}
@@ -215,6 +264,9 @@ export function ProfilePage({ initial }: { initial: ProfileView }) {
                 hasResult={state.profile.personal_style !== null}
                 refresh={refresh}
               />
+            }
+            fragranceActions={
+              <FragranceRowActions hasResult={state.profile.fragrance !== null} refresh={refresh} />
             }
             footer={<DangerZone onForget={() => router.replace("/onboarding")} />}
           />

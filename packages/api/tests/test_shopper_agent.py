@@ -329,3 +329,31 @@ def test_the_save_tool_can_state_gender_and_currency():
         _stated("gender", "other", None, None)
     with pytest.raises(ValueError):
         _stated("currency", "euro", None, None)
+
+
+def test_fragrance_preferences_never_reach_the_model_prompt(build, stores):
+    from coolhunter_api.domain.fragrance_quiz import (
+        Favorite,
+        FragranceAnswers,
+        derive_affinities,
+    )
+    from coolhunter_api.domain.profile import FragranceFact
+
+    answers = FragranceAnswers(
+        version=1,
+        notes=("citrus",),
+        moods=("unsure",),
+        impressions=("unsure",),
+        occasions=("unsure",),
+        projection="unsure",
+        favourites=(Favorite(label="Unique private perfume"),),
+    )
+    fragrance = FragranceFact(
+        version=1, confirmed_at=NOW, preferences=derive_affinities(answers, ())
+    )
+    asyncio.run(stores.profiles.save(USER, Profile().set(fragrance, NOW)))
+    model = asked("Ok.")
+    turn(build(model), "hello")
+    system = next(m.content for m in model.seen[0] if m.type == "system")
+    assert "Unique private perfume" not in system
+    assert '"fragrance":' not in system

@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
+from coolhunter_api.domain.fragrance_quiz import FragranceAnswers, derive_affinities
 from coolhunter_api.domain.garment import CLASS_NAMES
 from coolhunter_api.domain.profile import (
     FACT_KINDS,
@@ -12,6 +13,7 @@ from coolhunter_api.domain.profile import (
     ColourFact,
     CountryFact,
     CurrencyFact,
+    FragranceFact,
     GenderFact,
     MatchPreference,
     Measurements,
@@ -56,6 +58,20 @@ def _style(at=THEN):
     )
 
 
+def _fragrance(at=THEN):
+    answers = FragranceAnswers(
+        version=1,
+        notes=("citrus",),
+        moods=("unsure",),
+        impressions=("unsure",),
+        occasions=("unsure",),
+        projection="unsure",
+    )
+    return FragranceFact(
+        version=1, confirmed_at=at, preferences=derive_affinities(answers, ())
+    )
+
+
 def _full(at=THEN):
     return (
         Profile()
@@ -74,6 +90,7 @@ def _full(at=THEN):
         .set(GenderFact(value="female", confirmed_at=at), at)
         .set(CurrencyFact(code="GBP", confirmed_at=at), at)
         .set(_style(at), at)
+        .set(_fragrance(at), at)
     )
 
 
@@ -446,6 +463,7 @@ def test_default_windows():
         "gender": None,
         "currency": None,
         "personal_style": None,
+        "fragrance": None,
     }
 
 
@@ -752,3 +770,11 @@ def test_a_profile_json_without_personal_style_still_loads():
 def test_the_profile_round_trips_through_json_with_a_personal_style():
     p = _full()
     assert Profile.model_validate(p.model_dump(mode="json")) == p
+
+
+def test_legacy_profile_without_fragrance_round_trips_and_new_fact_is_nonempty():
+    assert Profile.model_validate({"sizes": []}).fragrance is None
+    profile = Profile().set(_fragrance(), THEN)
+    assert not profile.is_empty
+    assert not profile.stale(NOW)
+    assert Profile.model_validate_json(profile.model_dump_json()) == profile

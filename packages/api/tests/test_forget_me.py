@@ -228,3 +228,28 @@ def test_forget_me_removes_a_personal_style():
     asyncio.run(run())
 
     assert asyncio.run(rig.profiles.load(USER)) == Profile()
+
+
+def test_forget_me_removes_fragrance_preferences():
+    from coolhunter_api.domain.fragrance_quiz import FragranceAnswers, derive_affinities
+    from coolhunter_api.domain.profile import FragranceFact
+
+    rig = Rig()
+    answers = FragranceAnswers(
+        version=1,
+        notes=("citrus",),
+        moods=("unsure",),
+        impressions=("unsure",),
+        occasions=("unsure",),
+        projection="unsure",
+    )
+    fact = FragranceFact(
+        version=1, confirmed_at=NOW, preferences=derive_affinities(answers, ())
+    )
+
+    async def run():
+        await rig.profiles.save(USER, Profile().set(fact, NOW))
+        await rig.forget(USER)
+
+    asyncio.run(run())
+    assert asyncio.run(rig.profiles.load(USER)) == Profile()

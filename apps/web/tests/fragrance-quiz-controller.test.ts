@@ -1,0 +1,133 @@
+import { expect, it, vi } from "vitest";
+import { FragranceQuizController } from "@/lib/fragrance-quiz-controller";
+import { definition, perfume, result } from "./fragrance-quiz-fixture";
+
+function setup() {
+  const deps = {
+    searchFavorites: vi.fn(async () => [perfume]),
+    preview: vi.fn(async () => result),
+    confirm: vi.fn(async () => undefined),
+  };
+  return { c: new FragranceQuizController(definition, deps), deps };
+}
+it("skips favourites, requires a selection, caps at three and treats unsure exclusively", () => {
+  const { c } = setup();
+  expect(c.canNext()).toBe(true);
+  c.next();
+  expect(c.canNext()).toBe(false);
+  for (const id of ["fruit", "woods", "floral", "citrus"]) c.toggle("notes", id);
+  expect(c.state.answers.notes).toEqual(["fruit", "woods", "floral"]);
+  c.toggle("notes", "unsure");
+  expect(c.state.answers.notes).toEqual(["unsure"]);
+  c.toggle("notes", "fruit");
+  expect(c.state.answers.notes).toEqual(["fruit"]);
+  c.next();
+  c.back();
+  expect(c.state.index).toBe(1);
+});
+it("prevents conflicts and makes fragrance-free exclusive", () => {
+  const { c } = setup();
+  c.toggle("notes", "fruit");
+  c.toggle("avoids", "fruit");
+  expect(c.state.answers.avoids).toEqual([]);
+  c.toggle("avoids", "woods");
+  c.toggle("notes", "woods");
+  expect(c.state.answers.avoids).toEqual([]);
+  c.toggle("notes", "woods");
+  c.toggle("avoids", "no-fragrance");
+  c.toggle("avoids", "woods");
+  expect(c.state.answers.avoids).toEqual(["woods"]);
+});
+it("deduplicates a provider record while allowing distinct concentrations and custom names", () => {
+  const { c } = setup();
+  c.selectFavorite(perfume);
+  c.selectFavorite(perfume);
+  c.selectFavorite({ ...perfume, id: "example-edp", concentration: "Eau de parfum" });
+  c.search("Unknown perfume");
+  c.addCustomFavorite();
+  expect(c.state.answers.favourites).toHaveLength(3);
+  expect(c.state.answers.favourites[2]).toEqual({ provider_id: null, label: "Unknown perfume" });
+  c.dispose();
+});
+it("ignores stale search responses", async () => {
+  vi.useFakeTimers();
+  try {
+    const { c, deps } = setup();
+    let settle!: (v: (typeof perfume)[]) => void;
+    deps.searchFavorites.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    c.search("first");
+    await vi.advanceTimersByTimeAsync(300);
+    c.search("second");
+    await vi.advanceTimersByTimeAsync(300);
+    settle([{ ...perfume, id: "old" }]);
+    await Promise.resolve();
+    expect(c.state.searchResults).toEqual([perfume]);
+    c.search("s");
+    expect(c.state.searchResults).toEqual([]);
+    c.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("previews, reviews, and saves only once; unavailable matches do not prevent saving", async () => {
+  const { c, deps } = setup();
+  deps.preview.mockResolvedValue({ ...result, availability: "unavailable", matches: [] });
+  for (const q of definition.questions) {
+    if (q.min_choices) c.toggle(q.id, q.options[0]!.id);
+    c.next();
+  }
+  await vi.waitFor(() => expect(c.state.phase).toBe("result"));
+  c.review();
+  expect(c.state.index).toBe(0);
+  for (let i = 0; i < definition.questions.length; i++) c.next();
+  await vi.waitFor(() => expect(c.state.phase).toBe("result"));
+  c.confirm();
+  c.confirm();
+  await vi.waitFor(() => expect(c.state.phase).toBe("saved"));
+  expect(deps.confirm).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the draft after preview and save failure and permits retry", async () => {
+  const { c, deps } = setup();
+  deps.preview.mockRejectedValueOnce(new Error("offline"));
+  deps.confirm.mockRejectedValueOnce(new Error("offline"));
+  for (const q of definition.questions) {
+    if (q.min_choices) c.toggle(q.id, q.options[0]!.id);
+    c.next();
+  }
+  await vi.waitFor(() => expect(c.state.error).toContain("Try again"));
+  expect(c.state.phase).toBe("question");
+  expect(c.state.answers.notes).toEqual(["fruit"]);
+  c.next();
+  await vi.waitFor(() => expect(c.state.phase).toBe("result"));
+  c.confirm();
+  await vi.waitFor(() => expect(c.state.error).not.toBeNull());
+  expect(c.state.phase).toBe("result");
+  c.confirm();
+  await vi.waitFor(() => expect(c.state.phase).toBe("saved"));
+});
+it("discards a delayed preview when disposed", async () => {
+  const { c, deps } = setup();
+  let settle!: (v: typeof result) => void;
+  deps.preview.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        settle = resolve;
+      }),
+  );
+  for (const q of definition.questions) {
+    if (q.min_choices) c.toggle(q.id, q.options[0]!.id);
+    c.next();
+  }
+  expect(c.state.busy).toBe(true);
+  c.dispose();
+  settle(result);
+  await Promise.resolve();
+  expect(c.state.phase).toBe("question");
+  expect(deps.confirm).not.toHaveBeenCalled();
+});

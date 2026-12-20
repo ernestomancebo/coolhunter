@@ -1,3 +1,4 @@
+import type { FragranceView } from "./fragrance-quiz";
 /** The one-line summaries on My Profile's rows; null means the row is empty ("None"). */
 import { COUNTRIES, type Country } from "./countries";
 import type { Gender, PersonalStyleView } from "./profile";
@@ -97,5 +98,39 @@ export function styleLabels(style: PersonalStyleView): {
     secondary: style.secondary.map(archetypeLabel),
     liked: style.liked.map(optionLabel),
     avoided: style.avoided.map(optionLabel),
+  };
+}
+
+const SCENT_LABELS: Record<string, string> = {
+  citrus: "Citrus",
+  green: "Green & herbal",
+  water: "Marine & mineral",
+  floral: "Flowers",
+  fruit: "Fruit",
+  woods: "Woods",
+  moss: "Earth & moss",
+  sweet: "Sweet & warm",
+  spice: "Spices",
+  smoke: "Smoke & leather",
+  musk: "Clean & powdery",
+  everyday: "Everyday",
+  work: "Work",
+  evening: "Evening",
+  date: "Date",
+  special: "Special occasion",
+  home: "At home",
+};
+export function fragranceLabels(fragrance: FragranceView) {
+  const label = (ids: string[]) =>
+    ids
+      .filter((id) => id !== "unsure" && id !== "no-fragrance")
+      .map((id) => SCENT_LABELS[id] ?? id);
+  const { answers, title } = fragrance.preferences;
+  return {
+    title,
+    notes: label(answers.notes),
+    occasions: label(answers.occasions),
+    avoids: label(answers.avoids),
+    favourites: answers.favourites,
   };
 }

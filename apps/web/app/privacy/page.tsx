@@ -21,6 +21,10 @@ const PROCESSORS = [
   ],
   ["Neon", "The database that holds your profile and chats."],
   [
+    "10ML Fragrance Index",
+    "Fragrance search terms, scent tags and fragrance references for discovery. No account or complete profile is sent.",
+  ],
+  [
     "Shopify",
     "When you search, your search words, the filters applied (size, budget, colours) and the country you ship to. Never your name, email or account.",
   ],
@@ -95,6 +99,10 @@ export default function Privacy() {
               Your style quiz answers and the style results they produce: until you redo the quiz,
               clear the result or delete your profile.
             </li>
+            <li>
+              Your confirmed fragrance quiz answers and scent preferences: until you redo the quiz,
+              clear them or delete your profile.
+            </li>
             <li>Your chats: deleted after 30 days without activity, with any photos in them.</li>
             <li>A colour study you leave unfinished: deleted after 30 days.</li>
           </ul>
@@ -106,9 +114,9 @@ export default function Privacy() {
             Say &ldquo;forget me&rdquo; in the chat. After you confirm, we delete your profile, your
             colour study, your chats and every photo you sent. You can do the same from My Profile
             with &ldquo;Forget my profile&rdquo;. Deleting your profile removes everything in it,
-            including your style quiz result, your join date and your setup record, so the first-run
-            setup starts again the next time you visit. You can also delete one conversation, or ask
-            Coolhunter to forget one detail.
+            including your style and fragrance quiz results, your join date and your setup record,
+            so the first-run setup starts again the next time you visit. You can also delete one
+            conversation, or ask Coolhunter to forget one detail.
           </p>
         </Section>
 

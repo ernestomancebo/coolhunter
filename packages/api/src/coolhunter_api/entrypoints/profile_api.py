@@ -3,16 +3,23 @@
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from coolhunter_api.application.colour_study_actions import StudyState
+from coolhunter_api.application.fragrance_discovery import FragrancePreview
 from coolhunter_api.application.profile_settings import (
+    FragranceView,
     PersonalStyleView,
     ProfileChange,
     ProfileView,
 )
 from coolhunter_api.domain.colour import Jewellery, Tan
+from coolhunter_api.domain.fragrance import FragranceProfile
+from coolhunter_api.domain.fragrance_quiz import (
+    FragranceAnswers,
+    FragranceQuizDefinition,
+)
 from coolhunter_api.domain.style_quiz import Answer, QuizDefinition, StyleResult
 
 
@@ -114,6 +121,39 @@ def profile_router(
     @router.delete(quiz, status_code=204)
     async def quiz_clear(request: Request, user: User) -> Response:
         await wiring_of(request).style_quiz.clear(user.key)
+        return Response(status_code=204)
+
+    fragrance_quiz = "/fragrance-quiz"
+
+    @router.get(fragrance_quiz)
+    async def fragrance_definition(
+        request: Request, user: User
+    ) -> FragranceQuizDefinition:
+        return wiring_of(request).fragrance_quiz.definition()
+
+    @router.get(fragrance_quiz + "/favorites")
+    async def fragrance_favorites(
+        request: Request,
+        user: User,
+        q: Annotated[str, Query(min_length=2, max_length=120)],
+    ) -> tuple[FragranceProfile, ...]:
+        return await wiring_of(request).fragrance_quiz.search_favorites(q)
+
+    @router.post(fragrance_quiz + "/preview")
+    async def fragrance_preview(
+        request: Request, body: FragranceAnswers, user: User
+    ) -> FragrancePreview:
+        return await wiring_of(request).fragrance_quiz.preview(body)
+
+    @router.put(fragrance_quiz)
+    async def fragrance_confirm(
+        request: Request, body: FragranceAnswers, user: User
+    ) -> FragranceView:
+        return await wiring_of(request).fragrance_quiz.confirm(user.key, body)
+
+    @router.delete(fragrance_quiz, status_code=204)
+    async def fragrance_clear(request: Request, user: User) -> Response:
+        await wiring_of(request).fragrance_quiz.clear(user.key)
         return Response(status_code=204)
 
     return router

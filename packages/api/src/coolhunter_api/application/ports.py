@@ -37,6 +37,7 @@ from coolhunter_api.domain.conversation import (
     StoredGarment,
     StoredListing,
 )
+from coolhunter_api.domain.fragrance import FragranceProfile
 from coolhunter_api.domain.garment import Garment, PersonGarment
 from coolhunter_api.domain.hunt import Hunt
 from coolhunter_api.domain.listing import Listing
@@ -160,6 +161,30 @@ class CatalogSearch(Protocol):
         Raises UpstreamError on a transport failure and CatalogBusy on a rate
         limit or timeout.
         """
+        ...
+
+
+@runtime_checkable
+class FragranceCatalog(Protocol):
+    async def search(
+        self,
+        query: str | None = None,
+        accord: str | None = None,
+        occasion: str | None = None,
+        *,
+        limit: int = 15,
+    ) -> tuple[FragranceProfile, ...]:
+        """Search fragrances. Raises FragranceCatalogUnavailable."""
+        ...
+
+    async def lookup(self, provider_id: str) -> FragranceProfile | None:
+        """Resolve a provider ID. None represents an unknown fragrance."""
+        ...
+
+    async def similar(
+        self, profile: FragranceProfile, *, limit: int = 10
+    ) -> tuple[FragranceProfile, ...]:
+        """Find fragrances similar to a resolved profile."""
         ...
 
 

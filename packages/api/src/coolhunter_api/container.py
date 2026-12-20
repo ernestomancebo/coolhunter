@@ -21,6 +21,8 @@ from coolhunter_api.application.facts import FactsTurn
 from coolhunter_api.application.find_garments import FindGarments
 from coolhunter_api.application.find_products import FindProducts
 from coolhunter_api.application.forget_me import ForgetMe
+from coolhunter_api.application.fragrance_discovery import FragranceDiscovery
+from coolhunter_api.application.fragrance_quiz import FragranceQuiz
 from coolhunter_api.application.match_outfit import MatchOutfit
 from coolhunter_api.application.phrasebook import Phrasebook
 from coolhunter_api.application.ports import (
@@ -255,6 +257,15 @@ class ShopperContainer(containers.DeclarativeContainer):
         StyleQuiz,
         profiles=adapters.profiles,
         clock=platform.clock,
+    )
+    fragrance_discovery = providers.Singleton(
+        FragranceDiscovery, catalog=adapters.fragrance_catalog
+    )
+    fragrance_quiz = providers.Singleton(
+        FragranceQuiz,
+        profiles=adapters.profiles,
+        clock=platform.clock,
+        discovery=fragrance_discovery,
     )
     delete_conversation = providers.Singleton(
         DeleteConversation,

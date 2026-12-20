@@ -1,3 +1,4 @@
+import { parseFragranceDefinition, type FragranceDefinition } from "./fragrance-quiz";
 import { forward, type Session } from "./backend";
 import { apiUrl as defaultApiUrl } from "./env";
 import { parseProfile, type ProfileView } from "./profile";
@@ -65,4 +66,28 @@ export async function fetchQuizDefinition({
 /** The style quiz of the request being handled, with the Clerk session and the configured API. */
 export async function currentQuizDefinition(): Promise<QuizDefinition | null> {
   return fetchQuizDefinition({ session: await clerkSession(), apiUrl: defaultApiUrl() });
+}
+
+export async function fetchFragranceDefinition({
+  session,
+  apiUrl,
+  fetchImpl,
+  timeoutMs = PROFILE_TIMEOUT_MS,
+}: Options): Promise<FragranceDefinition | null> {
+  try {
+    const response = await forward(
+      new Request("http://internal.invalid/", {
+        method: "GET",
+        signal: AbortSignal.timeout(timeoutMs),
+      }),
+      { session, apiUrl, path: profilePath("/fragrance-quiz"), fetchImpl },
+    );
+    return response.ok ? parseFragranceDefinition(await response.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getFragranceQuizDefinition(): Promise<FragranceDefinition | null> {
+  return fetchFragranceDefinition({ session: await clerkSession(), apiUrl: defaultApiUrl() });
 }

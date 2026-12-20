@@ -1,3 +1,4 @@
+import { type FragranceView, parseFragranceView } from "@/lib/fragrance-quiz";
 import { type StyleResult, parseStyleResult } from "@/lib/style-quiz";
 
 /** The profile as the API sends it (snake_case), and a client for the web app's /api/profile routes. */
@@ -26,6 +27,7 @@ export type ProfileView = {
   joined_at: string | null;
   onboarding: OnboardingView;
   personal_style: PersonalStyleView | null;
+  fragrance: FragranceView | null;
 };
 export type ProfileChange = {
   gender?: Gender;
@@ -144,6 +146,7 @@ export function parseProfile(raw: unknown): ProfileView {
     joined_at: orNull(r.joined_at, (v) => text(v, "joined_at")),
     onboarding: parseOnboarding(r.onboarding),
     personal_style: orNull(r.personal_style ?? null, parsePersonalStyle),
+    fragrance: orNull(r.fragrance ?? null, parseFragranceView),
   };
 }
 

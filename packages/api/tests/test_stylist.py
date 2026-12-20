@@ -469,3 +469,13 @@ def test_forgetting_the_style_quiz_is_grounded_by_its_own_words():
     said = grounded(stated, "forget my style quiz", router)
     assert said.forget == ("personal_style",)
     assert grounded(stated, "same style", router).forget == ()
+
+
+def test_fragrance_forgetting_is_grounded_by_its_own_words():
+    from coolhunter_api.infrastructure.stylist import grounded
+
+    stated = StatedFacts(forget=("fragrance",))
+    assert grounded(stated, "forget my fragrance quiz", StatedFacts()).forget == (
+        "fragrance",
+    )
+    assert grounded(stated, "forget my style", StatedFacts()).forget == ()

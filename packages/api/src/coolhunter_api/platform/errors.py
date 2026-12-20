@@ -91,6 +91,12 @@ class UpstreamError(AppError):
     slug = "upstream-error"
 
 
+class FragranceCatalogUnavailable(UpstreamError):
+    """The olfactory profile catalog failed to answer."""
+
+    slug = "fragrance-catalog-unavailable"
+
+
 class DescriberFailed(UpstreamError):
     """The description service failed."""
 

@@ -11,9 +11,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from coolhunter_api.application.ports import Clock, ProfileStore
+from coolhunter_api.domain.fragrance_quiz import FragrancePreferences
 from coolhunter_api.domain.profile import (
     CountryFact,
     CurrencyFact,
+    FragranceFact,
     Gender,
     GenderFact,
     OnboardedRecord,
@@ -68,6 +70,14 @@ class PersonalStyleView(BaseModel):
     avoided: tuple[str, ...]
 
 
+class FragranceView(BaseModel):
+    model_config = _MODEL
+
+    version: int
+    confirmed_at: datetime
+    preferences: FragrancePreferences
+
+
 class ProfileView(BaseModel):
     model_config = _MODEL
 
@@ -78,6 +88,7 @@ class ProfileView(BaseModel):
     currency: str | None
     joined_at: datetime | None
     personal_style: PersonalStyleView | None
+    fragrance: FragranceView | None
     onboarding: OnboardingView
 
 
@@ -132,6 +143,14 @@ def personal_style_view(fact: PersonalStyleFact) -> PersonalStyleView:
     )
 
 
+def fragrance_view(fact: FragranceFact) -> FragranceView:
+    return FragranceView(
+        version=fact.version,
+        confirmed_at=fact.confirmed_at,
+        preferences=fact.preferences,
+    )
+
+
 def _view(profile: Profile) -> ProfileView:
     incomplete = missing_items(profile)
     colour = profile.colour
@@ -156,6 +175,7 @@ def _view(profile: Profile) -> ProfileView:
             if profile.personal_style
             else None
         ),
+        fragrance=fragrance_view(profile.fragrance) if profile.fragrance else None,
         onboarding=OnboardingView(
             needed=needs_onboarding(profile),
             onboarded=profile.onboarded,
