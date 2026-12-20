@@ -73,18 +73,18 @@ export function ResultReveal({
           </li>
         ))}
       </ul>
-      <dl className="flex w-full max-w-xl flex-col gap-2 text-sm">
+      <dl className="grid w-full max-w-xl grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
         {result.liked.length > 0 && (
-          <div className="flex gap-2">
-            <dt className="w-16 font-medium">Likes</dt>
+          <>
+            <dt className="font-medium">Likes</dt>
             <dd className="text-neutral-700 dark:text-neutral-300">{names(result.liked)}</dd>
-          </div>
+          </>
         )}
         {result.avoided.length > 0 && (
-          <div className="flex gap-2">
-            <dt className="w-16 font-medium">Avoids</dt>
+          <>
+            <dt className="font-medium">Avoids</dt>
             <dd className="text-neutral-700 dark:text-neutral-300">{names(result.avoided)}</dd>
-          </div>
+          </>
         )}
       </dl>
       <div className="flex flex-wrap justify-center gap-3">
