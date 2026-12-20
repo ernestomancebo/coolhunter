@@ -159,7 +159,7 @@ class FakeFragranceCatalog:
             raise FragranceCatalogUnavailable("unavailable")
         return (self.fragrance,)
 
-    async def lookup(self, provider_id):
+    async def lookup(self, provider_id, *, label=None):
         self.calls.append(("lookup", provider_id))
         if self.unavailable:
             raise FragranceCatalogUnavailable("unavailable")

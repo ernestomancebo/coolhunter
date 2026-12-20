@@ -472,3 +472,37 @@ def test_retry_after_cooldown_is_capped(clock):
 
     run(wire, call)
     assert seen == [300.0]
+
+
+def test_lookup_uses_selected_name_and_verifies_id_when_provider_path_is_unreliable():
+    wire = Wire(
+        result(
+            perfume(id="different-variant", concentration="EDT"),
+            perfume(id="test-perfume", concentration="EDP"),
+        )
+    )
+    profile = run(
+        wire,
+        lambda catalog: catalog.lookup(
+            "test-perfume", label="Test House · Test Perfume · Eau de parfum"
+        ),
+    )
+    assert profile is not None
+    assert profile.id == "test-perfume"
+    assert profile.concentration == "Eau de parfum"
+    assert wire.requests[0].url.path == "/api/v1/perfumes"
+    assert wire.requests[0].url.params["q"] == "Test House Test Perfume"
+    assert len(wire.requests) == 1
+
+
+def test_named_lookup_does_not_substitute_other_variants():
+    wire = Wire(result(perfume(id="different-variant")))
+    assert (
+        run(
+            wire,
+            lambda catalog: catalog.lookup(
+                "test-perfume", label="Test House · Test Perfume · Eau de parfum"
+            ),
+        )
+        is None
+    )

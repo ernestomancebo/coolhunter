@@ -37,7 +37,7 @@ class UnavailableCatalog:
         self.calls = 0
         self.on_lookup = None
 
-    async def lookup(self, provider_id):
+    async def lookup(self, provider_id, *, label=None):
         self.calls += 1
         if self.on_lookup is not None:
             await self.on_lookup()

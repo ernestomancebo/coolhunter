@@ -176,9 +176,17 @@ class TenMLCatalog:
         assert isinstance(response, tuple)
         return response
 
-    async def lookup(self, provider_id: str) -> FragranceProfile | None:
+    async def lookup(
+        self, provider_id: str, *, label: str | None = None
+    ) -> FragranceProfile | None:
         if not _ID.fullmatch(provider_id):
             return None
+        if label:
+            # 10ML has returned 404 for an ID published in its own search results.
+            # Resolve by the selected house and name, but require identity equality.
+            query = " ".join(part.strip() for part in label.split("·")[:2])
+            profiles = await self.search(query=query, limit=20)
+            return next((item for item in profiles if item.id == provider_id), None)
 
         def parse(body: dict) -> FragranceProfile | None:
             found = body.get("found")

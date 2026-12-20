@@ -177,7 +177,9 @@ class FragranceCatalog(Protocol):
         """Search fragrances. Raises FragranceCatalogUnavailable."""
         ...
 
-    async def lookup(self, provider_id: str) -> FragranceProfile | None:
+    async def lookup(
+        self, provider_id: str, *, label: str | None = None
+    ) -> FragranceProfile | None:
         """Resolve a provider ID. None represents an unknown fragrance."""
         ...
 

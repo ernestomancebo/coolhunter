@@ -103,7 +103,9 @@ class FragranceDiscovery:
         self, answers: FragranceAnswers, deadline: float, slots: asyncio.Semaphore
     ) -> tuple[tuple[FragranceProfile, ...], bool]:
         calls: list[Callable[[], Awaitable[FragranceProfile | None]]] = [
-            lambda id=f.provider_id: self._catalog.lookup(id)
+            lambda id=f.provider_id, label=f.label: self._catalog.lookup(
+                id, label=label
+            )
             for f in answers.favourites
             if f.provider_id is not None
         ]

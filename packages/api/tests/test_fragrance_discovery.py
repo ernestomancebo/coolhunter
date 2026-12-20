@@ -51,7 +51,7 @@ class Catalog:
         finally:
             self.active -= 1
 
-    async def lookup(self, provider_id):
+    async def lookup(self, provider_id, *, label=None):
         self.calls.append(("lookup", provider_id))
         return scent(provider_id)
 
