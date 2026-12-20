@@ -143,3 +143,48 @@ def test_mappable_occasion_still_counts():
         ("fits", 1.0),
         ("misses", 0.75),
     ]
+
+
+def _ids(ranked):
+    return {m.fragrance.id for m in ranked}
+
+
+def test_scent_answers_filter_candidates_without_overlap_despite_other_fits():
+    state = answers(notes=("woods",), occasions=("everyday",), projection="close")
+    ranked = rank_fragrances(
+        state,
+        (),
+        (
+            perfume("off", ("citrus",), occasions=("casual",), projection=1),
+            perfume("on", ("woody",)),
+        ),
+    )
+    assert _ids(ranked) == {"on"}
+
+
+def test_mood_only_answers_filter_no_overlap_and_keep_overlap():
+    state = answers(notes=("unsure",), moods=("fresh",))
+    ranked = rank_fragrances(
+        state, (), (perfume("off", ("woody",)), perfume("on", ("citrus",)))
+    )
+    assert _ids(ranked) == {"on"}
+
+
+def test_unresolved_favourite_alone_filters_nothing():
+    state = answers(
+        notes=("unsure",),
+        favourites=(Favorite(provider_id=None, label="Unknown"),),
+    )
+    ranked = rank_fragrances(state, (), (perfume("a", ("woody",)),))
+    assert _ids(ranked) == {"a"}
+
+
+def test_occasion_or_projection_only_answers_filter_nothing():
+    candidates = (
+        perfume("a", ("woody",), occasions=("casual",), projection=1),
+        perfume("b", ("citrus",)),
+    )
+    for changes in ({"occasions": ("everyday",)}, {"projection": "close"}):
+        state = answers(notes=("unsure",), **changes)
+        assert "a" in _ids(rank_fragrances(state, (), candidates))
+        assert _ids(rank_fragrances(state, (), candidates)) <= {"a", "b"}
