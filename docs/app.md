@@ -56,10 +56,14 @@ The profile has two editors on one store: the chat and the app ([ADR 0018](adr/0
 | `POST /v1/profile/colour-study/answers` | The two answers, `jewellery` and `tan`. |
 | `POST /v1/profile/colour-study/confirm` | "Yes, that's me": only now is the season written to the profile. |
 | `DELETE /v1/profile/colour-study` | Discards the study; the saved season stays. 204. |
+| `GET /v1/profile/style-quiz` | The quiz definition. |
+| `POST /v1/profile/style-quiz/preview` | Scores the answers and returns the result, without saving. |
+| `PUT /v1/profile/style-quiz` | Confirms the answers and stores the result as the optional `personal_style` fact. |
+| `DELETE /v1/profile/style-quiz` | Clears the stored result. 204. |
 
 An answer, or a confirm with no readout to confirm, is 409 `study-not-ready`. The readout stays in the study's own server record; the browser keeps only the screen it is on.
 
-The web app proxies each route under `/api/profile` (`apps/web/app/api/profile`), with the Clerk token, as `/api/products` does. The selfie goes to the private Blob through `/api/selfie`, as in the chat.
+The web app proxies each route under `/api/profile` (`apps/web/app/api/profile`), with the Clerk token, as `/api/products` does; the style quiz is at `/api/profile/style-quiz` (GET, PUT, DELETE) and `/api/profile/style-quiz/preview` (POST), and its screen is `/profile/style-quiz`. The stored `personal_style` fact is removed by forget-me with the rest of the profile; ranking and recommendation do not read it yet, a later change will. To swap a placeholder quiz photo for a real one, edit `apps/web/lib/style-quiz-manifest.json` and add the file under `apps/web/public/style-quiz/`. The selfie goes to the private Blob through `/api/selfie`, as in the chat.
 
 - **Onboarding** (`/onboarding`) has four steps: gender, sizes, colour and shopping (country). The API never marks a step done; `incomplete` is worked out from the facts: no gender, no size, no season, no country. `needed` is true only for a profile that is empty and has no onboarded record.
 - **My Profile** (`/profile`) shows a row each for gender, sizes, colour (season, "Your colours" and "Your neutrals", with "Redo colour study") and country and currency, and a "Forget my profile" dialog. Each change is saved on its own, one at a time.
