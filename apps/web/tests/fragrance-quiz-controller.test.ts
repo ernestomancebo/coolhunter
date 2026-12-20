@@ -1,5 +1,10 @@
 import { expect, it, vi } from "vitest";
-import { FragranceQuizController } from "@/lib/fragrance-quiz-controller";
+import {
+  FragranceQuizController,
+  SEARCH_DEBOUNCE_MS,
+  SEARCH_LIMIT,
+  SEARCH_WINDOW_MS,
+} from "@/lib/fragrance-quiz-controller";
 import { definition, perfume, result } from "./fragrance-quiz-fixture";
 
 function setup() {
@@ -61,9 +66,9 @@ it("ignores stale search responses", async () => {
         }),
     );
     c.search("first");
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
     c.search("second");
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
     settle([{ ...perfume, id: "old" }]);
     await Promise.resolve();
     expect(c.state.searchResults).toEqual([perfume]);
@@ -154,4 +159,69 @@ it("keeps the typed query when a custom name is refused at three favourites", ()
   expect(c.state.answers.favourites).toHaveLength(3);
   expect(c.state.query).toBe("Fourth");
   c.dispose();
+});
+
+it("waits 0.6 seconds after the last keystroke before searching", async () => {
+  vi.useFakeTimers();
+  try {
+    const { c, deps } = setup();
+    expect(SEARCH_DEBOUNCE_MS).toBe(600);
+    c.search("te");
+    await vi.advanceTimersByTimeAsync(500);
+    c.search("ter");
+    await vi.advanceTimersByTimeAsync(599);
+    expect(deps.searchFavorites).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(deps.searchFavorites).toHaveBeenCalledTimes(1);
+    expect(deps.searchFavorites).toHaveBeenCalledWith("ter");
+    c.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("holds the ninth search until the minute is up, then starts a fresh minute", async () => {
+  vi.useFakeTimers();
+  try {
+    const { c, deps } = setup();
+    expect(SEARCH_LIMIT).toBe(8);
+    const type = async (q: string) => {
+      c.search(q);
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    };
+    for (let i = 0; i < 8; i++) await type(`query ${i}`);
+    expect(deps.searchFavorites).toHaveBeenCalledTimes(8);
+    await type("query nine");
+    expect(deps.searchFavorites).toHaveBeenCalledTimes(8);
+    expect(c.state.searching).toBe(true);
+    await vi.advanceTimersByTimeAsync(SEARCH_WINDOW_MS - 8 * SEARCH_DEBOUNCE_MS - 1);
+    expect(deps.searchFavorites).toHaveBeenCalledTimes(8);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(deps.searchFavorites).toHaveBeenCalledTimes(9);
+    expect(deps.searchFavorites).toHaveBeenLastCalledWith("query nine");
+    // The new minute began with the ninth search: seven more go straight out.
+    for (let i = 0; i < 7; i++) await type(`again ${i}`);
+    expect(deps.searchFavorites).toHaveBeenCalledTimes(16);
+    c.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("a held search is replaced when the shopper keeps typing", async () => {
+  vi.useFakeTimers();
+  try {
+    const { c, deps } = setup();
+    for (let i = 0; i < 8; i++) {
+      c.search(`query ${i}`);
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    }
+    c.search("held one");
+    await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    c.search("held two");
+    await vi.advanceTimersByTimeAsync(SEARCH_WINDOW_MS + SEARCH_DEBOUNCE_MS);
+    expect(deps.searchFavorites).toHaveBeenCalledTimes(9);
+    expect(deps.searchFavorites).toHaveBeenLastCalledWith("held two");
+    c.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -9,6 +9,12 @@ import type {
 import { normalizeFragranceName } from "./fragrance-quiz";
 import { SAVE_FAILED } from "./profile-edits";
 
+/** Wait this long after the last keystroke before searching. */
+export const SEARCH_DEBOUNCE_MS = 600;
+/** At most this many searches reach the API in one window; the next waits for the window to end. */
+export const SEARCH_LIMIT = 8;
+export const SEARCH_WINDOW_MS = 60_000;
+
 const DUPLICATE_FAVORITE = "That fragrance is already in your list.";
 
 export type FragranceState = {
@@ -37,6 +43,8 @@ export class FragranceQuizController {
   private disposed = false;
   private searchToken = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private windowStart: number | null = null;
+  private sent = 0;
   private listeners = new Set<() => void>();
   constructor(
     private readonly definition: FragranceDefinition,
@@ -141,9 +149,30 @@ export class FragranceQuizController {
     const token = this.searchToken;
     this.timer = setTimeout(() => {
       this.timer = null;
-      void this.lookup(trimmed, token);
-    }, 300);
+      this.dispatch(trimmed, token);
+    }, SEARCH_DEBOUNCE_MS);
   };
+  /** Sends the search, or holds it until the minute is up once SEARCH_LIMIT have gone out; the next window then starts fresh. */
+  private dispatch(query: string, token: number) {
+    if (!this.live || token !== this.searchToken) return;
+    const now = Date.now();
+    if (this.windowStart === null || now - this.windowStart >= SEARCH_WINDOW_MS) {
+      this.windowStart = now;
+      this.sent = 0;
+    }
+    if (this.sent >= SEARCH_LIMIT) {
+      this.timer = setTimeout(
+        () => {
+          this.timer = null;
+          this.dispatch(query, token);
+        },
+        this.windowStart + SEARCH_WINDOW_MS - now,
+      );
+      return;
+    }
+    this.sent++;
+    void this.lookup(query, token);
+  }
   private async lookup(query: string, token: number) {
     try {
       const searchResults = await this.deps.searchFavorites(query);
