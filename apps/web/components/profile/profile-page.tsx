@@ -8,14 +8,21 @@ import { incompleteFor } from "@/lib/dashboard";
 import type { ProfileView } from "@/lib/profile";
 import type { ProfileController, ProfileState } from "@/lib/profile-controller";
 import { flagUrl } from "@/lib/countries";
-import { genderLabel, locationSummary, sizesSummary } from "@/lib/profile-summary";
+import {
+  genderLabel,
+  locationSummary,
+  sizesSummary,
+  styleLabels,
+  styleSummary,
+} from "@/lib/profile-summary";
 import { useProfile } from "@/lib/use-profile";
 import { CountryCurrency } from "./country-currency";
 import { DangerZone } from "./danger-zone";
 import { GenderCards } from "./gender-cards";
-import { Globe, Palette, Pants, UserCircle } from "./icons";
+import { CoatHanger, Globe, Palette, Pants, UserCircle } from "./icons";
 import { ProfileRow } from "./profile-row";
 import { RedoStudyAction } from "./redo-study-dialog";
+import { StyleRowActions } from "./style-row-actions";
 import { SizeCards } from "./size-cards";
 import { Swatches } from "./study-result";
 
@@ -39,22 +46,55 @@ function LocationSummary({ country, currency }: ReturnType<typeof locationSummar
   );
 }
 
+function StyleLabel({ children }: { children: ReactNode }) {
+  return (
+    <p className="text-xs font-semibold tracking-wide text-neutral-600 uppercase dark:text-neutral-400">
+      {children}
+    </p>
+  );
+}
+
+/** A labelled group of small tags; nothing when empty. */
+function StyleTags({ label, tags }: { label: string; tags: string[] }) {
+  if (tags.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <StyleLabel>{label}</StyleLabel>
+      <ul className="flex flex-wrap gap-2">
+        {tags.map((tag) => (
+          <li
+            key={tag}
+            className="rounded-full border border-neutral-400 px-2.5 py-0.5 text-xs text-neutral-800 dark:border-neutral-500 dark:text-neutral-200"
+          >
+            {tag}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** The grouped list of rows. The colour row's action and the footer (the danger zone) come in as slots. */
 export function ProfileBody({
   state,
   actions,
   colourAction,
+  styleActions,
   footer,
 }: {
   state: ProfileState;
   actions: Actions;
   colourAction: ReactNode;
+  /** The My Style row's actions (retake and clear). */
+  styleActions: ReactNode;
   footer: ReactNode;
 }) {
   const { profile, sizes, error } = state;
   const gender = genderLabel(profile.gender);
   const sizeLine = sizesSummary(sizes);
   const place = locationSummary(profile.country, profile.currency);
+  const styleLine = styleSummary(profile.personal_style);
+  const style = profile.personal_style ? styleLabels(profile.personal_style) : null;
   return (
     <div className="flex flex-col gap-6">
       {error && (
@@ -97,6 +137,34 @@ export function ProfileBody({
           </div>
         </ProfileRow>
         <ProfileRow
+          title="My Style"
+          Icon={CoatHanger}
+          summary={<span className="truncate">{styleLine}</span>}
+          empty={styleLine === null}
+        >
+          <div className="flex flex-col gap-4">
+            {style && (
+              <>
+                <div className="flex flex-col gap-1">
+                  <StyleLabel>Your style</StyleLabel>
+                  <p className="text-lg font-semibold">{styleLine}</p>
+                  <ul className="flex flex-col gap-0.5 text-sm text-neutral-700 dark:text-neutral-300">
+                    {style.primary.map((p) => (
+                      <li key={p.name}>
+                        <b className="font-semibold">{p.name}</b>: {p.blurb}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <StyleTags label="Also leaning toward" tags={style.secondary} />
+                <StyleTags label="You like" tags={style.liked} />
+                <StyleTags label="You avoid" tags={style.avoided} />
+              </>
+            )}
+            <div>{styleActions}</div>
+          </div>
+        </ProfileRow>
+        <ProfileRow
           title="Country and currency"
           Icon={Globe}
           summary={place && <LocationSummary {...place} />}
@@ -134,6 +202,12 @@ export function ProfilePage({ initial }: { initial: ProfileView }) {
             state={state}
             actions={actions}
             colourAction={<RedoStudyAction saved={state.profile.colour} refresh={refresh} />}
+            styleActions={
+              <StyleRowActions
+                hasResult={state.profile.personal_style !== null}
+                refresh={refresh}
+              />
+            }
             footer={<DangerZone onForget={() => router.replace("/onboarding")} />}
           />
         </div>

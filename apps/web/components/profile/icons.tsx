@@ -3,6 +3,7 @@ import {
   CaretDown as PhosphorCaretDown,
   CheckCircle as PhosphorCheckCircle,
   CircleNotch as PhosphorCircleNotch,
+  CoatHanger as PhosphorCoatHanger,
   Diamond as PhosphorDiamond,
   Fire as PhosphorFire,
   GlobeHemisphereWest as PhosphorGlobe,
@@ -46,6 +47,7 @@ export const UploadSimple = (props: IconProps) => (
 export const CircleNotch = (props: IconProps) => (
   <PhosphorCircleNotch weight="duotone" {...props} />
 );
+export const CoatHanger = (props: IconProps) => <PhosphorCoatHanger weight="duotone" {...props} />;
 export const Moon = (props: IconProps) => <PhosphorMoon weight="duotone" {...props} />;
 export const UserFocus = (props: IconProps) => <PhosphorUserFocus weight="duotone" {...props} />;
 export const Warning = (props: IconProps) => <PhosphorWarning weight="duotone" {...props} />;
