@@ -228,6 +228,15 @@ export class FragranceQuizController {
       answers: { ...this.state.answers, favourites: [...favourites, favorite] },
       error: null,
     });
+    // Three favourites is the limit: move on after a beat, unless one is taken back first.
+    if (favourites.length + 1 >= 3) {
+      this.clearBeat();
+      const index = this.state.index;
+      this.beat = setTimeout(() => {
+        this.beat = null;
+        if (this.state.index === index && this.state.answers.favourites.length >= 3) this.next();
+      }, ADVANCE_MS);
+    }
     return true;
   }
   selectFavorite = (profile: FragranceProfile) =>
@@ -244,6 +253,7 @@ export class FragranceQuizController {
     if (this.addFavorite({ provider_id: null, label })) this.search("");
   };
   removeFavorite = (index: number) => {
+    this.clearBeat();
     if (!this.editing) return;
     this.set({
       answers: {

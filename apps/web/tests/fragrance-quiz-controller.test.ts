@@ -367,4 +367,47 @@ describe("moving on by itself", () => {
       vi.useRealTimers();
     }
   });
+
+  it("moves on a beat after the third favourite, and not if one is removed first", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c } = setup();
+      c.selectFavorite(perfume);
+      c.selectFavorite({ ...perfume, id: "example-edp", concentration: "Eau de parfum" });
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
+      expect(c.state.index).toBe(0);
+      c.selectFavorite({ ...perfume, id: "example-parfum", concentration: "Parfum" });
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS - 1);
+      expect(c.state.index).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(c.state.index).toBe(1);
+      c.back();
+      c.removeFavorite(2);
+      c.selectFavorite({ ...perfume, id: "example-extrait", concentration: "Extrait" });
+      c.removeFavorite(2);
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
+      expect(c.state.index).toBe(0);
+      expect(c.state.answers.favourites).toHaveLength(2);
+      c.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a custom name that fills the three also moves on", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c } = setup();
+      c.selectFavorite(perfume);
+      c.selectFavorite({ ...perfume, id: "example-edp", concentration: "Eau de parfum" });
+      c.search("Unknown perfume");
+      c.addCustomFavorite();
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS);
+      expect(c.state.answers.favourites).toHaveLength(3);
+      expect(c.state.index).toBe(1);
+      c.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
