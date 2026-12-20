@@ -37,6 +37,11 @@ class InvalidStyleQuiz(AppError):
     slug = "invalid-style-quiz"
 
 
+class InvalidFragranceQuiz(AppError):
+    status = 422
+    slug = "invalid-fragrance-quiz"
+
+
 class StudyNotReady(AppError):
     """The colour study is not at the step this action needs."""
 
