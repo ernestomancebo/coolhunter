@@ -27,6 +27,8 @@ describe("routes", () => {
     "/api/selfie",
     "/api/products",
     "/api/cron",
+    "/profile/style-quiz",
+    "/api/profile/style-quiz",
     "/sign-inx",
     "/waitlisted",
     "/well-known/x",

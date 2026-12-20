@@ -1,3 +1,5 @@
+import { type StyleResult, parseStyleResult } from "@/lib/style-quiz";
+
 /** The profile as the API sends it (snake_case), and a client for the web app's /api/profile routes. */
 
 export type Gender = "female" | "male" | "non-binary";
@@ -14,6 +16,7 @@ export type OnboardingView = {
   incomplete: OnboardingStep[];
   signal: boolean;
 };
+export type PersonalStyleView = StyleResult & { version: number; confirmed_at: string };
 export type ProfileView = {
   gender: Gender | null;
   sizes: SizeView[];
@@ -22,6 +25,7 @@ export type ProfileView = {
   currency: string | null;
   joined_at: string | null;
   onboarding: OnboardingView;
+  personal_style: PersonalStyleView | null;
 };
 export type ProfileChange = {
   gender?: Gender;
@@ -57,32 +61,32 @@ const STEPS = ["gender", "sizes", "colour", "shopping"] as const;
 const OUTCOMES = ["completed", "skipped"] as const;
 const STUDY_STEPS = ["awaiting_selfie", "q_jewellery", "q_tan", "playback", "confirmed"] as const;
 
-function fail(what: string): never {
+export function fail(what: string): never {
   throw new Error(`Unexpected ${what}`);
 }
 
-function record(raw: unknown, what: string): Record<string, unknown> {
+export function record(raw: unknown, what: string): Record<string, unknown> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) fail(what);
   return raw as Record<string, unknown>;
 }
 
-function text(value: unknown, what: string): string {
+export function text(value: unknown, what: string): string {
   return typeof value === "string" ? value : fail(what);
 }
 
-function bool(value: unknown, what: string): boolean {
+export function bool(value: unknown, what: string): boolean {
   return typeof value === "boolean" ? value : fail(what);
 }
 
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
+export function oneOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
   return allowed.includes(value as T) ? (value as T) : fail(what);
 }
 
-function list<T>(value: unknown, what: string, item: (entry: unknown) => T): T[] {
+export function list<T>(value: unknown, what: string, item: (entry: unknown) => T): T[] {
   return Array.isArray(value) ? value.map(item) : fail(what);
 }
 
-const orNull = <T>(value: unknown, read: (v: unknown) => T): T | null =>
+export const orNull = <T>(value: unknown, read: (v: unknown) => T): T | null =>
   value === null ? null : read(value);
 
 function parseSize(raw: unknown): SizeView {
@@ -120,6 +124,15 @@ function parseOnboarding(raw: unknown): OnboardingView {
   };
 }
 
+export function parsePersonalStyle(raw: unknown): PersonalStyleView {
+  const r = record(raw, "personal style");
+  return {
+    ...parseStyleResult(r),
+    version: typeof r.version === "number" ? r.version : fail("personal style version"),
+    confirmed_at: text(r.confirmed_at, "personal style confirmed_at"),
+  };
+}
+
 export function parseProfile(raw: unknown): ProfileView {
   const r = record(raw, "profile");
   return {
@@ -130,6 +143,7 @@ export function parseProfile(raw: unknown): ProfileView {
     currency: orNull(r.currency, (v) => text(v, "currency")),
     joined_at: orNull(r.joined_at, (v) => text(v, "joined_at")),
     onboarding: parseOnboarding(r.onboarding),
+    personal_style: orNull(r.personal_style ?? null, parsePersonalStyle),
   };
 }
 
@@ -146,7 +160,7 @@ export function parseStudyState(raw: unknown): StudyState {
   };
 }
 
-type Fetch = typeof fetch;
+export type Fetch = typeof fetch;
 
 async function problemOf(response: Response): Promise<ProblemError> {
   let slug = "unknown";
@@ -165,7 +179,7 @@ async function problemOf(response: Response): Promise<ProblemError> {
   return new ProblemError(slug, response.status);
 }
 
-async function call(
+export async function call(
   fetchImpl: Fetch,
   method: string,
   path: string,
