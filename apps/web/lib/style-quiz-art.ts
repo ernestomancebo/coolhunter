@@ -1,51 +1,46 @@
 /** Which picture a style quiz option gets when it has no photo: an icon name, or a colour swatch. */
 
-export type QuizIcon =
-  | "barbell"
-  | "watch"
-  | "diamond"
-  | "flower-tulip"
-  | "palette"
-  | "lightning"
-  | "magnet"
-  | "sneaker"
-  | "t-shirt"
-  | "dress"
-  | "flower"
-  | "scissors"
-  | "skull"
-  | "handbag";
+/** The Tabler icon (without its `Icon` prefix) that carries each option's meaning on questions 1 to 4. */
+const ICONS = {
+  // How do you want to look? Each icon is the feeling itself.
+  "appearance.sporty": "Armchair", // relaxed
+  "appearance.classic": "Hourglass", // timeless
+  "appearance.elegant": "GlassChampagne", // sophisticated
+  "appearance.romantic": "Feather", // soft
+  "appearance.creative": "Bulb", // original
+  "appearance.dramatic": "Bolt", // striking
+  "appearance.magnetic": "Sparkles", // glamorous
+  // Which outfits do you love? A garment or accessory that says it.
+  "outfit.sporty": "ShirtSport",
+  "outfit.classic": "Tie",
+  "outfit.elegant": "Jacket",
+  "outfit.romantic": "Cloud",
+  "outfit.creative": "NeedleThread",
+  "outfit.dramatic": "Flame",
+  "outfit.magnetic": "Diamond",
+  // Which silhouettes suit you? The shape or the way it moves.
+  "silhouette.sporty": "Wind",
+  "silhouette.classic": "Ruler",
+  "silhouette.elegant": "RectangleVertical",
+  "silhouette.romantic": "WaveSine",
+  "silhouette.creative": "Shape2",
+  "silhouette.dramatic": "Cube",
+  "silhouette.magnetic": "BodyScan",
+  // Which details catch your eye? The detail itself.
+  "details.sporty": "Tools",
+  "details.classic": "GridPattern",
+  "details.elegant": "Blur",
+  "details.romantic": "Flower",
+  "details.creative": "Confetti",
+  "details.dramatic": "Zip",
+  "details.magnetic": "Texture",
+} as const;
 
-/** The seven archetypes in the order the quiz lists them. */
-const BY_ARCHETYPE: Record<string, QuizIcon> = {
-  sporty: "barbell",
-  classic: "watch",
-  elegant: "diamond",
-  romantic: "flower-tulip",
-  creative: "palette",
-  dramatic: "lightning",
-  magnetic: "magnet",
-};
-
-const OUTFIT: Record<string, QuizIcon> = {
-  sporty: "sneaker",
-  classic: "t-shirt",
-  elegant: "dress",
-  romantic: "flower",
-  creative: "scissors",
-  dramatic: "skull",
-  magnetic: "handbag",
-};
+export type QuizIcon = (typeof ICONS)[keyof typeof ICONS];
 
 /** The icon for an `appearance.*`, `outfit.*`, `silhouette.*` or `details.*` option; null for any other id. */
 export function quizIcon(optionId: string): QuizIcon | null {
-  const [question, archetype] = optionId.split(".");
-  if (!question || !archetype) return null;
-  if (question === "outfit") return OUTFIT[archetype] ?? null;
-  if (["appearance", "silhouette", "details"].includes(question)) {
-    return BY_ARCHETYPE[archetype] ?? null;
-  }
-  return null;
+  return (ICONS as Record<string, QuizIcon>)[optionId] ?? null;
 }
 
 const SWATCHES: Record<string, string> = {

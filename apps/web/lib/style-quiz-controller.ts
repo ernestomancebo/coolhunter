@@ -3,13 +3,16 @@
  * one save. React-free; a screen subscribes and reads `state`.
  *
  * A preview or save in flight sets `busy`, which also refuses a second one. After `dispose`, anything
- * that settles late changes nothing.
+ * that settles late changes nothing. Filling a question's last allowed pick moves on after a short
+ * beat (not from the last question, which the shopper finishes themselves); any other action cancels it.
  */
 import { SAVE_FAILED } from "./profile-edits";
 import type { QuizAnswers, QuizDefinition, QuizQuestion, StyleResult } from "./style-quiz";
 
 const AVOID = "avoid";
 export const SAVED_NOTICE = "Style saved";
+/** How long the screen shows a question's last allowed pick before moving on (onboarding's beat). */
+export const ADVANCE_MS = 400;
 export const PREVIEW_FAILED = "We couldn't score your answers. Try again.";
 
 export type QuizPhase = "question" | "result" | "saved" | "exited";
@@ -45,6 +48,7 @@ export class StyleQuizController {
   };
   private readonly listeners = new Set<Listener>();
   private disposed = false;
+  private beat: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly definition: QuizDefinition,
@@ -57,8 +61,14 @@ export class StyleQuizController {
   };
 
   dispose = (): void => {
+    this.clearBeat();
     this.disposed = true;
   };
+
+  private clearBeat(): void {
+    if (this.beat !== null) clearTimeout(this.beat);
+    this.beat = null;
+  }
 
   private set(patch: Partial<QuizState>): void {
     this.state = { ...this.state, ...patch };
@@ -83,6 +93,7 @@ export class StyleQuizController {
 
   toggle = (questionId: string, optionId: string): void => {
     if (!this.live || this.state.busy || this.state.phase !== "question") return;
+    this.clearBeat();
     const question = this.definition.questions.find((q) => q.id === questionId);
     if (!question) return;
     const picks = this.state.answers[questionId] ?? [];
@@ -98,6 +109,17 @@ export class StyleQuizController {
       if (avoided?.includes(optionId)) answers[AVOID] = avoided.filter((id) => id !== optionId);
     }
     this.set({ answers, error: null });
+    const added = next.length > picks.length;
+    const last = this.state.index === this.definition.questions.length - 1;
+    if (added && next.length === question.max_choices && !last) {
+      const index = this.state.index;
+      this.beat = setTimeout(() => {
+        this.beat = null;
+        if (this.state.index === index && this.count(questionId) === question.max_choices) {
+          this.next();
+        }
+      }, ADVANCE_MS);
+    }
   };
 
   canNext = (): boolean => {
@@ -114,6 +136,7 @@ export class StyleQuizController {
   };
 
   next = (): void => {
+    this.clearBeat();
     if (!this.live || this.state.busy || this.state.phase !== "question" || !this.canNext()) return;
     if (this.state.index < this.definition.questions.length - 1) {
       this.set({ index: this.state.index + 1, direction: 1, error: null });
@@ -134,6 +157,7 @@ export class StyleQuizController {
   }
 
   back = (): void => {
+    this.clearBeat();
     if (!this.live || this.state.busy || this.state.phase !== "question" || this.state.index === 0)
       return;
     this.set({ index: this.state.index - 1, direction: -1, error: null });
@@ -141,11 +165,13 @@ export class StyleQuizController {
 
   /** From the result, back to question 1 with every pick kept. */
   review = (): void => {
+    this.clearBeat();
     if (!this.live || this.state.busy || this.state.phase !== "result") return;
     this.set({ phase: "question", index: 0, direction: -1, error: null });
   };
 
   exit = (): void => {
+    this.clearBeat();
     if (this.disposed) return;
     this.set({ phase: "exited", error: null });
   };
