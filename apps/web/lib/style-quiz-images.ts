@@ -1,5 +1,5 @@
 /** Pictures for the style quiz options, keyed by option id. Real photos go in by editing the JSON manifest. */
-import manifest from "./style-quiz-images.json";
+import manifest from "./style-quiz-manifest.json";
 
 type Entry = { alt: string; src: string | null };
 const IMAGES: Record<string, Entry> = manifest;

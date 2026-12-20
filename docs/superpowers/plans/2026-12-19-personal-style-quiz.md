@@ -192,7 +192,7 @@
 ### Task 6: Quiz controller and image manifest
 
 **Files:**
-- Create: `apps/web/lib/style-quiz-controller.ts`, `apps/web/lib/style-quiz-images.ts`, `apps/web/lib/style-quiz-images.json`
+- Create: `apps/web/lib/style-quiz-controller.ts`, `apps/web/lib/style-quiz-images.ts`, `apps/web/lib/style-quiz-manifest.json`
 - Test: `apps/web/tests/style-quiz-controller.test.ts`, `apps/web/tests/style-quiz-images.test.ts`, `packages/api/tests/test_style_quiz.py` (one guard test)
 
 **Interfaces:**
@@ -219,8 +219,8 @@
 
   And for images: a known id returns its alt; an unknown id returns a fallback alt built from the label and `src: null`; `materialTexture` returns a non-empty string for each of the ten material ids and `null` for an archetype id.
 - [ ] **Step 2: Run to verify failure:** `pnpm --dir apps/web vitest run tests/style-quiz-controller.test.ts tests/style-quiz-images.test.ts`.
-- [ ] **Step 3: Implement** the controller and the images module. Generate the manifest from the API definition so the two cannot start out different: `uv run --locked python -c "…"` printing `{option.id: {"alt": f"Placeholder for {option.label}", "src": null}}` for every option in `QUIZ` (54 entries; `avoid` adds none), written to `apps/web/lib/style-quiz-images.json`. Dropping real photos in later means setting `src` and `alt` in that file.
-- [ ] **Step 4: Add the drift guard** `test_every_quiz_option_has_a_manifest_entry` to `test_style_quiz.py`: it reads `apps/web/lib/style-quiz-images.json` relative to the repo root and asserts its keys equal the set of option ids in `QUIZ`. Run `uv run --locked pytest packages/api/tests/test_style_quiz.py -q` and the web tests; expected pass.
+- [ ] **Step 3: Implement** the controller and the images module. Generate the manifest from the API definition so the two cannot start out different: `uv run --locked python -c "…"` printing `{option.id: {"alt": f"Placeholder for {option.label}", "src": null}}` for every option in `QUIZ` (54 entries; `avoid` adds none), written to `apps/web/lib/style-quiz-manifest.json`. Dropping real photos in later means setting `src` and `alt` in that file.
+- [ ] **Step 4: Add the drift guard** `test_every_quiz_option_has_a_manifest_entry` to `test_style_quiz.py`: it reads `apps/web/lib/style-quiz-manifest.json` relative to the repo root and asserts its keys equal the set of option ids in `QUIZ`. Run `uv run --locked pytest packages/api/tests/test_style_quiz.py -q` and the web tests; expected pass.
 - [ ] **Step 5: Commit** `git add -A apps/web packages/api && git commit -m "feat: add the style quiz controller and image manifest"`
 
 ---
@@ -278,7 +278,7 @@
 - Test: none (copy and docs); run the full gates
 
 - [ ] **Step 1: Update the privacy copy.** The profile list gains "your style quiz answers and the style results they produce". The deletion paragraph keeps saying everything in the profile is removed, and says so for the style result. The quiz photos are placeholders, so no photographer credit is added now (credits go in `landing-images.ts` style when real photos arrive).
-- [ ] **Step 2: Update `docs/app.md`** with the four routes and one sentence on how to swap a placeholder for a photo (edit `apps/web/lib/style-quiz-images.json`, add the file under `apps/web/public/style-quiz/`).
+- [ ] **Step 2: Update `docs/app.md`** with the four routes and one sentence on how to swap a placeholder for a photo (edit `apps/web/lib/style-quiz-manifest.json`, add the file under `apps/web/public/style-quiz/`).
 - [ ] **Step 3: Full gates:** `uv run --locked pytest -q`, `just lint-imports`, `pnpm --dir apps/web lint`, `pnpm --dir apps/web test`, `pnpm --dir apps/web build`. Expected: all green.
 - [ ] **Step 4: Commit** `git commit -am "docs: disclose the style quiz in the privacy notice and docs"`
 - [ ] **Step 5: Open the PR** with a conventional title such as `feat: personal style quiz`; the body notes that ranking and recommendation behaviour are deliberately left for a follow-up plan.

@@ -231,5 +231,5 @@ def test_refusals():
 
 def test_every_quiz_option_has_a_manifest_entry():
     root = Path(__file__).resolve().parents[3]
-    manifest = json.loads((root / "apps/web/lib/style-quiz-images.json").read_text())
+    manifest = json.loads((root / "apps/web/lib/style-quiz-manifest.json").read_text())
     assert set(manifest) == {o.id for q in QUIZ.questions for o in q.options}
