@@ -144,3 +144,46 @@ def test_confirm_preferences_use_only_favourite_lookup():
     result = asyncio.run(FragranceDiscovery(catalog).preferences(state))
     assert result.title == "Fresh"
     assert catalog.calls == [("lookup", "f")]
+
+
+def test_unsure_notes_search_skips_avoided_tags_and_orders_by_evidence():
+    catalog = Catalog()
+    asyncio.run(
+        FragranceDiscovery(catalog).preview(
+            answers(notes=("unsure",), moods=("fresh",), avoids=("citrus",))
+        )
+    )
+    accords = [c[2] for c in catalog.calls if c[0] == "search"]
+    assert "citrus" not in accords
+    assert accords == ["green", "aquatic"]
+
+
+def test_unsure_notes_prefer_tags_implied_by_more_selections():
+    catalog = Catalog()
+    asyncio.run(
+        FragranceDiscovery(catalog).preview(
+            answers(
+                notes=("unsure",),
+                moods=("comfort", "calm"),
+                impressions=("understated",),
+            )
+        )
+    )
+    accords = [c[2] for c in catalog.calls if c[0] == "search"]
+    assert accords == ["woody", "musky", "aquatic"]
+
+
+def test_three_favourites_and_three_notes_stay_bounded():
+    catalog = Catalog()
+    asyncio.run(
+        FragranceDiscovery(catalog).preview(
+            answers(
+                favourites=tuple(
+                    Favorite(provider_id=f"f{i}", label=f"F{i}") for i in range(3)
+                ),
+                notes=("citrus", "green", "woods"),
+            )
+        )
+    )
+    assert len(catalog.calls) <= 10
+    assert catalog.peak <= 3

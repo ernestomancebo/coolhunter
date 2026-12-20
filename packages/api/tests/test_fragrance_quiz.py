@@ -106,3 +106,19 @@ def test_verified_favourite_contributes_40_weight():
     )
     assert result.affinities[0].family == "woody"
     assert result.affinities[0].percent == 57.14
+
+
+@pytest.mark.parametrize("version", ["1", True, 1.0])
+def test_answers_version_must_be_a_strict_integer(version):
+    with pytest.raises(ValidationError):
+        FragranceAnswers.model_validate(
+            {
+                "version": version,
+                "favourites": [],
+                "notes": ["unsure"],
+                "moods": ["unsure"],
+                "impressions": ["unsure"],
+                "occasions": ["unsure"],
+                "projection": "unsure",
+            }
+        )

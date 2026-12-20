@@ -5,7 +5,7 @@ from collections import Counter
 from fractions import Fraction
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
 
 from coolhunter_api.domain.fragrance import FragranceProfile
 from coolhunter_api.platform.errors import InvalidFragranceQuiz
@@ -30,7 +30,7 @@ class Favorite(BaseModel):
 
 class FragranceAnswers(BaseModel):
     model_config = _MODEL
-    version: int
+    version: StrictInt
     favourites: tuple[Favorite, ...] = Field(default=(), max_length=3)
     notes: tuple[str, ...] = Field(max_length=3)
     moods: tuple[str, ...] = Field(max_length=3)
@@ -325,6 +325,22 @@ def preference_tags(answers: FragranceAnswers) -> frozenset[str]:
         if option in mapping
         for tag in mapping[option][1]
     )
+
+
+def ranked_preference_tags(answers: FragranceAnswers) -> tuple[str, ...]:
+    """Mood and impression tags, most implied first, ties in vocabulary order."""
+    counts: Counter[str] = Counter(
+        tag
+        for selection, mapping in (
+            (answers.moods, _MOODS),
+            (answers.impressions, _IMPRESSIONS),
+        )
+        for option in selection
+        if option in mapping
+        for tag in mapping[option][1]
+    )
+    order = {tag: index for index, tag in enumerate(_SCENTS)}
+    return tuple(sorted(counts, key=lambda tag: (-counts[tag], order[tag])))
 
 
 def tag_label(tag: str) -> str:

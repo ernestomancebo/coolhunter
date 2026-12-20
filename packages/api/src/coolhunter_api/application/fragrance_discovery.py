@@ -14,7 +14,7 @@ from coolhunter_api.domain.fragrance_quiz import (
     FragranceAnswers,
     FragrancePreferences,
     derive_affinities,
-    preference_tags,
+    ranked_preference_tags,
     validate_answers,
 )
 from coolhunter_api.domain.fragrance_ranking import FragranceMatch, rank_fragrances
@@ -136,10 +136,14 @@ class FragranceDiscovery:
             lambda profile=profile: self._catalog.similar(profile, limit=10)
             for profile in favorites
         ]
-        scents = set(answers.notes) - {UNSURE}
+        scents = sorted(set(answers.notes) - {UNSURE})
         if not scents:
-            scents = set(preference_tags(answers))
-        for tag in sorted(scents)[:3]:
+            scents = [
+                tag
+                for tag in ranked_preference_tags(answers)
+                if tag not in answers.avoids
+            ]
+        for tag in scents[:3]:
             calls.append(
                 lambda accord=_ACCORDS[tag]: self._catalog.search(
                     accord=accord, limit=15

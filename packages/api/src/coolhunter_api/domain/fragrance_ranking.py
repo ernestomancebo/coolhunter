@@ -22,7 +22,6 @@ _OCCASIONS = {
     "evening": "evening",
     "date night": "date",
     "special occasion": "special",
-    "home": "home",
 }
 _OCCASION_LABELS = {
     "everyday": "Everyday",
@@ -72,7 +71,8 @@ def rank_fragrances(
     )
     liked = set(answers.notes) - {UNSURE}
     goals = preference_tags(answers)
-    occasions = set(answers.occasions) - {UNSURE}
+    # Quiz occasions the provider cannot express (such as "home") stay unknown.
+    occasions = set(answers.occasions) & set(_OCCASIONS.values())
     projection = answers.projection
     no_signals = not (
         favorite_tags or liked or goals or occasions or projection != UNSURE
@@ -141,6 +141,9 @@ def rank_fragrances(
                     f"Matches your preferred projection: {_PROJECTION_LABELS[projection]}"
                 )
         score = float(points / weight) if weight else 0.0
+        scent_answered = bool(favorite_tags or liked or goals)
+        if scent_answered and not tags & (favorite_tags | liked | goals):
+            continue
         if score > 0 or no_signals:
             matches.append(
                 FragranceMatch(

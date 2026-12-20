@@ -114,3 +114,32 @@ def test_occasion_and_projection_use_only_actual_evidence():
         "Fits your occasion: Work",
         "Matches your preferred projection: Close to skin",
     )
+
+
+def test_unmappable_home_occasion_neither_rewards_nor_penalises_occasion_data():
+    state = answers(notes=("citrus",), occasions=("home",))
+    ranked = rank_fragrances(
+        state,
+        (),
+        (
+            perfume("with-data", ("citrus",), occasions=("casual",)),
+            perfume("no-data", ("citrus",)),
+        ),
+    )
+    assert {m.score for m in ranked} == {1.0}
+
+
+def test_mappable_occasion_still_counts():
+    state = answers(notes=("citrus",), occasions=("everyday",))
+    ranked = rank_fragrances(
+        state,
+        (),
+        (
+            perfume("fits", ("citrus",), occasions=("casual",)),
+            perfume("misses", ("citrus",), occasions=("evening",)),
+        ),
+    )
+    assert [(m.fragrance.id, m.score) for m in ranked] == [
+        ("fits", 1.0),
+        ("misses", 0.75),
+    ]
