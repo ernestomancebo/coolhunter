@@ -1,5 +1,4 @@
 import {
-  Barbell as PhosphorBarbell,
   CaretDown as PhosphorCaretDown,
   CheckCircle as PhosphorCheckCircle,
   CircleNotch as PhosphorCircleNotch,
@@ -22,15 +21,6 @@ import {
   UserFocus as PhosphorUserFocus,
   Warning as PhosphorWarning,
   X as PhosphorX,
-  Watch as PhosphorWatch,
-  FlowerTulip as PhosphorFlowerTulip,
-  Lightning as PhosphorLightning,
-  Magnet as PhosphorMagnet,
-  Dress as PhosphorDress,
-  Flower as PhosphorFlower,
-  Scissors as PhosphorScissors,
-  Skull as PhosphorSkull,
-  Handbag as PhosphorHandbag,
 } from "@phosphor-icons/react";
 import type { IconProps } from "@phosphor-icons/react";
 import type { SVGProps } from "react";
@@ -69,20 +59,6 @@ export const Globe = (props: IconProps) => <PhosphorGlobe weight="duotone" {...p
 export const CaretDown = (props: IconProps) => <PhosphorCaretDown weight="bold" {...props} />;
 export const Close = (props: IconProps) => <PhosphorX weight="bold" {...props} />;
 export const Question = (props: IconProps) => <PhosphorQuestion weight="duotone" {...props} />;
-
-// The style quiz's tile icons, same weight (Diamond, Palette, Sneaker and TShirt are above).
-export const Barbell = (props: IconProps) => <PhosphorBarbell weight="duotone" {...props} />;
-export const Watch = (props: IconProps) => <PhosphorWatch weight="duotone" {...props} />;
-export const FlowerTulip = (props: IconProps) => (
-  <PhosphorFlowerTulip weight="duotone" {...props} />
-);
-export const Lightning = (props: IconProps) => <PhosphorLightning weight="duotone" {...props} />;
-export const Magnet = (props: IconProps) => <PhosphorMagnet weight="duotone" {...props} />;
-export const Dress = (props: IconProps) => <PhosphorDress weight="duotone" {...props} />;
-export const Flower = (props: IconProps) => <PhosphorFlower weight="duotone" {...props} />;
-export const Scissors = (props: IconProps) => <PhosphorScissors weight="duotone" {...props} />;
-export const Skull = (props: IconProps) => <PhosphorSkull weight="duotone" {...props} />;
-export const Handbag = (props: IconProps) => <PhosphorHandbag weight="duotone" {...props} />;
 
 /**
  * The `jacket-duotone` icon from Lucide Extended (https://github.com/applifted/lucide-extended,
