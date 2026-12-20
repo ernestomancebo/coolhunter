@@ -74,6 +74,8 @@ const OPTION_LABELS: Record<string, string> = {
   "materials.silk-satin": "Silk & satin",
   "materials.technical": "Technical fabrics",
   "aesthetics.punk-rock": "Punk and rock",
+  "aesthetics.avant-garde": "Avant-garde",
+  "colours.jewel": "Jewel tones",
 };
 
 /** "aesthetics.quiet-luxury" becomes "Quiet luxury". */

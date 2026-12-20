@@ -10,6 +10,7 @@ import {
   styleSummary,
 } from "@/lib/profile-summary";
 import { fromProfile } from "@/lib/sizes";
+import manifest from "@/lib/style-quiz-manifest.json";
 
 describe("profile summaries", () => {
   it("labels the gender, or None", () => {
@@ -43,6 +44,32 @@ const style = (over: Partial<PersonalStyleView>): PersonalStyleView => ({
   version: 1,
   confirmed_at: "2026-12-19T00:00:00Z",
   ...over,
+});
+
+describe("option labels", () => {
+  const ids = Object.keys(manifest).filter((id) => /^(colours|materials|aesthetics)\./.test(id));
+  const labelOf = (id: string) => styleLabels(style({ liked: [id] })).liked[0];
+  it("covers the manifest and reads as a label for every option", () => {
+    expect(ids.length).toBeGreaterThan(0);
+    for (const id of ids) {
+      const label = labelOf(id);
+      expect(label, id).toMatch(/^\p{Lu}/u);
+      // a hyphen is only right where the word has one
+      if (id !== "aesthetics.avant-garde") expect(label, id).not.toMatch(/-/);
+    }
+  });
+  it("uses the written-out labels where the slug reads wrong", () => {
+    expect(labelOf("colours.black-and-dark")).toBe("Black and dark");
+    expect(labelOf("materials.silk-satin")).toBe("Silk & satin");
+    expect(labelOf("materials.technical")).toBe("Technical fabrics");
+    expect(labelOf("aesthetics.punk-rock")).toBe("Punk and rock");
+    expect(labelOf("aesthetics.avant-garde")).toBe("Avant-garde");
+    expect(labelOf("colours.jewel")).toBe("Jewel tones");
+  });
+  it("never throws on an unknown id", () => {
+    expect(labelOf("colours.unheard-of")).toBe("Unheard of");
+    expect(labelOf("nonsense")).toBe("Nonsense");
+  });
 });
 
 describe("style summaries", () => {

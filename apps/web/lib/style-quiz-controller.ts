@@ -10,6 +10,7 @@ import type { QuizAnswers, QuizDefinition, QuizQuestion, StyleResult } from "./s
 
 const AVOID = "avoid";
 export const SAVED_NOTICE = "Style saved";
+export const PREVIEW_FAILED = "We couldn't score your answers. Try again.";
 
 export type QuizPhase = "question" | "result" | "saved" | "exited";
 
@@ -128,7 +129,7 @@ export class StyleQuizController {
       if (!this.live) return;
       this.set({ busy: false, phase: "result", result, direction: 1 });
     } catch {
-      if (this.live) this.set({ busy: false, error: SAVE_FAILED });
+      if (this.live) this.set({ busy: false, error: PREVIEW_FAILED });
     }
   }
 

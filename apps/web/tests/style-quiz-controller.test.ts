@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { StyleQuizController } from "@/lib/style-quiz-controller";
+import { PREVIEW_FAILED, StyleQuizController } from "@/lib/style-quiz-controller";
+import { SAVE_FAILED } from "@/lib/profile-edits";
 import type { QuizDefinition, StyleResult } from "@/lib/style-quiz";
 
 const opts = (q: string) =>
@@ -161,7 +162,7 @@ describe("StyleQuizController preview", () => {
     c.toggle("q1", "q1.a");
     c.toggle("q2", "q2.a");
     for (let i = 0; i < 8; i++) c.next();
-    await vi.waitFor(() => expect(c.state.error).not.toBeNull());
+    await vi.waitFor(() => expect(c.state.error).toBe(PREVIEW_FAILED));
     expect(c.state.phase).toBe("question");
     expect(c.state.index).toBe(7);
     expect(c.state.busy).toBe(false);
@@ -197,10 +198,14 @@ describe("StyleQuizController confirm", () => {
     const { c } = setup({ confirm: vi.fn(async () => Promise.reject(new Error("x"))) });
     await toResult(c);
     c.confirm();
-    await vi.waitFor(() => expect(c.state.error).not.toBeNull());
+    await vi.waitFor(() => expect(c.state.error).toBe(SAVE_FAILED));
     expect(c.state.phase).toBe("result");
     expect(c.state.result).toEqual(RESULT);
     expect(c.state.notice).toBeNull();
+  });
+
+  it("words a failed preview differently from a failed save", () => {
+    expect(PREVIEW_FAILED).not.toBe(SAVE_FAILED);
   });
 });
 
