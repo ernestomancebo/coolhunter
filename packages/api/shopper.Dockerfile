@@ -122,4 +122,4 @@ USER app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('PORT', '8000'), timeout=3)"]
-CMD ["sh", "-c", "if [ \"${COOLHUNTER_MIGRATE_ON_START:-true}\" != \"false\" ]; then python -m coolhunter_api.entrypoints.migrate || exit 1; fi; exec uvicorn coolhunter_api.entrypoints.shopper_main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "export COOLHUNTER_BOOT_EPOCH=$(date +%s.%N); if [ \"${COOLHUNTER_MIGRATE_ON_START:-true}\" != \"false\" ]; then python -m coolhunter_api.entrypoints.migrate || exit 1; fi; exec uvicorn coolhunter_api.entrypoints.shopper_main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]
