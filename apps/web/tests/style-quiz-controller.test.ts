@@ -265,3 +265,78 @@ describe("StyleQuizController exit and dispose", () => {
     }
   });
 });
+
+describe("StyleQuizController liked and avoided picks", () => {
+  const opt = (id: string) => ({ id, label: id, archetype: null });
+  const mixed: QuizDefinition = {
+    version: 1,
+    questions: [
+      {
+        id: "silhouette",
+        prompt: "s",
+        required: true,
+        min_choices: 1,
+        max_choices: 3,
+        options: [opt("silhouette.flared"), opt("silhouette.slim")],
+      },
+      {
+        id: "colours",
+        prompt: "c",
+        required: false,
+        min_choices: 0,
+        max_choices: 3,
+        options: [opt("colours.pastel"), opt("colours.black")],
+      },
+      {
+        id: "avoid",
+        prompt: "a",
+        required: false,
+        min_choices: 0,
+        max_choices: 3,
+        options: [
+          opt("colours.pastel"),
+          opt("colours.black"),
+          opt("silhouette.flared"),
+          opt("silhouette.slim"),
+        ],
+      },
+    ],
+  };
+  const make = () =>
+    new StyleQuizController(mixed, {
+      preview: vi.fn(async () => RESULT),
+      confirm: vi.fn(async () => ({})),
+    });
+
+  it("drops a colour from avoid when it is liked afterwards", () => {
+    const c = make();
+    c.toggle("avoid", "colours.pastel");
+    expect(c.state.answers.avoid).toEqual(["colours.pastel"]);
+    c.toggle("colours", "colours.pastel");
+    expect(c.state.answers.avoid).toEqual([]);
+    expect(c.state.answers.colours).toEqual(["colours.pastel"]);
+  });
+
+  it("drops a silhouette from avoid when it is liked afterwards", () => {
+    const c = make();
+    c.toggle("avoid", "silhouette.flared");
+    c.toggle("silhouette", "silhouette.flared");
+    expect(c.state.answers.avoid).toEqual([]);
+    expect(c.state.answers.silhouette).toEqual(["silhouette.flared"]);
+  });
+
+  it("leaves avoid alone when the liked option is not in it", () => {
+    const c = make();
+    c.toggle("avoid", "colours.black");
+    c.toggle("colours", "colours.pastel");
+    expect(c.state.answers.avoid).toEqual(["colours.black"]);
+  });
+
+  it("ignores an avoid pick for an option liked elsewhere", () => {
+    const c = make();
+    c.toggle("colours", "colours.pastel");
+    c.toggle("avoid", "colours.pastel");
+    expect(c.state.answers.avoid ?? []).toEqual([]);
+    expect(c.count("avoid")).toBe(0);
+  });
+});

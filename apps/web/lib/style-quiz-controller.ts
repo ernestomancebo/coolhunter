@@ -8,6 +8,7 @@
 import { SAVE_FAILED } from "./profile-edits";
 import type { QuizAnswers, QuizDefinition, QuizQuestion, StyleResult } from "./style-quiz";
 
+const AVOID = "avoid";
 export const SAVED_NOTICE = "Style saved";
 
 export type QuizPhase = "question" | "result" | "saved" | "exited";
@@ -71,6 +72,12 @@ export class StyleQuizController {
     return !this.disposed && this.state.phase !== "exited" && this.state.phase !== "saved";
   }
 
+  private likedElsewhere(optionId: string): boolean {
+    return Object.entries(this.state.answers).some(
+      ([id, picks]) => id !== AVOID && picks.includes(optionId),
+    );
+  }
+
   count = (questionId: string): number => this.state.answers[questionId]?.length ?? 0;
 
   toggle = (questionId: string, optionId: string): void => {
@@ -81,8 +88,15 @@ export class StyleQuizController {
     let next: string[];
     if (picks.includes(optionId)) next = picks.filter((id) => id !== optionId);
     else if (picks.length >= question.max_choices) return;
+    else if (questionId === AVOID && this.likedElsewhere(optionId)) return;
     else next = [...picks, optionId];
-    this.set({ answers: { ...this.state.answers, [questionId]: next }, error: null });
+    const answers = { ...this.state.answers, [questionId]: next };
+    // An option is liked or avoided, never both: liking one drops it from the avoided picks.
+    if (questionId !== AVOID && next.includes(optionId) && !picks.includes(optionId)) {
+      const avoided = answers[AVOID];
+      if (avoided?.includes(optionId)) answers[AVOID] = avoided.filter((id) => id !== optionId);
+    }
+    this.set({ answers, error: null });
   };
 
   canNext = (): boolean => {
