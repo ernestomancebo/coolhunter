@@ -36,6 +36,7 @@ from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
 from coolhunter_api.application.refine_listings import RefineListings
 from coolhunter_api.application.search_budget import SearchBudget
 from coolhunter_api.application.search_listings import SearchListings
+from coolhunter_api.application.style_quiz import StyleQuiz
 from coolhunter_api.domain.match import Versions
 from coolhunter_api.infrastructure.agent_memory import AgentMemory
 from coolhunter_api.infrastructure.container import (
@@ -247,6 +248,11 @@ class ShopperContainer(containers.DeclarativeContainer):
     )
     profile_settings = providers.Singleton(
         ProfileSettings,
+        profiles=adapters.profiles,
+        clock=platform.clock,
+    )
+    style_quiz = providers.Singleton(
+        StyleQuiz,
         profiles=adapters.profiles,
         clock=platform.clock,
     )
