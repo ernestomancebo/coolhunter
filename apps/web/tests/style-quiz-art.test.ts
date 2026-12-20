@@ -21,7 +21,7 @@ describe("quizIcon", () => {
     expect(quizIcon("appearance.sporty")).toBe("Sneaker");
     expect(quizIcon("appearance.classic")).toBe("Infinity");
     expect(quizIcon("appearance.creative")).toBe("Sunglasses");
-    expect(quizIcon("appearance.magnetic")).toBe("Diamond");
+    expect(quizIcon("appearance.magnetic")).toBe("SketchLogo");
     expect(quizIcon("outfit.classic")).toBe("Watch");
     expect(quizIcon("silhouette.classic")).toBe("Ruler");
     expect(quizIcon("details.classic")).toBe("GridFour");

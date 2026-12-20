@@ -9,7 +9,7 @@ const ICONS = {
   "appearance.romantic": "Feather", // soft
   "appearance.creative": "Sunglasses", // original
   "appearance.dramatic": "Lightning", // striking
-  "appearance.magnetic": "Diamond", // glamorous
+  "appearance.magnetic": "SketchLogo", // glamorous
   // Which outfits do you love? A garment or accessory that says it.
   "outfit.sporty": "TShirt",
   "outfit.classic": "Watch",
