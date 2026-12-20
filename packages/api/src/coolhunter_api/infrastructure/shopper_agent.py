@@ -414,7 +414,10 @@ class LangGraphShopperAgent:
         }
 
     def _system(self, profile: Profile) -> str:
-        return f"{self._prompt}\n\n{memory_section(profile.model_dump(mode='json'))}"
+        # personal_style is not for the model: no feature uses it yet and the
+        # privacy notice does not list it among what providers see
+        facts = profile.model_dump(mode="json", exclude={"personal_style"})
+        return f"{self._prompt}\n\n{memory_section(facts)}"
 
     def _note(self, hunts: Sequence[Any], text: str) -> str:
         lines = (

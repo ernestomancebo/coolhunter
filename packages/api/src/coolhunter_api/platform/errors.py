@@ -30,6 +30,13 @@ class InvalidPhoto(AppError):
     slug = "invalid-photo"
 
 
+class InvalidStyleQuiz(AppError):
+    """The style quiz answers do not fit the quiz."""
+
+    status = 422
+    slug = "invalid-style-quiz"
+
+
 class StudyNotReady(AppError):
     """The colour study is not at the step this action needs."""
 

@@ -19,11 +19,13 @@ from coolhunter_api.domain.profile import (
     OnboardedRecord,
     OnboardingOutcome,
     OnboardingStep,
+    PersonalStyleFact,
     Profile,
     Season,
     SizeFact,
     SizeNotation,
 )
+from coolhunter_api.domain.style_quiz import Affinity, Archetype
 from coolhunter_api.platform.errors import InvalidProfileChange
 
 _MODEL = ConfigDict(frozen=True, extra="forbid")
@@ -54,6 +56,18 @@ class OnboardingView(BaseModel):
     signal: bool
 
 
+class PersonalStyleView(BaseModel):
+    model_config = _MODEL
+
+    version: int
+    confirmed_at: datetime
+    affinities: tuple[Affinity, ...]
+    primary: tuple[Archetype, ...]
+    secondary: tuple[Archetype, ...]
+    liked: tuple[str, ...]
+    avoided: tuple[str, ...]
+
+
 class ProfileView(BaseModel):
     model_config = _MODEL
 
@@ -63,6 +77,7 @@ class ProfileView(BaseModel):
     country: str | None
     currency: str | None
     joined_at: datetime | None
+    personal_style: PersonalStyleView | None
     onboarding: OnboardingView
 
 
@@ -104,6 +119,19 @@ def needs_onboarding(profile: Profile) -> bool:
     return profile.onboarded is None and profile.is_empty
 
 
+def personal_style_view(fact: PersonalStyleFact) -> PersonalStyleView:
+    result = fact.result
+    return PersonalStyleView(
+        version=fact.version,
+        confirmed_at=fact.confirmed_at,
+        affinities=result.affinities,
+        primary=result.primary,
+        secondary=result.secondary,
+        liked=result.liked,
+        avoided=result.avoided,
+    )
+
+
 def _view(profile: Profile) -> ProfileView:
     incomplete = missing_items(profile)
     colour = profile.colour
@@ -123,6 +151,11 @@ def _view(profile: Profile) -> ProfileView:
         country=profile.country.code if profile.country else None,
         currency=profile.currency.code if profile.currency else None,
         joined_at=profile.joined_at,
+        personal_style=(
+            personal_style_view(profile.personal_style)
+            if profile.personal_style
+            else None
+        ),
         onboarding=OnboardingView(
             needed=needs_onboarding(profile),
             onboarded=profile.onboarded,

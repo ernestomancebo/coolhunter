@@ -91,6 +91,10 @@ export default function Privacy() {
               season, the date you joined, and whether you finished or skipped the first-run setup,
               with the time.
             </li>
+            <li>
+              Your style quiz answers and the style results they produce: until you redo the quiz,
+              clear the result or delete your profile.
+            </li>
             <li>Your chats: deleted after 30 days without activity, with any photos in them.</li>
             <li>A colour study you leave unfinished: deleted after 30 days.</li>
           </ul>
@@ -102,9 +106,9 @@ export default function Privacy() {
             Say &ldquo;forget me&rdquo; in the chat. After you confirm, we delete your profile, your
             colour study, your chats and every photo you sent. You can do the same from My Profile
             with &ldquo;Forget my profile&rdquo;. Deleting your profile removes everything in it,
-            including your join date and your setup record, so the first-run setup starts again the
-            next time you visit. You can also delete one conversation, or ask Coolhunter to forget
-            one detail.
+            including your style quiz result, your join date and your setup record, so the first-run
+            setup starts again the next time you visit. You can also delete one conversation, or ask
+            Coolhunter to forget one detail.
           </p>
         </Section>
 

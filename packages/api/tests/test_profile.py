@@ -16,10 +16,17 @@ from coolhunter_api.domain.profile import (
     MatchPreference,
     Measurements,
     PendingBudget,
+    PersonalStyleFact,
     Profile,
     Season,
     SizeFact,
     classify_size,
+)
+from coolhunter_api.domain.style_quiz import (
+    QUIZ_VERSION,
+    Affinity,
+    Answer,
+    StyleResult,
 )
 from pydantic import ValidationError
 
@@ -29,6 +36,24 @@ NOW = datetime(2026, 12, 6, tzinfo=UTC)
 
 def _size(cls="top", value="M", at=THEN):
     return SizeFact(garment_class=cls, value=value, confirmed_at=at)
+
+
+def _style(at=THEN):
+    return PersonalStyleFact(
+        version=QUIZ_VERSION,
+        answers=(Answer(question_id="silhouette", option_ids=("a", "b")),),
+        result=StyleResult(
+            affinities=(
+                Affinity(archetype="classic", percent=50.0),
+                Affinity(archetype="elegant", percent=25.0),
+            ),
+            primary=("classic",),
+            secondary=("elegant",),
+            liked=("navy",),
+            avoided=("neon",),
+        ),
+        confirmed_at=at,
+    )
 
 
 def _full(at=THEN):
@@ -48,6 +73,7 @@ def _full(at=THEN):
         .set(CountryFact(code="GB", confirmed_at=at), at)
         .set(GenderFact(value="female", confirmed_at=at), at)
         .set(CurrencyFact(code="GBP", confirmed_at=at), at)
+        .set(_style(at), at)
     )
 
 
@@ -419,6 +445,7 @@ def test_default_windows():
         "country": None,
         "gender": None,
         "currency": None,
+        "personal_style": None,
     }
 
 
@@ -684,3 +711,44 @@ def test_two_facts_of_one_class_and_notation_are_refused():
 )
 def test_classify_size(value, notation):
     assert classify_size(value) == notation
+
+
+# --- personal style
+
+
+def test_a_profile_with_a_personal_style_is_not_empty():
+    assert not Profile().set(_style(), THEN).is_empty
+
+
+def test_set_stamps_confirmed_at_and_replaces_the_previous_result():
+    first = Profile().set(_style(THEN), THEN)
+    assert first.personal_style.confirmed_at == THEN
+    newer = _style(THEN).model_copy(update={"version": 2})
+    second = first.set(newer, NOW)
+    assert second.personal_style.confirmed_at == NOW
+    assert second.personal_style.version == 2
+
+
+def test_forget_clears_personal_style_and_leaves_other_facts():
+    full = _full()
+    p = full.forget("personal_style")
+    assert p.personal_style is None
+    assert p.colour == full.colour
+    assert p.sizes == full.sizes
+
+
+def test_personal_style_never_goes_stale():
+    p = Profile().set(_style(), THEN)
+    assert STALENESS["personal_style"] is None
+    assert p.stale(NOW + timedelta(days=3650)) == ()
+
+
+def test_a_profile_json_without_personal_style_still_loads():
+    assert Profile.model_validate({}).personal_style is None
+    only_gender = {"gender": {"value": "female", "confirmed_at": THEN.isoformat()}}
+    assert Profile.model_validate(only_gender).personal_style is None
+
+
+def test_the_profile_round_trips_through_json_with_a_personal_style():
+    p = _full()
+    assert Profile.model_validate(p.model_dump(mode="json")) == p

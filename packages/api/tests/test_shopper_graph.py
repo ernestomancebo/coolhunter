@@ -725,6 +725,14 @@ def _nothing_deleted(rig):
         # how the Router reads "forget me" and "delete my data": every kind named
         StatedFacts(forget=FACT_KINDS),
         StatedFacts(forget=FACT_KINDS, forget_sizes=("top",)),
+        # every kind but the optional ones added later
+        StatedFacts(
+            forget=tuple(
+                k
+                for k in FACT_KINDS
+                if k not in ("country", "gender", "currency", "personal_style")
+            )
+        ),
         # the five kinds the Router read before country existed
         StatedFacts(
             forget=("sizes", "measurements", "budget", "match", "colour"),

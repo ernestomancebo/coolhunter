@@ -47,7 +47,7 @@ The profile has two editors on one store: the chat and the app ([ADR 0018](adr/0
 
 | Route | What it does |
 | --- | --- |
-| `GET /v1/profile` | The profile view: `gender`, `sizes` (class, notation, value), `colour` (season, palette, neutrals), `country`, `currency`, `joined_at` and `onboarding` (`needed`, `onboarded`, `incomplete`, `signal`). A first read records `joined_at`. |
+| `GET /v1/profile` | The profile view: `gender`, `sizes` (class, notation, value), `colour` (season, palette, neutrals), the optional `personal_style` (the style quiz result), `country`, `currency`, `joined_at` and `onboarding` (`needed`, `onboarded`, `incomplete`, `signal`). A first read records `joined_at`. |
 | `PATCH /v1/profile` | Sets any of `gender`, `sizes`, `clear_sizes` (classes to drop), `country`, `currency` and `onboarded` (`completed` or `skipped`; the first record wins). It returns the new view. A country, currency or size that is not valid is 422 `invalid-profile`. |
 | `DELETE /v1/profile` | Forget me: the same deletion as a confirmed "forget me" in the chat (below). 204. |
 | `GET /v1/profile/colour-study` | The study's state, for the readout and its playback. |
@@ -56,13 +56,17 @@ The profile has two editors on one store: the chat and the app ([ADR 0018](adr/0
 | `POST /v1/profile/colour-study/answers` | The two answers, `jewellery` and `tan`. |
 | `POST /v1/profile/colour-study/confirm` | "Yes, that's me": only now is the season written to the profile. |
 | `DELETE /v1/profile/colour-study` | Discards the study; the saved season stays. 204. |
+| `GET /v1/profile/style-quiz` | The quiz definition. |
+| `POST /v1/profile/style-quiz/preview` | Scores the answers and returns the result, without saving. |
+| `PUT /v1/profile/style-quiz` | Confirms the answers and stores the result as the optional `personal_style` fact. |
+| `DELETE /v1/profile/style-quiz` | Clears the stored result. 204. |
 
 An answer, or a confirm with no readout to confirm, is 409 `study-not-ready`. The readout stays in the study's own server record; the browser keeps only the screen it is on.
 
-The web app proxies each route under `/api/profile` (`apps/web/app/api/profile`), with the Clerk token, as `/api/products` does. The selfie goes to the private Blob through `/api/selfie`, as in the chat.
+The web app proxies each route under `/api/profile` (`apps/web/app/api/profile`), with the Clerk token, as `/api/products` does; the style quiz is at `/api/profile/style-quiz` (GET, PUT, DELETE) and `/api/profile/style-quiz/preview` (POST), and its screen is `/profile/style-quiz`. The stored `personal_style` fact is removed by forget-me with the rest of the profile; ranking and recommendation do not read it yet, a later change will. To swap a placeholder quiz photo for a real one, edit `apps/web/lib/style-quiz-manifest.json` and add the file under `apps/web/public/style-quiz/`. The selfie goes to the private Blob through `/api/selfie`, as in the chat.
 
 - **Onboarding** (`/onboarding`) has four steps: gender, sizes, colour and shopping (country). The API never marks a step done; `incomplete` is worked out from the facts: no gender, no size, no season, no country. `needed` is true only for a profile that is empty and has no onboarded record.
-- **My Profile** (`/profile`) shows a row each for gender, sizes, colour (season, "Your colours" and "Your neutrals", with "Redo colour study") and country and currency, and a "Forget my profile" dialog. Each change is saved on its own, one at a time.
+- **My Profile** (`/profile`) shows a row each for gender, sizes, colour (season, "Your colours" and "Your neutrals", with "Redo colour study"), My Style (the quiz result, with "Take the quiz" or "Retake the quiz" and "Clear my style") and country and currency, and a "Forget my profile" dialog. Each change is saved on its own, one at a time.
 - **Redirects.** `/chat` and `/profile` send a user to `/onboarding` when the API says `needed` and there is no record (`lib/onboarding.ts`); with no profile read, the chat opens. `/onboarding` stays open for anyone without an onboarded record, so a reload mid-flow resumes, and sends everyone else to `/chat`.
 - **The dashboard** is a sidebar with Chat and My Profile. My Profile carries a dot only when the user has onboarded and something is missing (`signal`), and its label names what, in the order gender, sizes, colour palette, country (`lib/dashboard.ts`). The dot goes when the missing facts are filled in, in the page or in the chat.
 - **Known limitation.** The conversation list is on `/chat` only. A user who leaves onboarding after saving a fact has `needed` false and no record, so `/chat` does not send them back.

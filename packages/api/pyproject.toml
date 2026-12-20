@@ -105,6 +105,7 @@ source_modules = ["coolhunter_api.domain", "coolhunter_api.application"]
 forbidden_modules = ["coolhunter_api.platform"]
 ignore_imports = [
     "coolhunter_api.application.** -> coolhunter_api.platform.errors",
+    "coolhunter_api.domain.** -> coolhunter_api.platform.errors",
 ]
 
 [[tool.importlinter.contracts]]

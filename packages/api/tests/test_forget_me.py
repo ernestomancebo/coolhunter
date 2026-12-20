@@ -3,7 +3,13 @@ import asyncio
 import pytest
 from coolhunter_api.application.forget_me import FORGOTTEN, ForgetMe
 from coolhunter_api.application.ports import ColourStudy, ConversationMessage
-from coolhunter_api.domain.profile import CountryFact, MatchPreference, Profile
+from coolhunter_api.domain.profile import (
+    CountryFact,
+    MatchPreference,
+    PersonalStyleFact,
+    Profile,
+)
+from coolhunter_api.domain.style_quiz import Affinity, StyleResult
 from coolhunter_api.platform.errors import UpstreamError
 from coolhunter_api.testing import (
     NOW,
@@ -198,3 +204,27 @@ def test_it_also_deletes_the_hunts_and_the_working_memory_of_the_model_led_shopp
     mine, theirs, forgotten = asyncio.run(scenario())
     assert mine == [] and len(theirs) == 1
     assert forgotten == [USER]
+
+
+def test_forget_me_removes_a_personal_style():
+    rig = Rig()
+    style = PersonalStyleFact(
+        version=1,
+        answers=(),
+        result=StyleResult(
+            affinities=(Affinity(archetype="classic", percent=100.0),),
+            primary=("classic",),
+            secondary=(),
+            liked=(),
+            avoided=(),
+        ),
+        confirmed_at=NOW,
+    )
+
+    async def run():
+        await rig.profiles.save(USER, Profile().set(style, NOW))
+        await rig.forget(USER)
+
+    asyncio.run(run())
+
+    assert asyncio.run(rig.profiles.load(USER)) == Profile()

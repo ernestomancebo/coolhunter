@@ -196,3 +196,27 @@ def test_view_lists_neutrals_with_the_season():
 def test_helpers_read_the_profile():
     assert needs_onboarding(Profile()) is True
     assert missing_items(Profile()) == ("gender", "sizes", "colour", "shopping")
+
+
+def test_the_profile_view_carries_personal_style_or_none():
+    from coolhunter_api.domain.profile import PersonalStyleFact
+    from coolhunter_api.domain.style_quiz import Answer, score_answers
+
+    assert Rig().view().personal_style is None
+    answers = tuple(
+        Answer(question_id=q, option_ids=(f"{q}.creative",))
+        for q in ("appearance", "outfit", "silhouette", "details")
+    )
+    result = score_answers(answers)
+    fact = PersonalStyleFact(
+        version=1, answers=answers, result=result, confirmed_at=NOW
+    )
+    view = Rig(Profile(personal_style=fact)).view().personal_style
+    assert view is not None
+    assert view.version == 1
+    assert view.confirmed_at == NOW
+    assert view.affinities == result.affinities
+    assert view.primary == ("creative",)
+    assert view.secondary == result.secondary
+    assert view.liked == result.liked
+    assert view.avoided == result.avoided

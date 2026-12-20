@@ -1372,3 +1372,104 @@ def test_the_colour_study_requires_auth(clean_env, method, suffix):
     response = Rig().call(method, STUDY + suffix)
 
     assert is_problem(response, 401, "unauthorized")
+
+
+# --- /v1/profile/style-quiz
+
+QUIZ_PATH = "/v1/profile/style-quiz"
+_REQUIRED_QUESTIONS = ("appearance", "outfit", "silhouette", "details")
+
+
+def _quiz_answers(slug="classic"):
+    return [
+        {"question_id": q, "option_ids": [f"{q}.{slug}"]} for q in _REQUIRED_QUESTIONS
+    ]
+
+
+@pytest.mark.parametrize(
+    "method,suffix",
+    [("GET", ""), ("POST", "/preview"), ("PUT", ""), ("DELETE", "")],
+)
+def test_style_quiz_routes_need_a_sign_in(clean_env, method, suffix):
+    body = {"answers": _quiz_answers()} if method in ("POST", "PUT") else None
+
+    response = Rig().call(method, QUIZ_PATH + suffix, json=body)
+
+    assert is_problem(response, 401, "unauthorized")
+
+
+def test_get_returns_the_definition(clean_env):
+    response = Rig().call("GET", QUIZ_PATH, headers=bearer())
+
+    body = response.json()
+    assert response.status_code == 200
+    assert [q["id"] for q in body["questions"]][:4] == list(_REQUIRED_QUESTIONS)
+
+
+def test_preview_returns_scores_and_saves_nothing(clean_env):
+    rig = Rig()
+
+    response = rig.call(
+        "POST",
+        QUIZ_PATH + "/preview",
+        json={"answers": _quiz_answers()},
+        headers=bearer(),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["affinities"]
+    assert asyncio.run(rig.profiles.load(rig.key())).personal_style is None
+
+
+def test_put_saves_and_the_profile_then_shows_it(clean_env):
+    rig = Rig()
+
+    put = rig.call(
+        "PUT", QUIZ_PATH, json={"answers": _quiz_answers()}, headers=bearer()
+    )
+    profile = rig.call("GET", "/v1/profile", headers=bearer()).json()
+
+    assert put.status_code == 200
+    assert profile["personal_style"] == put.json()
+    assert asyncio.run(rig.profiles.load(rig.key())).personal_style is not None
+
+
+def test_put_with_an_unknown_option_is_a_422_problem_and_saves_nothing(clean_env):
+    rig = Rig()
+    answers = _quiz_answers()
+    answers[0]["option_ids"] = ["appearance.nonsense"]
+
+    response = rig.call("PUT", QUIZ_PATH, json={"answers": answers}, headers=bearer())
+
+    assert is_problem(response, 422, "invalid-style-quiz")
+    assert asyncio.run(rig.profiles.load(rig.key())).personal_style is None
+
+
+def test_put_with_nine_answers_is_rejected(clean_env):
+    answers = _quiz_answers() + [
+        {"question_id": f"q{i}", "option_ids": []} for i in range(5)
+    ]
+
+    response = Rig().call("PUT", QUIZ_PATH, json={"answers": answers}, headers=bearer())
+
+    assert is_problem(response, 422, "invalid-request")
+
+
+def test_delete_clears_and_is_204(clean_env):
+    rig = Rig()
+    rig.call("PUT", QUIZ_PATH, json={"answers": _quiz_answers()}, headers=bearer())
+
+    response = rig.call("DELETE", QUIZ_PATH, headers=bearer())
+
+    assert response.status_code == 204
+    assert asyncio.run(rig.profiles.load(rig.key())).personal_style is None
+
+
+def test_another_users_style_is_not_visible(clean_env):
+    rig = Rig()
+    rig.call("PUT", QUIZ_PATH, json={"answers": _quiz_answers()}, headers=bearer())
+
+    other = rig.call("GET", "/v1/profile", headers=bearer(OTHER_OWNER)).json()
+
+    assert other["personal_style"] is None
+    assert asyncio.run(rig.profiles.load(rig.key())).personal_style is not None

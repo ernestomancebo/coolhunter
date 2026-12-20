@@ -21,6 +21,7 @@ describe("profile proxy", () => {
   it("needs a session", () => {
     expect(isPublicPath("/api/profile")).toBe(false);
     expect(isPublicPath("/api/profile/colour-study/selfie")).toBe(false);
+    expect(isPublicPath("/api/profile/style-quiz")).toBe(false);
   });
 
   it("test_each_route_forwards_its_method_and_path", async () => {
@@ -29,6 +30,8 @@ describe("profile proxy", () => {
     const selfie = await import("@/app/api/profile/colour-study/selfie/route");
     const answers = await import("@/app/api/profile/colour-study/answers/route");
     const confirm = await import("@/app/api/profile/colour-study/confirm/route");
+    const quiz = await import("@/app/api/profile/style-quiz/route");
+    const preview = await import("@/app/api/profile/style-quiz/preview/route");
     const cases: [(r: Request) => Promise<Response>, string, string][] = [
       [root.GET, "GET", "/v1/profile"],
       [root.PATCH, "PATCH", "/v1/profile"],
@@ -39,6 +42,10 @@ describe("profile proxy", () => {
       [selfie.POST, "POST", "/v1/profile/colour-study/selfie"],
       [answers.POST, "POST", "/v1/profile/colour-study/answers"],
       [confirm.POST, "POST", "/v1/profile/colour-study/confirm"],
+      [quiz.GET, "GET", "/v1/profile/style-quiz"],
+      [quiz.PUT, "PUT", "/v1/profile/style-quiz"],
+      [quiz.DELETE, "DELETE", "/v1/profile/style-quiz"],
+      [preview.POST, "POST", "/v1/profile/style-quiz/preview"],
     ];
     for (const [handler, method, path] of cases) {
       toShopper.mockClear();

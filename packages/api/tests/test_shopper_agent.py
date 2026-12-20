@@ -12,7 +12,8 @@ import pytest
 from coolhunter_api.application.find_products import LastSearch, NeedCountry, Results
 from coolhunter_api.application.ports import Intent
 from coolhunter_api.domain.catalog import CatalogFilters, ProductRef
-from coolhunter_api.domain.profile import BudgetPreference, Profile
+from coolhunter_api.domain.profile import BudgetPreference, PersonalStyleFact, Profile
+from coolhunter_api.domain.style_quiz import Affinity, StyleResult
 from coolhunter_api.infrastructure.shopper_agent import NO_REPLY, LangGraphShopperAgent
 from coolhunter_api.platform.errors import ChatFailed
 from coolhunter_api.testing import (
@@ -293,6 +294,30 @@ def test_a_search_tells_the_model_the_budget_and_colour_facts_never_a_listing(
     ]
     assert "Secret" not in json.dumps(tool_results(model))
     assert len(reply.searches) == 1
+
+
+def test_the_personal_style_never_reaches_the_prompt_but_other_facts_do(build, stores):
+    budget = BudgetPreference(
+        kind="max_price", max_price=Decimal(80), currency="USD", confirmed_at=NOW
+    )
+    style = PersonalStyleFact(
+        version=1,
+        answers=(),
+        result=StyleResult(
+            affinities=(Affinity(archetype="magnetic", percent=100.0),),
+            primary=("magnetic",),
+            secondary=(),
+            liked=(),
+            avoided=(),
+        ),
+        confirmed_at=NOW,
+    )
+    asyncio.run(stores.profiles.save(USER, Profile().set(budget, NOW).set(style, NOW)))
+    model = asked("Ok.")
+    turn(build(model), "hello")
+    system = next(m.content for m in model.seen[0] if m.type == "system")
+    assert "max_price" in system
+    assert "magnetic" not in system and "personal_style" not in system
 
 
 def test_the_save_tool_can_state_gender_and_currency():

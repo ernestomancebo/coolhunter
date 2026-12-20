@@ -7,8 +7,13 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from coolhunter_api.application.colour_study_actions import StudyState
-from coolhunter_api.application.profile_settings import ProfileChange, ProfileView
+from coolhunter_api.application.profile_settings import (
+    PersonalStyleView,
+    ProfileChange,
+    ProfileView,
+)
 from coolhunter_api.domain.colour import Jewellery, Tan
+from coolhunter_api.domain.style_quiz import Answer, QuizDefinition, StyleResult
 
 
 class SelfieBody(BaseModel):
@@ -24,6 +29,14 @@ class AnswersBody(BaseModel):
 
     jewellery: Jewellery
     tan: Tan
+
+
+class StyleAnswersBody(BaseModel):
+    """The quiz answers, one per question (the quiz has 8)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    answers: tuple[Answer, ...] = Field(max_length=8)
 
 
 def profile_router(
@@ -78,6 +91,29 @@ def profile_router(
     @router.delete(study, status_code=204)
     async def study_discard(request: Request, user: User) -> Response:
         await wiring_of(request).study_actions.discard(user.key)
+        return Response(status_code=204)
+
+    quiz = "/style-quiz"
+
+    @router.get(quiz)
+    async def quiz_definition(request: Request, user: User) -> QuizDefinition:
+        return wiring_of(request).style_quiz.definition()
+
+    @router.post(quiz + "/preview")
+    async def quiz_preview(
+        request: Request, body: StyleAnswersBody, user: User
+    ) -> StyleResult:
+        return wiring_of(request).style_quiz.preview(body.answers)
+
+    @router.put(quiz)
+    async def quiz_confirm(
+        request: Request, body: StyleAnswersBody, user: User
+    ) -> PersonalStyleView:
+        return await wiring_of(request).style_quiz.confirm(user.key, body.answers)
+
+    @router.delete(quiz, status_code=204)
+    async def quiz_clear(request: Request, user: User) -> Response:
+        await wiring_of(request).style_quiz.clear(user.key)
         return Response(status_code=204)
 
     return router

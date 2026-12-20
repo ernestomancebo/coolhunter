@@ -1,6 +1,7 @@
 import { forward, type Session } from "./backend";
 import { apiUrl as defaultApiUrl } from "./env";
 import { parseProfile, type ProfileView } from "./profile";
+import { parseQuizDefinition, type QuizDefinition } from "./style-quiz";
 import { profilePath } from "./api-route";
 import { clerkSession } from "./session";
 
@@ -38,4 +39,30 @@ export async function fetchProfile({
 /** The profile of the request being handled, with the Clerk session and the configured API. */
 export async function currentProfile(): Promise<ProfileView | null> {
   return fetchProfile({ session: await clerkSession(), apiUrl: defaultApiUrl() });
+}
+
+/** The style quiz's questions for a server page; null on any failure, so the page can show an error. */
+export async function fetchQuizDefinition({
+  session,
+  apiUrl,
+  fetchImpl,
+  timeoutMs = PROFILE_TIMEOUT_MS,
+}: Options): Promise<QuizDefinition | null> {
+  try {
+    const response = await forward(
+      new Request("http://internal.invalid/", {
+        method: "GET",
+        signal: AbortSignal.timeout(timeoutMs),
+      }),
+      { session, apiUrl, path: profilePath("/style-quiz"), fetchImpl },
+    );
+    return response.ok ? parseQuizDefinition(await response.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The style quiz of the request being handled, with the Clerk session and the configured API. */
+export async function currentQuizDefinition(): Promise<QuizDefinition | null> {
+  return fetchQuizDefinition({ session: await clerkSession(), apiUrl: defaultApiUrl() });
 }

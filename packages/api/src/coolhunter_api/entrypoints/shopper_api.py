@@ -16,6 +16,10 @@
     POST   /v1/profile/colour-study/answers  {jewellery, tan}: the season to confirm
     POST   /v1/profile/colour-study/confirm  save the season to the profile
     DELETE /v1/profile/colour-study          drop the study, keep the saved season (204)
+    GET    /v1/profile/style-quiz            the style quiz: questions and options
+    POST   /v1/profile/style-quiz/preview    {answers}: the style result, nothing saved
+    PUT    /v1/profile/style-quiz            {answers}: save the personal style
+    DELETE /v1/profile/style-quiz            forget the personal style (204)
     GET    /v1/products                      card details for catalog ids (catalog_enabled only)
     POST   /internal/purge                   the daily sweep; needs CRON_SECRET
 
@@ -56,6 +60,7 @@ from coolhunter_api.application.ports import (
 )
 from coolhunter_api.application.profile_settings import ProfileSettings
 from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
+from coolhunter_api.application.style_quiz import StyleQuiz
 from coolhunter_api.container import ShopperContainer
 from coolhunter_api.domain.catalog import (
     PRODUCT_ID,
@@ -137,6 +142,7 @@ class Wiring:
     user_key_secret: str
     profile_settings: ProfileSettings
     study_actions: ColourStudyActions
+    style_quiz: StyleQuiz
     forget_me: ForgetMe
     # the finder's cache (in-process or Redis), shared so a search warms the cards;
     # None while the catalog is off
@@ -271,6 +277,7 @@ def _build(container: ShopperContainer) -> Wiring:
         user_key_secret=secret.get_secret_value(),
         profile_settings=container.profile_settings(),
         study_actions=container.study_actions(),
+        style_quiz=container.style_quiz(),
         forget_me=container.forget_me(),
         catalog=container.cached_catalog() if settings.catalog_enabled else None,
     )

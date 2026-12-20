@@ -25,6 +25,7 @@ from pydantic import (
 )
 
 from coolhunter_api.domain.garment import CLASS_NAMES
+from coolhunter_api.domain.style_quiz import Answer, StyleResult
 
 _MODEL = ConfigDict(frozen=True, extra="forbid")
 
@@ -37,6 +38,7 @@ FactKind = Literal[
     "country",
     "gender",
     "currency",
+    "personal_style",
 ]
 FACT_KINDS: tuple[FactKind, ...] = (
     "sizes",
@@ -47,6 +49,7 @@ FACT_KINDS: tuple[FactKind, ...] = (
     "country",
     "gender",
     "currency",
+    "personal_style",
 )
 
 # (call) how long a Fact holds before the shopper asks whether it still does;
@@ -61,6 +64,7 @@ STALENESS: Mapping[FactKind, timedelta | None] = MappingProxyType(
         "country": None,
         "gender": None,
         "currency": None,
+        "personal_style": None,
     }
 )
 
@@ -495,6 +499,17 @@ class CurrencyFact(BaseModel):
         return value.strip().upper() if isinstance(value, str) else value
 
 
+class PersonalStyleFact(BaseModel):
+    """The confirmed result of the style quiz, with the answers that gave it."""
+
+    model_config = _MODEL
+
+    version: int
+    answers: tuple[Answer, ...]
+    result: StyleResult
+    confirmed_at: AwareDatetime
+
+
 OnboardingOutcome = Literal["completed", "skipped"]
 
 
@@ -516,6 +531,7 @@ Fact = (
     | CountryFact
     | GenderFact
     | CurrencyFact
+    | PersonalStyleFact
 )
 
 _FIELD: Mapping[type, FactKind] = MappingProxyType(
@@ -527,6 +543,7 @@ _FIELD: Mapping[type, FactKind] = MappingProxyType(
         CountryFact: "country",
         GenderFact: "gender",
         CurrencyFact: "currency",
+        PersonalStyleFact: "personal_style",
     }
 )
 
@@ -562,6 +579,7 @@ class Profile(BaseModel):
     country_asked_at: AwareDatetime | None = None
     gender: GenderFact | None = None
     currency: CurrencyFact | None = None
+    personal_style: PersonalStyleFact | None = None
     joined_at: AwareDatetime | None = None
     onboarded: OnboardedRecord | None = None
 

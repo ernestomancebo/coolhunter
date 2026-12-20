@@ -21,6 +21,20 @@ const profile = {
     incomplete: ["shopping"],
     signal: true,
   },
+  personal_style: null,
+};
+
+const personalStyle = {
+  affinities: [
+    { archetype: "classic", percent: 50 },
+    { archetype: "elegant", percent: 50 },
+  ],
+  primary: ["classic", "elegant"],
+  secondary: [],
+  liked: ["Timeless"],
+  avoided: ["Loose and comfortable"],
+  version: 1,
+  confirmed_at: "2026-12-19T10:00:00Z",
 };
 
 const json = (body: unknown, status = 200, type = "application/json") =>
@@ -37,6 +51,7 @@ describe("parseProfile", () => {
       currency: null,
       joined_at: null,
       sizes: [],
+      personal_style: null,
       onboarding: { needed: true, onboarded: null, incomplete: ["gender", "sizes"], signal: false },
     };
     expect(parseProfile(empty)).toEqual(empty);
@@ -47,6 +62,23 @@ describe("parseProfile", () => {
       parseProfile({ ...profile, onboarding: { ...profile.onboarding, incomplete: ["nope"] } }),
     ).toThrow();
     expect(() => parseProfile({ ...profile, onboarding: undefined })).toThrow();
+  });
+});
+
+describe("parseProfile personal_style", () => {
+  it("test_personal_style_reads_null_when_absent_and_a_value_when_present", () => {
+    const without: Record<string, unknown> = { ...profile };
+    delete without.personal_style;
+    expect(parseProfile(without).personal_style).toBeNull();
+    expect(parseProfile({ ...profile, personal_style: personalStyle }).personal_style).toEqual(
+      personalStyle,
+    );
+    expect(() =>
+      parseProfile({ ...profile, personal_style: { ...personalStyle, version: "1" } }),
+    ).toThrow();
+    expect(() =>
+      parseProfile({ ...profile, personal_style: { ...personalStyle, confirmed_at: undefined } }),
+    ).toThrow();
   });
 });
 

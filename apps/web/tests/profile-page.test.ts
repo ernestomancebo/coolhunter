@@ -17,6 +17,7 @@ function render(view: ProfileView = profile(), error: string | null = null) {
       state,
       actions,
       colourAction: createElement("button", null, "colour action slot"),
+      styleActions: createElement("button", null, "style action slot"),
       footer: createElement("p", null, "footer slot"),
     }),
   );
@@ -31,25 +32,34 @@ const filled = profile({
   colour: { season: "Soft Autumn", palette: ["olive", "camel"], neutrals: ["cream", "taupe"] },
   country: "ES",
   currency: "EUR",
+  personal_style: {
+    affinities: [],
+    primary: ["classic", "elegant"],
+    secondary: ["romantic"],
+    liked: ["colours.pastel"],
+    avoided: ["aesthetics.quiet-luxury"],
+    version: 1,
+    confirmed_at: "2026-12-19T00:00:00Z",
+  },
 });
 
 describe("My Profile page body", () => {
-  it("has the four rows in order, all open, and never says My Measures", () => {
+  it("has the five rows in order, all open, and never says My Measures", () => {
     const html = render();
-    const titles = ["Gender", "Sizes", "Colour palette", "Country and currency"];
+    const titles = ["Gender", "Sizes", "Colour palette", "My Style", "Country and currency"];
     const at = titles.map((t) => html.indexOf(`>${t}<`));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     const toggles = html.match(/<button[^>]*data-row-toggle[^>]*>/g)!;
-    expect(toggles).toHaveLength(4);
+    expect(toggles).toHaveLength(5);
     expect(toggles.every((t) => t.includes('aria-expanded="true"'))).toBe(true);
     expect(html).not.toContain("My Measures");
   });
 
   it("shows None and an Add tag on every empty row", () => {
     const html = render();
-    expect(html.match(/data-add-tag/g)).toHaveLength(4);
-    expect(html.match(/>None</g)!.length).toBeGreaterThanOrEqual(4);
+    expect(html.match(/data-add-tag/g)).toHaveLength(5);
+    expect(html.match(/>None</g)!.length).toBeGreaterThanOrEqual(5);
     expect(html).toContain(">Add<");
   });
 
@@ -64,18 +74,24 @@ describe("My Profile page body", () => {
     expect(html).toContain(">Your colours<");
     expect(html).toContain(">Your neutrals<");
     expect(html).toMatch(/<img[^>]*src="\/flags\/es\.svg"[^>]*alt=""/);
+    expect(html).toContain("Classic · Elegant");
+    expect(html).toContain(">Also leaning toward<");
+    expect(html).toContain(">You like<");
+    expect(html).toContain(">You avoid<");
+    expect(html).toContain(">Quiet luxury<");
     expect(html).toContain("EUR");
     expect(html).toContain("Spain");
   });
 
   it("marks only the missing rows with Add", () => {
     const html = render(profile({ gender: "male", country: "ES", currency: "EUR" }));
-    expect(html.match(/data-add-tag/g)).toHaveLength(2);
+    expect(html.match(/data-add-tag/g)).toHaveLength(3);
   });
 
   it("has the slots for the colour action and the danger zone", () => {
     const html = render();
     expect(html).toContain("colour action slot");
+    expect(html).toContain("style action slot");
     expect(html).toContain("footer slot");
   });
 
