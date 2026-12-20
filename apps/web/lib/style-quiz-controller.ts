@@ -111,10 +111,10 @@ export class StyleQuizController {
     this.set({ busy: true, error: null });
     try {
       const result = await this.deps.preview(this.state.answers);
-      if (this.disposed) return;
+      if (!this.live) return;
       this.set({ busy: false, phase: "result", result, direction: 1 });
     } catch {
-      if (!this.disposed) this.set({ busy: false, error: SAVE_FAILED });
+      if (this.live) this.set({ busy: false, error: SAVE_FAILED });
     }
   }
 
@@ -144,10 +144,10 @@ export class StyleQuizController {
     this.set({ busy: true, error: null });
     try {
       await this.deps.confirm(this.state.answers);
-      if (this.disposed) return;
+      if (!this.live) return;
       this.set({ busy: false, phase: "saved", notice: SAVED_NOTICE });
     } catch {
-      if (!this.disposed) this.set({ busy: false, error: SAVE_FAILED });
+      if (this.live) this.set({ busy: false, error: SAVE_FAILED });
     }
   }
 }

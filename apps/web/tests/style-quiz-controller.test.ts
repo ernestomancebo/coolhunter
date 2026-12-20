@@ -226,4 +226,42 @@ describe("StyleQuizController exit and dispose", () => {
     await Promise.resolve();
     expect(c.state).toBe(before);
   });
+
+  it("stays exited when a pending preview resolves or fails after exit", async () => {
+    for (const settle of ["resolve", "reject"] as const) {
+      const gate = deferred<StyleResult>();
+      const { c } = setup({ preview: vi.fn(() => gate.promise) });
+      c.toggle("q1", "q1.a");
+      c.toggle("q2", "q2.a");
+      for (let i = 0; i < 8; i++) c.next();
+      c.exit();
+      const before = c.state;
+      if (settle === "resolve") gate.resolve(RESULT);
+      else gate.reject(new Error("x"));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(c.state).toBe(before);
+      expect(c.state.phase).toBe("exited");
+      expect(c.state.error).toBeNull();
+    }
+  });
+
+  it("stays exited when a confirm resolves or fails after exit", async () => {
+    for (const settle of ["resolve", "reject"] as const) {
+      const gate = deferred<unknown>();
+      const { c } = setup({ confirm: vi.fn(() => gate.promise) });
+      await toResult(c);
+      c.confirm();
+      c.exit();
+      const before = c.state;
+      if (settle === "resolve") gate.resolve({});
+      else gate.reject(new Error("x"));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(c.state).toBe(before);
+      expect(c.state.phase).toBe("exited");
+      expect(c.state.notice).toBeNull();
+      expect(c.state.error).toBeNull();
+    }
+  });
 });
