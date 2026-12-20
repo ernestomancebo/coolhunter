@@ -6,7 +6,7 @@
 
 A shopper should receive useful search results even with an incomplete profile. The assistant progressively learns explicitly stated preferences in normal shopping conversations, immediately applies them to relevant searches, and remembers them across conversations. Confirmed colour, style and fragrance quiz results improve results for shoppers who have completed them.
 
-This iteration delivers progressive profiling, personalized garment search and personalized fragrance discovery. Wardrobe capture and learning from observed behaviour are subsequent iterations ([#70](https://github.com/ernestomancebo/coolhunter/issues/70), [#71](https://github.com/ernestomancebo/coolhunter/issues/71)).
+Issue #69 is delivered in two sequential milestones. Milestone 1 delivers progressive profiling and personalized garment search through Shopify. Milestone 2 extends the same profile and conversation architecture with personalized fragrance discovery through 10ML MCP. Each milestone has an independently usable release and an implementation plan. Wardrobe capture and learning from observed behaviour are subsequent iterations ([#70](https://github.com/ernestomancebo/coolhunter/issues/70), [#71](https://github.com/ernestomancebo/coolhunter/issues/71)).
 
 ## Current foundation
 
@@ -41,9 +41,11 @@ flowchart TD
     C --> A
 ```
 
-## 1. Progressive profile enrichment
+## Milestone 1 — Clothing
 
-### Conversation policy
+### Progressive profile enrichment
+
+#### Conversation policy
 
 Return initial results as soon as the current request can be fulfilled. Ask one relevant missing detail after results. If required information is missing, ask for that first and resume the pending search when the shopper answers. A user may decline any optional question, skip all quizzes or redirect the conversation.
 
@@ -83,7 +85,7 @@ Example:
 
 The answer to a personal profiling question confirms that fact; acknowledge successful saves. A clearly first-person general preference can also be saved when volunteered. A current request such as "find a red jacket" supplies a red search constraint, while "I prefer black" supplies a persistent preference. Gift requests, shopping for somebody else, temporary travel destinations and one-off exceptions remain scoped to the search. Ask a clarification if personal intent is ambiguous and persistence would matter. Existing profile values and explicit user instructions take priority over assumptions.
 
-### Structured data and operations
+#### Structured data and operations
 
 Extend the existing profile model and edit API with independently confirmed taste facts covering shopping department, colour, material, silhouette, aesthetic, favoured brands, and fragrance favourites, liked/avoided notes and projection. Values carry their category, preference polarity where relevant, and confirmation timestamp. Reuse the quiz's canonical vocabulary and normalized provider identities where possible; preserve clearly named shades, brands and fragrance identities. Directly stated preferences can be added, corrected or removed through chat and My Profile. Multiple confirmed values per category are allowed, with deduplication and explicit replacement/removal for corrections. Measurements, gender, country, currency, sizes, budget and match continue to use existing types.
 
@@ -93,7 +95,7 @@ The enrichment use case returns at most one useful, unanswered question for the 
 
 The model receives only a compact view of the confirmed preferences it needs, pending request state and the application-selected question. It uses typed tools to propose updates and searches, and the application validates categories, values, scopes and save outcomes. Update effective preferences after a save within the same turn, and load the latest profile on every new turn. A batch of explicitly provided facts can be saved in one bounded operation to leave room for the requested search within the existing turn budget. Search, validation and saving remain independently testable.
 
-## 2. Personalized garment search
+### Personalized garment search
 
 Use the existing Shopify catalog and product-card pipeline. Add typed fields for search-specific constraints including garment class, colour, gender/department, size, budget, currency, country and match mode. Current-request constraints override saved defaults and remain available for revisions and pagination. Search-specific overrides for someone else suppress the shopper's personal style, size, palette and shopping department unless the user explicitly asks to use them.
 
@@ -105,7 +107,15 @@ Retain the existing variant selection and size/availability/seasonal palette ord
 
 Maintain bounded pagination, cache lifetime and product-reference persistence from ADR 0017. Refinement after a newly provided fact runs the updated query and filters from the first page; "more" continues the original search cursor. A transient search context must remain local to the conversation.
 
-## 3. Personalized fragrance discovery
+### Milestone 1 acceptance
+
+- An incomplete or empty profile can reach garment results after supplying the minimum required search information, and relevant follow-up answers refine results and enrich the profile.
+- The agent and My Profile share confirmed clothing preferences, including conversationally collected facts and confirmed style and colour quiz results.
+- Explicit search requirements and available product evidence drive Shopify retrieval and deterministic ranking, with grounded reasons and the existing product cards.
+- Verify country and currency handling, category-specific size, department, budget, direct preferences, quest state, declines, redirects, gifts, exact and similar searches, and persistence and deletion through the existing shopper entry point.
+- Release the clothing milestone before introducing the fragrance MCP tools or fragrance-specific conversation results. Fragrance quiz and preview continue to use the existing functionality during this milestone.
+
+## Milestone 2 — Fragrance
 
 Expose a small typed set of read-only 10ML MCP operations through the existing shopper tools and a provider-independent port:
 
@@ -128,6 +138,13 @@ Introduce a fragrance result data part with reference identities (house, name, c
 
 Proposed scope decision for approval: complete #69 with 10ML discovery, similarity, alternatives, details and comparison. Schedule merchant and sample purchase lookup as a follow-up, subject to a bounded Shopify capability check for exact house/name/concentration matches and shopper country/currency. When added, use actual catalog merchant links, availability and prices. An olfactory profile describes the fragrance itself.
 
+### Milestone 2 acceptance
+
+- Add directly confirmed fragrance facts to the progressive profile enrichment service from Milestone 1. Existing confirmed fragrance quiz results and the new direct facts guide discovery, even with an incomplete profile.
+- The existing ReAct-style agent uses 10ML MCP for contextual discovery, similar scents, alternatives, named details and comparisons, with deterministic ranking where relevant.
+- Verify exclusions, partial records, exact concentration, context-specific overrides, provider errors, linked attribution, and the appropriate fragrance result cards through the normal conversation.
+- Release the fragrance milestone independently after the clothing milestone is available. Merchant lookup remains a proposed follow-up.
+
 ## Preservation and evaluation
 
 - Use the same profile store for My Profile, onboarding and chat. Older and empty profiles remain valid. Existing clear, retake and forget-me paths preserve their semantics and also remove the new facts/state when appropriate.
@@ -139,4 +156,4 @@ Proposed scope decision for approval: complete #69 with 10ML discovery, similari
 
 ## Implementation boundaries
 
-The design has three independently verifiable deliverables: profile enrichment and contextual search inputs; deterministic garment personalization; contextual 10ML MCP discovery and ranking with conversation results. The implementation plan chooses exact type/module names, migration details and bounded provider probes within the existing architecture. It should sequence these deliverables so each can be verified through the normal shopper entry point. It should reuse existing facts, quiz scoring, catalog clients, stores, adapters and card infrastructure wherever supported.
+Prepare a separate implementation plan for each milestone. The clothing plan establishes shared profile enrichment, conversation state and contextual search inputs alongside deterministic garment personalization. The fragrance plan adds its category-specific preference facts, 10ML MCP operations, fragrance scoring inputs and conversation result parts. Both plans choose exact type/module names, migration details and bounded provider probes within the existing architecture. Each milestone is verified through the normal shopper entry point and delivered as its own pull request. Reuse existing facts, quiz scoring, catalog clients, stores, adapters and card infrastructure wherever supported.
