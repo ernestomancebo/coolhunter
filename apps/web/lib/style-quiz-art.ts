@@ -4,12 +4,12 @@
 const ICONS = {
   // How do you want to look? Each icon is the feeling itself.
   "appearance.sporty": "Armchair", // relaxed
-  "appearance.classic": "Hourglass", // timeless
+  "appearance.classic": "Infinity", // timeless
   "appearance.elegant": "GlassChampagne", // sophisticated
   "appearance.romantic": "Feather", // soft
-  "appearance.creative": "Bulb", // original
+  "appearance.creative": "Sunglasses", // original
   "appearance.dramatic": "Bolt", // striking
-  "appearance.magnetic": "Sparkles", // glamorous
+  "appearance.magnetic": "Diamond", // glamorous
   // Which outfits do you love? A garment or accessory that says it.
   "outfit.sporty": "ShirtSport",
   "outfit.classic": "Tie",
