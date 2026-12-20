@@ -131,3 +131,27 @@ it("discards a delayed preview when disposed", async () => {
   expect(c.state.phase).toBe("question");
   expect(deps.confirm).not.toHaveBeenCalled();
 });
+it("treats custom names that differ only by case, accents or spacing as duplicates", () => {
+  const { c } = setup();
+  c.search("Terre d'Hermès");
+  c.addCustomFavorite();
+  expect(c.state.query).toBe("");
+  c.search("terre d'hermes  ");
+  c.addCustomFavorite();
+  expect(c.state.answers.favourites).toHaveLength(1);
+  expect(c.state.error).toBe("That fragrance is already in your list.");
+  expect(c.state.query).toBe("terre d'hermes  ");
+  c.dispose();
+});
+it("keeps the typed query when a custom name is refused at three favourites", () => {
+  const { c } = setup();
+  for (const name of ["One", "Two", "Three"]) {
+    c.search(name);
+    c.addCustomFavorite();
+  }
+  c.search("Fourth");
+  c.addCustomFavorite();
+  expect(c.state.answers.favourites).toHaveLength(3);
+  expect(c.state.query).toBe("Fourth");
+  c.dispose();
+});

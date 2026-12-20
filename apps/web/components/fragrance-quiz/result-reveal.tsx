@@ -120,7 +120,9 @@ export function FragranceResult({
             </p>
           )}
           {availability === "partial" && (
-            <p className="text-sm">Some fragrance suggestions are temporarily unavailable.</p>
+            <p role="status" className="text-sm">
+              Some fragrance suggestions are temporarily unavailable.
+            </p>
           )}
           {availability === "ready" && !matches.length && (
             <p className="text-sm text-neutral-600 dark:text-neutral-400">

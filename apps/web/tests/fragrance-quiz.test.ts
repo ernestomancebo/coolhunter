@@ -4,6 +4,7 @@ import {
   parseFragranceProfile,
   parseFragrancePreview,
   parseFragranceDefinition,
+  normalizeFragranceName,
 } from "@/lib/fragrance-quiz";
 import { parseProfile } from "@/lib/profile";
 import { profile } from "./profile-fixture";
@@ -47,4 +48,8 @@ it("sends a DELETE scoped to fragrance and propagates failure", async () => {
   await expect(
     fragranceQuizApi.clear(async () => new Response(null, { status: 502 })),
   ).rejects.toThrow();
+});
+it("normalises favourite names like the server", () => {
+  expect(normalizeFragranceName("Terre d'Hermès")).toBe(normalizeFragranceName("terre d'hermes  "));
+  expect(normalizeFragranceName("  Bleu   de CHANEL ")).toBe("bleu de chanel");
 });

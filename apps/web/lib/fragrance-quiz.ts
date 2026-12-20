@@ -210,3 +210,14 @@ export const fragranceQuizApi = {
 };
 export const DATA_CREDIT_URL = "https://10ml.com/perfume-api";
 export const DATA_CREDIT = "Data: 10ML Fragrance Index";
+
+/** Mirrors the server's favourite-name normalisation: case, accents and spacing. */
+export function normalizeFragranceName(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(" ");
+}

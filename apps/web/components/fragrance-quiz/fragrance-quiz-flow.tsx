@@ -142,7 +142,7 @@ export function FragranceQuizFlow({ definition }: { definition: FragranceDefinit
             <div className="flex justify-end gap-3">
               <button
                 type="button"
-                className={`${button} border`}
+                className={`${button} border border-neutral-400 dark:border-neutral-600`}
                 onClick={() => setExitOpen(false)}
               >
                 Cancel

@@ -6,7 +6,10 @@ import type {
   FragranceProfile,
   FragranceQuestionId,
 } from "./fragrance-quiz";
+import { normalizeFragranceName } from "./fragrance-quiz";
 import { SAVE_FAILED } from "./profile-edits";
+
+const DUPLICATE_FAVORITE = "That fragrance is already in your list.";
 
 export type FragranceState = {
   phase: "question" | "result" | "saved" | "exited";
@@ -126,7 +129,14 @@ export class FragranceQuizController {
     this.cancelSearch();
     const trimmed = query.trim();
     const valid = trimmed.length >= 2 && trimmed.length <= 120;
-    this.set({ query, searchResults: [], searching: valid, searchError: null, searched: false });
+    this.set({
+      query,
+      searchResults: [],
+      searching: valid,
+      searchError: null,
+      searched: false,
+      error: null,
+    });
     if (!valid) return;
     const token = this.searchToken;
     this.timer = setTimeout(() => {
@@ -149,19 +159,25 @@ export class FragranceQuizController {
     }
   }
   retrySearch = () => this.search(this.state.query);
-  private addFavorite(favorite: Favorite) {
-    if (!this.editing) return;
+  private addFavorite(favorite: Favorite): boolean {
+    if (!this.editing) return false;
     const favourites = this.state.answers.favourites;
-    if (
-      favourites.length >= 3 ||
-      favourites.some((f) =>
-        favorite.provider_id
-          ? f.provider_id === favorite.provider_id
-          : !f.provider_id && f.label.toLowerCase() === favorite.label.toLowerCase(),
-      )
-    )
-      return;
-    this.set({ answers: { ...this.state.answers, favourites: [...favourites, favorite] } });
+    if (favourites.length >= 3) return false;
+    const key = normalizeFragranceName(favorite.label);
+    const duplicate = favourites.some((f) =>
+      favorite.provider_id
+        ? f.provider_id === favorite.provider_id
+        : !f.provider_id && normalizeFragranceName(f.label) === key,
+    );
+    if (duplicate) {
+      this.set({ error: DUPLICATE_FAVORITE });
+      return false;
+    }
+    this.set({
+      answers: { ...this.state.answers, favourites: [...favourites, favorite] },
+      error: null,
+    });
+    return true;
   }
   selectFavorite = (profile: FragranceProfile) =>
     this.addFavorite({
@@ -174,8 +190,7 @@ export class FragranceQuizController {
   addCustomFavorite = () => {
     const label = this.state.query.trim();
     if (label.length < 2 || label.length > 120) return;
-    this.addFavorite({ provider_id: null, label });
-    this.search("");
+    if (this.addFavorite({ provider_id: null, label })) this.search("");
   };
   removeFavorite = (index: number) => {
     if (!this.editing) return;
