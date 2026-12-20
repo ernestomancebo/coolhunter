@@ -18,10 +18,13 @@ describe("quizIcon", () => {
   });
 
   it("does not reuse one question's icon for another's option", () => {
-    expect(quizIcon("appearance.classic")).toBe("Hourglass");
-    expect(quizIcon("outfit.classic")).toBe("Tie");
+    expect(quizIcon("appearance.sporty")).toBe("Sneaker");
+    expect(quizIcon("appearance.classic")).toBe("Infinity");
+    expect(quizIcon("appearance.creative")).toBe("Sunglasses");
+    expect(quizIcon("appearance.magnetic")).toBe("SketchLogo");
+    expect(quizIcon("outfit.classic")).toBe("Watch");
     expect(quizIcon("silhouette.classic")).toBe("Ruler");
-    expect(quizIcon("details.classic")).toBe("GridPattern");
+    expect(quizIcon("details.classic")).toBe("GridFour");
   });
 
   it("has no icon for other questions or unknown ids", () => {
