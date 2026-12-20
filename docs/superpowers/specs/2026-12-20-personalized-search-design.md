@@ -69,19 +69,19 @@ Example:
 >
 > Assistant: Here are six options that ship to Canada. Do you usually shop men's, women's or across departments?
 >
-> [Product cards]
+> [View results] — automatically opens the results panel on desktop.
 >
 > Shopper: Men's.
 >
 > Assistant: Here are some tailored options. What jacket size do you wear?
 >
-> [Updated cards]
+> [View updated results] — replaces the active panel results.
 >
 > Shopper: Medium. I prefer black.
 >
 > Assistant: I've narrowed it down to black leather jackets in medium.
 >
-> [Updated cards]
+> [View updated results] — replaces the active panel results.
 
 The answer to a personal profiling question confirms that fact; acknowledge successful saves. A clearly first-person general preference can also be saved when volunteered. A current request such as "find a red jacket" supplies a red search constraint, while "I prefer black" supplies a persistent preference. Gift requests, shopping for somebody else, temporary travel destinations and one-off exceptions remain scoped to the search. Ask a clarification if personal intent is ambiguous and persistence would matter. Existing profile values and explicit user instructions take priority over assumptions.
 
@@ -107,11 +107,21 @@ Retain the existing variant selection and size/availability/seasonal palette ord
 
 Maintain bounded pagination, cache lifetime and product-reference persistence from ADR 0017. Refinement after a newly provided fact runs the updated query and filters from the first page; "more" continues the original search cursor. A transient search context must remain local to the conversation.
 
+### Search results workspace
+
+The conversation contains a compact, keyboard-accessible **View results** button for each search response, with the search title and the number of candidates returned. Product imagery, prices, merchants, availability, applied filters and evidence-backed match reasons appear in a separate results panel. On desktop, the panel opens automatically for a newly completed search or refinement and preserves the chat and composer beside it. Closing the panel returns space to the chat, and a button can reopen its associated result set. Buttons on older messages reopen those searches independently; simply viewing a historical search does not change the current conversational hunt.
+
+Show products in a responsive e-commerce grid with six products per visible page, previous/next controls, the current page, and applied search criteria. Use the existing Shopify cursor and rank the returned candidate batch before presenting its pages; browse the already returned references first, then fetch the next batch through a signed-in application endpoint without an LLM call or new chat message. The server resolves the owned conversation and immutable search reference, using its recorded query and filters. Do not assume a total catalog count. Reopening a reference restores the last viewed page for that session; a newly refined search opens at page one. Display loading, empty, unavailable, retryable error and end-of-results states inside the panel. Refetch details using the existing product-reference/cache policy and preserve merchant links unchanged. Ignore late responses from a prior selection, and clear panel state when changing conversation or forgetting the account.
+
+At mobile widths, use a full-screen result view that the shopper can close to return to chat. New searches open automatically on desktop; on mobile the reference button opens the dedicated results view without interrupting the conversation. Reuse the project's Motion library, shared transition presets in `apps/web/lib/motion.ts`, and reduced-motion provider for panel opening/closing and restrained card transitions (at most 0.4 seconds). Keep focus in the desktop chat unless the user explicitly opens the panel; support keyboard navigation, Escape, focus restoration, and modal focus management on mobile.
+
+Approved interactive concept: `.superpowers/brainstorm/92191-1797807509/content/search-results-panel-v1.html` (illustrative catalog data). The same panel infrastructure will support fragrance results and comparisons in Milestone 2.
+
 ### Milestone 1 acceptance
 
 - An incomplete or empty profile can reach garment results after supplying the minimum required search information, and relevant follow-up answers refine results and enrich the profile.
 - The agent and My Profile share confirmed clothing preferences, including conversationally collected facts and confirmed style and colour quiz results.
-- Explicit search requirements and available product evidence drive Shopify retrieval and deterministic ranking, with grounded reasons and the existing product cards.
+- Explicit search requirements and available product evidence drive Shopify retrieval and deterministic ranking, with grounded reasons, product-reference buttons and the separate automatically opening results panel. Paging works independently of the agent, including when reopening older searches.
 - Verify country and currency handling, category-specific size, department, budget, direct preferences, quest state, declines, redirects, gifts, exact and similar searches, and persistence and deletion through the existing shopper entry point.
 - Release the clothing milestone before introducing the fragrance MCP tools or fragrance-specific conversation results. Fragrance quiz and preview continue to use the existing functionality during this milestone.
 
@@ -134,7 +144,7 @@ Reuse the deterministic fragrance ranking rules (40% verified favourite evidence
 
 Retain the existing REST adapter for quiz preview. The MCP adapter uses an allowlisted tool surface, structured response validation and the same bounded reliability policy as the REST adapter: limited concurrency, cache with expiry, retry on transient failures using Tenacity, jitter, Retry-After and overall deadlines. Budget total upstream calls within a turn; avoid unbounded fan-out and use a provider-unavailable outcome when necessary. No account identifiers or complete profile contents reach the catalog.
 
-Introduce a fragrance result data part with reference identities (house, name, concentration and provider ID) and enough local reason information for the conversation. Keep raw provider response data in the existing bounded cache concept; use references to recover current details for display, with a graceful unavailable state. Provide cards in the existing conversation, with fragrance details, provider link, matching reasons and a comparison presentation when requested.
+Introduce a fragrance result data part with reference identities (house, name, concentration and provider ID) and enough local reason information for the conversation. Keep raw provider response data in the existing bounded cache concept; use references to recover current details for display, with a graceful unavailable state. Reuse the search-reference buttons and results workspace from Milestone 1. Show fragrance details, provider link, matching reasons and a comparison presentation when requested.
 
 Proposed scope decision for approval: complete #69 with 10ML discovery, similarity, alternatives, details and comparison. Schedule merchant and sample purchase lookup as a follow-up, subject to a bounded Shopify capability check for exact house/name/concentration matches and shopper country/currency. When added, use actual catalog merchant links, availability and prices. An olfactory profile describes the fragrance itself.
 
