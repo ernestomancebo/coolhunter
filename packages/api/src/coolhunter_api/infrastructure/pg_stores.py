@@ -6,10 +6,12 @@ models and validated back on load. The tables come from the Alembic migrations
 (packages/api/migrations), never from create_all.
 """
 
+import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import Any
 
 import psycopg
 import structlog
@@ -26,12 +28,13 @@ from sqlalchemy import (
     Table,
     Text,
     delete,
+    event,
     func,
     select,
     update,
 )
 from sqlalchemy.dialects.postgresql import JSONB, insert
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.exc import ArgumentError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
@@ -44,6 +47,7 @@ from coolhunter_api.application.ports import (
 )
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.infrastructure.errors import to_upstream
+from coolhunter_api.platform import first_use
 from coolhunter_api.platform.errors import ConversationNotFound, UpstreamError
 
 _log = structlog.get_logger()
@@ -138,9 +142,26 @@ def psycopg_url(url: str) -> URL:
     return parsed.set(drivername=_DRIVER)
 
 
+def time_first_connect(engine: Engine) -> None:
+    """Record how long the pool's first connection takes to open (first_use.py).
+
+    Neon wakes an idle compute on the first connection, so on a cold start it is slow.
+    """
+    started: list[float] = []
+
+    @event.listens_for(engine, "do_connect")
+    def before(*_: Any) -> None:  # returning None leaves the connecting to SQLAlchemy
+        started.append(time.perf_counter())
+
+    @event.listens_for(engine, "connect")
+    def after(*_: Any) -> None:
+        if started:
+            first_use.record("database connect", time.perf_counter() - started.pop(0))
+
+
 def create_engine(url: str) -> AsyncEngine:
     """An async engine for the shopper stores. Connects lazily; dispose() it on shutdown."""
-    return create_async_engine(
+    engine = create_async_engine(
         psycopg_url(url),
         connect_args=dict(_CONNECT_ARGS),
         pool_size=_POOL_SIZE,
@@ -148,6 +169,8 @@ def create_engine(url: str) -> AsyncEngine:
         pool_recycle=_POOL_RECYCLE_SECONDS,
         pool_timeout=_POOL_TIMEOUT_SECONDS,
     )
+    time_first_connect(engine.sync_engine)
+    return engine
 
 
 @asynccontextmanager
