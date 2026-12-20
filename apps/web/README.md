@@ -199,9 +199,10 @@ variables injected. Left to do:
 - The other garment icons come from [Phosphor Icons](https://phosphoricons.com/)
   via `@phosphor-icons/react` 2.1.10 (MIT, copyright (c) 2020 Phosphor Icons;
   text in `components/profile/LICENSE-phosphor-icons.md`), duotone weight.
-- The style quiz's question art (questions 1 to 4) comes from [Tabler Icons](https://tabler.io/icons)
-  via `@tabler/icons-react` 3.58.0 (MIT, copyright (c) 2020-2026 Paweł Kuna; text in
-  `components/style-quiz/LICENSE-tabler-icons.md`), outline weight, imported by name.
+- The style quiz's question art (questions 1 to 4) is Phosphor duotone, except the infinity icon,
+  which comes from [Tabler Icons](https://tabler.io/icons) via `@tabler/icons-react` 3.58.0
+  (MIT, copyright (c) 2020-2026 Paweł Kuna; text in
+  `components/style-quiz/LICENSE-tabler-icons.md`), imported by name.
 
 ## Pinned versions
 

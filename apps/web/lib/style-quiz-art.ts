@@ -1,39 +1,39 @@
 /** Which picture a style quiz option gets when it has no photo: an icon name, or a colour swatch. */
 
-/** The Tabler icon (without its `Icon` prefix) that carries each option's meaning on questions 1 to 4. */
+/** The icon that carries each option's meaning on questions 1 to 4: a Phosphor duotone, except Infinity (Tabler). */
 const ICONS = {
   // How do you want to look? Each icon is the feeling itself.
   "appearance.sporty": "Armchair", // relaxed
   "appearance.classic": "Infinity", // timeless
-  "appearance.elegant": "GlassChampagne", // sophisticated
+  "appearance.elegant": "Champagne", // sophisticated
   "appearance.romantic": "Feather", // soft
   "appearance.creative": "Sunglasses", // original
-  "appearance.dramatic": "Bolt", // striking
+  "appearance.dramatic": "Lightning", // striking
   "appearance.magnetic": "Diamond", // glamorous
   // Which outfits do you love? A garment or accessory that says it.
-  "outfit.sporty": "ShirtSport",
-  "outfit.classic": "Tie",
+  "outfit.sporty": "TShirt",
+  "outfit.classic": "Watch",
   "outfit.elegant": "Jacket",
   "outfit.romantic": "Cloud",
-  "outfit.creative": "NeedleThread",
-  "outfit.dramatic": "Flame",
-  "outfit.magnetic": "Diamond",
+  "outfit.creative": "Needle",
+  "outfit.dramatic": "Fire",
+  "outfit.magnetic": "Handbag",
   // Which silhouettes suit you? The shape or the way it moves.
   "silhouette.sporty": "Wind",
   "silhouette.classic": "Ruler",
-  "silhouette.elegant": "RectangleVertical",
+  "silhouette.elegant": "Rectangle",
   "silhouette.romantic": "WaveSine",
-  "silhouette.creative": "Shape2",
+  "silhouette.creative": "Shapes",
   "silhouette.dramatic": "Cube",
-  "silhouette.magnetic": "BodyScan",
+  "silhouette.magnetic": "UserFocus",
   // Which details catch your eye? The detail itself.
-  "details.sporty": "Tools",
-  "details.classic": "GridPattern",
-  "details.elegant": "Blur",
+  "details.sporty": "Wrench",
+  "details.classic": "GridFour",
+  "details.elegant": "PaintRoller",
   "details.romantic": "Flower",
   "details.creative": "Confetti",
-  "details.dramatic": "Zip",
-  "details.magnetic": "Texture",
+  "details.dramatic": "Nut",
+  "details.magnetic": "Drop",
 } as const;
 
 export type QuizIcon = (typeof ICONS)[keyof typeof ICONS];

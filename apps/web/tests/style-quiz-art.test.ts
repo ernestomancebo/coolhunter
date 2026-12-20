@@ -21,9 +21,9 @@ describe("quizIcon", () => {
     expect(quizIcon("appearance.classic")).toBe("Infinity");
     expect(quizIcon("appearance.creative")).toBe("Sunglasses");
     expect(quizIcon("appearance.magnetic")).toBe("Diamond");
-    expect(quizIcon("outfit.classic")).toBe("Tie");
+    expect(quizIcon("outfit.classic")).toBe("Watch");
     expect(quizIcon("silhouette.classic")).toBe("Ruler");
-    expect(quizIcon("details.classic")).toBe("GridPattern");
+    expect(quizIcon("details.classic")).toBe("GridFour");
   });
 
   it("has no icon for other questions or unknown ids", () => {

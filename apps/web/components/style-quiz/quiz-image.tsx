@@ -1,78 +1,87 @@
 "use client";
 
 import Image from "next/image";
-import { useState, type ComponentType } from "react";
+import { createElement, useState, type ReactNode } from "react";
+import { IconInfinity } from "@tabler/icons-react";
 import {
-  type IconProps,
-  IconArmchair,
-  IconBlur,
-  IconBodyScan,
-  IconBolt,
-  IconCloud,
-  IconConfetti,
-  IconCube,
-  IconDiamond,
-  IconInfinity,
-  IconSunglasses,
-  IconFeather,
-  IconFlame,
-  IconFlower,
-  IconGlassChampagne,
-  IconGridPattern,
-  IconJacket,
-  IconNeedleThread,
-  IconRectangleVertical,
-  IconRuler,
-  IconShape2,
-  IconShirtSport,
-  IconTexture,
-  IconTie,
-  IconTools,
-  IconWaveSine,
-  IconWind,
-  IconZip,
-} from "@tabler/icons-react";
+  Armchair,
+  Champagne,
+  Confetti,
+  Cloud,
+  Cube,
+  Diamond,
+  Drop,
+  Feather,
+  Fire,
+  Flower,
+  GridFour,
+  Handbag,
+  Lightning,
+  Needle,
+  Nut,
+  PaintRoller,
+  Rectangle,
+  Ruler,
+  Shapes,
+  Sunglasses,
+  TShirt,
+  UserFocus,
+  Watch,
+  Wind,
+  WaveSine,
+  Wrench,
+  type Icon,
+} from "@phosphor-icons/react";
+import { OuterIcon } from "@/components/profile/icons";
 import { colourSwatch, quizIcon, type QuizIcon } from "@/lib/style-quiz-art";
 import { materialTexture, styleQuizImage } from "@/lib/style-quiz-images";
 
-const ICONS: Record<QuizIcon, ComponentType<IconProps>> = {
-  Armchair: IconArmchair,
-  GlassChampagne: IconGlassChampagne,
-  Feather: IconFeather,
-  Bolt: IconBolt,
-  ShirtSport: IconShirtSport,
-  Tie: IconTie,
-  Jacket: IconJacket,
-  Cloud: IconCloud,
-  NeedleThread: IconNeedleThread,
-  Flame: IconFlame,
-  Diamond: IconDiamond,
-  Infinity: IconInfinity,
-  Sunglasses: IconSunglasses,
-  Wind: IconWind,
-  Ruler: IconRuler,
-  RectangleVertical: IconRectangleVertical,
-  WaveSine: IconWaveSine,
-  Shape2: IconShape2,
-  Cube: IconCube,
-  BodyScan: IconBodyScan,
-  Tools: IconTools,
-  GridPattern: IconGridPattern,
-  Blur: IconBlur,
-  Flower: IconFlower,
-  Confetti: IconConfetti,
-  Zip: IconZip,
-  Texture: IconTexture,
+/** Draws a Phosphor icon in the duotone weight the rest of the app uses. */
+function duotone(Glyph: Icon): (className: string) => ReactNode {
+  return function renderDuotone(className) {
+    return createElement(Glyph, { weight: "duotone", className });
+  };
+}
+
+const ICONS: Record<QuizIcon, (className: string) => ReactNode> = {
+  Armchair: duotone(Armchair),
+  Champagne: duotone(Champagne),
+  Confetti: duotone(Confetti),
+  Cloud: duotone(Cloud),
+  Cube: duotone(Cube),
+  Diamond: duotone(Diamond),
+  Drop: duotone(Drop),
+  Feather: duotone(Feather),
+  Fire: duotone(Fire),
+  Flower: duotone(Flower),
+  GridFour: duotone(GridFour),
+  Handbag: duotone(Handbag),
+  Lightning: duotone(Lightning),
+  Needle: duotone(Needle),
+  Nut: duotone(Nut),
+  PaintRoller: duotone(PaintRoller),
+  Ruler: duotone(Ruler),
+  Shapes: duotone(Shapes),
+  Sunglasses: duotone(Sunglasses),
+  TShirt: duotone(TShirt),
+  UserFocus: duotone(UserFocus),
+  Watch: duotone(Watch),
+  Wind: duotone(Wind),
+  WaveSine: duotone(WaveSine),
+  Wrench: duotone(Wrench),
+  Rectangle: (className) => <Rectangle weight="duotone" className={`${className} rotate-90`} />,
+  Jacket: (className) => <OuterIcon className={className} />,
+  Infinity: (className) => <IconInfinity className={className} stroke={1.5} />,
 };
 
 /** The placeholder art of an option: a texture, a swatch or an icon; null when it has none (a label-only tile). */
 function placeholder(
   optionId: string,
-): { background: string } | { Icon: ComponentType<IconProps> } | null {
+): { background: string } | { icon: (className: string) => ReactNode } | null {
   const background = materialTexture(optionId) ?? colourSwatch(optionId);
   if (background) return { background };
   const icon = quizIcon(optionId);
-  return icon ? { Icon: ICONS[icon] } : null;
+  return icon ? { icon: ICONS[icon] } : null;
 }
 
 /** Whether an option has any tile to show; the card drops the tile and keeps the label when not. */
@@ -106,7 +115,7 @@ export function QuizImage({ optionId, label }: { optionId: string; label: string
       className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl bg-neutral-300/70 dark:bg-neutral-700/70"
       style={"background" in art ? { background: art.background } : undefined}
     >
-      {"Icon" in art && <art.Icon className="size-3/5" stroke={1.5} />}
+      {"icon" in art && art.icon("size-3/5")}
     </div>
   );
 }
