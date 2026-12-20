@@ -1,0 +1,153 @@
+/**
+ * The style quiz as a state machine: the question shown, the picks, the preview of the result and the
+ * one save. React-free; a screen subscribes and reads `state`.
+ *
+ * A preview or save in flight sets `busy`, which also refuses a second one. After `dispose`, anything
+ * that settles late changes nothing.
+ */
+import { SAVE_FAILED } from "./profile-edits";
+import type { QuizAnswers, QuizDefinition, QuizQuestion, StyleResult } from "./style-quiz";
+
+export const SAVED_NOTICE = "Style saved";
+
+export type QuizPhase = "question" | "result" | "saved" | "exited";
+
+export type QuizState = {
+  phase: QuizPhase;
+  index: number;
+  direction: 1 | -1;
+  answers: QuizAnswers;
+  result: StyleResult | null;
+  busy: boolean;
+  error: string | null;
+  notice: string | null;
+};
+
+export type QuizDeps = {
+  preview(answers: QuizAnswers): Promise<StyleResult>;
+  confirm(answers: QuizAnswers): Promise<unknown>;
+};
+
+type Listener = () => void;
+
+export class StyleQuizController {
+  state: QuizState = {
+    phase: "question",
+    index: 0,
+    direction: 1,
+    answers: {},
+    result: null,
+    busy: false,
+    error: null,
+    notice: null,
+  };
+  private readonly listeners = new Set<Listener>();
+  private disposed = false;
+
+  constructor(
+    private readonly definition: QuizDefinition,
+    private readonly deps: QuizDeps,
+  ) {}
+
+  subscribe = (listener: Listener): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  dispose = (): void => {
+    this.disposed = true;
+  };
+
+  private set(patch: Partial<QuizState>): void {
+    this.state = { ...this.state, ...patch };
+    this.listeners.forEach((listener) => listener());
+  }
+
+  private get question(): QuizQuestion {
+    return this.definition.questions[this.state.index]!;
+  }
+
+  private get live(): boolean {
+    return !this.disposed && this.state.phase !== "exited" && this.state.phase !== "saved";
+  }
+
+  count = (questionId: string): number => this.state.answers[questionId]?.length ?? 0;
+
+  toggle = (questionId: string, optionId: string): void => {
+    if (!this.live || this.state.busy || this.state.phase !== "question") return;
+    const question = this.definition.questions.find((q) => q.id === questionId);
+    if (!question) return;
+    const picks = this.state.answers[questionId] ?? [];
+    let next: string[];
+    if (picks.includes(optionId)) next = picks.filter((id) => id !== optionId);
+    else if (picks.length >= question.max_choices) return;
+    else next = [...picks, optionId];
+    this.set({ answers: { ...this.state.answers, [questionId]: next }, error: null });
+  };
+
+  canNext = (): boolean => {
+    const q = this.question;
+    return !q.required || this.count(q.id) >= 1;
+  };
+
+  nextLabel = (): "Next" | "Skip" | "Finish" => {
+    const q = this.question;
+    const picks = this.count(q.id);
+    if (this.state.index === this.definition.questions.length - 1 && picks > 0) return "Finish";
+    if (!q.required && picks === 0) return "Skip";
+    return "Next";
+  };
+
+  next = (): void => {
+    if (!this.live || this.state.busy || this.state.phase !== "question" || !this.canNext()) return;
+    if (this.state.index < this.definition.questions.length - 1) {
+      this.set({ index: this.state.index + 1, direction: 1, error: null });
+      return;
+    }
+    void this.preview();
+  };
+
+  private async preview(): Promise<void> {
+    this.set({ busy: true, error: null });
+    try {
+      const result = await this.deps.preview(this.state.answers);
+      if (this.disposed) return;
+      this.set({ busy: false, phase: "result", result, direction: 1 });
+    } catch {
+      if (!this.disposed) this.set({ busy: false, error: SAVE_FAILED });
+    }
+  }
+
+  back = (): void => {
+    if (!this.live || this.state.busy || this.state.phase !== "question" || this.state.index === 0)
+      return;
+    this.set({ index: this.state.index - 1, direction: -1, error: null });
+  };
+
+  /** From the result, back to question 1 with every pick kept. */
+  review = (): void => {
+    if (!this.live || this.state.busy || this.state.phase !== "result") return;
+    this.set({ phase: "question", index: 0, direction: -1, error: null });
+  };
+
+  exit = (): void => {
+    if (this.disposed) return;
+    this.set({ phase: "exited", error: null });
+  };
+
+  confirm = (): void => {
+    if (!this.live || this.state.busy || this.state.phase !== "result") return;
+    void this.save();
+  };
+
+  private async save(): Promise<void> {
+    this.set({ busy: true, error: null });
+    try {
+      await this.deps.confirm(this.state.answers);
+      if (this.disposed) return;
+      this.set({ busy: false, phase: "saved", notice: SAVED_NOTICE });
+    } catch {
+      if (!this.disposed) this.set({ busy: false, error: SAVE_FAILED });
+    }
+  }
+}

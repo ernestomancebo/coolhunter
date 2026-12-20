@@ -1,0 +1,229 @@
+import { describe, expect, it, vi } from "vitest";
+import { StyleQuizController } from "@/lib/style-quiz-controller";
+import type { QuizDefinition, StyleResult } from "@/lib/style-quiz";
+
+const opts = (q: string) =>
+  ["a", "b", "c", "d"].map((s) => ({
+    id: `${q}.${s}`,
+    label: s,
+    archetype: null,
+  }));
+const question = (id: string, required: boolean, max = 3) => ({
+  id,
+  prompt: id,
+  required,
+  min_choices: required ? 1 : 0,
+  max_choices: max,
+  options: opts(id),
+});
+const definition: QuizDefinition = {
+  version: 1,
+  questions: [
+    question("q1", true),
+    question("q2", true),
+    question("q3", false),
+    question("q4", false),
+    question("q5", false),
+    question("q6", false),
+    question("q7", false),
+    question("q8", false),
+  ],
+};
+const RESULT: StyleResult = {
+  affinities: [],
+  primary: ["classic"],
+  secondary: [],
+  liked: [],
+  avoided: [],
+};
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function setup(over: Partial<ConstructorParameters<typeof StyleQuizController>[1]> = {}) {
+  const deps = {
+    preview: vi.fn(async () => RESULT),
+    confirm: vi.fn(async () => ({})),
+    ...over,
+  };
+  return { c: new StyleQuizController(definition, deps), deps };
+}
+
+/** Picks one option and moves on, through every question to the result. */
+async function toResult(c: StyleQuizController) {
+  for (const q of definition.questions) {
+    if (q.required) c.toggle(q.id, `${q.id}.a`);
+  }
+  c.toggle("q8", "q8.a");
+  for (let i = 0; i < 8; i++) c.next();
+  await vi.waitFor(() => expect(c.state.phase).toBe("result"));
+}
+
+describe("StyleQuizController picks", () => {
+  it("selects, deselects and counts", () => {
+    const { c } = setup();
+    c.toggle("q1", "q1.a");
+    expect(c.state.answers.q1).toEqual(["q1.a"]);
+    expect(c.count("q1")).toBe(1);
+    c.toggle("q1", "q1.a");
+    expect(c.count("q1")).toBe(0);
+  });
+
+  it("ignores a pick beyond max_choices", () => {
+    const { c } = setup();
+    for (const s of ["a", "b", "c", "d"]) c.toggle("q1", `q1.${s}`);
+    expect(c.state.answers.q1).toEqual(["q1.a", "q1.b", "q1.c"]);
+    expect(c.count("q1")).toBe(3);
+  });
+
+  it("notifies subscribers", () => {
+    const { c } = setup();
+    const seen = vi.fn();
+    const off = c.subscribe(seen);
+    c.toggle("q1", "q1.a");
+    expect(seen).toHaveBeenCalled();
+    off();
+  });
+});
+
+describe("StyleQuizController navigation", () => {
+  it("canNext needs one pick on a required question, none on an optional", () => {
+    const { c } = setup();
+    expect(c.canNext()).toBe(false);
+    c.toggle("q1", "q1.a");
+    expect(c.canNext()).toBe(true);
+    c.next();
+    c.toggle("q2", "q2.a");
+    c.next();
+    expect(c.state.index).toBe(2);
+    expect(c.canNext()).toBe(true);
+  });
+
+  it("next on a required question with no pick does nothing", () => {
+    const { c } = setup();
+    c.next();
+    expect(c.state.index).toBe(0);
+  });
+
+  it("labels the footer button", () => {
+    const { c } = setup();
+    expect(c.nextLabel()).toBe("Next");
+    c.toggle("q1", "q1.a");
+    c.next();
+    c.toggle("q2", "q2.a");
+    c.next();
+    expect(c.nextLabel()).toBe("Skip");
+    c.toggle("q3", "q3.a");
+    expect(c.nextLabel()).toBe("Next");
+    c.next();
+    c.next();
+    c.next();
+    c.next();
+    c.next();
+    expect(c.state.index).toBe(7);
+    expect(c.nextLabel()).toBe("Skip");
+    c.toggle("q8", "q8.a");
+    expect(c.nextLabel()).toBe("Finish");
+  });
+
+  it("back from question 1 does nothing; back keeps picks and sets direction", () => {
+    const { c } = setup();
+    c.back();
+    expect(c.state.index).toBe(0);
+    c.toggle("q1", "q1.a");
+    c.next();
+    expect(c.state.direction).toBe(1);
+    c.back();
+    expect(c.state.index).toBe(0);
+    expect(c.state.direction).toBe(-1);
+    expect(c.state.answers.q1).toEqual(["q1.a"]);
+  });
+});
+
+describe("StyleQuizController preview", () => {
+  it("previews once on the last question and moves to the result", async () => {
+    const { c, deps } = setup();
+    await toResult(c);
+    expect(deps.preview).toHaveBeenCalledTimes(1);
+    expect(c.state.result).toEqual(RESULT);
+    expect(c.state.busy).toBe(false);
+  });
+
+  it("stays put with an error when the preview fails", async () => {
+    const { c } = setup({ preview: vi.fn(async () => Promise.reject(new Error("x"))) });
+    c.toggle("q1", "q1.a");
+    c.toggle("q2", "q2.a");
+    for (let i = 0; i < 8; i++) c.next();
+    await vi.waitFor(() => expect(c.state.error).not.toBeNull());
+    expect(c.state.phase).toBe("question");
+    expect(c.state.index).toBe(7);
+    expect(c.state.busy).toBe(false);
+  });
+
+  it("review returns to question 1 keeping every pick", async () => {
+    const { c } = setup();
+    await toResult(c);
+    const answers = c.state.answers;
+    c.review();
+    expect(c.state.phase).toBe("question");
+    expect(c.state.index).toBe(0);
+    expect(c.state.answers).toEqual(answers);
+  });
+});
+
+describe("StyleQuizController confirm", () => {
+  it("saves once even when called twice while busy", async () => {
+    const gate = deferred<unknown>();
+    const { c, deps } = setup({ confirm: vi.fn(() => gate.promise) });
+    await toResult(c);
+    c.confirm();
+    c.confirm();
+    expect(c.state.busy).toBe(true);
+    gate.resolve({});
+    await vi.waitFor(() => expect(c.state.phase).toBe("saved"));
+    expect(deps.confirm).toHaveBeenCalledTimes(1);
+    expect(c.state.notice).toBe("Style saved");
+    expect(c.state.busy).toBe(false);
+  });
+
+  it("keeps the result and sets an error when it fails", async () => {
+    const { c } = setup({ confirm: vi.fn(async () => Promise.reject(new Error("x"))) });
+    await toResult(c);
+    c.confirm();
+    await vi.waitFor(() => expect(c.state.error).not.toBeNull());
+    expect(c.state.phase).toBe("result");
+    expect(c.state.result).toEqual(RESULT);
+    expect(c.state.notice).toBeNull();
+  });
+});
+
+describe("StyleQuizController exit and dispose", () => {
+  it("exit sets exited and never confirms", () => {
+    const { c, deps } = setup();
+    c.toggle("q1", "q1.a");
+    c.exit();
+    expect(c.state.phase).toBe("exited");
+    expect(deps.confirm).not.toHaveBeenCalled();
+  });
+
+  it("dispose drops a late preview", async () => {
+    const gate = deferred<StyleResult>();
+    const { c } = setup({ preview: vi.fn(() => gate.promise) });
+    c.toggle("q1", "q1.a");
+    c.toggle("q2", "q2.a");
+    for (let i = 0; i < 8; i++) c.next();
+    c.dispose();
+    const before = c.state;
+    gate.resolve(RESULT);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(c.state).toBe(before);
+  });
+});

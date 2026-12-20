@@ -1,4 +1,6 @@
+import json
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 from coolhunter_api.domain.style_quiz import (
@@ -225,3 +227,9 @@ def test_refusals():
         with pytest.raises(InvalidStyleQuiz):
             score_answers(answers)
         assert name
+
+
+def test_every_quiz_option_has_a_manifest_entry():
+    root = Path(__file__).resolve().parents[3]
+    manifest = json.loads((root / "apps/web/lib/style-quiz-images.json").read_text())
+    assert set(manifest) == {o.id for q in QUIZ.questions for o in q.options}

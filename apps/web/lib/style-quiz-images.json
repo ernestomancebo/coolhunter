@@ -1,0 +1,218 @@
+{
+  "appearance.sporty": {
+    "alt": "Placeholder for Relaxed",
+    "src": null
+  },
+  "appearance.classic": {
+    "alt": "Placeholder for Timeless",
+    "src": null
+  },
+  "appearance.elegant": {
+    "alt": "Placeholder for Sophisticated",
+    "src": null
+  },
+  "appearance.romantic": {
+    "alt": "Placeholder for Soft",
+    "src": null
+  },
+  "appearance.creative": {
+    "alt": "Placeholder for Original",
+    "src": null
+  },
+  "appearance.dramatic": {
+    "alt": "Placeholder for Striking",
+    "src": null
+  },
+  "appearance.magnetic": {
+    "alt": "Placeholder for Glamorous",
+    "src": null
+  },
+  "outfit.sporty": {
+    "alt": "Placeholder for Relaxed outfit",
+    "src": null
+  },
+  "outfit.classic": {
+    "alt": "Placeholder for Timeless outfit",
+    "src": null
+  },
+  "outfit.elegant": {
+    "alt": "Placeholder for Sophisticated outfit",
+    "src": null
+  },
+  "outfit.romantic": {
+    "alt": "Placeholder for Soft outfit",
+    "src": null
+  },
+  "outfit.creative": {
+    "alt": "Placeholder for Original outfit",
+    "src": null
+  },
+  "outfit.dramatic": {
+    "alt": "Placeholder for Striking outfit",
+    "src": null
+  },
+  "outfit.magnetic": {
+    "alt": "Placeholder for Glamorous outfit",
+    "src": null
+  },
+  "silhouette.sporty": {
+    "alt": "Placeholder for Loose and comfortable",
+    "src": null
+  },
+  "silhouette.classic": {
+    "alt": "Placeholder for Tailored",
+    "src": null
+  },
+  "silhouette.elegant": {
+    "alt": "Placeholder for Refined and clean",
+    "src": null
+  },
+  "silhouette.romantic": {
+    "alt": "Placeholder for Flowing",
+    "src": null
+  },
+  "silhouette.creative": {
+    "alt": "Placeholder for Unconventional",
+    "src": null
+  },
+  "silhouette.dramatic": {
+    "alt": "Placeholder for Sculptural",
+    "src": null
+  },
+  "silhouette.magnetic": {
+    "alt": "Placeholder for Fitted",
+    "src": null
+  },
+  "details.sporty": {
+    "alt": "Placeholder for Functional",
+    "src": null
+  },
+  "details.classic": {
+    "alt": "Placeholder for Traditional patterns",
+    "src": null
+  },
+  "details.elegant": {
+    "alt": "Placeholder for Understated finishes",
+    "src": null
+  },
+  "details.romantic": {
+    "alt": "Placeholder for Lace and florals",
+    "src": null
+  },
+  "details.creative": {
+    "alt": "Placeholder for Eclectic patterns",
+    "src": null
+  },
+  "details.dramatic": {
+    "alt": "Placeholder for Studs and metallic hardware",
+    "src": null
+  },
+  "details.magnetic": {
+    "alt": "Placeholder for Sheer fabrics and satin",
+    "src": null
+  },
+  "colours.black-and-dark": {
+    "alt": "Placeholder for Black and dark tones",
+    "src": null
+  },
+  "colours.neutral": {
+    "alt": "Placeholder for Neutral",
+    "src": null
+  },
+  "colours.earthy": {
+    "alt": "Placeholder for Earthy",
+    "src": null
+  },
+  "colours.pastel": {
+    "alt": "Placeholder for Pastel",
+    "src": null
+  },
+  "colours.vibrant": {
+    "alt": "Placeholder for Vibrant",
+    "src": null
+  },
+  "colours.jewel": {
+    "alt": "Placeholder for Jewel tones",
+    "src": null
+  },
+  "materials.leather": {
+    "alt": "Placeholder for Leather",
+    "src": null
+  },
+  "materials.denim": {
+    "alt": "Placeholder for Denim",
+    "src": null
+  },
+  "materials.cotton": {
+    "alt": "Placeholder for Cotton",
+    "src": null
+  },
+  "materials.linen": {
+    "alt": "Placeholder for Linen",
+    "src": null
+  },
+  "materials.wool": {
+    "alt": "Placeholder for Wool",
+    "src": null
+  },
+  "materials.cashmere": {
+    "alt": "Placeholder for Cashmere",
+    "src": null
+  },
+  "materials.silk-satin": {
+    "alt": "Placeholder for Silk and satin",
+    "src": null
+  },
+  "materials.velvet": {
+    "alt": "Placeholder for Velvet",
+    "src": null
+  },
+  "materials.lace": {
+    "alt": "Placeholder for Lace",
+    "src": null
+  },
+  "materials.technical": {
+    "alt": "Placeholder for Technical fabrics",
+    "src": null
+  },
+  "aesthetics.minimalist": {
+    "alt": "Placeholder for Minimalist",
+    "src": null
+  },
+  "aesthetics.streetwear": {
+    "alt": "Placeholder for Streetwear",
+    "src": null
+  },
+  "aesthetics.gothic": {
+    "alt": "Placeholder for Gothic",
+    "src": null
+  },
+  "aesthetics.punk-rock": {
+    "alt": "Placeholder for Punk and rock",
+    "src": null
+  },
+  "aesthetics.bohemian": {
+    "alt": "Placeholder for Bohemian",
+    "src": null
+  },
+  "aesthetics.preppy": {
+    "alt": "Placeholder for Preppy",
+    "src": null
+  },
+  "aesthetics.vintage": {
+    "alt": "Placeholder for Vintage",
+    "src": null
+  },
+  "aesthetics.quiet-luxury": {
+    "alt": "Placeholder for Quiet luxury",
+    "src": null
+  },
+  "aesthetics.athleisure": {
+    "alt": "Placeholder for Athleisure",
+    "src": null
+  },
+  "aesthetics.avant-garde": {
+    "alt": "Placeholder for Avant-garde",
+    "src": null
+  }
+}
