@@ -247,7 +247,7 @@ export class FragranceQuizController {
     void this.preview();
   };
   private async preview() {
-    this.set({ busy: true, error: null });
+    this.set({ busy: true, searching: false, error: null });
     try {
       const result = await this.deps.preview(this.state.answers);
       if (this.live) this.set({ phase: "result", result, busy: false, direction: 1 });

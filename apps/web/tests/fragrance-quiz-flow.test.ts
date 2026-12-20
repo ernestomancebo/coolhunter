@@ -68,3 +68,25 @@ it("omits percentage bars for zero evidence and permits confirmation when unavai
   expect(html).toContain("temporarily unavailable");
   expect(html).toContain(">Confirm and save<");
 });
+
+it("explains fragrance-free as a saved preference with no quiz suggestions", () => {
+  const html = renderToStaticMarkup(
+    createElement(FragranceResult, {
+      result: {
+        ...result,
+        matches: [],
+        preferences: {
+          ...result.preferences,
+          title: "Fragrance-free",
+          answers: { ...result.preferences.answers, avoids: ["no-fragrance"] },
+        },
+      },
+      definition,
+      busy: false,
+      onReview: noop,
+      onConfirm: noop,
+    }),
+  );
+  expect(html).toContain("No fragrance suggestions");
+  expect(html).toContain("My Profile");
+});

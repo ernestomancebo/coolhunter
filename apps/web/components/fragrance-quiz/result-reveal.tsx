@@ -48,7 +48,7 @@ export function FragranceResult({
         <h2 className="text-xl font-semibold">{preferences.title}</h2>
         <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
           {fragranceFree
-            ? "Your Stylist will respect this preference."
+            ? "No fragrance suggestions. You can save this preference in My Profile."
             : hasFamily
               ? "Your strongest fragrance affinities"
               : "Explore different scents to discover your preferences."}

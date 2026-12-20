@@ -456,10 +456,10 @@ def test_search_404_is_still_unavailable():
         run(wire, lambda catalog: catalog.search())
 
 
-def test_retry_after_cooldown_is_capped(clock):
+def test_long_retry_after_cooldown_is_honored(clock):
     far = format_datetime(datetime.now(UTC) + timedelta(days=2), usegmt=True)
-    assert tenml_catalog._retry_after("86400") == 300.0
-    assert tenml_catalog._retry_after(far) == 300.0
+    assert tenml_catalog._retry_after("86400") == 86400.0
+    assert 172798 < tenml_catalog._retry_after(far) <= 172800
     assert tenml_catalog._retry_after("20") == 20.0
 
     wire = Wire(httpx.Response(429, headers={"Retry-After": "86400"}))
@@ -471,7 +471,7 @@ def test_retry_after_cooldown_is_capped(clock):
         seen.append(catalog._cooldown_until - clock.now())
 
     run(wire, call)
-    assert seen == [300.0]
+    assert seen == [86400.0]
 
 
 def test_lookup_uses_selected_name_and_verifies_id_when_provider_path_is_unreliable():

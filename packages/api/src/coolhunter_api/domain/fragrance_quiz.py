@@ -353,6 +353,7 @@ def derive_affinities(
     validate_answers(answers)
     values: Counter[Family] = Counter()
     chosen_ids = {f.provider_id for f in answers.favourites}
+    avoided = set(answers.avoids)
     if FRAGRANCE_FREE not in answers.avoids:
         evidence = (
             (
@@ -368,7 +369,9 @@ def derive_affinities(
             (15, list(preference_tags(answers))),
         )
         for weight, tags in evidence:
-            mapped = [_SCENTS[tag][2] for tag in tags if tag in _SCENTS]
+            mapped = [
+                _SCENTS[tag][2] for tag in tags if tag in _SCENTS and tag not in avoided
+            ]
             for family in mapped:
                 values[family] += Fraction(weight, len(mapped))
     total = sum(values.values())

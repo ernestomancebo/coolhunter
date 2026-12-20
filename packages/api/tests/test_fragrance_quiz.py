@@ -122,3 +122,31 @@ def test_answers_version_must_be_a_strict_integer(version):
                 "projection": "unsure",
             }
         )
+
+
+def test_avoided_inferred_scents_contribute_no_positive_affinity():
+    result = derive_affinities(
+        answers(
+            notes=("unsure",), moods=("fresh",), avoids=("citrus", "water", "green")
+        ),
+        (),
+    )
+    assert result.title == "Still exploring"
+    assert all(a.percent == 0 for a in result.affinities)
+
+
+def test_avoidance_overrides_a_favourite_accord():
+    result = derive_affinities(
+        answers(
+            notes=("unsure",),
+            favourites=(Favorite(provider_id="scent-a", label="A"),),
+            avoids=("citrus",),
+        ),
+        (
+            FragranceProfile(
+                id="scent-a", house="House", name="A", accords=("citrus", "woody")
+            ),
+        ),
+    )
+    assert result.title == "Woody"
+    assert result.affinities[0].percent == 100

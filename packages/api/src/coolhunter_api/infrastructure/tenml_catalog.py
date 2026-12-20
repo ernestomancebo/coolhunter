@@ -31,7 +31,6 @@ _ATTEMPT_TIMEOUT = 2.0
 _OPERATION_TIMEOUT = 8.0
 _MAX_CACHE_ENTRIES = 2000
 _CACHE_TTL = 300
-_MAX_COOLDOWN = 300.0
 _TRANSIENT = frozenset({408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524})
 _ID = re.compile(r"^[a-zA-Z0-9_-]{1,120}$")
 _CONCENTRATIONS = {
@@ -70,11 +69,11 @@ def _retry_after(value: str | None) -> float | None:
         return None
     try:
         if value.strip().isdigit():
-            return min(float(int(value)), _MAX_COOLDOWN)
+            return float(int(value))
         date = parsedate_to_datetime(value)
         if date.tzinfo is None:
             date = date.replace(tzinfo=UTC)
-        return min(max(0.0, (date - datetime.now(UTC)).total_seconds()), _MAX_COOLDOWN)
+        return max(0.0, (date - datetime.now(UTC)).total_seconds())
     except TypeError, ValueError, OverflowError:
         return None
 

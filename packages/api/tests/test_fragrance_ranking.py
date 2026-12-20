@@ -188,3 +188,17 @@ def test_occasion_or_projection_only_answers_filter_nothing():
         state = answers(notes=("unsure",), **changes)
         assert "a" in _ids(rank_fragrances(state, (), candidates))
         assert _ids(rank_fragrances(state, (), candidates)) <= {"a", "b"}
+
+
+def test_avoided_favourite_accord_does_not_dilute_the_match():
+    state = answers(
+        notes=("unsure",),
+        favourites=(Favorite(provider_id="favorite", label="Favorite"),),
+        avoids=("citrus",),
+    )
+    matches = rank_fragrances(
+        state,
+        (perfume("favorite", ("citrus", "woody")),),
+        (perfume("match", ("woody",)),),
+    )
+    assert matches[0].score == 1

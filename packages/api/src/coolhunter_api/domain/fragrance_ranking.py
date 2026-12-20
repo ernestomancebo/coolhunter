@@ -66,11 +66,13 @@ def rank_fragrances(
     if FRAGRANCE_FREE in answers.avoids:
         return ()
     favorite_ids = {favorite.provider_id for favorite in answers.favourites}
-    favorite_tags = set().union(
-        *(profile_tags(p) for p in favorites if p.id in favorite_ids)
+    avoided = set(answers.avoids)
+    favorite_tags = (
+        set().union(*(profile_tags(p) for p in favorites if p.id in favorite_ids))
+        - avoided
     )
     liked = set(answers.notes) - {UNSURE}
-    goals = preference_tags(answers)
+    goals = preference_tags(answers) - avoided
     # Quiz occasions the provider cannot express (such as "home") stay unknown.
     occasions = set(answers.occasions) & set(_OCCASIONS.values())
     projection = answers.projection
@@ -86,7 +88,7 @@ def rank_fragrances(
         seen.add(profile.id)
         tags = profile_tags(profile)
         has_evidence = _has_scent_evidence(profile)
-        if set(answers.avoids) & tags or (answers.avoids and not has_evidence):
+        if avoided & tags or (avoided and not has_evidence):
             continue
         weight = 0
         points = Fraction()

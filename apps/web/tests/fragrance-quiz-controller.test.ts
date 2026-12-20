@@ -225,3 +225,18 @@ it("a held search is replaced when the shopper keeps typing", async () => {
     vi.useRealTimers();
   }
 });
+
+it("clears an unfinished favourite search before reviewing answers", async () => {
+  const { c, deps } = setup();
+  deps.searchFavorites.mockImplementationOnce(() => new Promise(() => {}));
+  c.search("pending");
+  for (const q of definition.questions) {
+    if (q.min_choices) c.toggle(q.id, q.options[0]!.id);
+    c.next();
+  }
+  await vi.waitFor(() => expect(c.state.phase).toBe("result"));
+  c.review();
+  expect(c.state.index).toBe(0);
+  expect(c.state.searching).toBe(false);
+  c.dispose();
+});
