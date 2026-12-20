@@ -4,7 +4,6 @@ import Image from "next/image";
 import { createElement, useState, type ReactNode } from "react";
 import { IconInfinity } from "@tabler/icons-react";
 import {
-  Armchair,
   Champagne,
   Confetti,
   Cloud,
@@ -23,6 +22,7 @@ import {
   Rectangle,
   Ruler,
   Shapes,
+  Sneaker,
   Sunglasses,
   TShirt,
   UserFocus,
@@ -44,7 +44,7 @@ function duotone(Glyph: Icon): (className: string) => ReactNode {
 }
 
 const ICONS: Record<QuizIcon, (className: string) => ReactNode> = {
-  Armchair: duotone(Armchair),
+  Sneaker: duotone(Sneaker),
   Champagne: duotone(Champagne),
   Confetti: duotone(Confetti),
   Cloud: duotone(Cloud),

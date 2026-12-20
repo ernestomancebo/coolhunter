@@ -3,7 +3,7 @@
 /** The icon that carries each option's meaning on questions 1 to 4: a Phosphor duotone, except Infinity (Tabler). */
 const ICONS = {
   // How do you want to look? Each icon is the feeling itself.
-  "appearance.sporty": "Armchair", // relaxed
+  "appearance.sporty": "Sneaker", // relaxed
   "appearance.classic": "Infinity", // timeless
   "appearance.elegant": "Champagne", // sophisticated
   "appearance.romantic": "Feather", // soft

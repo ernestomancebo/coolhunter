@@ -18,6 +18,7 @@ describe("quizIcon", () => {
   });
 
   it("does not reuse one question's icon for another's option", () => {
+    expect(quizIcon("appearance.sporty")).toBe("Sneaker");
     expect(quizIcon("appearance.classic")).toBe("Infinity");
     expect(quizIcon("appearance.creative")).toBe("Sunglasses");
     expect(quizIcon("appearance.magnetic")).toBe("Diamond");
