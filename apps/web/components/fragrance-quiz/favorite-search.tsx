@@ -108,7 +108,7 @@ export function FavoriteSearch({
         </ul>
       )}
       {count > 0 && (state.searching || state.searched || state.searchResults.length > 0) && (
-        <hr className="border-neutral-200 dark:border-neutral-800" />
+        <hr className="mx-auto w-3/4 border-neutral-200 dark:border-neutral-800" />
       )}
       {state.searching && (
         <p role="status" className="text-sm">
