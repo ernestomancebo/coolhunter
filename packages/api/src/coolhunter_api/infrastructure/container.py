@@ -11,7 +11,7 @@ slim shopper app and holds nothing of the matching pipeline (no Redis, SerpAPI, 
 embedders, quota or Keiki).
 """
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from dependency_injector import containers, providers
@@ -25,20 +25,14 @@ from coolhunter_api.infrastructure.blob_store import (
     BlobConnection,
     BlobConversationBlobs,
 )
-from coolhunter_api.infrastructure.chat_agent import LangGraphChatAgent
 from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
 from coolhunter_api.infrastructure.conversation_store import SqliteConversationStore
-from coolhunter_api.infrastructure.core_finder import CoreGarmentFinder
-from coolhunter_api.infrastructure.describer import LangChainDescriber
-from coolhunter_api.infrastructure.embedders import CoreEmbedder
 from coolhunter_api.infrastructure.gateway_decisions import GatewayIntentClassifier
 from coolhunter_api.infrastructure.gateway_intent import GatewayIntentReader
 from coolhunter_api.infrastructure.gateway_llm import GatewayChats
 from coolhunter_api.infrastructure.keiki import KeikiClient
 from coolhunter_api.infrastructure.lazy_yolo import LazyYolo
 from coolhunter_api.infrastructure.mediapipe_face import MediaPipeFaceAnalyser
-from coolhunter_api.infrastructure.person_crop import PillowPersonCropper
-from coolhunter_api.infrastructure.person_describer import LangChainPersonDescriber
 from coolhunter_api.infrastructure.pg_stores import (
     SqlColourStudyStore,
     SqlConversationHistory,
@@ -47,7 +41,6 @@ from coolhunter_api.infrastructure.pg_stores import (
 )
 from coolhunter_api.infrastructure.quota import SqliteQuotaStore
 from coolhunter_api.infrastructure.redis_stores import RedisCache, RedisCropStore
-from coolhunter_api.infrastructure.refiner import NumpyRefiner
 from coolhunter_api.infrastructure.serpapi import SerpApiSearch
 from coolhunter_api.infrastructure.shopify_catalog import ShopifyCatalog, ShopifyToken
 from coolhunter_api.infrastructure.store_stores import (
@@ -61,6 +54,15 @@ from coolhunter_api.infrastructure.thumbnails import HttpThumbnailFetcher
 from coolhunter_api.infrastructure.vercel_oidc import oidc_token_source
 from coolhunter_api.platform.clock import SystemClock
 from coolhunter_api.platform.settings import Settings
+
+if TYPE_CHECKING:
+    from coolhunter_api.infrastructure.chat_agent import LangGraphChatAgent
+    from coolhunter_api.infrastructure.core_finder import CoreGarmentFinder
+    from coolhunter_api.infrastructure.describer import LangChainDescriber
+    from coolhunter_api.infrastructure.embedders import CoreEmbedder
+    from coolhunter_api.infrastructure.person_describer import (
+        LangChainPersonDescriber,
+    )
 
 _SEARCH_TIMEOUT_SECONDS = 10.0
 _REDIS_TIMEOUT_SECONDS = 2
@@ -86,6 +88,8 @@ def _redis(url: Any, closers: list[Any]) -> Redis:
 
 
 def _finder(settings: Settings) -> CoreGarmentFinder:
+    from coolhunter_api.infrastructure.core_finder import CoreGarmentFinder
+
     version = f"{settings.segmenter_weights.name}+{settings.person_weights.name}"
     return CoreGarmentFinder(
         LazyYolo(settings.segmenter_weights),
@@ -95,6 +99,8 @@ def _finder(settings: Settings) -> CoreGarmentFinder:
 
 
 def _describer(settings: Settings) -> LangChainDescriber:
+    from coolhunter_api.infrastructure.describer import LangChainDescriber
+
     key = settings.vlm_api_key
     return LangChainDescriber(
         base_url=str(settings.vlm_base_url),
@@ -105,6 +111,10 @@ def _describer(settings: Settings) -> LangChainDescriber:
 
 
 def _person_describer(settings: Settings) -> LangChainPersonDescriber:
+    from coolhunter_api.infrastructure.person_describer import (
+        LangChainPersonDescriber,
+    )
+
     # The same endpoint and model as the garment describer; the entrypoint refuses to
     # start when it is enabled and the endpoint is not on this machine (ADR 0006).
     key = settings.vlm_api_key
@@ -117,6 +127,8 @@ def _person_describer(settings: Settings) -> LangChainPersonDescriber:
 
 
 def _chat_agent(settings: Settings) -> LangGraphChatAgent:
+    from coolhunter_api.infrastructure.chat_agent import LangGraphChatAgent
+
     # A loopback endpoint (Ollama) may run without a key; the entrypoint refuses to
     # start when chat is on with a remote endpoint and no key.
     key = settings.chat_api_key
@@ -153,7 +165,23 @@ def _shopping_search(key: SecretStr | None, client: httpx.AsyncClient) -> SerpAp
     return SerpApiSearch(key, client, timeout=_SEARCH_TIMEOUT_SECONDS)
 
 
+# Plain functions with a local import, not dotted-string providers: dependency_injector
+# resolves a string with inspect.stack(), which reads source for every frame (0.3 s).
+def _person_cropper() -> Any:
+    from coolhunter_api.infrastructure.person_crop import PillowPersonCropper
+
+    return PillowPersonCropper()
+
+
+def _refiner() -> Any:
+    from coolhunter_api.infrastructure.refiner import NumpyRefiner
+
+    return NumpyRefiner()
+
+
 def _embedder(name: str, revision: str) -> CoreEmbedder:
+    from coolhunter_api.infrastructure.embedders import CoreEmbedder
+
     def load() -> Any:
         from coolhunter_core import embedders
 
@@ -184,7 +212,7 @@ class AdaptersContainer(containers.DeclarativeContainer):
     finder = providers.Singleton(_finder, settings=settings)
     describer = providers.Singleton(_describer, settings=settings)
     person_describer = providers.Singleton(_person_describer, settings=settings)
-    person_cropper = providers.Singleton(PillowPersonCropper)
+    person_cropper = providers.Singleton(_person_cropper)
     chat_agent = providers.Singleton(_chat_agent, settings=settings)
     shopping_search = providers.Singleton(
         _shopping_search, key=settings.provided.serpapi_key, client=http_client
@@ -205,7 +233,7 @@ class AdaptersContainer(containers.DeclarativeContainer):
             _embedder, "fashionclip", settings.provided.fashionclip_revision
         ),
     )
-    refiner = providers.Singleton(NumpyRefiner)
+    refiner = providers.Singleton(_refiner)
     cache = providers.Singleton(RedisCache, client=redis_client)
     crop_store = providers.Singleton(RedisCropStore, client=redis_client)
     quota_store = providers.Singleton(
