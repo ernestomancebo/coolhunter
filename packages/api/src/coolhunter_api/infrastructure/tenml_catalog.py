@@ -31,6 +31,7 @@ _ATTEMPT_TIMEOUT = 2.0
 _OPERATION_TIMEOUT = 8.0
 _MAX_CACHE_ENTRIES = 2000
 _CACHE_TTL = 300
+_MAX_COOLDOWN = 300.0
 _TRANSIENT = frozenset({408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524})
 _ID = re.compile(r"^[a-zA-Z0-9_-]{1,120}$")
 _CONCENTRATIONS = {
@@ -69,11 +70,11 @@ def _retry_after(value: str | None) -> float | None:
         return None
     try:
         if value.strip().isdigit():
-            return float(int(value))
+            return min(float(int(value)), _MAX_COOLDOWN)
         date = parsedate_to_datetime(value)
         if date.tzinfo is None:
             date = date.replace(tzinfo=UTC)
-        return max(0.0, (date - datetime.now(UTC)).total_seconds())
+        return min(max(0.0, (date - datetime.now(UTC)).total_seconds()), _MAX_COOLDOWN)
     except TypeError, ValueError, OverflowError:
         return None
 
@@ -297,15 +298,18 @@ class TenMLCatalog:
         )
         async with asyncio.timeout(_OPERATION_TIMEOUT):
             response = await retrying(self._attempt, path, params, deadline)
-            body = response.json()
-            if not isinstance(body, dict):
-                raise TypeError("invalid response")
-            if response.status_code == 404 and lookup and body.get("found") is False:
+            if response.status_code == 404 and lookup:
                 value = None
-            elif response.status_code == 400 and _uncovered(body):
-                value = None if lookup else ()
-            elif response.status_code == 200:
-                value = parse(body)
+            elif response.status_code in {200, 400}:
+                body = response.json()
+                if not isinstance(body, dict):
+                    raise TypeError("invalid response")
+                if response.status_code == 400 and _uncovered(body):
+                    value = None if lookup else ()
+                elif response.status_code == 200:
+                    value = parse(body)
+                else:
+                    raise ValueError("unexpected status")
             else:
                 raise ValueError("unexpected status")
         ttl = _ttl(response.headers)

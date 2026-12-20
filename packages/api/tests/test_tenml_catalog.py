@@ -441,3 +441,34 @@ def test_cancelled_coalesced_waiter_does_not_cancel_other_waiter():
         assert calls == 1
 
     asyncio.run(call())
+
+
+@pytest.mark.parametrize("body", [b"", b"<html>Not Found</html>", b"not json"])
+def test_lookup_404_with_non_json_body_is_a_miss(body):
+    wire = Wire(httpx.Response(404, content=body))
+    assert run(wire, lambda catalog: catalog.lookup("test-perfume")) is None
+    assert len(wire.requests) == 1
+
+
+def test_search_404_is_still_unavailable():
+    wire = Wire(httpx.Response(404, content=b"<html>Not Found</html>"))
+    with pytest.raises(FragranceCatalogUnavailable):
+        run(wire, lambda catalog: catalog.search())
+
+
+def test_retry_after_cooldown_is_capped(clock):
+    far = format_datetime(datetime.now(UTC) + timedelta(days=2), usegmt=True)
+    assert tenml_catalog._retry_after("86400") == 300.0
+    assert tenml_catalog._retry_after(far) == 300.0
+    assert tenml_catalog._retry_after("20") == 20.0
+
+    wire = Wire(httpx.Response(429, headers={"Retry-After": "86400"}))
+    seen = []
+
+    async def call(catalog):
+        with pytest.raises(FragranceCatalogUnavailable):
+            await catalog.search("one")
+        seen.append(catalog._cooldown_until - clock.now())
+
+    run(wire, call)
+    assert seen == [300.0]
