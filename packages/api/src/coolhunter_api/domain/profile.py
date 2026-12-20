@@ -24,6 +24,7 @@ from pydantic import (
     model_validator,
 )
 
+from coolhunter_api.domain.fragrance_quiz import FragrancePreferences
 from coolhunter_api.domain.garment import CLASS_NAMES
 from coolhunter_api.domain.style_quiz import Answer, StyleResult
 
@@ -39,6 +40,7 @@ FactKind = Literal[
     "gender",
     "currency",
     "personal_style",
+    "fragrance",
 ]
 FACT_KINDS: tuple[FactKind, ...] = (
     "sizes",
@@ -50,6 +52,7 @@ FACT_KINDS: tuple[FactKind, ...] = (
     "gender",
     "currency",
     "personal_style",
+    "fragrance",
 )
 
 # (call) how long a Fact holds before the shopper asks whether it still does;
@@ -65,6 +68,7 @@ STALENESS: Mapping[FactKind, timedelta | None] = MappingProxyType(
         "gender": None,
         "currency": None,
         "personal_style": None,
+        "fragrance": None,
     }
 )
 
@@ -510,6 +514,16 @@ class PersonalStyleFact(BaseModel):
     confirmed_at: AwareDatetime
 
 
+class FragranceFact(BaseModel):
+    """Confirmed olfactory preferences derived from the fragrance quiz."""
+
+    model_config = _MODEL
+
+    version: int
+    confirmed_at: AwareDatetime
+    preferences: FragrancePreferences
+
+
 OnboardingOutcome = Literal["completed", "skipped"]
 
 
@@ -532,6 +546,7 @@ Fact = (
     | GenderFact
     | CurrencyFact
     | PersonalStyleFact
+    | FragranceFact
 )
 
 _FIELD: Mapping[type, FactKind] = MappingProxyType(
@@ -544,6 +559,7 @@ _FIELD: Mapping[type, FactKind] = MappingProxyType(
         GenderFact: "gender",
         CurrencyFact: "currency",
         PersonalStyleFact: "personal_style",
+        FragranceFact: "fragrance",
     }
 )
 
@@ -580,6 +596,7 @@ class Profile(BaseModel):
     gender: GenderFact | None = None
     currency: CurrencyFact | None = None
     personal_style: PersonalStyleFact | None = None
+    fragrance: FragranceFact | None = None
     joined_at: AwareDatetime | None = None
     onboarded: OnboardedRecord | None = None
 

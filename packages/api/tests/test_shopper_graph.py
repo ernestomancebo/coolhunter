@@ -730,7 +730,8 @@ def _nothing_deleted(rig):
             forget=tuple(
                 k
                 for k in FACT_KINDS
-                if k not in ("country", "gender", "currency", "personal_style")
+                if k
+                not in ("country", "gender", "currency", "personal_style", "fragrance")
             )
         ),
         # the five kinds the Router read before country existed
@@ -1542,3 +1543,32 @@ def test_no_results_with_only_the_country_suggests_rewording():
         what="white linen shirt", country="US"
     )
     assert "drop" not in result.text
+
+
+def test_named_fragrance_forget_preserves_other_profile_facts():
+    from coolhunter_api.domain.fragrance_quiz import FragranceAnswers, derive_affinities
+    from coolhunter_api.domain.profile import FragranceFact
+
+    rig = Rig(
+        [
+            Intent(kind="profile", facts=MIXED_FACTS),
+            Intent(kind="forget", facts=StatedFacts(forget=("fragrance",))),
+        ]
+    )
+    rig.turn(MIXED)
+    answers = FragranceAnswers(
+        version=1,
+        notes=("citrus",),
+        moods=("unsure",),
+        impressions=("unsure",),
+        occasions=("unsure",),
+        projection="unsure",
+    )
+    fragrance = FragranceFact(
+        version=1, confirmed_at=NOW, preferences=derive_affinities(answers, ())
+    )
+    asyncio.run(rig.profiles.save(USER, rig.profile().set(fragrance, NOW)))
+    rig.turn("forget my fragrance quiz")
+    assert rig.profile().fragrance is None
+    assert rig.profile().budget is not None
+    assert rig.profile().forget_asked_at is None

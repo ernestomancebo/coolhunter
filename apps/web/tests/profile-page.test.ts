@@ -6,6 +6,8 @@ import type { ProfileState } from "@/lib/profile-controller";
 import type { ProfileView } from "@/lib/profile";
 import { fromProfile } from "@/lib/sizes";
 import { profile } from "./profile-fixture";
+import { result } from "./fragrance-quiz-fixture";
+import { FragranceRowActions } from "@/components/profile/fragrance-row-actions";
 
 const noop = () => {};
 const actions = { pickGender: noop, setSizes: noop, setLocation: noop };
@@ -18,6 +20,10 @@ function render(view: ProfileView = profile(), error: string | null = null) {
       actions,
       colourAction: createElement("button", null, "colour action slot"),
       styleActions: createElement("button", null, "style action slot"),
+      fragranceActions: createElement(FragranceRowActions, {
+        hasResult: view.fragrance !== null,
+        refresh: async () => {},
+      }),
       footer: createElement("p", null, "footer slot"),
     }),
   );
@@ -32,6 +38,7 @@ const filled = profile({
   colour: { season: "Soft Autumn", palette: ["olive", "camel"], neutrals: ["cream", "taupe"] },
   country: "ES",
   currency: "EUR",
+  fragrance: { version: 1, confirmed_at: "2026-12-19T00:00:00Z", preferences: result.preferences },
   personal_style: {
     affinities: [],
     primary: ["classic", "elegant"],
@@ -44,22 +51,29 @@ const filled = profile({
 });
 
 describe("My Profile page body", () => {
-  it("has the five rows in order, all open, and never says My Measures", () => {
+  it("has the six rows in order, all open, and never says My Measures", () => {
     const html = render();
-    const titles = ["Gender", "Sizes", "Colour palette", "My Style", "Country and currency"];
+    const titles = [
+      "Gender",
+      "Sizes",
+      "Colour palette",
+      "My Style",
+      "My Fragrance",
+      "Country and currency",
+    ];
     const at = titles.map((t) => html.indexOf(`>${t}<`));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     const toggles = html.match(/<button[^>]*data-row-toggle[^>]*>/g)!;
-    expect(toggles).toHaveLength(5);
+    expect(toggles).toHaveLength(6);
     expect(toggles.every((t) => t.includes('aria-expanded="true"'))).toBe(true);
     expect(html).not.toContain("My Measures");
   });
 
   it("shows None and an Add tag on every empty row", () => {
     const html = render();
-    expect(html.match(/data-add-tag/g)).toHaveLength(5);
-    expect(html.match(/>None</g)!.length).toBeGreaterThanOrEqual(5);
+    expect(html.match(/data-add-tag/g)).toHaveLength(6);
+    expect(html.match(/>None</g)!.length).toBeGreaterThanOrEqual(6);
     expect(html).toContain(">Add<");
   });
 
@@ -85,7 +99,7 @@ describe("My Profile page body", () => {
 
   it("marks only the missing rows with Add", () => {
     const html = render(profile({ gender: "male", country: "ES", currency: "EUR" }));
-    expect(html.match(/data-add-tag/g)).toHaveLength(3);
+    expect(html.match(/data-add-tag/g)).toHaveLength(4);
   });
 
   it("has the slots for the colour action and the danger zone", () => {
@@ -93,6 +107,27 @@ describe("My Profile page body", () => {
     expect(html).toContain("colour action slot");
     expect(html).toContain("style action slot");
     expect(html).toContain("footer slot");
+  });
+
+  it("shows fragrance preferences and actions", () => {
+    expect(render()).toContain("/profile/fragrance-quiz");
+    expect(render()).toContain("Take the fragrance quiz");
+    expect(render(filled)).toContain("Woody");
+    expect(render(filled)).toContain("Fruit");
+    expect(render(filled)).toContain("Everyday");
+    expect(render(filled)).toContain("Clear my fragrance");
+    expect(render(filled)).toContain("Retake the quiz");
+    expect(
+      render(
+        profile({
+          fragrance: {
+            version: 1,
+            confirmed_at: "2026-12-19",
+            preferences: { ...result.preferences, title: "Fragrance-free" },
+          },
+        }),
+      ),
+    ).toContain("Fragrance-free");
   });
 
   it("shows a save error as an alert", () => {

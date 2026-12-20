@@ -20,6 +20,11 @@
     POST   /v1/profile/style-quiz/preview    {answers}: the style result, nothing saved
     PUT    /v1/profile/style-quiz            {answers}: save the personal style
     DELETE /v1/profile/style-quiz            forget the personal style (204)
+    GET    /v1/profile/fragrance-quiz         the fragrance quiz definition
+    GET    /v1/profile/fragrance-quiz/favorites search the fragrance catalog by name
+    POST   /v1/profile/fragrance-quiz/preview preview preferences and suggestions
+    PUT    /v1/profile/fragrance-quiz         confirm fragrance preferences
+    DELETE /v1/profile/fragrance-quiz         forget fragrance preferences (204)
     GET    /v1/products                      card details for catalog ids (catalog_enabled only)
     POST   /internal/purge                   the daily sweep; needs CRON_SECRET
 
@@ -51,6 +56,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from coolhunter_api.application.colour_study_actions import ColourStudyActions
 from coolhunter_api.application.conversation_key import user_key
 from coolhunter_api.application.forget_me import ForgetMe
+from coolhunter_api.application.fragrance_quiz import FragranceQuiz
 from coolhunter_api.application.phrasebook import Phrase
 from coolhunter_api.application.ports import (
     CatalogSearch,
@@ -143,6 +149,7 @@ class Wiring:
     profile_settings: ProfileSettings
     study_actions: ColourStudyActions
     style_quiz: StyleQuiz
+    fragrance_quiz: FragranceQuiz
     forget_me: ForgetMe
     # the finder's cache (in-process or Redis), shared so a search warms the cards;
     # None while the catalog is off
@@ -278,6 +285,7 @@ def _build(container: ShopperContainer) -> Wiring:
         profile_settings=container.profile_settings(),
         study_actions=container.study_actions(),
         style_quiz=container.style_quiz(),
+        fragrance_quiz=container.fragrance_quiz(),
         forget_me=container.forget_me(),
         catalog=container.cached_catalog() if settings.catalog_enabled else None,
     )

@@ -28,12 +28,14 @@ from coolhunter_api.application.ports import (
 )
 from coolhunter_api.container import ShopperContainer
 from coolhunter_api.domain.catalog import CatalogPage, CatalogProduct, CatalogVariant
+from coolhunter_api.domain.fragrance import FragranceProfile
 from coolhunter_api.domain.profile import CountryFact, Profile
 from coolhunter_api.entrypoints.shopper_api import create_shopper_app
 from coolhunter_api.entrypoints.shopper_graph import SEARCH_SOON
 from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
 from coolhunter_api.infrastructure.vercel_oidc import oidc_token_source
 from coolhunter_api.platform.errors import (
+    FragranceCatalogUnavailable,
     InvalidPhoto,
     NoFaceFound,
     PhotoTooLarge,
@@ -139,6 +141,37 @@ def settings(**overrides) -> Settings:
     return Settings(_env_file=None, **values)
 
 
+class FakeFragranceCatalog:
+    def __init__(self):
+        self.calls = []
+        self.unavailable = False
+        self.fragrance = FragranceProfile(
+            id="rose-edp",
+            house="House",
+            name="Rose",
+            concentration="EDP",
+            accords=("floral",),
+        )
+
+    async def search(self, query=None, **params):
+        self.calls.append(("search", query))
+        if self.unavailable:
+            raise FragranceCatalogUnavailable("unavailable")
+        return (self.fragrance,)
+
+    async def lookup(self, provider_id, *, label=None):
+        self.calls.append(("lookup", provider_id))
+        if self.unavailable:
+            raise FragranceCatalogUnavailable("unavailable")
+        return self.fragrance if provider_id == self.fragrance.id else None
+
+    async def similar(self, profile, **params):
+        self.calls.append(("similar", profile.id))
+        if self.unavailable:
+            raise FragranceCatalogUnavailable("unavailable")
+        return ()
+
+
 class Rig:
     """A ShopperContainer with fakes in every adapter slot but the Clerk verifier."""
 
@@ -153,6 +186,7 @@ class Rig:
         self.router = ScriptedIntentReader(intents)
         self.agent = ScriptedStylist()
         self.catalog = FakeCatalog([_PAGE])
+        self.fragrance_catalog = FakeFragranceCatalog()
         c = self.container = ShopperContainer()
         c.platform.settings.override(settings(**setting_overrides))
         c.platform.clock.override(self.clock)
@@ -168,6 +202,7 @@ class Rig:
         a.intent_reader.override(self.router)
         a.stylist.override(self.agent)
         a.catalog.override(self.catalog)
+        a.fragrance_catalog.override(self.fragrance_catalog)
         a.clerk_verifier.override(
             ClerkVerifier(
                 issuer=ISSUER,
@@ -1473,3 +1508,140 @@ def test_another_users_style_is_not_visible(clean_env):
 
     assert other["personal_style"] is None
     assert asyncio.run(rig.profiles.load(rig.key())).personal_style is not None
+
+
+FRAGRANCE_PATH = "/v1/profile/fragrance-quiz"
+
+
+def _fragrance_answers(**updates):
+    return {
+        "version": 1,
+        "notes": ["citrus"],
+        "moods": ["unsure"],
+        "impressions": ["unsure"],
+        "occasions": ["unsure"],
+        "projection": "unsure",
+        "avoids": ["no-fragrance"],
+    } | updates
+
+
+@pytest.mark.parametrize(
+    "method,suffix",
+    [
+        ("GET", ""),
+        ("GET", "/favorites?q=wood"),
+        ("POST", "/preview"),
+        ("PUT", ""),
+        ("DELETE", ""),
+    ],
+)
+def test_fragrance_routes_require_sign_in(clean_env, method, suffix):
+    response = Rig().call(method, FRAGRANCE_PATH + suffix, json=_fragrance_answers())
+    assert is_problem(response, 401, "unauthorized")
+
+
+def test_fragrance_definition_preview_confirm_and_clear(clean_env):
+    rig = Rig()
+    get = rig.call("GET", FRAGRANCE_PATH, headers=bearer())
+    assert get.status_code == 200
+    assert get.json()["version"] == 1
+    assert len(get.json()["questions"]) == 7
+    preview = rig.call(
+        "POST", FRAGRANCE_PATH + "/preview", json=_fragrance_answers(), headers=bearer()
+    )
+    assert preview.status_code == 200
+    assert preview.json()["preferences"]["title"] == "Fragrance-free"
+    assert asyncio.run(rig.profiles.load(rig.key())).fragrance is None
+    assert preview.json()["matches"] == []
+    put = rig.call("PUT", FRAGRANCE_PATH, json=_fragrance_answers(), headers=bearer())
+    assert put.status_code == 200
+    assert (
+        rig.call("GET", "/v1/profile", headers=bearer()).json()["fragrance"]
+        == put.json()
+    )
+    assert (
+        rig.call("GET", "/v1/profile", headers=bearer(OTHER_OWNER)).json()["fragrance"]
+        is None
+    )
+    assert rig.call("DELETE", FRAGRANCE_PATH, headers=bearer()).status_code == 204
+    assert asyncio.run(rig.profiles.load(rig.key())).fragrance is None
+
+
+@pytest.mark.parametrize("query", ["x", "x" * 121])
+def test_fragrance_favorite_query_bounds(clean_env, query):
+    response = Rig().call(
+        "GET", FRAGRANCE_PATH + "/favorites", params={"q": query}, headers=bearer()
+    )
+    assert is_problem(response, 422, "invalid-request")
+
+
+def test_fragrance_invalid_answers_rejected(clean_env):
+    rig = Rig()
+    response = rig.call(
+        "PUT",
+        FRAGRANCE_PATH,
+        json=_fragrance_answers(notes=["invalid"]),
+        headers=bearer(),
+    )
+    assert is_problem(response, 422, "invalid-fragrance-quiz")
+    assert asyncio.run(rig.profiles.load(rig.key())).is_empty
+
+
+def test_fragrance_catalog_search_and_outage(clean_env):
+    rig = Rig()
+    found = rig.call(
+        "GET", FRAGRANCE_PATH + "/favorites", params={"q": "Rose"}, headers=bearer()
+    )
+    assert found.status_code == 200
+    assert found.json()[0]["id"] == "rose-edp"
+    assert found.json()[0]["concentration"] == "EDP"
+    assert asyncio.run(rig.profiles.load(rig.key())).is_empty
+    rig.fragrance_catalog.unavailable = True
+    preview = rig.call(
+        "POST",
+        FRAGRANCE_PATH + "/preview",
+        json=_fragrance_answers(avoids=[]),
+        headers=bearer(),
+    )
+    assert preview.status_code == 200
+    assert preview.json()["availability"] == "unavailable"
+    confirm = rig.call(
+        "PUT", FRAGRANCE_PATH, json=_fragrance_answers(avoids=[]), headers=bearer()
+    )
+    assert confirm.status_code == 200
+
+
+def test_fragrance_oversized_answers_rejected_before_catalog(clean_env):
+    rig = Rig()
+    response = rig.call(
+        "POST",
+        FRAGRANCE_PATH + "/preview",
+        json=_fragrance_answers(notes=["citrus", "green", "water", "woods"]),
+        headers=bearer(),
+    )
+    assert is_problem(response, 422, "invalid-request")
+    assert rig.fragrance_catalog.calls == []
+
+
+@pytest.mark.parametrize(
+    "method,suffix", [("POST", "/preview"), ("PUT", "")], ids=["preview", "confirm"]
+)
+@pytest.mark.parametrize("fault", ["wrong-version", "missing-field", "string-version"])
+def test_fragrance_malformed_answers_422_without_catalog_or_save(
+    clean_env, method, suffix, fault
+):
+    rig = Rig()
+    body = _fragrance_answers(
+        avoids=[], favourites=[{"provider_id": "rose-edp", "label": "Rose"}]
+    )
+    if fault == "wrong-version":
+        body["version"] = 2
+    elif fault == "string-version":
+        body["version"] = "1"
+    else:
+        del body["projection"]
+    response = rig.call(method, FRAGRANCE_PATH + suffix, json=body, headers=bearer())
+    assert response.status_code == 422
+    assert rig.fragrance_catalog.calls == []
+    assert asyncio.run(rig.profiles.load(rig.key())).is_empty
+    assert rig.profiles.saves == []

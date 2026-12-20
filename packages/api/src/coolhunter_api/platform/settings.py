@@ -194,6 +194,9 @@ class Settings(BaseSettings):
     # The shopper's shared catalog cache; not the vision API's redis_url. Empty is unset.
     cache_redis_url: SecretStr | None = None
 
+    # Olfactory profile discovery (10ML Fragrance Index).
+    tenml_api_url: AnyHttpUrl = AnyHttpUrl("https://mcp.10ml.com/api/v1")
+
     # Service
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     host: IPvAnyAddress = IPvAnyAddress("127.0.0.1")

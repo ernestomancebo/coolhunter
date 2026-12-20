@@ -111,7 +111,7 @@ _Avoid_: Fix, override, feedback
 ### The shopper
 
 **Profile**:
-What the shopper knows about one user and keeps until the user changes or deletes it: gender, sizes, measurements, budget, whether they want the exact item or the same style, their country and currency, and their season and palette. The user edits it in the app (My Profile) or in the chat, and both write the same store.
+What the shopper knows about one user and keeps until the user changes or deletes it: gender, sizes, measurements, budget, whether they want the exact item or the same style, their country and currency, and their season and palette, and their confirmed personal style and fragrance preferences. The user edits it in the app (My Profile) or in the chat, and both write the same store.
 _Avoid_: Account, user data, memory (that is the conversation's)
 
 **Fact**:
@@ -121,6 +121,18 @@ _Avoid_: Preference, setting, attribute
 **Colour study**:
 Working out a user's season from one selfie and a few questions, then asking the user to confirm it. A user who says "coloring" means this.
 _Avoid_: Colour analysis, coloring (only in the user's words), skin test
+
+**Fragrance quiz**:
+A full-screen set of seven questions about scents the shopper likes, desired feeling and impression, wearing occasions, projection, favourites and avoidances. A completed quiz previews fragrance family affinities and sample suggestions.
+
+**Fragrance preferences**:
+The confirmed answers and derived olfactory affinities stored as the fragrance fact on My Profile. A retake replaces the fact when confirmed. A shopper can also clear it.
+
+**Olfactory profile**:
+The scent characteristics of a particular fragrance identity and concentration supplied by the fragrance catalog, including reported notes, accords, family, and performance estimates where available.
+
+**Accord**:
+A perceived scent characteristic such as woody, citrus or smoky. The quiz maps catalog accords and notes to familiar scent choices.
 
 **Measurements**:
 A user's body measurements, such as chest, waist, hips and inseam, kept as facts. A user who says "measuring" means taking these, never the colour study.

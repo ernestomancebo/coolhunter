@@ -22,6 +22,7 @@ An ADR (architecture decision record) is a short note on one decision: what we c
 | [0016](0016-model-led-shopper-runs-on-deepseek-with-luna-as-fallback.md) | The shopper runs on deepseek-v4.1-flash, with gpt-6-luna as its fallback | The model-led agent will run on deepseek-v4.1-flash with gpt-6-luna as fallback, as the first eval baseline showed; the live shopper already uses the same pair. | |
 | [0017](0017-search-the-shopify-global-catalog-keep-ids-refetch-for-display.md) | The shopper searches the Shopify Global Catalog, keeps only ids, and refetches product details for display | Search words, filters and the ships-to country go to Shopify; product details live only in a cache that expires after 5 minutes. | |
 | [0018](0018-profile-is-edited-in-the-app-and-the-chat.md) | The profile is edited in the app and in the chat, the colour readout stays on the server, and gender filters while palettes only rank | Onboarding and My Profile edit the same profile as the chat, and only a confirmed "Yes, that's me" writes the season. | |
+| [0019](0019-fragrance-quiz-uses-tenml-and-deterministic-ranking.md) | The fragrance quiz uses 10ML and deterministic ranking | A confirmed scent preference fact guides recommendations from a bounded, attributed fragrance catalog. | |
 
 Write an ADR when a decision is hard to reverse, would surprise a reader without its context, or is the result of a real trade-off.
 Leave out choices that are easy to change, and record a change of mind as a new ADR that names the one it amends or replaces.
