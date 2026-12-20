@@ -223,3 +223,26 @@ def test_the_context_is_an_allow_list_without_secrets_or_datasets():
     assert allowed
     for entry in allowed:
         assert not re.search(r"\.env|\bml\b|weights|\bdata\b|\.pt\b", entry), entry
+
+
+def test_the_build_swaps_in_the_headless_opencv_at_the_locked_version():
+    swap = _one(_stages()["build"], 'RUN v="$(uv pip freeze')
+    assert "uv pip uninstall --python /app/.venv/bin/python opencv-python" in swap
+    assert 'opencv-python-headless==$v"' in swap
+    assert "--no-deps" in swap
+
+
+def test_the_build_leaves_tests_and_type_stubs_out_of_the_venv():
+    swap = _one(_stages()["build"], 'RUN v="$(uv pip freeze')
+    assert "-name tests -o -name test" in swap
+    assert "-name '*.pyi' -delete" in swap
+
+
+def test_prod_installs_the_gl_loaders_without_mesa():
+    apt = _one(_stages()["prod"], "RUN apt-get update")
+    installed = apt.split("apt-get install", 1)[1].split("&&", 1)[0]
+    # libgl1 and libegl1 (through apt) both pull in Mesa and LLVM
+    for package in ("libgl1", "libegl1", "libgles2", "libxcb1"):
+        assert package not in installed, package
+    assert "apt-get download libglvnd0 libegl1 libgles2" in apt
+    assert "dpkg -i --force-depends" in apt

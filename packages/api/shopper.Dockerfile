@@ -82,6 +82,16 @@ COPY packages/api/src packages/api/src
 COPY packages/core/src packages/core/src
 RUN uv sync --locked --no-dev --package coolhunter-api --no-editable $SKIP
 
+# The shopper has no display, so the headless OpenCV replaces the lock's opencv-python
+# at the version the lock chose: no libGL, so no Mesa in the image. Tests and type
+# stubs of the installed packages never run, and are left out too.
+RUN v="$(uv pip freeze --python /app/.venv/bin/python | sed -n 's/^opencv-python==//p')" \
+    && test -n "$v" \
+    && uv pip uninstall --python /app/.venv/bin/python opencv-python \
+    && uv pip install --python /app/.venv/bin/python --no-deps "opencv-python-headless==$v" \
+    && find /app/.venv -type d \( -name tests -o -name test \) -prune -exec rm -rf {} + \
+    && find /app/.venv -name '*.pyi' -delete
+
 # The colour study's two MediaPipe models, checked against their pinned sha256.
 ENV COOLHUNTER_SELFIE_SEGMENTER_WEIGHTS=/app/weights/mediapipe/selfie_multiclass_256x256.tflite \
     COOLHUNTER_FACE_LANDMARKER_WEIGHTS=/app/weights/mediapipe/face_landmarker.task
@@ -89,12 +99,15 @@ RUN /app/.venv/bin/python -m coolhunter_api.entrypoints.fetch_models
 
 FROM python:3.14-slim AS prod
 # Shared libraries the wheels link but don't bundle, so importing fails without
-# them: cv2 (opencv-python) needs libGL, GLib and libxcb; libmediapipe needs EGL
-# and GLESv2. Nothing renders: the face analyser runs on the CPU.
+# them: GLib for cv2, and the EGL and GLESv2 loaders libmediapipe opens. Nothing
+# renders: the face analyser runs on the CPU. libegl1 depends on Mesa (and so on
+# LLVM, 150 MB), which only a GPU or software renderer would use, so the loaders
+# are installed alone with dpkg.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        libgl1 libglib2.0-0t64 libxcb1 libegl1 libgles2 \
-    && rm -rf /var/lib/apt/lists/* \
+    && apt-get install -y --no-install-recommends libglib2.0-0t64 \
+    && cd /tmp && apt-get download libglvnd0 libegl1 libgles2 \
+    && dpkg -i --force-depends ./libglvnd0*.deb ./libegl1*.deb ./libgles2*.deb \
+    && rm -rf /tmp/*.deb /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --create-home --home-dir /home/app app
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
