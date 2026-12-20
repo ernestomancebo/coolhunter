@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { PREVIEW_FAILED, StyleQuizController } from "@/lib/style-quiz-controller";
+import { ADVANCE_MS, PREVIEW_FAILED, StyleQuizController } from "@/lib/style-quiz-controller";
 import { SAVE_FAILED } from "@/lib/profile-edits";
 import type { QuizDefinition, StyleResult } from "@/lib/style-quiz";
 
@@ -343,5 +343,104 @@ describe("StyleQuizController liked and avoided picks", () => {
     c.toggle("avoid", "colours.pastel");
     expect(c.state.answers.avoid ?? []).toEqual([]);
     expect(c.count("avoid")).toBe(0);
+  });
+});
+
+describe("moving on by itself", () => {
+  const fill = (c: StyleQuizController, q: string, n = 3) =>
+    ["a", "b", "c"].slice(0, n).forEach((s) => c.toggle(q, `${q}.${s}`));
+
+  it("moves to the next question a beat after the last allowed pick", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c } = setup();
+      fill(c, "q1", 2);
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
+      expect(c.state.index).toBe(0);
+      c.toggle("q1", "q1.c");
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS - 1);
+      expect(c.state.index).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(c.state.index).toBe(1);
+      expect(c.state.direction).toBe(1);
+      c.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not move on when a pick is taken back, or the shopper goes back or exits first", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c } = setup();
+      fill(c, "q1");
+      c.toggle("q1", "q1.c");
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
+      expect(c.state.index).toBe(0);
+      c.toggle("q1", "q1.c");
+      c.next();
+      expect(c.state.index).toBe(1);
+      fill(c, "q2");
+      c.back();
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
+      expect(c.state.index).toBe(0);
+      c.next();
+      c.next();
+      fill(c, "q3");
+      c.exit();
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
+      expect(c.state.phase).toBe("exited");
+      expect(c.state.index).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("arriving at a full question by Back does not move on again", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c } = setup();
+      fill(c, "q1");
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS);
+      expect(c.state.index).toBe(1);
+      c.back();
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 3);
+      expect(c.state.index).toBe(0);
+      c.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never finishes the quiz by itself from the last question", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c, deps: d } = setup();
+      for (let i = 0; i < 7; i++) {
+        fill(c, `q${i + 1}`, i < 2 ? 3 : 0);
+        c.next();
+      }
+      expect(c.state.index).toBe(7);
+      fill(c, "q8");
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 3);
+      expect(c.state.phase).toBe("question");
+      expect(d.preview).not.toHaveBeenCalled();
+      c.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a disposed quiz does not move on", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c } = setup();
+      fill(c, "q1");
+      c.dispose();
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
+      expect(c.state.index).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
