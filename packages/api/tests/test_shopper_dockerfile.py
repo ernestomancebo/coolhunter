@@ -246,3 +246,11 @@ def test_prod_installs_the_gl_loaders_without_mesa():
         assert package not in installed, package
     assert "apt-get download libglvnd0 libegl1 libgles2" in apt
     assert "dpkg -i --force-depends" in apt
+
+
+def test_cmd_records_the_boot_time_before_anything_else_runs():
+    cmd = _one(_stages()["prod"], "CMD ").replace("\\", "")
+    stamp = cmd.index("export COOLHUNTER_BOOT_EPOCH=$(date +%s.%N);")
+    assert stamp < cmd.index("COOLHUNTER_MIGRATE_ON_START")
+    assert stamp < cmd.index("python -m coolhunter_api.entrypoints.migrate")
+    assert stamp < cmd.index("exec uvicorn")

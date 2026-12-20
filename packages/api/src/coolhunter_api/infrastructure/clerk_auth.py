@@ -28,6 +28,7 @@ import jwt
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError, PyJWKSetError
 
+from coolhunter_api.platform import first_use
 from coolhunter_api.platform.errors import Unauthorized, UpstreamError
 from coolhunter_api.platform.settings import Settings
 
@@ -70,9 +71,10 @@ class _HttpxJWKClient(PyJWKClient):
 
     def fetch_data(self) -> Any:
         try:
-            response = self._http.get(
-                self.uri, timeout=self.timeout, follow_redirects=False
-            )
+            with first_use.timed("clerk jwks"):
+                response = self._http.get(
+                    self.uri, timeout=self.timeout, follow_redirects=False
+                )
             response.raise_for_status()
             data = response.json()
         except httpx.HTTPError, ValueError:
