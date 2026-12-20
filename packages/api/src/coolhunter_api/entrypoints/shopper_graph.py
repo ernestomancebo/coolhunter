@@ -109,8 +109,13 @@ from coolhunter_api.infrastructure.shopper_agent import PROMPT_NAME
 from coolhunter_api.platform.errors import ChatFailed, UpstreamError
 
 # the kinds that, all named, read as "forget me"; the kinds added later (country,
-# gender, currency) are optional
-_FORGET_ALL_KINDS = frozenset(FACT_KINDS) - {"country", "gender", "currency"}
+# gender, currency, personal_style) are optional
+_FORGET_ALL_KINDS = frozenset(FACT_KINDS) - {
+    "country",
+    "gender",
+    "currency",
+    "personal_style",
+}
 
 Route = Literal[
     "colorist", "stylist", "finder", "coming_soon", "forget", "help", "agent"

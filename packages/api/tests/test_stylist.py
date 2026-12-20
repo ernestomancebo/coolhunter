@@ -459,3 +459,13 @@ def test_a_gender_is_kept_only_when_the_user_says_it_of_themselves(message, kept
     out = reply(chat, message, intent=router)
 
     assert out.facts.gender == kept
+
+
+def test_forgetting_the_style_quiz_is_grounded_by_its_own_words():
+    from coolhunter_api.infrastructure.stylist import grounded
+
+    stated = StatedFacts(forget=("personal_style",))
+    router = StatedFacts()
+    said = grounded(stated, "forget my style quiz", router)
+    assert said.forget == ("personal_style",)
+    assert grounded(stated, "same style", router).forget == ()

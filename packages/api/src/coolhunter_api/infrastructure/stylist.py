@@ -104,6 +104,7 @@ _KIND_WORDS: dict[FactKind, tuple[str, ...]] = {
     "country": ("country", "shipping", "ships to", "ship to"),
     "gender": ("gender", "female", "male", "non-binary"),
     "currency": ("currency", "prices in"),
+    "personal_style": ("style quiz", "style result", "style profile", "my style"),
 }
 _CLASS_WORDS: dict[str, tuple[str, ...]] = {
     "footwear": ("shoe", "sneaker", "boot", "trainer"),
