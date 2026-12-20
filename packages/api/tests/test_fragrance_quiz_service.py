@@ -123,3 +123,19 @@ def test_confirm_preserves_update_made_during_external_lookup_and_clear_is_idemp
     saves = len(rig.profiles.saves)
     asyncio.run(rig.quiz.clear(USER))
     assert len(rig.profiles.saves) == saves
+
+
+def test_failed_save_keeps_previously_confirmed_fact():
+    rig = Rig()
+    first = rig.confirm(answers(notes=("woods",)))
+
+    async def broken(user_key, profile):
+        raise RuntimeError("store down")
+
+    rig.profiles.save = broken
+    with pytest.raises(RuntimeError):
+        rig.confirm(answers(notes=("citrus",)))
+    kept = rig.stored().fragrance
+    assert kept is not None
+    assert kept.preferences.answers.notes == ("woods",)
+    assert kept.confirmed_at == first.confirmed_at

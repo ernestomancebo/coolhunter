@@ -1621,3 +1621,27 @@ def test_fragrance_oversized_answers_rejected_before_catalog(clean_env):
     )
     assert is_problem(response, 422, "invalid-request")
     assert rig.fragrance_catalog.calls == []
+
+
+@pytest.mark.parametrize(
+    "method,suffix", [("POST", "/preview"), ("PUT", "")], ids=["preview", "confirm"]
+)
+@pytest.mark.parametrize("fault", ["wrong-version", "missing-field", "string-version"])
+def test_fragrance_malformed_answers_422_without_catalog_or_save(
+    clean_env, method, suffix, fault
+):
+    rig = Rig()
+    body = _fragrance_answers(
+        avoids=[], favourites=[{"provider_id": "rose-edp", "label": "Rose"}]
+    )
+    if fault == "wrong-version":
+        body["version"] = 2
+    elif fault == "string-version":
+        body["version"] = "1"
+    else:
+        del body["projection"]
+    response = rig.call(method, FRAGRANCE_PATH + suffix, json=body, headers=bearer())
+    assert response.status_code == 422
+    assert rig.fragrance_catalog.calls == []
+    assert asyncio.run(rig.profiles.load(rig.key())).is_empty
+    assert rig.profiles.saves == []
