@@ -26,7 +26,7 @@ const PROCESSORS = [
   ],
   [
     "Shopify",
-    "When you search, your search words, the filters applied (size, budget, colours) and the country you ship to. Never your name, email or account.",
+    "When you search, your search words, the filters applied (size, budget, colours), the currency for prices and the country you ship to. Never your name, email or account.",
   ],
   [
     CACHE_PROVIDER,
@@ -34,7 +34,7 @@ const PROCESSORS = [
   ],
   [
     "Pydantic Logfire",
-    "Operational traces: timings, status codes and your account id. Not your chat text and not your profile.",
+    "Operational traces: the route, method, status and timings of each request. Not your chat text, not your profile and not your photos.",
   ],
 ] as const;
 
@@ -82,8 +82,10 @@ export default function Privacy() {
           <p>
             Your messages are answered by AI models reached through Vercel&rsquo;s AI Gateway with
             zero data retention: the model providers keep nothing once they have answered. They see
-            your profile (gender, sizes, measurements, budget, currency, colours) only under an
-            anonymous key, never with your name, email or account id.
+            your profile (gender, sizes, measurements, budget, currency, colours, the country you
+            ship to, whether you want exact or style matches, and when you joined) only under an
+            anonymous key, never with your name, email or account id. Your style and fragrance quiz
+            results are not sent to them.
           </p>
         </Section>
 
@@ -105,8 +107,16 @@ export default function Privacy() {
             </li>
             <li>Your chats: deleted after 30 days without activity, with any photos in them.</li>
             <li>A colour study you leave unfinished: deleted after 30 days.</li>
+            <li>
+              Searches you ask Coolhunter to keep watching for, and its working notes on your
+              conversation: until you say &ldquo;forget me&rdquo; or delete your profile.
+            </li>
           </ul>
-          <p>Everything is stored under an anonymous key, not your account id.</p>
+          <p>
+            Everything is stored under an anonymous key, not your account id. The one exception is a
+            selfie while it waits to be measured: its file path carries your account id, and it is
+            deleted as soon as it is measured, or within a day if it never is.
+          </p>
         </Section>
 
         <Section title="Deleting everything">
@@ -114,9 +124,16 @@ export default function Privacy() {
             Say &ldquo;forget me&rdquo; in the chat. After you confirm, we delete your profile, your
             colour study, your chats and every photo you sent. You can do the same from My Profile
             with &ldquo;Forget my profile&rdquo;. Deleting your profile removes everything in it,
-            including your style and fragrance quiz results, your join date and your setup record,
-            so the first-run setup starts again the next time you visit. You can also delete one
-            conversation, or ask Coolhunter to forget one detail.
+            including your style and fragrance quiz results, your join date, your setup record and
+            your saved searches, so the first-run setup starts again the next time you visit. You
+            can also delete one conversation, or ask Coolhunter to forget one detail.
+          </p>
+        </Section>
+
+        <Section title="Cookies">
+          <p>
+            Clerk sets the cookies that keep you signed in. We use no advertising or analytics
+            cookies and no tracking scripts.
           </p>
         </Section>
 
