@@ -15,6 +15,9 @@ export const SEARCH_DEBOUNCE_MS = 600;
 export const SEARCH_LIMIT = 8;
 export const SEARCH_WINDOW_MS = 60_000;
 
+/** How long the screen shows a question's last pick before moving on (the style quiz's and onboarding's beat). */
+export const ADVANCE_MS = 400;
+
 const DUPLICATE_FAVORITE = "That fragrance is already in your list.";
 
 export type FragranceState = {
@@ -43,6 +46,7 @@ export class FragranceQuizController {
   private disposed = false;
   private searchToken = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private beat: ReturnType<typeof setTimeout> | null = null;
   private windowStart: number | null = null;
   private sent = 0;
   private listeners = new Set<() => void>();
@@ -98,8 +102,13 @@ export class FragranceQuizController {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
   }
+  private clearBeat() {
+    if (this.beat !== null) clearTimeout(this.beat);
+    this.beat = null;
+  }
   dispose = () => {
     this.cancelSearch();
+    this.clearBeat();
     this.disposed = true;
   };
   picks = (q: FragranceQuestionId): string[] => {
@@ -112,6 +121,7 @@ export class FragranceQuizController {
     q === "favourites" ? this.state.answers.favourites.length : this.picks(q).length;
   toggle = (q: FragranceQuestionId, id: string) => {
     if (!this.editing || q === "favourites") return;
+    this.clearBeat();
     const question = this.definition.questions.find((question) => question.id === q);
     if (
       !question ||
@@ -131,6 +141,18 @@ export class FragranceQuizController {
     const answers = { ...this.state.answers, [q]: q === "projection" ? (next[0] ?? "") : next };
     if (q === "notes" && next.includes(id)) answers.avoids = answers.avoids.filter((p) => p !== id);
     this.set({ answers, error: null });
+    // The question is complete when the limit is reached, one choice is all it takes, or the
+    // shopper picked "Not sure" or "Fragrance-free". Move on after a beat; never from the last
+    // question, which the shopper finishes themselves.
+    const added = !picks.includes(id);
+    const full = exclusive(id) || question.max_choices === 1 || next.length >= question.max_choices;
+    if (added && full && this.state.index < this.definition.questions.length - 1) {
+      const index = this.state.index;
+      this.beat = setTimeout(() => {
+        this.beat = null;
+        if (this.state.index === index && this.picks(q).includes(id)) this.next();
+      }, ADVANCE_MS);
+    }
   };
   search = (query: string) => {
     if (!this.editing) return;
@@ -238,6 +260,7 @@ export class FragranceQuizController {
         ? "Finish"
         : "Next";
   next = () => {
+    this.clearBeat();
     if (!this.editing || !this.canNext()) return;
     if (this.state.index < this.definition.questions.length - 1) {
       this.set({ index: this.state.index + 1, direction: 1, error: null });
@@ -257,16 +280,19 @@ export class FragranceQuizController {
     }
   }
   back = () => {
+    this.clearBeat();
     if (this.editing && this.state.index > 0)
       this.set({ index: this.state.index - 1, direction: -1, error: null });
   };
   review = () => {
+    this.clearBeat();
     if (this.live && !this.state.busy && this.state.phase === "result")
       this.set({ phase: "question", index: 0, direction: -1, error: null });
   };
   exit = () => {
     if (this.live && !this.state.busy) {
       this.cancelSearch();
+      this.clearBeat();
       this.set({ phase: "exited", error: null });
     }
   };

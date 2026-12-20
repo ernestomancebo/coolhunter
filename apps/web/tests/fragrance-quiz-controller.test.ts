@@ -1,5 +1,6 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  ADVANCE_MS,
   FragranceQuizController,
   SEARCH_DEBOUNCE_MS,
   SEARCH_LIMIT,
@@ -239,4 +240,131 @@ it("clears an unfinished favourite search before reviewing answers", async () =>
   expect(c.state.index).toBe(0);
   expect(c.state.searching).toBe(false);
   c.dispose();
+});
+
+describe("moving on by itself", () => {
+  async function onNotes() {
+    const { c, deps } = setup();
+    c.next();
+    expect(c.state.index).toBe(1);
+    return { c, deps };
+  }
+
+  it("moves on a beat after the last allowed pick, not before", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c } = await onNotes();
+      c.toggle("notes", "fruit");
+      c.toggle("notes", "woods");
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
+      expect(c.state.index).toBe(1);
+      c.toggle("notes", "floral");
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS - 1);
+      expect(c.state.index).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(c.state.index).toBe(2);
+      expect(c.state.direction).toBe(1);
+      c.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("moves on after a single-choice pick and after Not sure", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c } = await onNotes();
+      c.toggle("notes", "unsure");
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS);
+      expect(c.state.index).toBe(2);
+      c.toggle("moods", "calm");
+      c.toggle("impressions", "bold");
+      c.toggle("occasions", "everyday");
+      c.next();
+      c.next();
+      c.next();
+      expect(c.state.index).toBe(5);
+      c.toggle("projection", "close");
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS);
+      expect(c.state.index).toBe(6);
+      c.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stays put when a pick is taken back, or the shopper goes back, moves or exits first", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c } = await onNotes();
+      for (const id of ["fruit", "woods", "floral"]) c.toggle("notes", id);
+      c.toggle("notes", "floral");
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
+      expect(c.state.index).toBe(1);
+      c.toggle("notes", "floral");
+      c.back();
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
+      expect(c.state.index).toBe(0);
+      c.next();
+      c.next();
+      c.toggle("moods", "calm");
+      c.toggle("moods", "unsure");
+      c.exit();
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
+      expect(c.state.phase).toBe("exited");
+      expect(c.state.index).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("arriving at a full question by Back does not move on again", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c } = await onNotes();
+      for (const id of ["fruit", "woods", "floral"]) c.toggle("notes", id);
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS);
+      expect(c.state.index).toBe(2);
+      c.back();
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 3);
+      expect(c.state.index).toBe(1);
+      c.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never finishes the quiz by itself from the last question", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c, deps } = setup();
+      c.toggle("notes", "fruit");
+      c.toggle("moods", "calm");
+      c.toggle("impressions", "bold");
+      c.toggle("occasions", "everyday");
+      c.toggle("projection", "close");
+      for (let i = 0; i < 6; i++) c.next();
+      expect(c.state.index).toBe(6);
+      c.toggle("avoids", "no-fragrance");
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 3);
+      expect(c.state.phase).toBe("question");
+      expect(deps.preview).not.toHaveBeenCalled();
+      c.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a disposed quiz does not move on", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c } = await onNotes();
+      c.toggle("notes", "unsure");
+      c.dispose();
+      await vi.advanceTimersByTimeAsync(ADVANCE_MS * 2);
+      expect(c.state.index).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
