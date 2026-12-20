@@ -2,7 +2,7 @@
 
 import { UserButton } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { incompleteFor } from "@/lib/dashboard";
 import type { ProfileView } from "@/lib/profile";
@@ -46,21 +46,26 @@ function LocationSummary({ country, currency }: ReturnType<typeof locationSummar
   );
 }
 
-function StyleLabel({ children }: { children: ReactNode }) {
+/** A section label inside a row, one level under the row's own heading. */
+function StyleLabel({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <p className="text-xs font-semibold tracking-wide text-neutral-600 uppercase dark:text-neutral-400">
+    <h3
+      id={id}
+      className="text-xs font-semibold tracking-wide text-neutral-600 uppercase dark:text-neutral-400"
+    >
       {children}
-    </p>
+    </h3>
   );
 }
 
 /** A labelled group of small tags; nothing when empty. */
 function StyleTags({ label, tags }: { label: string; tags: string[] }) {
+  const labelId = useId();
   if (tags.length === 0) return null;
   return (
     <div className="flex flex-col gap-1.5">
-      <StyleLabel>{label}</StyleLabel>
-      <ul className="flex flex-wrap gap-2">
+      <StyleLabel id={labelId}>{label}</StyleLabel>
+      <ul aria-labelledby={labelId} className="flex flex-wrap gap-2">
         {tags.map((tag) => (
           <li
             key={tag}
@@ -146,9 +151,12 @@ export function ProfileBody({
             {style && (
               <>
                 <div className="flex flex-col gap-1">
-                  <StyleLabel>Your style</StyleLabel>
+                  <StyleLabel id="style-primary-label">Your style</StyleLabel>
                   <p className="text-lg font-semibold">{styleLine}</p>
-                  <ul className="flex flex-col gap-0.5 text-sm text-neutral-700 dark:text-neutral-300">
+                  <ul
+                    aria-labelledby="style-primary-label"
+                    className="flex flex-col gap-0.5 text-sm text-neutral-700 dark:text-neutral-300"
+                  >
                     {style.primary.map((p) => (
                       <li key={p.name}>
                         <b className="font-semibold">{p.name}</b>: {p.blurb}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { AnimatePresence } from "motion/react";
-import { useId, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { Modal } from "@/components/modal";
 import { styleQuizApi } from "@/lib/style-quiz";
 
@@ -13,10 +13,13 @@ const BUTTON =
 function ClearStyleDialog({
   refresh,
   onClose,
+  onCleared,
   returnFocus,
 }: {
   refresh(): Promise<void>;
   onClose(): void;
+  /** Called once the style is gone, before the dialog closes. */
+  onCleared(): void;
   returnFocus: RefObject<HTMLElement | null>;
 }) {
   const titleId = useId();
@@ -30,14 +33,15 @@ function ClearStyleDialog({
     setError(null);
     try {
       await styleQuizApi.clear();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not clear your style.");
+    } catch {
+      setError("We couldn't clear your style. Try again.");
       setBusy(false);
       return;
     }
     try {
       await refresh();
     } finally {
+      onCleared();
       onClose();
     }
   };
@@ -88,9 +92,15 @@ export function StyleRowActions({
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const takeQuiz = useRef<HTMLAnchorElement>(null);
+  // Clear unmounts its own trigger, so a cleared style sends focus to the quiz link instead.
+  const [cleared, setCleared] = useState(false);
+  useEffect(() => {
+    if (cleared && !open) takeQuiz.current?.focus({ preventScroll: true });
+  }, [cleared, open]);
   return (
     <div className="flex flex-wrap gap-3">
-      <Link href="/profile/style-quiz" className={BUTTON}>
+      <Link ref={takeQuiz} href="/profile/style-quiz" className={BUTTON}>
         {hasResult ? "Retake the quiz" : "Take the quiz"}
       </Link>
       {hasResult && (
@@ -103,6 +113,7 @@ export function StyleRowActions({
               <ClearStyleDialog
                 refresh={refresh}
                 returnFocus={trigger}
+                onCleared={() => setCleared(true)}
                 onClose={() => setOpen(false)}
               />
             )}

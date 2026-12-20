@@ -51,8 +51,9 @@ export function StyleQuizFlow({ definition }: { definition: QuizDefinition }) {
           <p className="text-sm text-neutral-700 dark:text-neutral-300">{label}</p>
           <button
             type="button"
+            disabled={state.busy && state.phase === "result"}
             onClick={controller.exit}
-            className={`${button} text-neutral-700 underline dark:text-neutral-300`}
+            className={`${button} text-neutral-700 underline disabled:opacity-40 dark:text-neutral-300`}
           >
             Exit
           </button>

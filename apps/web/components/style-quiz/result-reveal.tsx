@@ -106,8 +106,9 @@ export function ResultReveal({
         </button>
         <button
           type="button"
+          disabled={busy}
           onClick={onExit}
-          className={`${button} text-neutral-700 underline dark:text-neutral-300`}
+          className={`${button} text-neutral-700 underline disabled:opacity-40 dark:text-neutral-300`}
         >
           Exit
         </button>
