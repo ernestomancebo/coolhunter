@@ -46,8 +46,11 @@ export function FavoriteSearch({
       : "";
   return (
     <div className="w-full space-y-4">
-      <p role="status" className="text-center text-sm text-neutral-600 dark:text-neutral-400">
-        {state.answers.favourites.length} of 3 selected
+      <p
+        role="status"
+        className="text-center text-sm font-medium text-neutral-600 dark:text-neutral-300"
+      >
+        {count} of 3 selected{full ? ". Remove one to add another." : ""}
       </p>
       <div className="flex gap-2">
         <input
@@ -103,6 +106,9 @@ export function FavoriteSearch({
             </li>
           ))}
         </ul>
+      )}
+      {count > 0 && (state.searching || state.searched || state.searchResults.length > 0) && (
+        <hr className="border-neutral-200 dark:border-neutral-800" />
       )}
       {state.searching && (
         <p role="status" className="text-sm">
