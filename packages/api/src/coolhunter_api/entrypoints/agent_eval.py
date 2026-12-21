@@ -136,6 +136,7 @@ from coolhunter_api.infrastructure.shopper_agent import (
     fragrance_request,
     inspected,
     named_refs,
+    notes_refused,
     scents_refused,
     scents_saved,
     unsupported_result,
@@ -497,6 +498,8 @@ class RunState:
     # the fragrance cold-start questions asked so far in the run, as the
     # shopper's checkpoint keeps them
     fragrance_asked: tuple[Literal["scents", "occasion"], ...] = ()
+    # whom the run's fragrance task is for, as the shopper's checkpoint keeps it
+    fragrance_scope: Literal["self", "other"] = "self"
 
     @classmethod
     def of(cls, case: AgentCase) -> RunState:
@@ -1036,7 +1039,7 @@ def _fragrance_stubs(case: AgentCase, state: RunState) -> list[Callable[..., Any
     """
     advisor = FragranceAdvisor(EvalFragranceIndex(), _EvalClock())
     budget = CallBudget()
-    asked_before = state.fragrance_asked
+    asked = {"before": state.fragrance_asked}
     turn = {"for_someone_else": False}
 
     async def find_fragrances(
@@ -1054,6 +1057,13 @@ def _fragrance_stubs(case: AgentCase, state: RunState) -> list[Callable[..., Any
     ) -> dict[str, Any]:
         if for_someone_else:
             turn["for_someone_else"] = True
+        phrases = notes_refused(liked_notes, avoided_notes)
+        if phrases is not None:
+            return phrases
+        scope: Literal["self", "other"] = "other" if for_someone_else else "self"
+        if scope != state.fragrance_scope:
+            state.fragrance_scope = scope
+            state.fragrance_asked = asked["before"] = ()
         try:
             request = fragrance_request(
                 mode=mode,
@@ -1067,7 +1077,7 @@ def _fragrance_stubs(case: AgentCase, state: RunState) -> list[Callable[..., Any
                 like_house=like_house,
                 steer=steer,
                 for_someone_else=for_someone_else,
-                asked=asked_before,
+                asked=asked["before"],
             )
         except ValidationError as invalid:
             return bad_input(invalid)
@@ -1107,7 +1117,8 @@ def _fragrance_stubs(case: AgentCase, state: RunState) -> list[Callable[..., Any
             list(avoided or ()),
             evidence,
             case.user or "",
-            for_someone_else=turn["for_someone_else"],
+            for_someone_else=turn["for_someone_else"]
+            or state.fragrance_scope == "other",
             quiz_on_file=profile.fragrance is not None,
         )
         if isinstance(checked, Refused):

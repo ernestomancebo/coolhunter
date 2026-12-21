@@ -1847,3 +1847,37 @@ def test_a_scripted_cold_start_row_runs_its_turns_offline():
     )
     result = run(model, row)
     assert result.passed, result.failed_checks()
+
+
+def test_the_find_stub_refuses_a_phrase_and_keeps_a_gift_s_scope():
+    row = fragrance_row(user="vanilla, no oud")
+    state = agent_eval.RunState.of(row)
+    find = stub(row, state)["find_fragrances"]
+    refused = call(find, {"mode": "search", "avoided_notes": ["no oud"]})
+    assert refused == {
+        "error": "bad_input",
+        "problems": ["avoided_notes.0: not a note"],
+    }
+    gift = call(find, {"mode": "recommend", "for_someone_else": True})
+    assert gift["question"] == "scents"
+    # the next turn: a scent said then is not saved as theirs
+    saved = call(
+        stub(row, state)["save_scents"],
+        {"liked": ["vanilla"], "avoided": ["oud"], "evidence": "vanilla, no oud"},
+    )
+    assert saved == {"saved": False, "error": "for_someone_else"}
+    assert "scents" not in state.profile
+
+
+def test_the_uncovered_house_row_needs_the_lookup():
+    rows = {row.name: row for row in agent_eval.load_cases()}
+    row = rows["fragrance_uncovered_house_not_in_index"]
+    assert "inspect_fragrances" in row.checks.calls
+    said = "10ML doesn't cover Chanel No 5, so I can't look it up."
+    assert not all(agent_eval.check(row, said, [], POLICY).values())
+    looked = Call(
+        "inspect_fragrances",
+        {"names": ["Chanel No 5"]},
+        result={"status": "results", "fragrances": [{"status": "not_in_index"}]},
+    )
+    assert all(agent_eval.check(row, said, [looked], POLICY).values())
