@@ -2,7 +2,7 @@
 
 What the current request states wins; a saved personal fact fills a gap only for
 the shopper's own search. A search for someone else keeps the destination and the
-currency but none of the shopper's size, shopping department or budget. Season
+currency but none of the shopper's size or budget. Season
 palettes only rank, so they are not resolved here. Nothing here logs a title,
 query or price.
 """
@@ -14,7 +14,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from coolhunter_api.domain.catalog import CatalogFilters, GarmentRequest
-from coolhunter_api.domain.clothing_preferences import ShoppingDepartment
 from coolhunter_api.domain.country import country_for_currency, usual_currency
 from coolhunter_api.domain.garment_style_match import (
     GarmentRankContext,
@@ -22,20 +21,6 @@ from coolhunter_api.domain.garment_style_match import (
     quiz_preference,
 )
 from coolhunter_api.domain.profile import Profile
-
-Gender = Literal["Female", "Male", "Unisex"]
-
-_DEPARTMENT_GENDER: dict[ShoppingDepartment, Gender | None] = {
-    "mens": "Male",
-    "womens": "Female",
-    "unisex": "Unisex",
-    "any": None,
-}
-_GENDER_DEPARTMENT: dict[str, ShoppingDepartment] = {
-    "Male": "mens",
-    "Female": "womens",
-    "Unisex": "unisex",
-}
 
 
 class LastSearch(BaseModel):
@@ -72,24 +57,11 @@ class ResolvedGarmentSearch:
     request: GarmentRequest
 
 
-def department_for_gender(gender: str | None) -> ShoppingDepartment | None:
-    """The shopping department a catalog gender filter stands for."""
-    return None if gender is None else _GENDER_DEPARTMENT.get(gender)
-
-
 def profile_gender_filter(profile: Profile) -> Literal["Female", "Male"] | None:
     """The catalog department the profile shops in; non-binary or unset applies none."""
     if profile.gender is None:
         return None
     return {"female": "Female", "male": "Male"}.get(profile.gender.value)
-
-
-def _saved_gender(profile: Profile) -> Gender | None:
-    """A saved department beats the saved gender, even when it applies no filter."""
-    department = profile.clothing_preferences.department
-    if department is not None:
-        return _DEPARTMENT_GENDER[department]
-    return profile_gender_filter(profile)
 
 
 def _country(request: GarmentRequest, profile: Profile, own: bool) -> str | None:
@@ -163,15 +135,7 @@ def garment_rank_context(
         mode = "style"
     if request.scope != "self":
         return GarmentRankContext(mode=mode)
-    preferences = [
-        RankPreference(
-            category=choice.category,
-            value=choice.value,
-            polarity=choice.polarity,
-            source="direct",
-        )
-        for choice in profile.clothing_preferences.choices
-    ]
+    preferences: list[RankPreference] = []
     style = profile.personal_style
     if style is not None:
         for option_ids, polarity in (
@@ -244,12 +208,12 @@ def resolve_garment_search(
     else:
         colours = base.colours if base else ()
 
-    if request.department is not None:
-        gender = _DEPARTMENT_GENDER[request.department]
+    if request.gender is not None:
+        gender = request.gender
     elif base is not None:
         gender = base.gender
     else:
-        gender = _saved_gender(profile) if own else None
+        gender = profile_gender_filter(profile) if own else None
 
     filters = CatalogFilters(
         country=country,

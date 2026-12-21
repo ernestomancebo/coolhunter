@@ -10,7 +10,6 @@ from coolhunter_api.application.garment_search_context import (
     resolve_garment_search,
 )
 from coolhunter_api.domain.catalog import CatalogFilters, GarmentRequest
-from coolhunter_api.domain.clothing_preferences import ClothingPreferences
 from coolhunter_api.domain.country import usual_currency
 from coolhunter_api.domain.profile import (
     BudgetPreference,
@@ -28,7 +27,6 @@ def _profile(
     country="CA",
     currency=None,
     gender=None,
-    department=None,
     sizes=(),
     budget=None,
 ):
@@ -40,10 +38,6 @@ def _profile(
         if currency is None
         else CurrencyFact(code=currency, confirmed_at=NOW),
         gender=None if gender is None else GenderFact(value=gender, confirmed_at=NOW),
-        clothing_preferences=ClothingPreferences(
-            department=department,
-            department_confirmed_at=None if department is None else NOW,
-        ),
         sizes=tuple(
             SizeFact(garment_class=c, value=v, confirmed_at=NOW) for c, v in sizes
         ),
@@ -141,34 +135,22 @@ def test_request_overrides_saved_size_and_colour():
     assert stated.filters.colours == ("red",)
 
 
-def test_saved_gender_maps_to_a_department():
+def test_saved_gender_maps_to_a_catalog_gender():
     assert _resolve(_profile(gender="male")).filters.gender == "Male"
     assert _resolve(_profile(gender="female")).filters.gender == "Female"
     assert _resolve(_profile(gender="non-binary")).filters.gender is None
 
 
-def test_saved_department_beats_saved_gender():
-    profile = _profile(gender="male", department="womens")
-    assert _resolve(profile).filters.gender == "Female"
-
-
-def test_request_department_beats_saved_department():
-    profile = _profile(gender="male", department="womens")
-    assert _resolve(profile, department="mens").filters.gender == "Male"
-    assert _resolve(profile, department="unisex").filters.gender == "Unisex"
-
-
-def test_any_department_suppresses_saved_gender():
-    assert _resolve(_profile(gender="male"), department="any").filters.gender is None
-    saved_any = _profile(gender="male", department="any")
-    assert _resolve(saved_any).filters.gender is None
+def test_a_stated_gender_beats_the_saved_gender():
+    profile = _profile(gender="male")
+    assert _resolve(profile, gender="Female").filters.gender == "Female"
+    assert _resolve(profile, gender="Unisex").filters.gender == "Unisex"
 
 
 def test_a_gift_suppresses_the_shoppers_own_defaults():
     profile = _profile(
         "CA",
         gender="male",
-        department="mens",
         sizes=(("outer", "M"),),
         budget=_budget(100, "CAD"),
     )
@@ -180,11 +162,11 @@ def test_a_gift_suppresses_the_shoppers_own_defaults():
     assert found.request.scope == "other"
 
 
-def test_a_gift_keeps_a_stated_department_and_size():
-    profile = _profile("CA", gender="male", department="mens")
+def test_a_gift_keeps_a_stated_gender_and_size():
+    profile = _profile("CA", gender="male")
     found = _resolve(
         profile,
-        department="unisex",
+        gender="Unisex",
         scope="other",
         country="GB",
         sizes=("S",),

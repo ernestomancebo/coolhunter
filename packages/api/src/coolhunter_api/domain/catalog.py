@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from coolhunter_api.domain.clothing_preferences import ClothingKey, ShoppingDepartment
+from coolhunter_api.domain.garment_vocabulary import ClothingKey
 
 _MODEL = ConfigDict(frozen=True, extra="forbid")
 
@@ -33,7 +33,8 @@ class GarmentRequest(BaseModel):
     description: str
     garment_class: str | None = None
     colour: str | None = None
-    department: ShoppingDepartment | None = None
+    # the catalog gender the message itself asked for
+    gender: Literal["Female", "Male", "Unisex"] | None = None
     sizes: tuple[str, ...] = ()
     country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")

@@ -3,7 +3,7 @@ stated facts may be kept.
 
 A garment search runs as soon as it can. What it still lacks is a gap: a required
 one (where to ship, or the currency of a price cap) stops the search and is asked
-first; an optional one (shopping department, the size for the garment's class, a
+first; an optional one (the size for the garment's class, a
 colour or style, a budget) is asked after results, one at a time, never for a
 search for someone else and never again once declined for the same task.
 
@@ -40,23 +40,15 @@ from coolhunter_api.application.ports import (
     StatedSize,
 )
 from coolhunter_api.domain.catalog import GarmentRequest
-from coolhunter_api.domain.clothing_preferences import (
-    ClothingPreferenceChange,
-    apply_clothing_change,
-    normalize_value,
-)
 from coolhunter_api.domain.country import countries_named, usual_currency
 from coolhunter_api.domain.profile import CurrencyFact, Profile
 
 _MODEL = ConfigDict(frozen=True, extra="forbid")
 
-GapField = Literal[
-    "country", "currency", "department", "size", "colour", "budget", "style"
-]
+GapField = Literal["country", "currency", "size", "colour", "budget", "style"]
 EvidenceField = Literal[
     "country",
     "currency",
-    "department",
     "size",
     "colour",
     "budget",
@@ -64,10 +56,6 @@ EvidenceField = Literal[
     "gender",
     "measurement",
     "match",
-    "material",
-    "silhouette",
-    "aesthetic",
-    "brand",
     "season",
     "forget",
 ]
@@ -112,7 +100,6 @@ class ProfileFactBatch(BaseModel):
     model_config = _MODEL
 
     facts: StatedFacts = StatedFacts()
-    clothing: ClothingPreferenceChange | None = None
     scope: Literal["self", "search"] = "self"
     evidence: tuple[StatedEvidence, ...] = ()
 
@@ -199,7 +186,7 @@ def next_gap(
 
     Required gaps come first and do not wait for results; optional ones are asked
     only after results, only for the shopper's own search, and in the order
-    department, the size for the garment's class, a colour or style, a budget.
+    the size for the garment's class, a colour or style, a budget.
     """
     request = pending.request.model_copy(update={"more": False})
     resolved = resolve_garment_search(request, profile, None)
@@ -218,20 +205,10 @@ def next_gap(
 def _optional_gaps(
     profile: Profile, request: GarmentRequest, now: datetime
 ) -> Iterable[ProfileGap]:
-    prefs = profile.clothing_preferences
-    if (
-        request.department is None
-        and prefs.department is None
-        and profile.gender is None
-    ):
-        yield ProfileGap(field="department")
     garment = request.garment_class
     if garment is not None and not request.sizes and not profile.sizes_for(garment):
         yield ProfileGap(field="size", garment_class=garment)
-    liked_colour = any(
-        c.category == "colour" and c.polarity == "like" for c in prefs.choices
-    )
-    if request.colour is None and not liked_colour:
+    if request.colour is None:
         if profile.colour is None:
             yield ProfileGap(field="colour")
         elif not _has_style(profile):
@@ -243,10 +220,7 @@ def _optional_gaps(
 
 
 def _has_style(profile: Profile) -> bool:
-    return profile.personal_style is not None or any(
-        c.category in ("aesthetic", "silhouette", "material")
-        for c in profile.clothing_preferences.choices
-    )
+    return profile.personal_style is not None
 
 
 # --- evidence
@@ -320,13 +294,6 @@ _SIZE_WORDS = {
     "large": "l",
     "extra large": "xl",
 }
-_DEPARTMENT_WORDS: dict[str, frozenset[str]] = {
-    "mens": frozenset({"men", "mens", "menswear", "man", "male"}),
-    "womens": frozenset({"women", "womens", "womenswear", "woman", "female", "ladies"}),
-    "any": frozenset({"any", "both", "across", "either", "all", "everything"}),
-    "unisex": frozenset({"unisex"}),
-}
-
 
 _GENDER_WORDS: dict[str, frozenset[str]] = {
     "female": frozenset({"woman", "female", "girl", "lady", "she"}),
@@ -402,14 +369,6 @@ def _size_in(value: str, span: str) -> bool:
     return any(
         _said(word, span) and letter == wanted for word, letter in _SIZE_WORDS.items()
     )
-
-
-def _value_in(category: str, value: str, span: str) -> bool:
-    if _said(value, span):
-        return True
-    words = _words(span)
-    parts = [p for p in re.split(r"[^\w]+", normalize_value(category, value)) if p]
-    return any(len(p) >= 3 and p.casefold() in words for p in parts)
 
 
 def unsupported(
@@ -521,30 +480,6 @@ def unsupported(
             "size",
             class_known and any_span("size", lambda s, v=size.value: _size_in(v, s)),
         )
-    clothing = batch.clothing
-    if clothing is not None:
-        if clothing.clear:
-            # wiping every choice is for My Profile, where it can be seen first
-            refused.append("clear")
-        department = clothing.set_department
-        if department is not None:
-            check(
-                "department",
-                any_span(
-                    "department",
-                    lambda s: bool(_words(s) & _DEPARTMENT_WORDS[department]),
-                ),
-            )
-        if clothing.clear_department:
-            check("department")
-        for choice in (*clothing.upsert, *clothing.remove):
-            check(
-                choice.category,
-                any_span(
-                    choice.category,
-                    lambda s, c=choice: _value_in(c.category, c.value, s),
-                ),
-            )
     return tuple(dict.fromkeys(refused))
 
 
@@ -572,14 +507,6 @@ def apply_confirmed_batch(
     profile = profile.without_expired_pending(now)
     chosen_currency = profile.currency is not None
     result = apply_stated(profile, batch.facts, now)
-    if batch.clothing is not None:
-        result = result.model_copy(
-            update={
-                "clothing_preferences": apply_clothing_change(
-                    result.clothing_preferences, batch.clothing, now
-                )
-            }
-        )
     waiting = profile.live_pending_budget(now)
     stated = batch.facts.currency
     if waiting is not None and stated is not None and result.budget is None:
@@ -596,17 +523,10 @@ def apply_confirmed_batch(
 def refined_request(request: GarmentRequest, batch: ProfileFactBatch) -> GarmentRequest:
     """The pending request after a batch, run again from the first page.
 
-    A search-scoped batch states this search's own constraints; a saved liked
-    colour also narrows the search it was given for, when it named no colour.
-    Everything else saved reaches the search through the profile.
+    A search-scoped batch states this search's own constraints. Everything else
+    saved reaches the search through the profile.
     """
     update: dict[str, Any] = {"more": False}
-    clothing = batch.clothing
-    liked = [
-        c.value
-        for c in (clothing.upsert if clothing else ())
-        if c.category == "colour" and c.polarity == "like"
-    ]
     if batch.scope == "search":
         facts = batch.facts
         if facts.country is not None:
@@ -619,10 +539,4 @@ def refined_request(request: GarmentRequest, batch: ProfileFactBatch) -> Garment
             update["max_price"] = facts.budget.max_price
             if facts.budget.currency is not None:
                 update["currency"] = facts.budget.currency
-        if clothing is not None and clothing.set_department is not None:
-            update["department"] = clothing.set_department
-        if liked:
-            update["colour"] = liked[0]
-    elif len(liked) == 1 and request.colour is None:
-        update["colour"] = liked[0]
     return request.model_copy(update=update)

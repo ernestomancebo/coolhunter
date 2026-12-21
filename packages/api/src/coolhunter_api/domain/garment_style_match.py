@@ -7,8 +7,7 @@ the title for its category. Anything absent, ambiguous or negated ("faux
 leather", "lace-up") is unknown, and unknown is neutral: it never scores, never
 gives a reason and only excludes when the request asks for verified absence.
 
-Weights (vocabulary version 1): a direct like/avoid is +8/-8 per evidenced
-characteristic; a quiz like/avoid is +4/-4 when no direct decision names that
+Weights (vocabulary version 1): a quiz like/avoid is +4/-4 per evidenced
 characteristic; the archetype contribution is 3 x the summed affinity shares of
 the evidenced archetypes, capped at 3. Each normalized characteristic counts once.
 """
@@ -25,12 +24,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from coolhunter_api.domain.catalog import CatalogProduct, CatalogVariant, GarmentRequest
-from coolhunter_api.domain.clothing_preferences import (
-    ClothingCategory,
-    ClothingPolarity,
-    normalize_value,
-)
 from coolhunter_api.domain.colour import srgb_to_lab
+from coolhunter_api.domain.garment_vocabulary import ClothingCategory, normalize_value
 from coolhunter_api.domain.palette_colours import SHADES
 from coolhunter_api.domain.palette_match import resolve_shade
 from coolhunter_api.domain.profile import Season
@@ -38,12 +33,11 @@ from coolhunter_api.domain.style_quiz import ARCHETYPES, QUIZ, Affinity, Archety
 
 VOCABULARY_VERSION = 1
 
-PreferencePolarity = ClothingPolarity
+PreferencePolarity = Literal["like", "avoid"]
 
 _MODEL = ConfigDict(frozen=True, extra="forbid")
 _WORD = re.compile(r"[a-z0-9]+")
 
-DIRECT_WEIGHT = 8.0
 QUIZ_WEIGHT = 4.0
 ARCHETYPE_CAP = 3.0
 PALETTE_REASON = "Palette-compatible shade"
@@ -402,7 +396,7 @@ class RankPreference(BaseModel):
     category: ClothingCategory
     value: str
     polarity: PreferencePolarity
-    source: Literal["direct", "quiz"]
+    source: Literal["quiz"] = "quiz"
 
 
 class GarmentRankContext(BaseModel):
@@ -480,9 +474,6 @@ def _label(category: str, value: str) -> str:
 
 
 def _evidenced(evidence: GarmentEvidence, category: str, value: str) -> bool:
-    if category == "brand":
-        # no brand field is exposed and the seller is not the brand
-        return False
     slug = normalize_value(category, value).casefold()
     have = evidence.values.get(category, frozenset())  # type: ignore[call-overload]
     if category == "colour":
@@ -504,12 +495,10 @@ def _evidenced(evidence: GarmentEvidence, category: str, value: str) -> bool:
 def _decisions(
     context: GarmentRankContext,
 ) -> dict[tuple[str, str], RankPreference]:
-    """One decision per characteristic: direct beats quiz; first stated wins."""
+    """One decision per characteristic; the first stated wins."""
     chosen: dict[tuple[str, str], RankPreference] = {}
-    for source in ("direct", "quiz"):
-        for pref in context.preferences:
-            if pref.source == source:
-                chosen.setdefault(_identity(pref.category, pref.value), pref)
+    for pref in context.preferences:
+        chosen.setdefault(_identity(pref.category, pref.value), pref)
     return chosen
 
 
@@ -521,9 +510,6 @@ def score_garment(
         _identity(k.category, k.value): (k.category, k.value)
         for k in request.exclusions
     }
-    for key, pref in decisions.items():
-        if pref.polarity == "exclude":
-            exclusions.setdefault(key, (pref.category, pref.value))
 
     unverified: list[str] = []
     for category, value in exclusions.values():
@@ -537,16 +523,15 @@ def score_garment(
     score = 0.0
     reasons: list[str] = []
     for key, pref in decisions.items():
-        if key in exclusions or pref.polarity == "exclude":
+        if key in exclusions:
             continue
         if not _evidenced(evidence, pref.category, pref.value):
             continue
-        weight = DIRECT_WEIGHT if pref.source == "direct" else QUIZ_WEIGHT
         if pref.polarity == "like":
-            score += weight
+            score += QUIZ_WEIGHT
             reasons.append(_label(pref.category, pref.value))
         else:
-            score -= weight
+            score -= QUIZ_WEIGHT
 
     shares = sum(
         a.percent / 100
@@ -582,8 +567,7 @@ def query_terms(
 
     An exact search keeps its own words. A category the query already names is
     left to the query, and a characteristic the request excludes is never added,
-    so a liked term never contradicts what was asked for. (A profile avoid or
-    exclude for the same characteristic already outranks the like.)
+    so a liked term never contradicts what was asked for.
     """
     if context.mode == "exact":
         return ()

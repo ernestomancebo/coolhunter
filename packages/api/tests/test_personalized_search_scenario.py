@@ -2,9 +2,9 @@
 real shopper graph and agent, with fakes for the model, the catalog and the stores.
 
 No profile at first: the shopper asks where to ship, saves Canada with CAD as its
-default currency and searches in CAD; then asks the optional department, takes
-"medium" and "I prefer black" as the shopper's own, and ranks black first with its
-reason; a price cap refines the search; a gift search keeps nothing personal; and
+default currency and searches in CAD; then asks the size for the garment's class and
+takes "medium" as the shopper's own; a price cap with a colour refines the search and
+ranks the asked colour first; a gift search keeps nothing personal; and
 an older search is reopened and paged through the direct pages service, which asks
 the provider once and never the model.
 """
@@ -129,9 +129,8 @@ def _profile_parts(result):
 
 
 ASK_COUNTRY = "Which country should it ship to?"
-ASK_DEPARTMENT = "Here are some that ship to Canada. Men's, women's or both?"
-ASK_SIZE = "Noted. What size do you wear in jackets?"
-TAILORED = "Black ones first, in your size."
+ASK_SIZE = "Here are some that ship to Canada. What size do you wear in jackets?"
+TAILORED = "These are in your size."
 CAPPED = "These stay under 300 CAD."
 GIFT = "Here are some wool scarves for your dad."
 
@@ -145,28 +144,15 @@ SCRIPT = [
         facts={"country": "CA"},
         evidence=[{"field": "country", "literal_text": "Canada"}],
     ),
-    ASK_DEPARTMENT,
-    # turn 3: the optional department
-    _tool(
-        "save_profile_facts",
-        clothing={"set_department": "mens"},
-        evidence=[{"field": "department", "literal_text": "Men's"}],
-    ),
     ASK_SIZE,
-    # turn 4: a size for the class asked about, and a first-person colour
+    # turn 3: a size for the class asked about
     _tool(
         "save_profile_facts",
         facts={"sizes": [{"garment_class": "outer", "value": "M"}]},
-        clothing={
-            "upsert": [{"category": "colour", "value": "black", "polarity": "like"}]
-        },
-        evidence=[
-            {"field": "size", "literal_text": "medium"},
-            {"field": "colour", "literal_text": "black"},
-        ],
+        evidence=[{"field": "size", "literal_text": "medium"}],
     ),
     TAILORED,
-    # turn 5: a price cap refines the same garment search
+    # turn 4: a price cap and a colour refine the same garment search
     _tool(
         "search_garment",
         description="leather jacket",
@@ -176,7 +162,7 @@ SCRIPT = [
         currency="CAD",
     ),
     CAPPED,
-    # turn 6: a gift, kept to the search
+    # turn 5: a gift, kept to the search
     _tool(
         "search_garment",
         description="wool scarf",
@@ -261,19 +247,17 @@ def test_a_personalized_clothing_search_from_an_empty_profile_to_a_reopened_page
     pages = [
         # turn 2: the first search, shipped to Canada in CAD
         _page(_jacket(1, "Brown"), _jacket(2, "Black"), cursor="first-2"),
-        # turn 3: the same search with the men's department
-        _page(_jacket(3, "Brown"), _jacket(4, "Black"), cursor="dept-2"),
-        # turn 4: black asked and liked: black ranks first, with its reason
+        # turn 3: the same search in the saved size
+        _page(_jacket(3, "Brown"), _jacket(4, "Black"), cursor="sized-2"),
+        # turn 4: black asked: black ranks first
         _page(
             _jacket(5, "Brown"),
             _jacket(6, "Black"),
             _jacket(7, "Navy"),
             _jacket(8, "Black"),
-            cursor="tailored-2",
+            cursor="capped-2",
         ),
-        # turn 5: the price cap
-        _page(_jacket(9, "Black"), cursor=None),
-        # turn 6: the gift
+        # turn 5: the gift
         _page(_jacket(10, "Grey"), cursor=None),
         # the reopened first search's next batch, through the pages service
         _page(_jacket(11, "Black"), _jacket(12, "Tan"), cursor="first-3"),
@@ -289,12 +273,11 @@ def test_a_personalized_clothing_search_from_an_empty_profile_to_a_reopened_page
 
     # turn 2: Canada is saved with CAD as its default, and the search runs in CAD
     second = scenario.turn("Canada")
-    assert second.text == ASK_DEPARTMENT
+    assert second.text == ASK_SIZE
     assert _profile_parts(second)
     profile = scenario.profile()
     assert profile.country.code == "CA"
     assert profile.currency.code == "CAD"
-    assert profile.clothing_preferences.department is None
     assert catalog.searches[-1] == (
         "leather jacket",
         CatalogFilters(country="CA", currency="CAD"),
@@ -304,60 +287,28 @@ def test_a_personalized_clothing_search_from_an_empty_profile_to_a_reopened_page
     assert opening["query"] == "leather jacket"
     assert opening["search_title"] == "leather jacket"
     assert opening["cursor"] == "first-2"
-    # nothing liked yet: provider order, no reasons
+    # no taste known: provider order, no reasons
     assert opening["items"] == [_ref(1), _ref(2)]
     assert [m["reasons"] for m in opening["matches"]] == [[], []]
 
-    # turn 3: the department answer, then the size for the garment's class
-    third = scenario.turn("Men's")
-    assert third.text == ASK_SIZE
-    assert scenario.profile().clothing_preferences.department == "mens"
-    assert catalog.searches[-1] == (
-        "leather jacket",
-        CatalogFilters(country="CA", currency="CAD", gender="Male"),
-        None,
-    )
-    by_department = _search_part(third)
-    assert by_department["items"] == [_ref(3), _ref(4)]
-
-    # turn 4: "medium" for the jacket asked about, and black as their own colour
-    fourth = scenario.turn("medium, and I prefer black")
-    assert fourth.text == TAILORED
-    profile = scenario.profile()
-    [size] = profile.sizes_for("outer")
+    # turn 3: "medium" for the jacket asked about, and the search runs in that size
+    third = scenario.turn("medium")
+    assert third.text == TAILORED
+    [size] = scenario.profile().sizes_for("outer")
     assert size.value == "M"
-    [black] = profile.clothing_preferences.choices
-    assert (black.category, black.value, black.polarity) == ("colour", "black", "like")
-    assert profile.gender is None  # a department is not a gender
+    assert "clothing_preferences" not in scenario.profile().model_dump()
     assert catalog.searches[-1] == (
         "leather jacket",
-        CatalogFilters(
-            country="CA",
-            currency="CAD",
-            sizes=("M",),
-            colours=("black",),
-            gender="Male",
-        ),
+        CatalogFilters(country="CA", currency="CAD", sizes=("M",)),
         None,
     )
-    tailored = _search_part(fourth)
-    # the requested and liked colour first, provider order kept within each rank
-    assert tailored["items"] == [_ref(6), _ref(8), _ref(5), _ref(7)]
-    assert [m["reasons"] for m in tailored["matches"]] == [
-        ["Black"],
-        ["Black"],
-        [],
-        [],
-    ]
-    assert tailored["request"]["colour"] == "black"
-    assert tailored["request"]["scope"] == "self"
-    assert tailored["rank_context"]["preferences"] == [
-        {"category": "colour", "value": "black", "polarity": "like", "source": "direct"}
-    ]
+    sized = _search_part(third)
+    assert sized["items"] == [_ref(3), _ref(4)]
+    assert sized["rank_context"]["preferences"] == []
 
-    # turn 5: a price cap in the saved currency refines the same search
-    fifth = scenario.turn("anything under 300?")
-    assert fifth.text == CAPPED
+    # turn 4: a price cap in the saved currency and a colour refine the same search
+    fourth = scenario.turn("anything black under 300?")
+    assert fourth.text == CAPPED
     assert catalog.searches[-1] == (
         "leather jacket",
         CatalogFilters(
@@ -366,38 +317,39 @@ def test_a_personalized_clothing_search_from_an_empty_profile_to_a_reopened_page
             currency="CAD",
             sizes=("M",),
             colours=("black",),
-            gender="Male",
         ),
         None,
     )
-    capped = _search_part(fifth)
-    assert capped["items"] == [_ref(9)]
-    assert capped["matches"][0]["reasons"] == ["Black"]
+    capped = _search_part(fourth)
+    # the requested colour first, provider order kept within each rank
+    assert capped["items"] == [_ref(6), _ref(8), _ref(5), _ref(7)]
+    assert capped["request"]["colour"] == "black"
+    assert capped["request"]["scope"] == "self"
 
-    # turn 6: a gift uses nothing personal and saves nothing
+    # turn 5: a gift uses nothing personal and saves nothing
     before = scenario.profile()
-    sixth = scenario.turn("find a wool scarf for my dad, he's a large")
-    assert sixth.text == GIFT
+    fifth = scenario.turn("find a wool scarf for my dad, he's a large")
+    assert fifth.text == GIFT
     assert scenario.profile() == before
     assert catalog.searches[-1] == (
         "wool scarf",
         CatalogFilters(country="CA", currency="CAD", sizes=("L",)),
         None,
     )
-    gift = _search_part(sixth)
+    gift = _search_part(fifth)
     assert gift["request"]["scope"] == "other"
     assert gift["rank_context"]["preferences"] == []
     assert gift["matches"][0]["reasons"] == []
 
     # every search has its own generated id
-    searches = [opening, by_department, tailored, capped, gift]
+    searches = [opening, sized, capped, gift]
     ids = [s["search_id"] for s in searches]
     assert all(re.fullmatch(r"[0-9a-f]{32}", i) for i in ids)
     assert len(set(ids)) == len(ids)
     assert scenario.model.calls == len(SCRIPT)
 
     # the first search reopened: its next batch through the pages service, with
-    # the criteria it recorded (no department, no size, no liked colour), one
+    # the criteria it recorded (no size, no colour), one
     # provider call and no model call
     calls_before = len(catalog.searches)
     page = scenario.page(opening["search_id"], opening["cursor"])
@@ -412,7 +364,7 @@ def test_a_personalized_clothing_search_from_an_empty_profile_to_a_reopened_page
         ProductRef(**_ref(11)),
         ProductRef(**_ref(12)),
     )
-    # ranked by what the search recorded, not by the black liked since
+    # ranked by what the search recorded
     assert [m.reasons for m in page.matches] == [(), ()]
     assert page.next_cursor == "first-3"
 
@@ -420,4 +372,4 @@ def test_a_personalized_clothing_search_from_an_empty_profile_to_a_reopened_page
     messages = asyncio.run(
         scenario.conversations.load_messages(USER, scenario.conversation_id)
     )
-    assert len(messages) == 12
+    assert len(messages) == 10

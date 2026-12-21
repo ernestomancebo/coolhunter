@@ -259,7 +259,6 @@ def test_the_contextual_search_inputs_reach_the_search(build):
             "search_garment",
             {
                 "description": "scarf",
-                "department": "unisex",
                 "size": "L",
                 "country": "GB",
                 "currency": "gbp",
@@ -271,11 +270,7 @@ def test_the_contextual_search_inputs_reach_the_search(build):
     )
     turn(build(model, find_products=finder), "a scarf for my brother")
     request = finder.asked[0]
-    assert (request.department, request.sizes, request.country) == (
-        "unisex",
-        ("L",),
-        "GB",
-    )
+    assert (request.sizes, request.country) == (("L",), "GB")
     assert (request.currency, request.max_price) == ("GBP", Decimal(80))
     assert request.scope == "other"
 
@@ -397,13 +392,8 @@ def test_a_search_tells_the_model_the_budget_and_colour_facts_never_a_listing(
             "over_budget_count": 1,
             "colour_clash": None,
             "evidence": {},
-            # the budget's currency places the search: the department comes next
-            "next_question": {
-                "field": "department",
-                "garment_class": None,
-                "required": False,
-                "ask": "whether they shop men's, women's, unisex or across departments",
-            },
+            # the budget places the search and the colour was asked: nothing to ask
+            "next_question": None,
         }
     ]
     assert "Secret" not in json.dumps(tool_results(model))
@@ -537,14 +527,12 @@ JACKET_SEARCH = (
 )
 
 
-def facts(evidence, scope="self", clothing=None, **stated):
+def facts(evidence, scope="self", **stated):
     batch = {
         "facts": stated,
         "scope": scope,
         "evidence": [{"field": f, "literal_text": t} for f, t in evidence],
     }
-    if clothing is not None:
-        batch["clothing"] = clothing
     return ("save_profile_facts", batch)
 
 
@@ -582,7 +570,7 @@ def test_an_empty_profile_asks_the_country_first_then_resumes_the_search(
     assert saved["currency_default"] == "CAD"
     # the pending search ran again in the same tool call, from the first page
     assert saved["search"]["found"] is True and saved["search"]["count"] == 1
-    assert saved["search"]["next_question"]["field"] == "department"
+    assert saved["search"]["next_question"]["field"] == "size"
     assert finder.asked[-1].description == "leather jacket"
     assert finder.asked[-1].more is False
     profile = asyncio.run(stores.profiles.load(USER))
@@ -590,50 +578,38 @@ def test_an_empty_profile_asks_the_country_first_then_resumes_the_search(
     assert len(reply.searches) == 1 and reply.profile == profile
 
 
-def test_department_then_size_and_a_colour_are_saved_and_narrow_the_search(
-    build, stores, make_product
-):
+def test_a_size_is_saved_and_narrows_the_search(build, stores, make_product):
     finder = ProfileFinder(make_product)
     saver = InMemorySaver()
     agent = lambda model: build(model, saver=saver, find_products=finder)
     say(agent(asked(JACKET_SEARCH, "Ship where?")), "a leather jacket")
-    say(agent(asked(facts([("country", "Canada")], country="CA"), "Ok.")), "Canada")
-    men = asked(
-        facts(
-            [("department", "Men's")],
-            clothing={"set_department": "mens"},
-        ),
-        "Tailored options. Jacket size?",
+    ask_size = asked(
+        facts([("country", "Canada")], country="CA"), "Ok. What jacket size?"
     )
-    say(agent(men), "Men's")
-    assert tool_results(men)[0]["search"]["next_question"] == {
+    say(agent(ask_size), "Canada")
+    assert tool_results(ask_size)[0]["search"]["next_question"] == {
         "field": "size",
         "garment_class": "outer",
         "required": False,
         "ask": "their outer size",
     }
-    both = asked(
+    medium = asked(
         facts(
-            [("size", "Medium"), ("colour", "I prefer black")],
+            [("size", "Medium")],
             sizes=[{"garment_class": "outer", "value": "M"}],
-            clothing={
-                "upsert": [{"category": "colour", "value": "black", "polarity": "like"}]
-            },
         ),
-        "Black leather jackets in medium.",
+        "Leather jackets in medium.",
     )
-    reply = say(agent(both), "Medium. I prefer black")
-    result = tool_results(both)[0]
+    reply = say(agent(medium), "Medium")
+    result = tool_results(medium)[0]
     assert result["saved"] is True
     assert result["search"]["next_question"]["field"] != "size"
-    assert finder.asked[-1].colour == "black"
     assert finder.profiles[-1].size_for("outer").value == "M"
     profile = asyncio.run(stores.profiles.load(USER))
-    assert profile.clothing_preferences.department == "mens"
-    assert [c.value for c in profile.clothing_preferences.choices] == ["black"]
+    assert profile.size_for("outer").value == "M"
     assert len(reply.searches) == 1
     # one tool call: the save and its search together
-    assert len(both.seen) == 2
+    assert len(medium.seen) == 2
 
 
 def test_a_fresh_agent_resumes_the_pending_question_after_compaction(
@@ -697,17 +673,12 @@ def test_save_facts_takes_its_fields_flat_and_refuses_one_it_does_not_know(
     assert asyncio.run(stores.profiles.load(USER)).country.code == "CA"
 
 
-def test_a_span_copied_with_a_full_stop_still_saves_the_colour(build, stores):
+def test_a_span_copied_with_a_full_stop_still_saves_the_country(build, stores):
     model = asked(
-        facts(
-            [("colour", "I prefer black.")],
-            clothing={
-                "upsert": [{"category": "colour", "value": "black", "polarity": "like"}]
-            },
-        ),
-        "Black, noted.",
+        facts([("country", "Canada.")], country="CA"),
+        "Canada, noted.",
     )
-    say(build(model), "Medium. I prefer black")
+    say(build(model), "Canada")
     assert tool_results(model)[0]["saved"] is True
 
 
@@ -776,13 +747,13 @@ def test_an_ignored_question_is_not_asked_again_for_the_same_search(
     canada = Profile().set(CountryFact(code="CA", confirmed_at=NOW), NOW)
     asyncio.run(stores.profiles.save(USER, canada))
     agent = lambda model: build(model, saver=saver, find_products=finder)
-    first = asked(JACKET_SEARCH, "Here. Men's or women's?")
+    first = asked(JACKET_SEARCH, "Here. What size?")
     say(agent(first), "a leather jacket")
-    assert tool_results(first)[0]["next_question"]["field"] == "department"
+    assert tool_results(first)[0]["next_question"]["field"] == "size"
     say(agent(asked("No worries.")), "I'd rather not say")
     again = asked(("search_garment", {**JACKET_SEARCH[1], "more": True}), "More.")
     say(agent(again), "show me more")
-    assert tool_results(again)[0]["next_question"]["field"] == "size"
+    assert tool_results(again)[0]["next_question"]["field"] == "colour"
     # a new task may ask it again
     redirect = asked(
         (
@@ -792,7 +763,12 @@ def test_an_ignored_question_is_not_asked_again_for_the_same_search(
         "Sneakers!",
     )
     say(agent(redirect), "actually, white sneakers")
-    assert tool_results(redirect)[0]["next_question"]["field"] == "department"
+    assert tool_results(redirect)[0]["next_question"] == {
+        "field": "size",
+        "garment_class": "footwear",
+        "required": False,
+        "ask": "their footwear size",
+    }
 
 
 def test_a_redirect_replaces_the_pending_search(build, make_product):
@@ -822,18 +798,12 @@ def test_a_duplicate_save_reports_no_change(build, stores):
 
 
 def test_a_profile_edit_made_during_the_turn_is_kept(build, stores, make_product):
-    from coolhunter_api.domain.clothing_preferences import ClothingPreferences
+    from coolhunter_api.domain.profile import GenderFact
 
     async def my_profile_edit():
         await stores.profiles.mutate(
             USER,
-            lambda p: p.model_copy(
-                update={
-                    "clothing_preferences": ClothingPreferences(
-                        department="womens", department_confirmed_at=NOW
-                    )
-                }
-            ),
+            lambda p: p.set(GenderFact(value="female", confirmed_at=NOW), NOW),
         )
 
     finder = ProfileFinder(make_product, on_call=my_profile_edit)
@@ -841,7 +811,7 @@ def test_a_profile_edit_made_during_the_turn_is_kept(build, stores, make_product
     say(build(model, find_products=finder), "a leather jacket to Canada")
     profile = asyncio.run(stores.profiles.load(USER))
     assert profile.country.code == "CA"
-    assert profile.clothing_preferences.department == "womens"
+    assert profile.gender is not None and profile.gender.value == "female"
 
 
 def test_a_failed_save_is_never_reported_as_saved(build, stores):
@@ -858,12 +828,12 @@ def test_a_failed_save_is_never_reported_as_saved(build, stores):
 
 
 def test_a_known_profile_searches_at_once_and_asks_nothing(build, stores, make_product):
-    from coolhunter_api.domain.clothing_preferences import (
-        ClothingChoice,
-        ClothingPreferenceChange,
-        apply_clothing_change,
+    from coolhunter_api.domain.profile import (
+        ColourFact,
+        CountryFact,
+        Season,
+        SizeFact,
     )
-    from coolhunter_api.domain.profile import CountryFact, SizeFact
 
     budget = BudgetPreference(
         kind="max_price", max_price=Decimal(300), currency="CAD", confirmed_at=NOW
@@ -879,21 +849,20 @@ def test_a_known_profile_searches_at_once_and_asks_nothing(build, stores, make_p
             NOW,
         )
     )
-    known = known.model_copy(
-        update={
-            "clothing_preferences": apply_clothing_change(
-                known.clothing_preferences,
-                ClothingPreferenceChange(
-                    set_department="mens",
-                    upsert=(
-                        ClothingChoice(
-                            category="colour", value="black", polarity="like"
-                        ),
-                    ),
-                ),
-                NOW,
-            )
-        }
+    style = PersonalStyleFact(
+        version=1,
+        answers=(),
+        result=StyleResult(
+            affinities=(Affinity(archetype="classic", percent=100.0),),
+            primary=("classic",),
+            secondary=(),
+            liked=(),
+            avoided=(),
+        ),
+        confirmed_at=NOW,
+    )
+    known = known.set(style, NOW).set(
+        ColourFact(season=Season.DEEP_WINTER, confirmed_at=NOW), NOW
     )
     asyncio.run(stores.profiles.save(USER, known))
     model = asked(JACKET_SEARCH, "Here you go.")

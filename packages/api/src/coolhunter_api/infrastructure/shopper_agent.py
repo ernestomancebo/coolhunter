@@ -94,7 +94,6 @@ from coolhunter_api.application.profile_enrichment import (
 )
 from coolhunter_api.application.search_checks import colour_clash, over_budget_count
 from coolhunter_api.domain.catalog import GarmentRequest
-from coolhunter_api.domain.clothing_preferences import ClothingPreferenceChange
 from coolhunter_api.domain.hunt import HuntRejected
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.infrastructure.llm_guard import content_text, invoke_retrying
@@ -191,13 +190,9 @@ TOOL_DESCRIPTIONS: Mapping[str, str] = {
         "scarf/tie; a country is the two-letter code they ship to, and a new country "
         "brings its usual currency as a default they can change; a budget is a "
         "max_price with its currency, or without one when they named none: it then "
-        "waits, and the currency they name next, saved as currency, completes it. In "
-        "`clothing` (beside `facts`, not inside it), set_department is mens, womens, "
-        "unisex or any; upsert adds colour, material, silhouette, aesthetic or brand "
-        "choices with polarity like, avoid or exclude (a choice already kept takes the "
-        "new polarity, so do not remove it too); remove drops one. Never the colour "
-        "season, and nothing to forget. When a garment search is in progress it runs "
-        "again at once with the new facts and you get its result under `search`, with "
+        "waits, and the currency they name next, saved as currency, completes it. "
+        "Never the colour season, and nothing to forget. When a garment search is in "
+        "progress it runs again at once with the new facts and you get its result under `search`, with "
         "at most one next_question to ask. You get saved false and an error when "
         "nothing was saved: unsupported with the fields whose words were missing or did"
         " not state the value (when their message has those words, send them once "
@@ -208,7 +203,7 @@ TOOL_DESCRIPTIONS: Mapping[str, str] = {
     ),
     "save_profile_fact": (
         "Save one profile fact the person stated; save_profile_facts does the same for "
-        "one or several, and also takes clothing choices and the department. kind size:"
+        "one or several, and also takes several at once. kind size:"
         " value is the size, garment its class, exactly one of bag, belt, footwear, "
         "outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie. "
         "kind budget: value is the maximum amount, currency its ISO 4217 code, and "
@@ -244,11 +239,11 @@ TOOL_DESCRIPTIONS: Mapping[str, str] = {
         "asked for in `colour` too, and the garment's class in `garment_class` (one of "
         "bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, "
         "headwear or scarf/tie) so their saved size for it is used. Pass only what the "
-        "person said for this search: `department` (mens, womens, any or unisex), "
-        "`size`, `country` (a two-letter code they ship to), `currency` and `max_price`"
+        "person said for this search: `size`, "
+        "`country` (a two-letter code they ship to), `currency` and `max_price`"
         " (a three-letter code and the amount of a price cap; a cap needs its "
         "currency), and `for_someone_else` when it is for another person, so none of "
-        "the person's own size, department or budget is used. The app shows the results"
+        "the person's own size or budget is used. The app shows the results"
         " as cards by itself. You get how many were found, over_budget_count (how many "
         "cost more than the person's budget, null when unknown), colour_clash (true "
         "when the colour asked is outside their colour season's palette, null when "
@@ -297,7 +292,6 @@ class ShopperTools:
 
         async def save_profile_facts(
             facts: StatedFacts | None = None,
-            clothing: ClothingPreferenceChange | None = None,
             scope: Literal["self", "search"] = "self",
             evidence: list[StatedEvidence] | None = None,
         ) -> dict[str, Any]:
@@ -305,7 +299,6 @@ class ShopperTools:
             # a wrapper as often as inside it, and what sat beside it was dropped
             batch = ProfileFactBatch(
                 facts=facts or StatedFacts(),
-                clothing=clothing,
                 scope=scope,
                 evidence=tuple(evidence or ()),
             )
@@ -354,7 +347,6 @@ class ShopperTools:
             colour: str | None = None,
             garment_class: str | None = None,
             more: bool = False,
-            department: Literal["mens", "womens", "any", "unisex"] | None = None,
             size: str | None = None,
             country: str | None = None,
             currency: str | None = None,
@@ -373,7 +365,6 @@ class ShopperTools:
                     description=words,
                     garment_class=garment_class,
                     colour=colour,
-                    department=department,
                     sizes=() if size is None else (size,),
                     country=None if country is None else country.strip().upper(),
                     currency=None if currency is None else currency.strip().upper(),
@@ -440,7 +431,6 @@ class ShopperTools:
         ctx.pending_changed = True
         for gap_field, given in (
             ("country", request.country),
-            ("department", request.department),
             ("size", request.sizes),
             ("colour", request.colour),
             ("currency", request.currency),
@@ -613,7 +603,7 @@ def _passed_over(ctx: TurnContext) -> ProfileGap | None:
 
 
 def _gap_fields(batch: ProfileFactBatch) -> set[str]:
-    facts, clothing = batch.facts, batch.clothing
+    facts = batch.facts
     fields = {
         name
         for name, given in (
@@ -624,11 +614,6 @@ def _gap_fields(batch: ProfileFactBatch) -> set[str]:
         )
         if given
     }
-    if clothing is not None:
-        if clothing.set_department is not None:
-            fields.add("department")
-        for choice in clothing.upsert:
-            fields.add("colour" if choice.category == "colour" else "style")
     return fields
 
 
@@ -764,14 +749,13 @@ class LangGraphShopperAgent:
         }
 
     def _system(self, profile: Profile, now: datetime) -> str:
-        # The style quiz and the stated clothing preferences reach the model only
-        # as the compact style context (effective choices, season, headline
-        # archetypes), never the quiz answers or scores; the privacy notice lists
+        # The style quiz reaches the model only as the compact style context
+        # (liked and avoided choices, season, headline archetypes), never the quiz answers or scores; the privacy notice lists
         # it. Fragrance preferences are not for the model yet.
         # a budget that waited too long for its currency is not shown as waiting
         facts = profile.without_expired_pending(now).model_dump(
             mode="json",
-            exclude={"personal_style", "fragrance", "clothing_preferences"},
+            exclude={"personal_style", "fragrance"},
         )
         style = style_context(profile)
         if style:

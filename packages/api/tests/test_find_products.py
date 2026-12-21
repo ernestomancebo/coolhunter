@@ -27,11 +27,7 @@ from coolhunter_api.domain.catalog import (
     CatalogVariant,
     GarmentRequest,
 )
-from coolhunter_api.domain.clothing_preferences import (
-    ClothingKey,
-    ClothingPreference,
-    ClothingPreferences,
-)
+from coolhunter_api.domain.garment_vocabulary import ClothingKey
 from coolhunter_api.domain.palette_colours import SHADES
 from coolhunter_api.domain.profile import (
     NEUTRALS,
@@ -728,16 +724,22 @@ def _titled(n: int, title: str, colour: str = "Grey", **extra: str) -> CatalogPr
     return CatalogProduct(id=pid, title=title, image_url=None, variants=(variant,))
 
 
+_QUIZ_QUESTION = {
+    "colour": "colours",
+    "material": "materials",
+    "silhouette": "silhouette",
+    "aesthetic": "aesthetics",
+}
+
+
 def _styled(*choices, season=None, liked=(), avoided=(), affinities=()):
+    """A profile whose style quiz liked or avoided the given (category, slug,
+    polarity) choices, besides any quiz option ids passed directly."""
     base = _profile(season=season)
-    update: dict = {
-        "clothing_preferences": ClothingPreferences(
-            choices=tuple(
-                ClothingPreference(category=c, value=v, polarity=p, confirmed_at=NOW)
-                for c, v, p in choices
-            )
-        )
-    }
+    update: dict = {}
+    option = lambda c, v: f"{_QUIZ_QUESTION[c]}.{v}"
+    liked = (*liked, *(option(c, v) for c, v, p in choices if p == "like"))
+    avoided = (*avoided, *(option(c, v) for c, v, p in choices if p == "avoid"))
     if liked or avoided or affinities:
         update["personal_style"] = PersonalStyleFact(
             version=1,
@@ -778,8 +780,11 @@ async def test_a_verified_excluded_material_is_removed_and_unknown_kept_unverifi
     plain = _titled(2, "Jacket")
     catalog = FakeCatalog(pages=[_page(leather, plain)])
     found = await FindProducts(catalog)(
-        GarmentRequest(description="jacket"),
-        _styled(("material", "leather", "exclude")),
+        GarmentRequest(
+            description="jacket",
+            exclusions=(ClothingKey(category="material", value="leather"),),
+        ),
+        _profile(),
         None,
     )
     assert isinstance(found, Results)
@@ -897,7 +902,7 @@ async def test_a_search_for_someone_else_ignores_the_shoppers_taste():
             scope="other",
             exclusions=(ClothingKey(category="material", value="cotton"),),
         ),
-        _styled(("material", "leather", "like"), ("material", "wool", "exclude")),
+        _styled(("material", "leather", "like")),
         None,
     )
     assert isinstance(found, Results)
@@ -931,8 +936,11 @@ async def test_the_selected_variant_not_an_unavailable_sibling_gives_evidence():
     )
     catalog = FakeCatalog(pages=[_page(product)])
     found = await FindProducts(catalog)(
-        GarmentRequest(description="jacket"),
-        _styled(("material", "leather", "exclude")),
+        GarmentRequest(
+            description="jacket",
+            exclusions=(ClothingKey(category="material", value="leather"),),
+        ),
+        _profile(),
         None,
     )
     assert isinstance(found, Results)
@@ -1035,8 +1043,11 @@ async def test_an_acceptable_available_sibling_is_chosen_over_an_excluded_varian
     product = _two_colours(1, "Black", "Navy")
     catalog = FakeCatalog(pages=[_page(product)])
     found = await FindProducts(catalog)(
-        GarmentRequest(description="jacket"),
-        _styled(("colour", "black", "exclude")),
+        GarmentRequest(
+            description="jacket",
+            exclusions=(ClothingKey(category="colour", value="black"),),
+        ),
+        _profile(),
         None,
     )
     assert isinstance(found, Results)
@@ -1050,8 +1061,11 @@ async def test_a_product_whose_every_variant_conflicts_is_removed():
     kept = _two_colours(2, "Navy", "Navy")
     catalog = FakeCatalog(pages=[_page(excluded, kept)])
     found = await FindProducts(catalog)(
-        GarmentRequest(description="jacket"),
-        _styled(("colour", "black", "exclude")),
+        GarmentRequest(
+            description="jacket",
+            exclusions=(ClothingKey(category="colour", value="black"),),
+        ),
+        _profile(),
         None,
     )
     assert isinstance(found, Results)
@@ -1067,8 +1081,11 @@ async def test_an_all_excluded_page_reads_the_next_page():
         ]
     )
     found = await FindProducts(catalog)(
-        GarmentRequest(description="jacket"),
-        _styled(("material", "leather", "exclude")),
+        GarmentRequest(
+            description="jacket",
+            exclusions=(ClothingKey(category="material", value="leather"),),
+        ),
+        _profile(),
         None,
     )
     assert isinstance(found, Results)
@@ -1083,8 +1100,11 @@ async def test_excluded_pages_stop_after_two_extra_calls_and_say_more_remain():
         pages=[_page(_titled(n, "Leather jacket"), cursor=f"c{n}") for n in range(1, 5)]
     )
     found = await FindProducts(catalog)(
-        GarmentRequest(description="jacket"),
-        _styled(("material", "leather", "exclude")),
+        GarmentRequest(
+            description="jacket",
+            exclusions=(ClothingKey(category="material", value="leather"),),
+        ),
+        _profile(),
         None,
     )
     assert isinstance(found, NoResults)
@@ -1097,8 +1117,11 @@ async def test_excluded_pages_stop_after_two_extra_calls_and_say_more_remain():
 async def test_an_all_excluded_last_page_is_plain_no_results():
     catalog = FakeCatalog(pages=[_page(_titled(1, "Leather jacket"))])
     found = await FindProducts(catalog)(
-        GarmentRequest(description="jacket"),
-        _styled(("material", "leather", "exclude")),
+        GarmentRequest(
+            description="jacket",
+            exclusions=(ClothingKey(category="material", value="leather"),),
+        ),
+        _profile(),
         None,
     )
     assert isinstance(found, NoResults)
@@ -1110,26 +1133,14 @@ async def test_an_all_excluded_last_page_is_plain_no_results():
 
 
 def _leather_excluded(cursor: str) -> LastSearch:
-    from coolhunter_api.domain.garment_style_match import (
-        GarmentRankContext,
-        RankPreference,
-    )
-
-    context = GarmentRankContext(
-        preferences=(
-            RankPreference(
-                category="material",
-                value="leather",
-                polarity="exclude",
-                source="direct",
-            ),
-        )
-    )
     return LastSearch(
         query="jacket",
         filters=CatalogFilters(country="GB"),
         cursor=cursor,
-        rank_context=context,
+        request=GarmentRequest(
+            description="jacket",
+            exclusions=(ClothingKey(category="material", value="leather"),),
+        ),
     )
 
 

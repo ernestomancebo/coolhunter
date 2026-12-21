@@ -16,10 +16,6 @@ from coolhunter_api.application.profile_enrichment import (
     waiting_amount,
 )
 from coolhunter_api.domain.catalog import GarmentRequest
-from coolhunter_api.domain.clothing_preferences import (
-    ClothingChoice,
-    ClothingPreferenceChange,
-)
 from coolhunter_api.domain.profile import (
     PENDING_BUDGET_LIFETIME,
     ColourFact,
@@ -44,14 +40,7 @@ declined_budget_pending = pending(
 )
 
 canada = Profile().set(CountryFact(code="CA", confirmed_at=NOW), NOW)
-canada_mens = canada.model_copy(
-    update={
-        "clothing_preferences": canada.clothing_preferences.model_copy(
-            update={"department": "mens", "department_confirmed_at": NOW}
-        )
-    }
-)
-canada_mens_medium = canada_mens.set(
+canada_medium = canada.set(
     SizeFact(garment_class="outer", value="M", notation="letter", confirmed_at=NOW),
     NOW,
 )
@@ -60,20 +49,16 @@ canada_mens_medium = canada_mens.set(
 # --- next_gap
 
 
-def test_the_brief_order_country_then_department_then_size():
+def test_the_brief_order_country_then_size():
     assert (
         next_gap(Profile(), jacket_pending, search_succeeded=False, now=NOW).field
         == "country"
     )
-    assert (
-        next_gap(canada, jacket_pending, search_succeeded=True, now=NOW).field
-        == "department"
-    )
-    gap = next_gap(canada_mens, jacket_pending, search_succeeded=True, now=NOW)
+    gap = next_gap(canada, jacket_pending, search_succeeded=True, now=NOW)
     assert gap == ProfileGap(field="size", garment_class="outer", required=False)
     assert (
         next_gap(
-            canada_mens_medium,
+            canada_medium,
             jacket_pending_with_black,
             search_succeeded=True,
             now=NOW,
@@ -81,9 +66,7 @@ def test_the_brief_order_country_then_department_then_size():
         != "size"
     )
     assert (
-        next_gap(
-            canada_mens_medium, declined_budget_pending, search_succeeded=True, now=NOW
-        )
+        next_gap(canada_medium, declined_budget_pending, search_succeeded=True, now=NOW)
         is None
     )
 
@@ -119,25 +102,13 @@ def test_optional_questions_wait_for_results():
     assert next_gap(canada, jacket_pending, search_succeeded=False, now=NOW) is None
 
 
-def test_a_saved_gender_answers_the_department_question():
-    from coolhunter_api.domain.profile import GenderFact
-
-    gendered = canada.set(GenderFact(value="female", confirmed_at=NOW), NOW)
-    assert (
-        next_gap(gendered, jacket_pending, search_succeeded=True, now=NOW).field
-        == "size"
-    )
-
-
 def test_no_size_question_without_a_garment_class():
     vague = pending(GarmentRequest(description="something nice"))
-    assert (
-        next_gap(canada_mens, vague, search_succeeded=True, now=NOW).field == "colour"
-    )
+    assert next_gap(canada, vague, search_succeeded=True, now=NOW).field == "colour"
 
 
 def test_a_colour_season_stands_in_for_a_colour_question_and_style_is_asked():
-    seasoned = canada_mens_medium.set(
+    seasoned = canada_medium.set(
         ColourFact(season=Season.DEEP_WINTER, confirmed_at=NOW), NOW
     )
     assert (
@@ -146,44 +117,19 @@ def test_a_colour_season_stands_in_for_a_colour_question_and_style_is_asked():
     )
 
 
-def test_a_liked_colour_answers_the_colour_question():
-    from coolhunter_api.domain.clothing_preferences import apply_clothing_change
-
-    likes = canada_mens_medium.model_copy(
-        update={
-            "clothing_preferences": apply_clothing_change(
-                canada_mens_medium.clothing_preferences,
-                ClothingPreferenceChange(
-                    upsert=(
-                        ClothingChoice(
-                            category="colour", value="black", polarity="like"
-                        ),
-                    )
-                ),
-                NOW,
-            )
-        }
-    )
-    # taste is known: the budget is all that is left to offer
-    assert (
-        next_gap(likes, jacket_pending, search_succeeded=True, now=NOW).field
-        == "budget"
-    )
-
-
 def test_suppressed_questions_are_skipped():
-    declined = pending(JACKET, suppressed=frozenset({"department"}))
-    assert next_gap(canada, declined, search_succeeded=True, now=NOW).field == "size"
+    declined = pending(JACKET, suppressed=frozenset({"size"}))
+    assert next_gap(canada, declined, search_succeeded=True, now=NOW).field == "colour"
 
 
 def test_the_budget_is_offered_last_and_never_once_saved():
     from coolhunter_api.domain.profile import BudgetPreference
 
     gap = next_gap(
-        canada_mens_medium, jacket_pending_with_black, search_succeeded=True, now=NOW
+        canada_medium, jacket_pending_with_black, search_succeeded=True, now=NOW
     )
     assert gap == ProfileGap(field="budget", garment_class=None, required=False)
-    budgeted = canada_mens_medium.set(
+    budgeted = canada_medium.set(
         BudgetPreference(
             kind="max_price", max_price=Decimal(300), currency="CAD", confirmed_at=NOW
         ),
@@ -215,10 +161,9 @@ def test_pending_state_round_trips_through_json():
 # --- evidence
 
 
-def batch(evidence, scope="self", clothing=None, **facts):
+def batch(evidence, scope="self", **facts):
     return ProfileFactBatch(
         facts=StatedFacts(**facts),
-        clothing=clothing,
         scope=scope,
         evidence=tuple(StatedEvidence(field=f, literal_text=t) for f, t in evidence),
     )
@@ -248,14 +193,11 @@ def test_evidence_matches_whole_words_only():
 
 
 def test_a_span_with_punctuation_the_message_lacks_at_its_ends_is_still_said():
-    # a model copies "I prefer black." from "Medium. I prefer black"
-    black = ClothingPreferenceChange(
-        upsert=(ClothingChoice(category="colour", value="black", polarity="like"),)
-    )
-    proposal = batch([("colour", "I prefer black.")], clothing=black)
-    assert unsupported(proposal, "Medium. I prefer black", question=None) == ()
-    canada = batch([("country", '"Canada!"')], country="CA")
-    assert unsupported(canada, "Canada", question=None) == ()
+    # a model copies "Canada." from "Canada. Medium"
+    proposal = batch([("country", "Canada.")], country="CA")
+    assert unsupported(proposal, "Canada. Medium", question=None) == ()
+    quoted = batch([("country", '"Canada!"')], country="CA")
+    assert unsupported(quoted, "Canada", question=None) == ()
     # the words themselves still have to be there
     assert unsupported(
         batch([("country", "Canada.")], country="CA"), "Can", question=None
@@ -282,44 +224,10 @@ def test_a_size_value_must_be_what_was_said():
     assert unsupported(proposal, "Medium", question=asked) == ("size",)
 
 
-def test_a_department_must_match_its_words():
-    good = batch(
-        [("department", "Men's")],
-        clothing=ClothingPreferenceChange(set_department="mens"),
-    )
-    assert unsupported(good, "Men's", question=None) == ()
-    wrong = batch(
-        [("department", "Men's")],
-        clothing=ClothingPreferenceChange(set_department="womens"),
-    )
-    assert unsupported(wrong, "Men's", question=None) == ("department",)
-
-
-def test_a_colour_preference_needs_its_colour_in_the_span():
-    black = ClothingPreferenceChange(
-        upsert=(ClothingChoice(category="colour", value="black", polarity="like"),)
-    )
-    assert (
-        unsupported(
-            batch([("colour", "I prefer black")], clothing=black),
-            "Medium. I prefer black",
-            question=None,
-        )
-        == ()
-    )
-    assert unsupported(
-        batch([("colour", "I prefer")], clothing=black),
-        "Medium. I prefer black",
-        question=None,
-    ) == ("colour",)
-
-
-def test_the_season_clearing_and_forgetting_are_never_proposed_here():
+def test_the_season_and_forgetting_are_never_proposed_here():
     assert "season" in unsupported(
         batch([("season", "winter")], season="Deep Winter"), "winter", question=None
     )
-    clear = batch([("colour", "forget")], clothing=ClothingPreferenceChange(clear=True))
-    assert unsupported(clear, "forget all that", question=None) != ()
     assert "forget" in unsupported(
         batch([("budget", "forget")], forget=("budget",)),
         "forget it",
@@ -364,24 +272,19 @@ def test_an_explicit_currency_wins_over_the_default():
     assert stated.currency.code == "EUR"
 
 
-def test_sizes_and_preferences_are_saved_together():
+def test_sizes_and_a_country_are_saved_together():
     later = NOW + timedelta(minutes=1)
     saved = apply_confirmed_batch(
-        canada_mens,
+        canada,
         batch(
-            [("size", "Medium"), ("colour", "black")],
+            [("size", "Medium"), ("currency", "CAD")],
             sizes=(StatedSize(garment_class="outer", value="M"),),
-            clothing=ClothingPreferenceChange(
-                upsert=(
-                    ClothingChoice(category="colour", value="black", polarity="like"),
-                )
-            ),
+            currency="CAD",
         ),
         later,
     )
     assert saved.size_for("outer").value == "M"
-    assert saved.clothing_preferences.department == "mens"
-    assert [c.value for c in saved.clothing_preferences.choices] == ["black"]
+    assert saved.currency.code == "CAD"
 
 
 def test_a_search_scoped_batch_changes_nothing_persistent():
@@ -389,7 +292,7 @@ def test_a_search_scoped_batch_changes_nothing_persistent():
     assert apply_confirmed_batch(canada, proposal, NOW) == canada
 
 
-@pytest.mark.parametrize("field", ["country", "size", "department", "colour"])
+@pytest.mark.parametrize("field", ["country", "size", "colour", "style"])
 def test_evidence_field_names_are_typed(field):
     assert StatedEvidence(field=field, literal_text="x").field == field
 
@@ -593,23 +496,13 @@ def _waiting_since(stated_at):
 
 
 def test_the_budget_question_comes_back_once_the_waiting_amount_expires():
-    from coolhunter_api.domain.clothing_preferences import apply_clothing_change
-
-    choices = apply_clothing_change(
-        canada_mens_medium.clothing_preferences,
-        ClothingPreferenceChange(
-            upsert=(ClothingChoice(category="colour", value="black", polarity="like"),)
-        ),
-        NOW,
-    )
-    known = canada_mens_medium.model_copy(update={"clothing_preferences": choices})
+    known = canada_medium
     waiting = known.await_currency(_waiting_since(NOW).pending_budget)
     at_limit = NOW + PENDING_BUDGET_LIFETIME
     past = at_limit + timedelta(seconds=1)
-    assert (
-        next_gap(waiting, jacket_pending, search_succeeded=True, now=at_limit) is None
-    )
-    gap = next_gap(waiting, jacket_pending, search_succeeded=True, now=past)
+    named = jacket_pending_with_black
+    assert next_gap(waiting, named, search_succeeded=True, now=at_limit) is None
+    gap = next_gap(waiting, named, search_succeeded=True, now=past)
     assert gap is not None and gap.field == "budget"
 
 

@@ -1370,7 +1370,7 @@ def test_the_enrichment_stub_asks_the_country_first_and_a_save_reruns_the_search
     )
     assert saved["saved"] is True and saved["currency_default"] == "CAD"
     assert saved["search"]["found"] is True
-    assert saved["search"]["next_question"]["field"] == "department"
+    assert saved["search"]["next_question"]["field"] == "size"
     assert state.profile["country"] == "CA"
 
 
@@ -1397,16 +1397,16 @@ def test_a_save_the_tool_refused_does_not_count_as_a_call_that_worked():
 
 def test_a_pending_search_in_the_row_shows_in_the_note():
     row = _enrichment_row(
-        "Men's",
+        "Medium",
         profile={"country": "CA"},
         pending={
             "description": "leather jacket",
             "garment_class": "outer",
-            "question": "department",
+            "question": "size",
         },
     )
     note = agent_eval.render_context(agent_eval.RunState.of(row).context())
-    assert "leather jacket" in note and "men's, women's" in note
+    assert "leather jacket" in note and "outer size" in note
 
 
 def test_a_row_without_enrichment_searches_as_before():

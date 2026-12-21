@@ -76,11 +76,6 @@ from coolhunter_api.application.profile_enrichment import (
     waiting_amount,
 )
 from coolhunter_api.domain.catalog import GarmentRequest
-from coolhunter_api.domain.clothing_preferences import (
-    ClothingPreferenceChange,
-    ClothingPreferences,
-    ShoppingDepartment,
-)
 from coolhunter_api.domain.country import usual_currency
 from coolhunter_api.domain.palette_match import PaletteFit, palette_fit
 from coolhunter_api.domain.profile import (
@@ -196,7 +191,7 @@ class Checks(BaseModel):
     calls: tuple[str, ...] = ()
     calls_with: tuple[CallWith, ...] = ()
     # each pattern must match what one save that worked kept for the profile, by
-    # either save tool, as JSON: {"facts": {...}, "clothing": {...}} with only the
+    # either save tool, as JSON: {"facts": {...}} with only the
     # fields given (see saved_json)
     saves: tuple[str, ...] = ()
     # patterns the row's profile, as JSON with sorted keys, must or must not match
@@ -508,15 +503,6 @@ def row_profile(facts: Mapping[str, Any]) -> Profile:
             profile = profile.await_currency(PendingBudget.model_validate(waiting))
         except ValidationError:
             pass
-    department: ShoppingDepartment | None = facts.get("department")
-    if department is not None:
-        profile = profile.model_copy(
-            update={
-                "clothing_preferences": ClothingPreferences(
-                    department=department, department_confirmed_at=_ROW_TIME
-                )
-            }
-        )
     return profile
 
 
@@ -567,14 +553,6 @@ def _save_to_row(profile: dict[str, Any], batch: ProfileFactBatch) -> str | None
         profile["gender"] = facts.gender
     if facts.match is not None:
         profile["match"] = facts.match
-    clothing = batch.clothing
-    if clothing is not None:
-        if clothing.set_department is not None:
-            profile["department"] = clothing.set_department
-        for choice in clothing.upsert:
-            profile.setdefault(choice.polarity, []).append(
-                f"{choice.category}: {choice.value}"
-            )
     return default
 
 
@@ -691,7 +669,6 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
         colour: str | None = None,
         garment_class: str | None = None,
         more: bool = False,
-        department: Literal["mens", "womens", "any", "unisex"] | None = None,
         size: str | None = None,
         country: str | None = None,
         currency: str | None = None,
@@ -705,7 +682,6 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
             or (state.pending.request.description if state.pending else ""),
             garment_class=garment_class,
             colour=colour,
-            department=department,
             sizes=() if size is None else (size,),
             country=None if country is None else country.strip().upper(),
             currency=None if currency is None else currency.strip().upper(),
@@ -717,14 +693,12 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
 
     def save_profile_facts(
         facts: StatedFacts | None = None,
-        clothing: ClothingPreferenceChange | None = None,
         scope: Literal["self", "search"] = "self",
         evidence: list[StatedEvidence] | None = None,
     ) -> dict[str, Any]:
         return save(
             ProfileFactBatch(
                 facts=facts or StatedFacts(),
-                clothing=clothing,
                 scope=scope,
                 evidence=tuple(evidence or ()),
             )
@@ -990,7 +964,6 @@ def saved_batch(call: Call) -> ProfileFactBatch | None:
             args = call.args
             batch = ProfileFactBatch(
                 facts=args.get("facts") or StatedFacts(),
-                clothing=args.get("clothing"),
                 scope=args.get("scope", "self"),
                 evidence=tuple(args.get("evidence") or ()),
             )
@@ -1004,11 +977,11 @@ def saved_batch(call: Call) -> ProfileFactBatch | None:
 
 
 def saved_json(call: Call) -> str | None:
-    """A save's facts and clothing choices as compact JSON, only the fields given."""
+    """A save's facts as compact JSON, only the fields given."""
     batch = saved_batch(call)
     if batch is None:
         return None
-    return batch.model_dump_json(include={"facts", "clothing"}, exclude_defaults=True)
+    return batch.model_dump_json(include={"facts"}, exclude_defaults=True)
 
 
 def profile_json(profile: Mapping[str, Any]) -> str:

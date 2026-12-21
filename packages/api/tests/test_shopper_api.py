@@ -1407,35 +1407,19 @@ def test_patch_saves_gender_and_sizes_and_the_agent_sees_them(clean_env):
     assert stored.sizes[0].value == "M"
 
 
-def test_patch_clothing_preferences_returns_server_state_and_old_bodies_still_work(
-    clean_env,
-):
+def test_the_profile_has_no_clothing_preferences_any_more(clean_env):
     rig = Rig()
-    patch = {
-        "clothing_preferences": {
-            "set_department": "womens",
-            "upsert": [{"category": "colour", "value": " Black ", "polarity": "like"}],
-        }
-    }
 
-    changed = rig.call("PATCH", "/v1/profile", json=patch, headers=bearer())
-    untouched = rig.call(
-        "PATCH", "/v1/profile", json={"country": "GB"}, headers=bearer()
-    )
-    invalid = rig.call(
+    sent = rig.call(
         "PATCH",
         "/v1/profile",
-        json={"clothing_preferences": {"set_department": "kids"}},
+        json={"clothing_preferences": {"set_department": "womens"}},
         headers=bearer(),
     )
+    read = rig.call("GET", "/v1/profile", headers=bearer())
 
-    prefs = changed.json()["clothing_preferences"]
-    assert prefs["department"] == "womens"
-    assert [(c["value"], c["polarity"]) for c in prefs["choices"]] == [
-        ("black", "like")
-    ]
-    assert untouched.json()["clothing_preferences"] == prefs
-    assert invalid.status_code == 422
+    assert sent.status_code == 422
+    assert "clothing_preferences" not in read.json()
 
 
 def test_chat_facts_show_in_the_profile(clean_env):

@@ -10,7 +10,6 @@ from coolhunter_api.domain.catalog import (
     CatalogVariant,
     GarmentRequest,
 )
-from coolhunter_api.domain.clothing_preferences import ClothingKey
 from coolhunter_api.domain.garment_style_match import (
     VOCABULARY_VERSION,
     GarmentEvidence,
@@ -21,6 +20,7 @@ from coolhunter_api.domain.garment_style_match import (
     query_terms,
     score_garment,
 )
+from coolhunter_api.domain.garment_vocabulary import ClothingKey
 from coolhunter_api.domain.style_quiz import Affinity
 
 
@@ -57,12 +57,6 @@ def _context(*prefs: RankPreference, affinities=(), mode="style", season=None):
     )
 
 
-def _direct(category, value, polarity="like"):
-    return RankPreference(
-        category=category, value=value, polarity=polarity, source="direct"
-    )
-
-
 def _quiz(category, value, polarity="like"):
     return RankPreference(
         category=category, value=value, polarity=polarity, source="quiz"
@@ -70,13 +64,16 @@ def _quiz(category, value, polarity="like"):
 
 
 request = GarmentRequest(description="jacket")
-verified_request = GarmentRequest(description="jacket", verified_exclusions=True)
+no_leather = (ClothingKey(category="material", value="leather"),)
+exclude_leather = request.model_copy(update={"exclusions": no_leather})
+verified_request = request.model_copy(
+    update={"exclusions": no_leather, "verified_exclusions": True}
+)
 unknown_evidence = evidence_for("Jacket")
 leather_evidence = evidence_for("Black leather jacket")
-exclude_leather = _context(_direct("material", "leather", "exclude"))
-context = _context(_direct("material", "leather"))
+context = _context(_quiz("material", "leather"))
 dramatic_leather_context = _context(
-    _direct("material", "leather"),
+    _quiz("material", "leather"),
     affinities=(Affinity(archetype="dramatic", percent=60.0),),
 )
 
@@ -102,20 +99,20 @@ def test_missing_evidence_is_neutral_and_gives_no_reasons():
 
 
 def test_absolute_exclusion_removes_only_verified_conflicts():
-    assert score_garment(leather_evidence, exclude_leather, request).excluded
-    unknown = score_garment(unknown_evidence, exclude_leather, request)
+    assert score_garment(leather_evidence, _context(), exclude_leather).excluded
+    unknown = score_garment(unknown_evidence, _context(), exclude_leather)
     assert not unknown.excluded
     # the panel can say leather was not verified
     assert unknown.unverified == ("Leather",)
 
 
 def test_a_verified_absence_request_excludes_unknown_evidence():
-    assert score_garment(unknown_evidence, exclude_leather, verified_request).excluded
+    assert score_garment(unknown_evidence, _context(), verified_request).excluded
 
 
 def test_a_known_material_without_the_excluded_one_is_verified_absence():
     cotton = evidence_for("Jacket", Material="100% Cotton")
-    match = score_garment(cotton, exclude_leather, verified_request)
+    match = score_garment(cotton, _context(), verified_request)
     assert not match.excluded and match.unverified == ()
 
 
@@ -136,7 +133,7 @@ def test_faux_leather_is_not_leather():
     ):
         evidence = evidence_for(title)
         assert "leather" not in evidence.values.get("material", frozenset()), title
-        assert not score_garment(evidence, exclude_leather, request).excluded
+        assert not score_garment(evidence, _context(), exclude_leather).excluded
 
 
 def test_lace_up_boots_are_not_lace():
@@ -161,35 +158,16 @@ def test_a_variant_colour_overrides_the_title_colour():
     assert "black" not in evidence.values["colour"]
 
 
-def test_the_seller_is_never_the_brand():
-    evidence = evidence_for("Jacket")
-    assert not evidence.values.get("brand")
-    lover = _context(_direct("brand", "Leather Lane Boutique"))
-    assert score_garment(evidence, lover, request).score == 0
-
-
-def test_direct_like_and_avoid_weigh_eight_points():
-    assert score_garment(leather_evidence, context, request).score == 8
-    avoid = _context(_direct("material", "leather", "avoid"))
-    assert score_garment(leather_evidence, avoid, request).score == -8
-
-
-def test_quiz_likes_weigh_four_and_a_direct_decision_wins():
+def test_quiz_like_and_avoid_weigh_four_points():
     quiz = _context(_quiz("material", "leather"))
     assert score_garment(leather_evidence, quiz, request).score == 4
-    conflicting = _context(
-        _quiz("material", "leather"), _direct("material", "leather", "avoid")
-    )
-    assert score_garment(leather_evidence, conflicting, request).score == -8
-    conflicting = _context(
-        _quiz("material", "leather", "avoid"), _direct("material", "leather")
-    )
-    assert score_garment(leather_evidence, conflicting, request).score == 8
+    avoid = _context(_quiz("material", "leather", "avoid"))
+    assert score_garment(leather_evidence, avoid, request).score == -4
 
 
 def test_each_characteristic_counts_once():
-    twice = _context(_direct("material", "leather"), _direct("material", "Leather"))
-    assert score_garment(leather_evidence, twice, request).score == 8
+    twice = _context(_quiz("material", "leather"), _quiz("material", "Leather"))
+    assert score_garment(leather_evidence, twice, request).score == 4
 
 
 def test_colour_groups_reuse_the_shade_registry():
@@ -197,10 +175,10 @@ def test_colour_groups_reuse_the_shade_registry():
     assert score_garment(leather_evidence, dark, request).score == 4
     match = score_garment(leather_evidence, dark, request)
     assert match.reasons == ("Black and dark tones",)
-    named = _context(_direct("colour", "burgundy"))
+    named = _context(_quiz("colour", "burgundy"))
     assert (
         score_garment(evidence_for("Jacket", Color="Burgundy"), named, request).score
-        == 8
+        == 4
     )
 
 
@@ -243,17 +221,17 @@ def test_silhouette_from_a_fit_option_and_from_the_title():
 
 
 def test_free_text_values_match_whole_words_only():
-    cord = _context(_direct("material", "corduroy"))
-    assert score_garment(evidence_for("Corduroy trousers"), cord, request).score == 8
+    cord = _context(_quiz("material", "corduroy"))
+    assert score_garment(evidence_for("Corduroy trousers"), cord, request).score == 4
     assert score_garment(evidence_for("Cordless trousers"), cord, request).score == 0
 
 
 def test_query_terms_blend_at_most_two_compatible_likes():
     prefs = _context(
-        _direct("material", "leather"),
+        _quiz("material", "leather"),
         _quiz("aesthetic", "minimalist"),
         _quiz("silhouette", "classic"),
-        _direct("colour", "black-and-dark"),
+        _quiz("colour", "black-and-dark"),
     )
     assert query_terms("jacket", prefs) == ("leather", "minimalist")
     # a query that already names a material keeps it
@@ -264,9 +242,7 @@ def test_query_terms_blend_at_most_two_compatible_likes():
 
 
 def test_avoided_likes_are_not_blended():
-    prefs = _context(
-        _quiz("material", "leather"), _direct("material", "leather", "avoid")
-    )
+    prefs = _context(_quiz("material", "leather", "avoid"))
     assert query_terms("jacket", prefs) == ()
 
 
@@ -278,7 +254,7 @@ def test_the_rank_context_round_trips_as_json():
 
 
 def test_negated_materials_are_not_the_material():
-    liked = _context(_direct("material", "leather"))
+    liked = _context(_quiz("material", "leather"))
     for title in (
         "Leather-free jacket",
         "Non leather jacket",
@@ -289,16 +265,16 @@ def test_negated_materials_are_not_the_material():
     ):
         evidence = evidence_for(title)
         assert "leather" not in evidence.values.get("material", frozenset()), title
-        assert not score_garment(evidence, exclude_leather, request).excluded, title
+        assert not score_garment(evidence, _context(), exclude_leather).excluded, title
         match = score_garment(evidence, liked, request)
         assert match.score == 0 and match.reasons == (), title
     # the existing guards still hold, and genuine leather still counts
     assert score_garment(evidence_for("Faux leather jacket"), liked, request).score == 0
-    assert score_garment(evidence_for("Leather jacket"), liked, request).score == 8
+    assert score_garment(evidence_for("Leather jacket"), liked, request).score == 4
 
 
 def test_query_terms_never_blend_what_the_request_excludes():
-    liked = _context(_direct("material", "leather"), _quiz("aesthetic", "gothic"))
+    liked = _context(_quiz("material", "leather"), _quiz("aesthetic", "gothic"))
     excluding = GarmentRequest(
         description="jacket",
         exclusions=(ClothingKey(category="material", value="Leather"),),

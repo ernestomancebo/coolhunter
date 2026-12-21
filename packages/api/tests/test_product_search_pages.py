@@ -37,6 +37,7 @@ from coolhunter_api.domain.garment_style_match import (
     RankPreference,
     StyleMatch,
 )
+from coolhunter_api.domain.garment_vocabulary import ClothingKey
 from coolhunter_api.domain.profile import ColourFact, Profile, Season
 from coolhunter_api.platform.errors import (
     CatalogBusy,
@@ -61,7 +62,7 @@ SHOES_FILTERS = CatalogFilters(
 LEATHER = GarmentRankContext(
     preferences=(
         RankPreference(
-            category="material", value="leather", polarity="like", source="direct"
+            category="material", value="leather", polarity="like", source="quiz"
         ),
     ),
     mode="style",
@@ -319,15 +320,9 @@ def test_a_stale_page_whose_restart_is_all_excluded_makes_two_calls():
         JACKET_FILTERS,
         "next",
         1,
-        GarmentRankContext(
-            preferences=(
-                RankPreference(
-                    category="material",
-                    value="leather",
-                    polarity="exclude",
-                    source="direct",
-                ),
-            )
+        request=GarmentRequest(
+            description="black jacket",
+            exclusions=(ClothingKey(category="material", value="leather"),),
         ),
     )
     rig.append("a2", (_part(ruled_out, "ruled-out"),))
@@ -356,15 +351,9 @@ def test_an_all_excluded_page_is_one_call_and_an_empty_batch_with_its_cursor():
         JACKET_FILTERS,
         "next",
         1,
-        GarmentRankContext(
-            preferences=(
-                RankPreference(
-                    category="material",
-                    value="leather",
-                    polarity="exclude",
-                    source="direct",
-                ),
-            )
+        request=GarmentRequest(
+            description="black jacket",
+            exclusions=(ClothingKey(category="material", value="leather"),),
         ),
     )
     rig.append("a2", (_part(ruled_out, "ruled-out"),))

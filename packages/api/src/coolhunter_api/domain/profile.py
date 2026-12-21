@@ -24,7 +24,6 @@ from pydantic import (
     model_validator,
 )
 
-from coolhunter_api.domain.clothing_preferences import ClothingPreferences
 from coolhunter_api.domain.fragrance_quiz import FragrancePreferences
 from coolhunter_api.domain.garment import CLASS_NAMES
 from coolhunter_api.domain.style_quiz import Answer, StyleResult
@@ -606,7 +605,6 @@ class Profile(BaseModel):
     currency: CurrencyFact | None = None
     personal_style: PersonalStyleFact | None = None
     fragrance: FragranceFact | None = None
-    clothing_preferences: ClothingPreferences = ClothingPreferences()
     joined_at: AwareDatetime | None = None
     onboarded: OnboardedRecord | None = None
 
@@ -619,12 +617,8 @@ class Profile(BaseModel):
 
     @property
     def is_empty(self) -> bool:
-        return (
-            not self.sizes
-            and self.clothing_preferences.is_empty
-            and all(
-                getattr(self, kind) is None for kind in FACT_KINDS if kind != "sizes"
-            )
+        return not self.sizes and all(
+            getattr(self, kind) is None for kind in FACT_KINDS if kind != "sizes"
         )
 
     def sizes_for(self, garment_class: str) -> tuple[SizeFact, ...]:
@@ -800,14 +794,6 @@ class Profile(BaseModel):
             parts.append(self.gender.value)
         if self.currency is not None:
             parts.append(f"prices in {self.currency.code}")
-        prefs = self.clothing_preferences
-        if prefs.department is not None:
-            parts.append(f"shops {prefs.department}")
-        for choice in prefs.choices:
-            verb = {"like": "likes", "avoid": "avoids", "exclude": "excludes"}[
-                choice.polarity
-            ]
-            parts.append(f"{verb} {choice.value} ({choice.category})")
         return ", ".join(parts)
 
 

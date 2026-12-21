@@ -131,44 +131,22 @@ def test_no_quiz_and_no_preferences_give_no_style_context():
     assert style_context(Profile()) == {}
 
 
-def test_the_style_context_is_compact_and_direct_preferences_win():
+def test_the_style_context_is_compact_and_comes_from_the_quiz():
     from coolhunter_api.application.agent_context import style_context
-    from coolhunter_api.domain.clothing_preferences import (
-        ClothingChoice,
-        ClothingPreferenceChange,
-        apply_clothing_change,
-    )
     from coolhunter_api.domain.profile import ColourFact, Profile, Season
     from coolhunter_api.testing import NOW
 
     profile = _quizzed(Profile()).set(
         ColourFact(season=Season.DEEP_WINTER, confirmed_at=NOW), NOW
     )
-    profile = profile.model_copy(
-        update={
-            "clothing_preferences": apply_clothing_change(
-                profile.clothing_preferences,
-                ClothingPreferenceChange(
-                    set_department="mens",
-                    upsert=(
-                        # stated directly: wins over the quiz's liked leather
-                        ClothingChoice(
-                            category="material", value="leather", polarity="avoid"
-                        ),
-                    ),
-                ),
-                NOW,
-            )
-        }
-    )
     context = style_context(profile)
-    assert context["department"] == "mens"
+    assert "department" not in context
     assert context["season"] == "Deep Winter"
     assert context["archetypes"] == ["magnetic"]
-    assert "leather" in context["avoid"]["material"]
-    assert "leather" not in context.get("like", {}).get("material", [])
+    assert context["like"]["material"] == ["leather"]
+    assert context["avoid"]["material"] == ["silk-satin"]
     assert context["like"]["colour"] == ["black-and-dark"]
-    # no answers, stamps or scores: only the headline and the effective choices
+    # no answers, stamps or scores: only the headline and the quiz's choices
     dumped = str(context)
     assert "confirmed_at" not in dumped and "percent" not in dumped
 

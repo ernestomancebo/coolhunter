@@ -43,10 +43,6 @@ from coolhunter_api.domain.catalog import (
     CatalogVariant,
     GarmentRequest,
 )
-from coolhunter_api.domain.clothing_preferences import (
-    ClothingPreference,
-    ClothingPreferences,
-)
 from coolhunter_api.domain.garment_style_match import (
     GarmentRankContext,
     RankPreference,
@@ -69,7 +65,6 @@ from coolhunter_api.entrypoints.shopper_graph import (
     HELP,
     HELP_BEFORE_SEARCH,
     NONE_FOUND_PLAIN,
-    NONE_MATCHED_EXCLUSIONS,
     NOT_UNDERSTOOD,
     OUTFIT_PHOTO_SOON,
     SEARCH_SOON,
@@ -1434,7 +1429,7 @@ def test_last_search_reads_the_newest_products_part():
     context = GarmentRankContext(
         preferences=(
             RankPreference(
-                category="material", value="wool", polarity="like", source="direct"
+                category="material", value="wool", polarity="like", source="quiz"
             ),
         ),
         mode="style",
@@ -1689,28 +1684,6 @@ def test_named_fragrance_forget_preserves_other_profile_facts():
     assert rig.profile().fragrance is None
     assert rig.profile().budget is not None
     assert rig.profile().forget_asked_at is None
-
-
-def test_pages_that_only_hold_excluded_items_say_more_are_available():
-    catalog = FakeCatalog([_page(1, cursor="a"), _page(2, cursor="b"), _page(3)])
-    rig = Rig([LINEN], catalog=catalog)
-    no_white = ClothingPreferences(
-        choices=(
-            ClothingPreference(
-                category="colour", value="white", polarity="exclude", confirmed_at=NOW
-            ),
-        )
-    )
-    _with_country(rig, clothing_preferences=no_white)
-
-    result = rig.turn("find me a white linen shirt")
-
-    assert result.text == NONE_MATCHED_EXCLUSIONS.format(
-        what="white linen shirt", country="US", applied=""
-    )
-    [part] = _products(result)
-    # the part keeps the cursor, so "show me more" carries on from it
-    assert part["data"]["items"] == [] and part["data"]["cursor"] == "c2"
 
 
 # --- the model-led shopper's progressive enrichment through the entry point
