@@ -16,14 +16,15 @@
  * each keeps at most MAX_PAGES pages (MAX_PAGES * PAGE_SIZE refs); one Next asks for at most
  * MAX_BATCHES_PER_STEP provider batches.
  */
-import type {
-  ProductMatch,
-  ProductRef,
-  ProductsPartData,
-  ProductsState,
-  SearchFiltersView,
-  SearchPage,
-  SearchPageState,
+import {
+  type ProductMatch,
+  type ProductRef,
+  type ProductsPartData,
+  type ProductsState,
+  parseProductsPart,
+  type SearchFiltersView,
+  type SearchPage,
+  type SearchPageState,
 } from "./products";
 
 export const PAGE_SIZE = 6;
@@ -66,6 +67,44 @@ export function toReference(
     matches: part.matches,
     cursor: pageable ? part.cursor : null,
   };
+}
+
+/** A reference's identity in the workspace: its conversation and search. */
+export const referenceKey = (ref: SearchReference): string =>
+  `${ref.conversationId}\u0000${ref.searchId}`;
+
+/**
+ * A data-profile part. `forgotten` is set only by "forget me" (an empty summary alone can mean
+ * the last fact was removed), and is what clears the results workspace.
+ */
+export function parseProfilePart(data: unknown): { summary: string; forgotten: boolean } {
+  const record = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
+  return {
+    summary: typeof record.summary === "string" ? record.summary.trim() : "",
+    forgotten: record.forgotten === true,
+  };
+}
+
+/** What the last assistant message of a finished run means for the workspace. */
+export function afterRun(
+  content: readonly unknown[],
+  messageId: string,
+  conversationId: string | null,
+): { searches: SearchReference[]; forgotten: boolean } {
+  const searches: SearchReference[] = [];
+  let forgotten = false;
+  for (const part of content) {
+    if (typeof part !== "object" || part === null) continue;
+    const { type, name, data } = part as { type?: unknown; name?: unknown; data?: unknown };
+    if (type !== "data") continue;
+    if (name === "products") {
+      const parsed = parseProductsPart(data);
+      if (parsed) searches.push(toReference(parsed, conversationId, messageId));
+    } else if (name === "profile" && parseProfilePart(data).forgotten) {
+      forgotten = true;
+    }
+  }
+  return { searches, forgotten };
 }
 
 export type ResultsDeps = {
@@ -119,7 +158,7 @@ type Listener = () => void;
 
 const MAX_ENTRIES = MAX_PAGES * PAGE_SIZE;
 const IDLE: StepState = { status: "idle", nothingNew: false };
-const keyOf = (ref: SearchReference) => `${ref.conversationId}\u0000${ref.searchId}`;
+const keyOf = referenceKey;
 
 function append(session: Session, items: ProductRef[], matches: ProductMatch[]): void {
   items.forEach((item, i) => {

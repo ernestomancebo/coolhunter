@@ -12,7 +12,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  parseProductsPart,
   productsUrl,
   searchPageBody,
   searchPageStateFor,
@@ -20,12 +19,14 @@ import {
   stateFor,
 } from "@/lib/products";
 import {
+  afterRun,
   type ResultsDeps,
+  referenceKey,
   type SearchReference,
   SearchResultsController,
   type SearchResultsSnapshot,
-  toReference,
 } from "@/lib/search-results-controller";
+import { PanelFocus } from "@/lib/search-results-focus";
 
 /** The results panel's element id, for the reference buttons' aria-controls. */
 export const RESULTS_PANEL_ID = "search-results-panel";
@@ -71,14 +72,15 @@ const browserDeps: ResultsDeps = {
 type SearchResults = {
   controller: SearchResultsController;
   snapshot: SearchResultsSnapshot;
+  /** Focus bookkeeping: one instance for the workspace's life, so its identity never changes. */
+  focus: PanelFocus;
   /** The shopper asked for a search: open it and move focus into the panel. */
   openFrom(ref: SearchReference, opener: HTMLElement | null): void;
-  /** Close the panel; focus goes back to the button that opened it when focus was inside. */
+  /**
+   * Close the panel. When focus was inside it, focus goes back to the button that opened the
+   * search shown, or to the composer when the panel opened by itself.
+   */
   close(): void;
-  /** Read once by the panel after an explicit open: whether to move focus into it. */
-  takeFocusRequest(): boolean;
-  /** The button that last opened the panel, for focus restoration. */
-  opener(): HTMLElement | null;
 };
 
 const SearchResultsContext = createContext<SearchResults | null>(null);
@@ -89,10 +91,14 @@ export function useSearchResults(): SearchResults {
   return value;
 }
 
+/** The chat's message input, marked in the composer. */
+const composerInput = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>("[data-composer-input]");
+
 /**
  * Announces each search a run just produced, once, when the run ends in the same thread; a
  * thread loaded from history never runs, so its searches stay closed. A forget-me answer
- * (a data-profile part with an empty summary) clears the workspace.
+ * (a data-profile part flagged `forgotten`) clears the workspace; an empty profile alone does not.
  */
 function useNewSearches(controller: SearchResultsController, threadId: string): void {
   const isRunning = useAuiState((s) => s.thread.isRunning);
@@ -105,30 +111,25 @@ function useNewSearches(controller: SearchResultsController, threadId: string): 
     before.current = { threadId, running: isRunning };
     if (isRunning || !was.running || was.threadId !== threadId) return;
     if (!last || last.role !== "assistant") return;
-    for (const part of last.content) {
-      if (part.type !== "data") continue;
-      if (part.name === "products") {
-        const parsed = parseProductsPart(part.data);
-        if (parsed) controller.select(toReference(parsed, remoteId, last.id), "new");
-      } else if (part.name === "profile") {
-        const summary = (part.data as { summary?: unknown } | null)?.summary;
-        if (summary === "") controller.reset(threadId);
-      }
+    const outcome = afterRun(last.content, last.id, remoteId);
+    if (outcome.forgotten) {
+      controller.reset(threadId);
+      return;
     }
+    for (const ref of outcome.searches) controller.select(ref, "new");
   }, [controller, isRunning, last, remoteId, threadId]);
 }
 
 /** The results workspace for the open thread: one controller, cleared when the thread changes. */
 export function SearchResultsProvider({ children }: { children: ReactNode }) {
   const controller = useMemo(() => new SearchResultsController(browserDeps), []);
+  const focus = useMemo(() => new PanelFocus<HTMLElement>(composerInput), []);
   const snapshot = useSyncExternalStore(
     controller.subscribe,
     controller.snapshot,
     controller.snapshot,
   );
   const threadId = useAuiState((s) => s.threads.mainThreadId);
-  const openerRef = useRef<HTMLElement | null>(null);
-  const focusRequest = useRef(false);
 
   useEffect(() => {
     if (controller.threadId !== threadId) controller.reset(threadId);
@@ -138,35 +139,24 @@ export function SearchResultsProvider({ children }: { children: ReactNode }) {
 
   const openFrom = useCallback(
     (ref: SearchReference, opener: HTMLElement | null) => {
-      openerRef.current = opener;
-      focusRequest.current = true;
+      focus.opened(opener, referenceKey(ref));
       controller.select(ref, "button");
     },
-    [controller],
+    [controller, focus],
   );
 
   const close = useCallback(() => {
     const active = document.activeElement;
     const inside = active instanceof HTMLElement && active.closest("[data-results-panel]") !== null;
+    const shown = controller.snapshot().selected;
     controller.close();
-    const opener = openerRef.current;
-    if (inside && opener?.isConnected) opener.focus({ preventScroll: true });
-  }, [controller]);
+    if (inside)
+      focus.returnTarget(shown ? referenceKey(shown) : null)?.focus({ preventScroll: true });
+  }, [controller, focus]);
 
   const value = useMemo<SearchResults>(
-    () => ({
-      controller,
-      snapshot,
-      openFrom,
-      close,
-      takeFocusRequest: () => {
-        const asked = focusRequest.current;
-        focusRequest.current = false;
-        return asked;
-      },
-      opener: () => openerRef.current,
-    }),
-    [controller, snapshot, openFrom, close],
+    () => ({ controller, snapshot, focus, openFrom, close }),
+    [controller, snapshot, focus, openFrom, close],
   );
 
   return <SearchResultsContext.Provider value={value}>{children}</SearchResultsContext.Provider>;

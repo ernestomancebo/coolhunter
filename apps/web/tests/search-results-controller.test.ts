@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ProductMatch, ProductRef, ProductsState, SearchPageState } from "@/lib/products";
 import {
+  afterRun,
   MAX_PAGES,
   MAX_REFERENCES,
   PAGE_SIZE,
+  parseProfilePart,
   type ResultsDeps,
   type SearchReference,
   SearchResultsController,
@@ -505,5 +507,54 @@ describe("SearchResultsController late answers", () => {
     controller.select(first, "button");
     expect(controller.snapshot().page).toBe(1);
     expect(controller.snapshot().step).toEqual({ status: "idle", nothingNew: false });
+  });
+});
+
+describe("what a finished run means for the workspace", () => {
+  const products = {
+    type: "data",
+    name: "products",
+    data: { search_id: "s9", query: "linen", filters: { country: "ES" }, cursor: null, items: [] },
+  };
+
+  it("reads a profile part, with the forgotten flag only when the part says so", () => {
+    expect(parseProfilePart({ summary: "" })).toEqual({ summary: "", forgotten: false });
+    expect(parseProfilePart({ summary: "", forgotten: true })).toEqual({
+      summary: "",
+      forgotten: true,
+    });
+    expect(parseProfilePart({ summary: " Size M " })).toEqual({
+      summary: "Size M",
+      forgotten: false,
+    });
+    expect(parseProfilePart(null)).toEqual({ summary: "", forgotten: false });
+    expect(parseProfilePart({ summary: 3, forgotten: "yes" })).toEqual({
+      summary: "",
+      forgotten: false,
+    });
+  });
+
+  it("announces the run's searches as references of the conversation", () => {
+    const outcome = afterRun([{ type: "text", text: "hi" }, products], "msg-9", "conv-9");
+    expect(outcome.forgotten).toBe(false);
+    expect(outcome.searches.map((ref) => [ref.conversationId, ref.searchId])).toEqual([
+      ["conv-9", "s9"],
+    ]);
+  });
+
+  it("does not clear the workspace when the profile is merely empty", () => {
+    const emptied = { type: "data", name: "profile", data: { summary: "" } };
+    expect(afterRun([emptied], "m", "c").forgotten).toBe(false);
+  });
+
+  it("clears the workspace on forget-me", () => {
+    const forgot = { type: "data", name: "profile", data: { summary: "", forgotten: true } };
+    expect(afterRun([forgot], "m", "c")).toEqual({ searches: [], forgotten: true });
+  });
+
+  it("skips malformed parts", () => {
+    expect(
+      afterRun([{ type: "data", name: "products", data: "x" }, { type: "data" }, null], "m", "c"),
+    ).toEqual({ searches: [], forgotten: false });
   });
 });

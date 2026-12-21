@@ -33,7 +33,9 @@ part, {"type": "data-<name>", "data": {...}}:
 - data-palette {"season", "colours", "confirmed"}: at playback (confirmed false)
   and once the user confirms (confirmed true).
 - data-profile {"summary"}: after the Profile changed (Facts saved or forgotten,
-  a season confirmed, "forget me"); "" for an empty Profile.
+  a season confirmed, "forget me"); "" for an empty Profile. Only "forget me"
+  adds "forgotten": true: the web app clears its results workspace on it, not
+  on an empty summary (forgetting the last fact also empties the Profile).
 - data-products {"search_id", "search_title", "query", "filters", "cursor",
   "items": [{"product_id", "variant_id"}], "matches": [{"reasons",
   "unverified"}], "request", "rank_context"}: after a catalog search (items
@@ -733,7 +735,7 @@ def build_shopper_graph() -> CompiledStateGraph[
                 text = await deps.forget_me(user_key, state["owner"])
                 return {
                     "reply": deps.phrases.say(text),
-                    "parts": [_profile_part(Profile())],
+                    "parts": [_part("profile", summary="", forgotten=True)],
                     "forgotten": True,
                 }
             case False:

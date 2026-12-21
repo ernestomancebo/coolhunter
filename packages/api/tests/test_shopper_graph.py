@@ -786,6 +786,22 @@ def test_forget_naming_some_kinds_still_forgets_just_those():
     assert len(rig.profile().sizes) == 1
 
 
+def test_forgetting_the_last_fact_empties_the_profile_without_the_forgotten_flag():
+    rig = Rig(
+        [
+            Intent(kind="profile", facts=MIXED_FACTS),
+            Intent(kind="forget", facts=StatedFacts(forget=("sizes", "budget"))),
+        ]
+    )
+    rig.turn(MIXED)
+
+    result = rig.turn("forget my size and budget")
+
+    assert rig.profile() == Profile()
+    parts = _parts(result, "data-profile")
+    assert parts == [{"type": "data-profile", "data": {"summary": ""}}]
+
+
 def test_forget_with_nothing_named_asks_to_confirm_and_deletes_nothing():
     rig = Rig([Intent(kind="profile", facts=MIXED_FACTS), Intent(kind="forget")])
     rig.turn(MIXED)
@@ -827,7 +843,7 @@ def test_yes_to_the_confirmation_deletes_everything():
     assert rig.blobs.deleted_users == [USER]
     assert rig.inbox.deleted_owners == [OWNER]
     assert _parts(result, "data-profile") == [
-        {"type": "data-profile", "data": {"summary": ""}}
+        {"type": "data-profile", "data": {"summary": "", "forgotten": True}}
     ]
 
 
@@ -843,6 +859,9 @@ def test_with_the_agent_a_yes_to_its_forget_question_still_deletes_everything():
     assert result.text == FORGOTTEN
     assert rig.profile() == Profile()
     assert rig.router.calls == []
+    assert _parts(result, "data-profile") == [
+        {"type": "data-profile", "data": {"summary": "", "forgotten": True}}
+    ]
 
 
 def test_no_to_the_confirmation_keeps_everything():

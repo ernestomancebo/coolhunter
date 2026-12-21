@@ -77,6 +77,7 @@ function Composer() {
         <ComposerPrimitive.Input
           rows={1}
           autoFocus
+          data-composer-input=""
           aria-label="Message the shopper"
           placeholder="Tell me your sizes, or ask for a colour study"
           className="max-h-40 flex-1 resize-none bg-transparent px-2 py-2 outline-none"

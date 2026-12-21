@@ -5,7 +5,7 @@ import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react"
 import { wrapFocus } from "@/lib/focus-trap";
 import { staggerDelay, transitions, variants } from "@/lib/motion";
 import { filterSummary, type ProductCard, type ProductMatch } from "@/lib/products";
-import type { SearchResultsSnapshot } from "@/lib/search-results-controller";
+import { referenceKey, type SearchResultsSnapshot } from "@/lib/search-results-controller";
 import { RESULTS_PANEL_ID, useIsDesktop, useSearchResults } from "./search-results-context";
 
 const FOCUSABLE =
@@ -259,13 +259,13 @@ function DesktopPane({
   children: ReactNode;
   headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
-  const { close, takeFocusRequest, snapshot } = useSearchResults();
+  const { close, focus, snapshot } = useSearchResults();
   // A button press sets the request just before its select, which always publishes a new
   // snapshot (reopening the search already shown included), so the request is consumed here at
   // once and never left over for a later automatic open.
   useEffect(() => {
-    if (takeFocusRequest()) headingRef.current?.focus({ preventScroll: true });
-  }, [snapshot, takeFocusRequest, headingRef]);
+    if (focus.takeRequest()) headingRef.current?.focus({ preventScroll: true });
+  }, [snapshot, focus, headingRef]);
   return (
     <motion.aside
       id={RESULTS_PANEL_ID}
@@ -291,17 +291,17 @@ function DesktopPane({
 
 /** Over the chat on small screens: a modal view with Escape, a focus trap and focus restoration. */
 function MobileSheet({ children, titleId }: { children: ReactNode; titleId: string }) {
-  const { close, opener, takeFocusRequest } = useSearchResults();
+  const { close, focus, controller } = useSearchResults();
   const panel = useRef<HTMLDivElement>(null);
   const closeRef = useRef(close);
   useEffect(() => {
     closeRef.current = close;
   });
 
+  // Runs once per opening: `focus` and `controller` live as long as the workspace, so a new
+  // snapshot (a Next press, a lookup settling) never re-runs it and never moves focus.
   useEffect(() => {
-    takeFocusRequest();
-    const back =
-      opener() ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    focus.takeRequest();
     const node = panel.current;
     const controls = () => Array.from(node?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
     (controls()[0] ?? node)?.focus({ preventScroll: true });
@@ -327,9 +327,13 @@ function MobileSheet({ children, titleId }: { children: ReactNode; titleId: stri
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      if (back?.isConnected) back.focus({ preventScroll: true });
+      const active = document.activeElement;
+      const lost = !active || active === document.body || node?.contains(active) === true;
+      if (!lost) return;
+      const shown = controller.snapshot().selected;
+      focus.returnTarget(shown ? referenceKey(shown) : null)?.focus({ preventScroll: true });
     };
-  }, [opener, takeFocusRequest]);
+  }, [focus, controller]);
 
   return (
     <motion.div

@@ -4,7 +4,7 @@ import { type DataMessagePartProps, useAuiState } from "@assistant-ui/react";
 import { useMemo } from "react";
 import { swatch } from "@/lib/colours";
 import { type ProductsPartData, parseProductsPart } from "@/lib/products";
-import { toReference } from "@/lib/search-results-controller";
+import { parseProfilePart, toReference } from "@/lib/search-results-controller";
 import { isStudyStep, SELFIE_HINT, STEP_LABELS, STUDY_STEPS } from "@/lib/study";
 import { RESULTS_PANEL_ID, useSearchResults } from "./search-results-context";
 
@@ -83,7 +83,7 @@ export function PalettePart({ data }: DataMessagePartProps<PaletteData>) {
 
 /** data-profile: what the shopper keeps about the user, after it changed. */
 export function ProfilePart({ data }: DataMessagePartProps<ProfileData>) {
-  const summary = typeof data?.summary === "string" ? data.summary.trim() : "";
+  const { summary } = parseProfilePart(data);
   return (
     <section
       aria-label="Your profile"
