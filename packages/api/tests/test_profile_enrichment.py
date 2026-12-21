@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 from coolhunter_api.application.ports import StatedBudget, StatedFacts, StatedSize
 from coolhunter_api.application.profile_enrichment import (
+    WAITING_BUDGET_FOR,
     PendingGarmentSearch,
     ProfileFactBatch,
     ProfileGap,
@@ -13,6 +14,7 @@ from coolhunter_api.application.profile_enrichment import (
     apply_confirmed_batch,
     next_gap,
     unsupported,
+    waiting_amount,
 )
 from coolhunter_api.domain.catalog import GarmentRequest
 from coolhunter_api.domain.clothing_preferences import (
@@ -476,3 +478,58 @@ def test_the_waiting_amount_backs_a_budget_restated_with_its_currency():
     assert unsupported(restated, "US dollars", question=None, waiting=Decimal(90)) == (
         "budget",
     )
+
+
+# --- a budget's currency must be stated
+
+
+def _budget(price, currency=None):
+    return StatedBudget(kind="max_price", max_price=price, currency=currency)
+
+
+def test_a_guessed_currency_for_bare_dollars_is_refused():
+    guessed = batch([("budget", "80 dollars")], budget=_budget(80, "USD"))
+    assert unsupported(guessed, "my budget is 80 dollars", question=None) == ("budget",)
+
+
+@pytest.mark.parametrize(
+    ("message", "span", "code"),
+    [
+        ("my budget is 80 euros", "80 euros", "EUR"),
+        ("80 US dollars", "80 US dollars", "USD"),
+        ("80 GBP max", "80 GBP", "GBP"),
+    ],
+)
+def test_a_budget_currency_the_message_names_is_kept(message, span, code):
+    stated = batch([("budget", span)], budget=_budget(80, code))
+    assert unsupported(stated, message, question=None) == ()
+
+
+def test_the_waiting_amount_needs_the_currency_stated_in_the_message():
+    restated = batch([("budget", "medium")], budget=_budget(80, "USD"))
+    message = "actually I'm a medium in tops"
+    assert unsupported(restated, message, question=None, waiting=Decimal(80)) == (
+        "budget",
+    )
+
+
+def test_a_size_cannot_complete_a_waiting_budget():
+    profile = _waiting_budget()
+    sized = batch([("budget", "size 38")], budget=_budget(80, "USD"))
+    assert unsupported(sized, "size 38", question=None, waiting=Decimal(80)) == (
+        "budget",
+    )
+    # and a currency the message does not name is refused before it is applied
+    none_named = batch([("currency", "size 38")], currency="USD")
+    assert unsupported(none_named, "size 38", question=None) == ("currency",)
+    assert profile.budget is None
+
+
+def test_a_waiting_budget_older_than_a_day_is_not_completed():
+    profile = _waiting_budget()
+    answer = batch([("currency", "US dollars")], currency="USD")
+    later = NOW + WAITING_BUDGET_FOR + timedelta(minutes=1)
+    done = apply_confirmed_batch(profile, answer, later)
+    assert done.budget is None
+    assert waiting_amount(profile, later) is None
+    assert waiting_amount(profile, NOW + timedelta(hours=1)) == Decimal(80)

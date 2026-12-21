@@ -90,6 +90,7 @@ from coolhunter_api.application.profile_enrichment import (
     one_fact_batch,
     refined_request,
     unsupported,
+    waiting_amount,
 )
 from coolhunter_api.application.search_checks import colour_clash, over_budget_count
 from coolhunter_api.domain.catalog import GarmentRequest
@@ -210,7 +211,8 @@ TOOL_DESCRIPTIONS: Mapping[str, str] = {
         "one or several, and also takes clothing choices and the department. kind size:"
         " value is the size, garment its class, exactly one of bag, belt, footwear, "
         "outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie. "
-        "kind budget: value is the maximum amount, currency its ISO 4217 code. kind "
+        "kind budget: value is the maximum amount, currency its ISO 4217 code, and "
+        'evidence their words that state both ("80 euros"). kind '
         "match: value is exact or style. kind country: value is the two-letter code. "
         "kind measurement: garment is height, chest, waist, hips or inseam and value "
         "the number in centimetres. kind gender: value is female, male or non-binary, "
@@ -547,8 +549,8 @@ class ShopperTools:
             return {"saved": False, "error": "whose_unclear"}
         waiting = None
         if personal and batch.facts.budget is not None:
-            kept = (await self._profiles.load(ctx.user_key)).pending_budget
-            waiting = None if kept is None else kept.max_price
+            current = await self._profiles.load(ctx.user_key)
+            waiting = waiting_amount(current, ctx.now)
         refused = unsupported(batch, ctx.text, question=question, waiting=waiting)
         if refused:
             return {"saved": False, "error": "unsupported", "fields": list(refused)}

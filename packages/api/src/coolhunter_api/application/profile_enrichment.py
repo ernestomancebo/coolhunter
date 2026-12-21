@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -470,13 +470,19 @@ def unsupported(
             any_span("match", lambda s: bool(_words(s) & _MATCH_WORDS[match])),
         )
     if facts.budget is not None:
-        price = facts.budget.max_price
-        check(
-            "budget",
-            price is None
-            or price == waiting
-            or any_span("budget", lambda s: _number_in(price, s)),
+        price, code = facts.budget.max_price, facts.budget.currency
+        # its currency, when given, must be one the message names ("80 dollars"
+        # names none: ask which); the amount is said, or is the one waiting
+        named = code is None or any(
+            code in currencies_in(span)
+            for span in (*spans.get("budget", ()), *spans.get("currency", ()))
         )
+        said = (
+            price is None
+            or any_span("budget", lambda s: _number_in(price, s))
+            or (code is not None and price == waiting)
+        )
+        check("budget", named and said)
     if facts.measurements is not None:
         numbers = facts.measurements.model_dump(exclude_none=True).values()
         check(
@@ -526,6 +532,19 @@ def unsupported(
 # --- applying
 
 
+# how long an amount stated without its currency waits for one
+WAITING_BUDGET_FOR = timedelta(hours=24)
+
+
+def waiting_amount(profile: Profile, now: datetime) -> Decimal | None:
+    """The amount of a budget waiting for its currency, stated at most
+    WAITING_BUDGET_FOR ago; None when there is none, or it is older."""
+    waiting = profile.pending_budget
+    if waiting is None or now - waiting.stated_at > WAITING_BUDGET_FOR:
+        return None
+    return waiting.max_price
+
+
 def apply_confirmed_batch(
     profile: Profile, batch: ProfileFactBatch, now: datetime
 ) -> Profile:
@@ -533,7 +552,8 @@ def apply_confirmed_batch(
 
     A newly confirmed country brings its usual currency as an editable default,
     only when no currency was ever chosen and none is stated in the batch. A
-    stated currency completes a budget waiting for one.
+    stated currency completes a budget waiting for one, within WAITING_BUDGET_FOR
+    of when its amount was stated.
     """
     if batch.scope == "search":
         return profile
@@ -549,7 +569,12 @@ def apply_confirmed_batch(
         )
     waiting = profile.pending_budget
     stated = batch.facts.currency
-    if waiting is not None and stated is not None and result.budget is None:
+    if (
+        waiting is not None
+        and waiting_amount(profile, now) is not None
+        and stated is not None
+        and result.budget is None
+    ):
         # the currency answers the budget kept waiting for it
         result = result.set(waiting.with_currency(stated, now), now)
     country = batch.facts.country

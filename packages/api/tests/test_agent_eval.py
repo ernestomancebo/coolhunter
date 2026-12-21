@@ -723,7 +723,10 @@ def test_a_saved_fact_is_in_the_memory_of_the_next_call_but_not_the_state_note()
 
 def test_a_saved_non_size_fact_lands_in_the_profile_memory_too():
     model = asked(
-        ("save_profile_fact", {"kind": "budget", "value": "80", "currency": "USD"}),
+        (
+            "save_profile_fact",
+            {"kind": "budget", "value": "80", "currency": "USD", "evidence": "80 USD"},
+        ),
         "Noted.",
     )
     run(model, case(user="my budget is 80 USD"))
@@ -1516,3 +1519,40 @@ def test_a_budget_stated_without_its_currency_waits_and_the_answer_completes_it(
     outcome = asyncio.run(agent_eval.answer(model, row, prompt="p"))
     assert '"pending_budget"' in outcome.turns[0].profile
     assert all(agent_eval.score(row, outcome, AgentPolicy()).values())
+
+
+def test_the_single_save_stub_answers_a_fact_it_cannot_make_with_bad_input():
+    row = case(user="I'm a medium in tops")
+    save = {t.name: t for t in agent_eval.stub_tools(row)}["save_profile_fact"]
+    # a size without its class: the shopper answers bad input, not a tool error
+    assert save.invoke({"kind": "size", "value": "M"}) == {"error": "bad_input"}
+
+
+def test_the_stub_keeps_a_waiting_budget_as_the_shopper_shows_it_and_reuses_a_currency():
+    row = case(user="my budget is 80 dollars")
+    state = agent_eval.RunState.of(row)
+    save = {t.name: t for t in agent_eval.stub_tools(row, state)}["save_profile_facts"]
+    save.invoke(
+        {
+            "facts": {"budget": {"kind": "max_price", "max_price": 80}},
+            "evidence": [{"field": "budget", "literal_text": "80 dollars"}],
+        }
+    )
+    waiting = state.profile["pending_budget"]
+    assert set(waiting) == {"kind", "max_price", "stated_at"}
+    assert (waiting["kind"], waiting["max_price"]) == ("max_price", "80")
+    known = case(user="make it 120").model_copy(
+        update={"profile": {"budget": {"max_price": 80.0, "currency": "EUR"}}}
+    )
+    state = agent_eval.RunState.of(known)
+    save = {t.name: t for t in agent_eval.stub_tools(known, state)}[
+        "save_profile_facts"
+    ]
+    save.invoke(
+        {
+            "facts": {"budget": {"kind": "max_price", "max_price": 120}},
+            "evidence": [{"field": "budget", "literal_text": "120"}],
+        }
+    )
+    assert state.profile["budget"] == {"max_price": 120.0, "currency": "EUR"}
+    assert "pending_budget" not in state.profile

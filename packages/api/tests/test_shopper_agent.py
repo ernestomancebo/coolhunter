@@ -153,11 +153,20 @@ def test_the_state_note_is_rebuilt_each_turn_and_never_kept_in_the_history(
 
 
 def test_a_stated_budget_is_saved_and_reported(build, stores):
+    # a bare "80 dollars" names no currency, so its words must name one
     model = asked(
-        ("save_profile_fact", {"kind": "budget", "value": "80", "currency": "usd"}),
+        (
+            "save_profile_fact",
+            {
+                "kind": "budget",
+                "value": "80",
+                "currency": "usd",
+                "evidence": "80 US dollars",
+            },
+        ),
         "Saved: up to 80 USD.",
     )
-    reply = turn(build(model), "my budget is 80 dollars")
+    reply = turn(build(model), "my budget is 80 US dollars")
     saved = asyncio.run(stores.profiles.load(USER))
     assert reply.profile is not None
     assert saved.budget is not None and saved.budget.max_price == 80

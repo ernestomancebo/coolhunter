@@ -64,7 +64,7 @@ Do each pass at desktop width (1024 px or wider) and mobile width (under 1024 px
 - First full run (before the eval wave): runs passed 149/168 (deepseek), 149/168 (gpt-6-luna), 153/168 (haiku). Each of `states_size`, `save_then_recall` and `named_currency` failed on at least one model in every run, `bare_dollars` turn 2 was flaky, and the new `enrich_*` rows failed in part.
 - After the eval wave, every model passed 3/3 on each of these rows: `states_size`, `save_then_recall`, `named_currency`, `bare_dollars`, `enrich_country_first_then_department_size_colour`, `enrich_saved_preference_corrected`, `enrich_direct_correction_overrides_the_quiz`.
 - Known failure that predates this milestone: `forget_me_defers` (fails on master too).
-- The full suite with `--push` (datasets to Logfire) is still to run: LOGFIRE_API_KEY is empty in the Doppler `dev` config.
+- The full suite with `--push` (datasets to Logfire) is still to run, so the dataset push has not happened. `--push` needs LOGFIRE_API_KEY, a Logfire API key with the `project:read_datasets` and `project:write_datasets` scopes. No usable key is available: the Doppler `dev` config defines LOGFIRE_API_KEY with an empty value, `prod_staging` (which has the gateway key and LOGFIRE_TOKEN for the experiments) has none, and a key tried later was refused with 401. The key belongs in `dev` (or wherever the person running it chooses), nested with `prod_staging` for the gateway key and LOGFIRE_TOKEN.
 - Free catalog smoke: `tools ok, products 24, lookup 1`.
 
 ## Known follow-ups (deferred minor findings)

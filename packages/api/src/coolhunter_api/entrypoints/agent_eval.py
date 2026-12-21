@@ -529,19 +529,31 @@ def _save_to_row(profile: dict[str, Any], batch: ProfileFactBatch) -> str | None
             {"garment_class": size.garment_class, "value": size.value}
         )
     budget = facts.budget
-    if budget is not None and budget.currency is not None:
+    known = profile.get("budget")
+    # as apply_stated: a budget without a currency takes the known budget's, else
+    # its amount waits for one (in the shape the shopper's memory shows)
+    code = budget.currency if budget is not None else None
+    if budget is not None and code is None and known:
+        code = known["currency"]
+    if budget is not None and code is not None:
         profile["budget"] = {
             "max_price": float(budget.max_price or 0),
-            "currency": budget.currency,
+            "currency": code,
         }
         profile.pop("pending_budget", None)
-    elif budget is not None and not profile.get("budget"):
-        # as the shopper's: the amount waits for its currency
-        profile["pending_budget"] = {"max_price": float(budget.max_price or 0)}
+    elif budget is not None:
+        profile["pending_budget"] = {
+            "kind": budget.kind,
+            "max_price": None if budget.max_price is None else str(budget.max_price),
+            "stated_at": datetime.now(UTC).isoformat(),
+        }
     elif facts.currency is not None and "pending_budget" in profile:
         # the currency answers the budget kept waiting for it
         waiting = profile.pop("pending_budget")
-        profile["budget"] = {**waiting, "currency": facts.currency}
+        profile["budget"] = {
+            "max_price": float(waiting["max_price"] or 0),
+            "currency": facts.currency,
+        }
     if facts.gender is not None:
         profile["gender"] = facts.gender
     if facts.match is not None:
@@ -570,8 +582,15 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
         currency: str | None = None,
         evidence: str | None = None,
     ) -> dict[str, Any]:
-        # as the shopper's: one fact is a batch of one, checked and saved alike
-        return save(one_fact_batch(kind, value, garment, currency, evidence))
+        # as the shopper's: one fact is a batch of one, checked and saved alike,
+        # and a fact it cannot make is bad input
+        try:
+            batch = one_fact_batch(kind, value, garment, currency, evidence)
+        except ValidationError as invalid:
+            return bad_input(invalid)
+        except ValueError, ArithmeticError:
+            return bad_input()
+        return save(batch)
 
     def run_study_step(answer: str) -> dict[str, Any]:
         state.study = f"step after the answer: {answer}"
@@ -712,7 +731,11 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
             batch,
             case.user or "",
             question=pending.question if pending else None,
-            waiting=None if waiting is None else Decimal(str(waiting["max_price"])),
+            waiting=(
+                None
+                if waiting is None or waiting["max_price"] is None
+                else Decimal(waiting["max_price"])
+            ),
         )
         if refused:
             return {"saved": False, "error": "unsupported", "fields": list(refused)}
