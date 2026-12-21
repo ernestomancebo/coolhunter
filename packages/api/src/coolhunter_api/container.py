@@ -5,7 +5,7 @@ ShopperContainer serves the slim shopper app (entrypoints.shopper_main) and
 reaches none of the matching pipeline's adapters.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import timedelta
 from typing import Any
 
@@ -21,6 +21,7 @@ from coolhunter_api.application.facts import FactsTurn
 from coolhunter_api.application.find_garments import FindGarments
 from coolhunter_api.application.find_products import FindProducts
 from coolhunter_api.application.forget_me import ForgetMe
+from coolhunter_api.application.fragrance_advisor import FragranceAdvisor
 from coolhunter_api.application.fragrance_discovery import FragranceDiscovery
 from coolhunter_api.application.fragrance_quiz import FragranceQuiz
 from coolhunter_api.application.match_outfit import MatchOutfit
@@ -32,6 +33,9 @@ from coolhunter_api.application.ports import (
     Embedder,
     GarmentFinder,
     ShoppingSearch,
+)
+from coolhunter_api.application.ports import (
+    FragranceDiscovery as FragranceDiscoveryPort,
 )
 from coolhunter_api.application.product_search_pages import ProductSearchPages
 from coolhunter_api.application.profile_settings import ProfileSettings
@@ -163,6 +167,17 @@ class ApplicationContainer(containers.DeclarativeContainer):
     )
 
 
+def _fragrance_advisor(
+    settings: Settings,
+    discovery: Callable[[], FragranceDiscoveryPort],
+    clock: Clock,
+) -> FragranceAdvisor | None:
+    """The shopper's fragrance advisor; None, and no 10ML client, while its flag is off."""
+    if not settings.fragrance_tools_enabled:
+        return None
+    return FragranceAdvisor(discovery(), clock)
+
+
 def _shopper_agent(
     settings: Settings,
     memory: AgentMemory | None,
@@ -172,6 +187,7 @@ def _shopper_agent(
     clock: Clock,
     find_products: FindProducts,
     study: ColourStudyFlow,
+    fragrance: FragranceAdvisor | None = None,
 ) -> LangGraphShopperAgent | None:
     if memory is None:
         return None
@@ -187,6 +203,7 @@ def _shopper_agent(
         max_tool_calls=settings.agent_max_tool_calls,
         pending_retention=timedelta(days=settings.conversation_retention_days),
         threads=memory.thread_ids,
+        fragrance=fragrance,
     )
 
 
@@ -235,6 +252,14 @@ class ShopperContainer(containers.DeclarativeContainer):
         conversations=adapters.conversations,
         find=find_products,
     )
+    # the shopper's fragrance tools (COOLHUNTER_FRAGRANCE_TOOLS_ENABLED); the 10ML
+    # client is made only when the flag is on
+    fragrance_advisor = providers.Singleton(
+        _fragrance_advisor,
+        settings=platform.settings,
+        discovery=adapters.fragrance_discovery.provider,
+        clock=platform.clock,
+    )
     # the model-led shopper (COOLHUNTER_AGENT_ENABLED); None runs the routed graph
     shopper_agent = providers.Singleton(
         _shopper_agent,
@@ -246,6 +271,7 @@ class ShopperContainer(containers.DeclarativeContainer):
         clock=platform.clock,
         find_products=find_products,
         study=study,
+        fragrance=fragrance_advisor,
     )
     forget_me = providers.Singleton(
         ForgetMe,

@@ -7,7 +7,10 @@ can reuse the front of the request:
 2. the profile, as a labelled memory section (it changes only when a fact is saved):
    the facts, with the style quiz reduced to a compact style context (the liked
    and avoided choices, the confirmed season and the quiz's headline archetypes;
-   never the quiz answers or scores);
+   never the quiz answers or scores) and, with the fragrance tools on, the
+   fragrance taste reduced to a compact summary (`fragrance_context`: liked and
+   avoided notes, occasions and fragrance-free, from the quiz or else the stated
+   scents; never the quiz answers, scores, moods or favourites);
 3. the history: the person's and the shopper's real messages, never notes;
 4. the state note: hunts (with their acks), the colour study step and the garment
    search in progress with the one question the app chose, rebuilt before every
@@ -37,6 +40,7 @@ from coolhunter_api.application.profile_enrichment import (
     PendingGarmentSearch,
     ProfileGap,
 )
+from coolhunter_api.domain.fragrance_taste import FragranceTaste
 from coolhunter_api.domain.garment_style_match import quiz_preference
 from coolhunter_api.domain.garment_vocabulary import normalize_value
 from coolhunter_api.domain.profile import Profile
@@ -98,6 +102,30 @@ def style_context(profile: Profile) -> dict[str, Any]:
     if style is not None and style.result.primary:
         context["archetypes"] = list(style.result.primary)
     return context
+
+
+# the most liked or avoided notes the model is shown; quiz class terms are
+# interleaved, so the first few cover every class chosen
+_FRAGRANCE_NOTES = 12
+
+
+def fragrance_context(profile: Profile) -> dict[str, Any]:
+    """The compact fragrance taste the model may know, read through
+    `FragranceTaste.from_profile`: the quiz when there is one, else the stated
+    scents, never both. Liked and avoided notes, the quiz's occasions, whether
+    the person is fragrance-free, and which of the two it came from. Never the
+    quiz answers, scores, moods, affinities or favourites. Empty when neither
+    is known."""
+    taste = FragranceTaste.from_profile(profile, ())
+    if taste.source == "none":
+        return {}
+    return {
+        "liked": list(taste.liked_notes[:_FRAGRANCE_NOTES]),
+        "avoided": list(taste.avoided_notes[:_FRAGRANCE_NOTES]),
+        "occasions": list(taste.occasions),
+        "fragrance_free": taste.fragrance_free,
+        "source": taste.source,
+    }
 
 
 _ASKS: dict[str, str] = {

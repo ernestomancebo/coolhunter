@@ -128,6 +128,13 @@ A full-screen set of seven questions about scents the shopper likes, desired fee
 **Fragrance preferences**:
 The confirmed answers and derived olfactory affinities stored as the fragrance fact on My Profile. A retake replaces the fact when confirmed. A shopper can also clear it.
 
+**Stated scent**:
+A note the shopper said in the chat that they like or avoid, kept as they said it in "Scents you like" on My Fragrance. A scent said about someone else is never kept.
+_Avoid_: Scent preference (that is the quiz's)
+
+**Quiz supersedes stated scents**:
+The fragrance quiz and the stated scents never compete: saving the quiz deletes the stated scents, and while a quiz is saved the shopper's taste is read from the quiz alone.
+
 **Olfactory profile**:
 The scent characteristics of a particular fragrance identity and concentration supplied by the fragrance catalog, including reported notes, accords, family, and performance estimates where available.
 

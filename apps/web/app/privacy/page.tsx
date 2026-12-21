@@ -22,7 +22,7 @@ const PROCESSORS = [
   ["Neon", "The database that holds your profile and chats."],
   [
     "10ML Fragrance Index",
-    "Fragrance search terms, scent and occasion tags and fragrance references for discovery. No account or complete profile is sent.",
+    "Fragrance search terms, scent and occasion tags and fragrance references for discovery. In the chat, the search terms taken from what you say (notes, occasion, season, audience), the notes you like or avoid, and fragrance ids. No account or complete profile is sent.",
   ],
   [
     "Shopify",
@@ -91,9 +91,11 @@ export default function Privacy() {
           <p>
             They also see a short style summary: your colour season, the colours, materials,
             silhouettes and aesthetics your style quiz found you like or avoid, and the quiz&rsquo;s
-            main style types. They never see your style quiz answers or scores, or your fragrance
-            quiz results. While a clothing search is in progress they also see what you asked for
-            and the one detail Coolhunter wants to ask you next.
+            main style types. They see the scents you told Coolhunter you like or avoid or, once you
+            complete the fragrance quiz, the notes and occasions it found and whether you prefer
+            fragrance-free. They never see your style or fragrance quiz answers or scores. While a
+            clothing search is in progress they also see what you asked for and the one detail
+            Coolhunter wants to ask you next.
           </p>
           <p>
             Requests to the models carry no account identifier: not your name, email or account id,

@@ -170,3 +170,42 @@ def test_the_container_builds_the_fragrance_discovery_and_closes_its_client(clea
     assert discovery._url == "https://mcp.example.test/mcp"
     assert client.timeout.read == 8.0  # the shared catalog timeout
     assert client.is_closed
+
+
+def test_the_fragrance_advisor_is_built_only_with_its_flag(clean_env):
+    from coolhunter_api.application.fragrance_advisor import FragranceAdvisor
+    from coolhunter_api.container import _fragrance_advisor
+    from coolhunter_api.platform.settings import Settings
+    from coolhunter_api.testing import NOW, FakeClock, FakeFragranceDiscovery
+
+    built: list[object] = []
+
+    def discovery():
+        built.append(FakeFragranceDiscovery())
+        return built[-1]
+
+    off = Settings(_env_file=None)
+    assert _fragrance_advisor(off, discovery, FakeClock(NOW)) is None
+    assert built == []  # no 10ML client while the flag is off
+    clean_env.setenv("COOLHUNTER_FRAGRANCE_TOOLS_ENABLED", "true")
+    on = Settings(_env_file=None)
+    assert isinstance(
+        _fragrance_advisor(on, discovery, FakeClock(NOW)), FragranceAdvisor
+    )
+    assert len(built) == 1
+
+
+def test_the_shopper_container_resolves_the_fragrance_advisor(clean_env):
+    from coolhunter_api.application.fragrance_advisor import FragranceAdvisor
+    from coolhunter_api.container import ShopperContainer
+
+    clean_env.setenv("COOLHUNTER_FRAGRANCE_TOOLS_ENABLED", "true")
+
+    async def build():
+        container = ShopperContainer()
+        advisor = container.fragrance_advisor()
+        for close in container.adapters.closers():
+            await close()
+        return advisor
+
+    assert isinstance(asyncio.run(build()), FragranceAdvisor)

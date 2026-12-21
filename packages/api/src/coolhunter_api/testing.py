@@ -45,6 +45,14 @@ from coolhunter_api.domain.conversation import (
     StoredGarment,
     StoredListing,
 )
+from coolhunter_api.domain.fragrance import (
+    Alternative,
+    FragranceComparison,
+    FragranceLookup,
+    FragrancePage,
+    FragranceProfile,
+    FragranceRef,
+)
 from coolhunter_api.domain.garment import Association, Garment, PersonGarment
 from coolhunter_api.domain.hunt import Hunt, opened
 from coolhunter_api.domain.listing import Listing
@@ -1051,6 +1059,75 @@ class InMemoryConversationBlobs:
             raise self._error
         self.deleted_users.append(user_key)
         self._files.pop(user_key, None)
+
+
+class FakeFragranceDiscovery:
+    """The fragrance discovery port, scripted: every call is recorded, nothing
+    goes on the network. `fail` maps a method name to the error it raises."""
+
+    def __init__(
+        self,
+        *,
+        pages: Mapping[str, FragrancePage] | None = None,
+        lookups: Mapping[str, FragranceLookup | Exception] | None = None,
+        alternatives: Sequence[Alternative] = (),
+        compared: Sequence[FragranceProfile] = (),
+    ) -> None:
+        self.calls: list[tuple[str, object]] = []
+        self.pages = dict(pages or {})
+        self.lookups = dict(lookups or {})
+        self.alternative_items = tuple(alternatives)
+        self.compared = tuple(compared)
+        self.fail: dict[str, Exception] = {}
+
+    def _record(self, method: str, payload: object) -> None:
+        self.calls.append((method, payload))
+        if method in self.fail:
+            raise self.fail[method]
+
+    def _page(self, method: str) -> FragrancePage:
+        return self.pages.get(method) or FragrancePage(
+            items=(), next_cursor=None, total=0
+        )
+
+    async def recommend(self, **kwargs: Any) -> FragrancePage:
+        self._record("recommend", kwargs)
+        return self._page("recommend")
+
+    async def search(self, **kwargs: Any) -> FragrancePage:
+        self._record("search", kwargs)
+        return self._page("search")
+
+    async def similar(self, provider_id: str, **kwargs: Any) -> FragrancePage:
+        self._record("similar", {"provider_id": provider_id, **kwargs})
+        return self._page("similar")
+
+    async def alternatives(
+        self, provider_id: str, **kwargs: Any
+    ) -> tuple[Alternative, ...]:
+        self._record("alternatives", {"provider_id": provider_id, **kwargs})
+        return self.alternative_items
+
+    async def get(self, ref: FragranceRef) -> FragranceLookup:
+        self._record("get", ref)
+        answer = self.lookups.get(ref.provider_id or ref.name or "")
+        if isinstance(answer, Exception):
+            raise answer
+        return answer or FragranceLookup(status="not_found", profile=None)
+
+    async def compare(self, provider_ids: Sequence[str]) -> FragranceComparison:
+        self._record("compare", tuple(provider_ids))
+        return FragranceComparison(
+            perfumes=tuple(p for p in self.compared if p.id in provider_ids),
+            shared_notes=(),
+            unique_notes={},
+            shared_accords=(),
+            differences=(),
+            closeness=None,
+        )
+
+    def methods(self) -> list[str]:
+        return [method for method, _ in self.calls]
 
 
 def sync(fn):

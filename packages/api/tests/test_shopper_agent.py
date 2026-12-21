@@ -461,10 +461,11 @@ def test_fragrance_preferences_never_reach_the_model_prompt(build, stores):
     turn(build(model), "hello")
     system = next(m.content for m in model.seen[0] if m.type == "system")
     assert "Unique private perfume" not in system
+    # without the fragrance tools, not even the compact summary is shown
     assert '"fragrance":' not in system
 
 
-def test_stated_scents_never_reach_the_model_prompt(build, stores):
+def test_the_raw_stated_scents_never_reach_the_model_prompt(build, stores):
     from coolhunter_api.domain.profile import GenderFact, ScentNote, ScentsFact
 
     scents = ScentsFact(
