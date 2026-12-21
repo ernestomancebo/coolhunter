@@ -76,7 +76,8 @@ STORES = [
         _postgres_store,
         id="postgres",
         marks=pytest.mark.skipif(
-            TEST_DATABASE_URL is None, reason="set COOLHUNTER_TEST_DATABASE_URL"
+            TEST_DATABASE_URL is None,
+            reason="start Docker, or set COOLHUNTER_TEST_DATABASE_URL to a throwaway Postgres (COOLHUNTER_TESTCONTAINERS=0 turns the automatic one off)",
         ),
     ),
 ]

@@ -17,7 +17,7 @@ from coolhunter_api.testing import USER
 TEST_DATABASE_URL = os.environ.get("COOLHUNTER_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(
     TEST_DATABASE_URL is None,
-    reason="set COOLHUNTER_TEST_DATABASE_URL to a throwaway Postgres to run these",
+    reason="start Docker, or set COOLHUNTER_TEST_DATABASE_URL to a throwaway Postgres (COOLHUNTER_TESTCONTAINERS=0 turns the automatic one off)",
 )
 
 

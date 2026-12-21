@@ -14,7 +14,7 @@ import pytest
 START = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 LATER = START + timedelta(hours=1)
 TEST_DATABASE_URL = os.environ.get("COOLHUNTER_TEST_DATABASE_URL")
-NO_DATABASE = "set COOLHUNTER_TEST_DATABASE_URL to a throwaway Postgres to run these"
+NO_DATABASE = "start Docker, or set COOLHUNTER_TEST_DATABASE_URL to a throwaway Postgres (COOLHUNTER_TESTCONTAINERS=0 turns the automatic one off)"
 
 
 # --- the stores under test
