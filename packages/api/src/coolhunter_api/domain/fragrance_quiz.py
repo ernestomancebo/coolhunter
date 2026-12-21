@@ -313,6 +313,25 @@ def scent_class_for(note: str) -> str | None:
     return next((tag for tag, spec in _SCENTS.items() if normalized in spec[3]), None)
 
 
+def quiz_note_terms(
+    answers: FragranceAnswers, *, avoided: bool = False
+) -> tuple[str, ...]:
+    """The provider terms of the scent classes chosen (or, with `avoided`, avoided).
+
+    The class term lists are interleaved (each class's first term, then each
+    class's second term, ...), so any prefix covers every class chosen. Unsure
+    and fragrance-free are not classes and add nothing.
+    """
+    chosen = answers.avoids if avoided else answers.notes
+    lists = [_SCENTS[tag][3] for tag in chosen if tag in _SCENTS]
+    terms: list[str] = []
+    for index in range(max((len(t) for t in lists), default=0)):
+        for term_list in lists:
+            if index < len(term_list) and term_list[index] not in terms:
+                terms.append(term_list[index])
+    return tuple(terms)
+
+
 def profile_tags(profile: FragranceProfile) -> frozenset[str]:
     terms = list(profile.accords or ()) + list(profile.key_notes or ())
     if profile.pyramid:
