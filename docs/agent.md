@@ -98,7 +98,7 @@ These limits are in code. Defaults are from `packages/api/src/coolhunter_api/pla
 | `FORGET_ANSWER_WINDOW` (constant, `domain/profile.py`) | 10 minutes | How long "delete everything?" waits for its answer | Live shopper: forget me |
 | `SELFIE_MAX_AGE` (constant, `application/purge.py`) | 1 day | When an upload that no turn took is swept | Live shopper: the daily purge |
 | `catalog_enabled` | off | Whether `find` and `revise` go to the finder | Live shopper: the finder |
-| `fragrance_tools_enabled` | off | Whether the model-led shopper (with `agent_enabled`) gets its fragrance tools, `find_fragrances` and `inspect_fragrances` over the 10ML MCP and `save_scents`, and a compact fragrance summary in its memory. One flag for every fragrance tool; off until the results panel ships | Model-led shopper (`ShopperTools`, `FragranceAdvisor`) |
+| `fragrance_tools_enabled` | off | Whether the model-led shopper (with `agent_enabled`) gets its fragrance tools, `find_fragrances` and `inspect_fragrances` over the 10ML MCP and `save_scents`, and a compact fragrance summary in its memory. One flag for every fragrance tool; it stays off and is switched on separately | Model-led shopper (`ShopperTools`, `FragranceAdvisor`) |
 | Catalog call (constants) | 1 per turn, 8 s, no retry | One Shopify call per turn, with a search limit of 24, 6 shown and at most 24 ids per `/v1/products` request. The one exception: a "show more" whose cursor Shopify rejects is searched once more without it | Live shopper: the finder (`ShopifyCatalog`) |
 | Catalog cache (constants) | 300 s | How long product details are cached, in the shared Redis (`COOLHUNTER_CACHE_REDIS_URL`) or, with none set, in the process | Live shopper: the cards |
 

@@ -174,7 +174,7 @@ What a search leaves in its conversation: an id, a title, the query and filters,
 _Avoid_: Saved search (that is a hunt), result card, cache
 
 **Fragrance reference**:
-What a fragrance search or compare leaves in its conversation: an id, a title, and for each fragrance its 10ML id, name, house, concentration and the app's own reasons. Never notes, links or any 10ML text. The results panel looks the notes and the link up when it opens, and shows the 10ML credit. It has no cursor and is deleted with its conversation.
+What a fragrance search or compare leaves in its conversation: an id, a title, and for each fragrance its 10ML id, name, house, concentration and the app's own reasons and conflicts, and for a search the taste terms used. Never its list of notes, its link or any 10ML text. The results panel looks the notes and the link up when it opens, and shows the 10ML credit. It has no cursor and is deleted with its conversation.
 _Avoid_: Result reference (that is for clothes), saved fragrance, favourite
 
 **Onboarding**:

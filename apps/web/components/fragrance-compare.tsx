@@ -43,8 +43,11 @@ export function FragranceCompareView({
   part: FragrancesPartData;
   details: FragranceDetails;
 }) {
-  const found = Array.isArray(details) ? details : null;
   const items = part.items;
+  const shown = new Set(items.map((i) => i.id));
+  const returned = Array.isArray(details) ? details : null;
+  // a list with nothing for any shown item says no more than no list
+  const found = returned?.some((d) => shown.has(d.id)) ? returned : null;
   const header = (
     <ul aria-label="Fragrances compared" className="flex flex-col gap-3">
       {items.map((item) => (

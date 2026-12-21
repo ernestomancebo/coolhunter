@@ -2043,7 +2043,11 @@ def test_fragrances_rejects_bad_and_too_many_ids(clean_env):
     rig = _tenml_rig()
     seven = ",".join(f"p{i}" for i in range(7))
 
-    for ids in ("../x", "a b", "p1,", f"{'x' * 65}", seven):
+    for ids in ("../x", "a b", "p1,", "p1\n", "x" * 121, seven):
         assert _fragrances(rig, ids).status_code == 422
     assert _fragrances(rig, "").status_code == 422
     assert rig.discovery.calls == []
+
+
+def test_fragrances_accepts_a_long_slug_id(clean_env):
+    assert _fragrances(_tenml_rig(), "x" * 100).status_code == 200

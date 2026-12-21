@@ -25,7 +25,12 @@ describe("privacy page", () => {
   it("says chats keep the fragrances they showed, not their notes", () => {
     const page = text();
     expect(page).toContain(
-      "the fragrances shown in them (the name, house and concentration of each, and why it was picked, but never its notes or links)",
+      "the fragrances shown in them (for each, its name, house and concentration, why it was picked, " +
+        "where it clashes with scents you avoid or a fragrance-free preference, and which of your preferences the picks used, " +
+        "but never its list of notes or its link)",
+    );
+    expect(page).toContain(
+      "even if you later redo or clear the style or fragrance quiz or your saved scents.",
     );
     expect(page).not.toMatch(/(?:keep|keeps|store|stores|stored)[^.]*\bnotes\b[^.]*fragrance/i);
   });

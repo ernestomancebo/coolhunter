@@ -123,10 +123,12 @@ export default function Privacy() {
               Your chats, with the searches in them (product references, the words and filters
               searched with, the reasons each product matched, and the colour season, style likes
               and dislikes, and style quiz results each search was ranked by, so you can page
-              through the results later) and the fragrances shown in them (the name, house and
-              concentration of each, and why it was picked, but never its notes or links): deleted
-              after 30 days without activity, with any photos in them. These search copies stay with
-              the chat until it is deleted, even if you later redo or clear the style quiz.
+              through the results later) and the fragrances shown in them (for each, its name, house
+              and concentration, why it was picked, where it clashes with scents you avoid or a
+              fragrance-free preference, and which of your preferences the picks used, but never its
+              list of notes or its link): deleted after 30 days without activity, with any photos in
+              them. These search copies stay with the chat until it is deleted, even if you later
+              redo or clear the style or fragrance quiz or your saved scents.
             </li>
             <li>A colour study you leave unfinished: deleted after 30 days.</li>
             <li>

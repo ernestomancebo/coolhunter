@@ -68,9 +68,16 @@ def compare_part(
     items: Sequence[InspectedFragrance], *, search_id: str
 ) -> dict[str, JsonValue] | None:
     """The part for a compare, None unless at least two fragrances were compared."""
-    kept = [i for i in items if i.in_comparison and i.profile is not None][
-        :_MOST_COMPARED
-    ]
+    kept: list[InspectedFragrance] = []
+    seen: set[str] = set()
+    for item in items:
+        if not item.in_comparison or item.profile is None:
+            continue
+        if item.profile.id in seen:
+            continue
+        seen.add(item.profile.id)
+        kept.append(item)
+    kept = kept[:_MOST_COMPARED]
     if len(kept) < 2:
         return None
     columns: list[JsonValue] = []

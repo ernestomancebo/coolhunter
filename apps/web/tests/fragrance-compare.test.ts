@@ -124,6 +124,12 @@ describe("FragranceCompareView", () => {
     expect(html).toContain("10ML");
   });
 
+  it("treats details for none of the shown items as unavailable", () => {
+    const html = render([d("elsewhere", ["rose"])]);
+    expect(html).toContain("Details are not available right now");
+    expect(html).not.toContain("<table");
+  });
+
   it("invents no shared line when one note list is missing", () => {
     const html = render([d("f1", ["rose"]), d("f2", [])]);
     expect(html).not.toContain("Shared notes");

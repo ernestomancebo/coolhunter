@@ -162,6 +162,19 @@ def test_compare_part_needs_two_compared_items():
     assert compare_part((), search_id=SEARCH) is None
 
 
+def test_compare_part_keeps_the_first_item_per_id():
+    part = compare_part(
+        (inspected("p1"), inspected("p1"), inspected("p2")), search_id=SEARCH
+    )
+    assert part is not None
+    assert [i["id"] for i in part["items"]] == ["p1", "p2"]
+    assert part["title"] == "Comparing 2 fragrances"
+
+
+def test_compare_part_is_none_for_one_id_twice():
+    assert compare_part((inspected("p1"), inspected("p1")), search_id=SEARCH) is None
+
+
 def test_compare_part_carries_conflicts_and_assumed_status():
     part = compare_part(
         (

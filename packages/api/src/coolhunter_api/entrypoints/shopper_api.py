@@ -91,6 +91,7 @@ from coolhunter_api.domain.catalog import (
     Gone,
     ProductRef,
 )
+from coolhunter_api.domain.fragrance import is_provider_id
 from coolhunter_api.entrypoints.correlation import CorrelationScope
 from coolhunter_api.entrypoints.guard import (
     BodyGuard,
@@ -333,7 +334,6 @@ def _build(container: ShopperContainer) -> Wiring:
 
 MAX_PRODUCT_IDS = 24
 _COUNTRY = re.compile(r"^[A-Z]{2}$")
-_PROVIDER_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _VARIANT_ID = re.compile(r"^[A-Za-z0-9_:/.-]{1,200}$")
 
 
@@ -342,7 +342,7 @@ def _fragrance_ids(ids: str) -> list[str]:
     parts = ids.split(",") if ids else []
     if not parts or len(parts) > MOST_FRAGRANCE_IDS:
         raise InvalidChatRequest("not 1 to 6 ids")
-    if not all(_PROVIDER_ID.match(part) for part in parts):
+    if not all(is_provider_id(part) for part in parts):
         raise InvalidChatRequest("not a fragrance id")
     return parts
 
@@ -574,7 +574,7 @@ def v1_router() -> APIRouter:
     async def fragrances(
         request: Request,
         user: CurrentUser,
-        ids: Annotated[str, Query(max_length=512)] = "",
+        ids: Annotated[str, Query(max_length=726)] = "",
     ):
         details = _wiring(request).fragrance_details
         if details is None:

@@ -11,7 +11,7 @@ The live shopper now searches the Shopify Global Catalog in place of SerpAPI sho
 | What | Where | Catalog data? | Deleted when |
 |---|---|---|---|
 | `data-products` part: query, filters, cursor, `{product_id, variant_id}` ids | message `parts` in Postgres | ids only | the conversation is deleted, purged after 30 idle days, or on "forget me": the existing paths |
-| `data-fragrances` part: fragrance provider ids, name, house, concentration, our reason strings; never notes or links (see [ADR 0019](0019-fragrance-quiz-uses-tenml-and-deterministic-ranking.md)) | message `parts` in Postgres | ids and names only | the same paths as `data-products` |
+| `data-fragrances` part: fragrance provider ids, name, house, concentration, our reason strings, our conflict strings, the taste terms used; never notes or links (see [ADR 0019](0019-fragrance-quiz-uses-tenml-and-deterministic-ranking.md)) | message `parts` in Postgres | ids and names only | the same paths as `data-products` |
 | Product details: title, image URL, price, availability, seller, URL | shared Redis, keys `catalog:{country}:{product_id}`; in-process when no Redis URL is set | yes | after 5 minutes (every key is written with a 300 s expiry), or on eviction; Upstash in production and staging, persistence off locally; never in Postgres or Blob |
 | Images | not stored: the browser loads Shopify's CDN URLs | no | n/a |
 | Logfire spans | Logfire | no: counts, latency and error code only | Logfire retention |

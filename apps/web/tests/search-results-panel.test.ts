@@ -252,3 +252,40 @@ describe("FragrancesReferenceButton", () => {
     expect(render(make("results", 2))).not.toContain("aria-current");
   });
 });
+
+describe("fragrance view live region", () => {
+  const part = parseFragrancesPart({
+    v: 1,
+    kind: "results",
+    search_id: "f1",
+    title: "Fragrance picks",
+    items: [
+      {
+        id: "f1",
+        house: "Maison",
+        name: "Nuit",
+        concentration: null,
+        reasons: [],
+        status: "found",
+      },
+    ],
+  })!;
+  const html = renderToStaticMarkup(
+    createElement(ResultsView, {
+      snapshot: snapshot({ selected: { ...REF, title: "Fragrance picks", fragrances: part } }),
+      titleId: "results-title",
+      onNext: noop,
+      onPrevious: noop,
+      onRetry: noop,
+      onClose: noop,
+    }),
+  );
+
+  it("announces only a short status, never the card list", () => {
+    const live = [...html.matchAll(/<[^>]*aria-live="polite"[^>]*>(.*?)<\/(?:p|div|span)>/g)];
+    expect(live).toHaveLength(1);
+    expect(live[0]?.[1]).toBe("Loading fragrance details");
+    expect(live[0]?.[1]).not.toContain("Nuit");
+    expect(html).toContain("Nuit");
+  });
+});

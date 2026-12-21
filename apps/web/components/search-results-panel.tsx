@@ -196,11 +196,14 @@ function FragranceReferenceView({
           Close
         </button>
       </header>
-      {part.kind === "compare" && (
-        <div aria-live="polite">
-          <FragranceCompareView part={part} details={details} />
-        </div>
-      )}
+      <p aria-live="polite" className="sr-only">
+        {details === "loading"
+          ? "Loading fragrance details"
+          : details === null
+            ? "Details are not available right now"
+            : "Fragrance details loaded"}
+      </p>
+      {part.kind === "compare" && <FragranceCompareView part={part} details={details} />}
       {part.kind === "results" && (
         <>
           {part.tasteUsed.length > 0 && (
@@ -215,9 +218,7 @@ function FragranceReferenceView({
               ))}
             </ul>
           )}
-          <div aria-live="polite">
-            <FragranceResultsView part={part} details={details} />
-          </div>
+          <FragranceResultsView part={part} details={details} />
         </>
       )}
     </div>
