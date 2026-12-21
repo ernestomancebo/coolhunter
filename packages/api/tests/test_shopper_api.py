@@ -1334,7 +1334,7 @@ def test_history_serves_a_part_stored_without_a_search_id_as_stored(clean_env):
     assert rig.messages()[-1].parts[0] == old
     response = _page(rig, "old-1.1", {"cursor": "old-2"})
     assert response.status_code == 404
-    assert rig.catalog.searches[-1:] != [("old coat",)]
+    assert all(search[0] != "old coat" for search in rig.catalog.searches)
 
 
 # --- /v1/profile
