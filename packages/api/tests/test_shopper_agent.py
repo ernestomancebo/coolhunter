@@ -939,3 +939,180 @@ def test_forgetting_the_thread_removes_the_pending_search(build, make_product):
     later = asked("Hi.")
     say(build(later, saver=saver, find_products=finder), "hi")
     assert "leather jacket" not in last_note(later, 0)
+
+
+# --- fix round 1: a third party's facts are never saved as the shopper's
+
+
+BROTHER_SIZE = facts(
+    [("size", "size L")], sizes=[{"garment_class": "outer", "value": "L"}]
+)
+GIFT_JACKET = (
+    "search_garment",
+    {"description": "jacket", "garment_class": "outer", "for_someone_else": True},
+)
+
+
+def _canada(stores):
+    from coolhunter_api.domain.profile import CountryFact
+
+    asyncio.run(
+        stores.profiles.save(
+            USER, Profile().set(CountryFact(code="CA", confirmed_at=NOW), NOW)
+        )
+    )
+
+
+def test_a_third_party_size_is_refused_when_saved_before_the_gift_search(
+    build, stores, make_product
+):
+    _canada(stores)
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    say(
+        build(asked(JACKET_SEARCH, "Here."), saver=saver, find_products=finder),
+        "a leather jacket",
+    )
+    before = asyncio.run(stores.profiles.load(USER))
+    model = asked(BROTHER_SIZE, GIFT_JACKET, "For your brother, then.")
+    say(
+        build(model, saver=saver, find_products=finder),
+        "a jacket for my brother, size L",
+    )
+    refused = tool_results(model, 1)[0]
+    assert refused["saved"] is False and refused["error"] == "whose_unclear"
+    assert asyncio.run(stores.profiles.load(USER)) == before
+
+
+def test_a_third_party_size_is_refused_after_the_gift_search(
+    build, stores, make_product
+):
+    _canada(stores)
+    finder = ProfileFinder(make_product)
+    model = asked(GIFT_JACKET, BROTHER_SIZE, "Noted for the search.")
+    say(build(model, find_products=finder), "size L")
+    assert tool_results(model, 2)[1] == {"saved": False, "error": "for_someone_else"}
+    assert asyncio.run(stores.profiles.load(USER)).sizes == ()
+
+
+def test_a_save_asked_alongside_a_gift_search_is_refused_whatever_the_order(
+    build, stores, make_product
+):
+    _canada(stores)
+    save_name, save_args = BROTHER_SIZE
+    both = AIMessage(
+        "",
+        tool_calls=[
+            {"name": save_name, "args": save_args, "id": "s", "type": "tool_call"},
+            {
+                "name": GIFT_JACKET[0],
+                "args": GIFT_JACKET[1],
+                "id": "g",
+                "type": "tool_call",
+            },
+        ],
+    )
+    model = Scripted(messages=iter([both, AIMessage("Ok.")]))
+    say(build(model, find_products=ProfileFinder(make_product)), "size L")
+    results = tool_results(model)
+    assert results[0] == {"saved": False, "error": "for_someone_else"}
+    assert asyncio.run(stores.profiles.load(USER)).sizes == ()
+
+
+def test_a_first_person_size_still_saves(build, stores):
+    model = asked(
+        facts(
+            [("size", "a size L in jackets")],
+            sizes=[{"garment_class": "outer", "value": "L"}],
+        ),
+        "Saved.",
+    )
+    say(build(model), "I'm a size L in jackets")
+    assert tool_results(model)[0]["saved"] is True
+
+
+# --- fix round 1: no older checkpoint keeps a pending search past the sweep
+
+
+def _pending_history(built, user=USER):
+    async def go():
+        config = {"configurable": {"thread_id": user}}
+        return [
+            snapshot.values.get("pending") or {}
+            async for snapshot in built._graph.aget_state_history(config)
+        ]
+
+    return asyncio.run(go())
+
+
+def test_a_turn_first_then_the_sweep_leaves_no_stale_search_in_any_checkpoint(
+    build, make_product
+):
+    from datetime import timedelta
+
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    say(
+        build(asked(JACKET_SEARCH, "Where?"), saver=saver, find_products=finder),
+        "a leather jacket",
+    )
+    later = build(asked("Hi again."), saver=saver, find_products=finder)
+    # the next turn, past the retention, hides and drops it first
+    asyncio.run(later.turn(USER, "hi", NOW + timedelta(days=31), None, "conv-1"))
+    assert any(p for p in _pending_history(later))  # older checkpoints still hold it
+    asyncio.run(later.expire_pending(NOW + timedelta(days=1)))
+    assert not any(p for p in _pending_history(later))
+    # the conversation itself is kept
+    values = asyncio.run(
+        later._graph.aget_state({"configurable": {"thread_id": USER}})
+    ).values
+    assert [t["text"] for t in values["turns"]][-2:] == ["hi", "Hi again."]
+
+
+def test_a_replaced_search_leaves_no_copy_after_the_sweep(build, make_product):
+    from datetime import timedelta
+
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    agent = lambda model: build(model, saver=saver, find_products=finder)
+    say(agent(asked(JACKET_SEARCH, "Where?")), "a leather jacket")
+    say(
+        agent(asked(("search_garment", {"description": "white sneakers"}), "Where?")),
+        "actually, white sneakers",
+    )
+    built = agent(asked("unused"))
+    assert asyncio.run(built.expire_pending(NOW - timedelta(days=30))) == 0
+    history = _pending_history(built)
+    assert "leather jacket" not in json.dumps(history)
+    assert "white sneakers" in json.dumps(history)
+
+
+def test_a_stored_search_that_no_longer_reads_is_dropped_not_fatal(build, make_product):
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    say(
+        build(asked(JACKET_SEARCH, "Where?"), saver=saver, find_products=finder),
+        "a leather jacket",
+    )
+    built = build(asked("unused"), saver=saver, find_products=finder)
+    config = {"configurable": {"thread_id": USER}}
+    asyncio.run(
+        built._graph.aupdate_state(
+            config,
+            {
+                "pending": {
+                    "conv-1": {
+                        "at": NOW.isoformat(),
+                        "search": {"request": {"description": "x"}, "gone": True},
+                    }
+                }
+            },
+            as_node="finish",
+        )
+    )
+    later = asked("Hello.")
+    reply = say(build(later, saver=saver, find_products=finder), "hi")
+    assert reply.text == "Hello."
+    assert "garment_search" not in last_note(later, 0)
+    values = asyncio.run(built._graph.aget_state(config)).values
+    assert values["pending"] == {}

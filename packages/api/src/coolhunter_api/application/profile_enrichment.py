@@ -25,6 +25,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from coolhunter_api.application.currency import currencies_in
 from coolhunter_api.application.facts import apply_stated
 from coolhunter_api.application.garment_search_context import (
     LastSearch,
@@ -39,7 +40,7 @@ from coolhunter_api.domain.clothing_preferences import (
     apply_clothing_change,
     normalize_value,
 )
-from coolhunter_api.domain.country import usual_currency
+from coolhunter_api.domain.country import countries_named, usual_currency
 from coolhunter_api.domain.profile import CurrencyFact, Profile
 
 _MODEL = ConfigDict(frozen=True, extra="forbid")
@@ -247,6 +248,42 @@ _DEPARTMENT_WORDS: dict[str, frozenset[str]] = {
 }
 
 
+_GENDER_WORDS: dict[str, frozenset[str]] = {
+    "female": frozenset({"woman", "female", "girl", "lady", "she"}),
+    "male": frozenset({"man", "male", "guy", "boy", "he"}),
+    "non-binary": frozenset({"non-binary", "nonbinary", "enby", "nb", "genderqueer"}),
+}
+_MATCH_WORDS: dict[str, frozenset[str]] = {
+    "exact": frozenset({"exact", "exactly", "identical", "same", "precisely"}),
+    "style": frozenset({"style", "similar", "alike", "vibe", "look"}),
+}
+_RELATIONS = (
+    "brother|sister|mom|mum|mother|dad|father|parents?|wife|husband|partner|"
+    "boyfriend|girlfriend|fianc[eé]e?|son|daughter|kids?|child|children|baby|"
+    "grandma|grandpa|grandmother|grandfather|grandparents?|aunt|uncle|cousin|"
+    "niece|nephew|friend|boss|colleague|coworker|team"
+)
+# conservative: a message matching one of these speaks of someone else
+_SOMEONE_ELSE = tuple(
+    re.compile(pattern)
+    for pattern in (
+        rf"\bfor (?:my|his|her|their|our|a) (?:\w+ )?(?:{_RELATIONS})\b",
+        rf"\b(?:my|his|her|their|our) (?:{_RELATIONS})(?:'s)? (?:is|wears|needs|likes|prefers|size)\b",
+        r"\b(?:gift|present)\b",
+        r"\bfor (?:him|her|them)\b",
+        r"\b(?:he|she|they)(?:'s| is| are| wears| wear| likes| prefers)\b",
+    )
+)
+
+
+def names_someone_else(message: str) -> bool:
+    """Whether the message plainly speaks of another person (a relation, a gift,
+    him or her): its facts are not the shopper's own to save. Plain rules, no
+    model; a message that only speaks of "me" never matches."""
+    plain = _plain(message)
+    return any(pattern.search(plain) for pattern in _SOMEONE_ELSE)
+
+
 def _plain(text: str) -> str:
     return " ".join(text.replace("’", "'").casefold().split())
 
@@ -296,11 +333,14 @@ def unsupported(
 ) -> tuple[str, ...]:
     """The proposed fields the latest message does not support; empty when all are.
 
-    `question` is the question the message answers; `scope` the pending search's,
-    so nothing personal is kept while shopping for someone else.
+    `question` is the question the message answers; `scope` the pending search's
+    (or this turn's), so nothing personal is kept while shopping for someone else
+    or when the message speaks of someone else. Each span must state its value.
     """
     if batch.scope == "search":
         return ()
+    if names_someone_else(message):
+        scope = "other"
     spans: dict[str, list[str]] = {}
     for evidence in batch.evidence:
         if _said(evidence.literal_text, message):
@@ -321,13 +361,33 @@ def unsupported(
     if facts.forget or facts.forget_sizes or facts.confirm:
         refused.append("forget")
     if facts.country is not None:
-        check("country")
+        country = facts.country
+        check("country", any_span("country", lambda s: country in countries_named(s)))
     if facts.currency is not None:
-        check("currency")
+        currency = facts.currency
+        check("currency", any_span("currency", lambda s: currency in currencies_in(s)))
     if facts.gender is not None:
-        check("gender")
+        gender = facts.gender
+        check(
+            "gender",
+            any_span(
+                "gender",
+                lambda s: (
+                    bool(_words(s) & _GENDER_WORDS[gender])
+                    and not any(
+                        _words(s) & words
+                        for other, words in _GENDER_WORDS.items()
+                        if other != gender
+                    )
+                ),
+            ),
+        )
     if facts.match is not None:
-        check("match")
+        match = facts.match
+        check(
+            "match",
+            any_span("match", lambda s: bool(_words(s) & _MATCH_WORDS[match])),
+        )
     if facts.budget is not None:
         price = facts.budget.max_price
         check(

@@ -240,3 +240,61 @@ def test_a_stale_pending_search_leaves_no_checkpoint_behind(run):
     assert values["turns"][0]["text"] == "hi"
     assert len(history) == 1
     assert "leather jacket" not in str([c.checkpoint for c in history])
+
+
+def test_a_turn_first_then_the_sweep_leaves_no_stale_search_on_the_database(run):
+    """The next turn drops a stale search from the latest checkpoint; the sweep then
+    prunes every thread, so no older checkpoint keeps it either."""
+    from datetime import timedelta
+
+    from coolhunter_api.infrastructure.shopper_agent import LangGraphShopperAgent
+    from coolhunter_api.testing import (
+        NOW,
+        FakeClock,
+        InMemoryHuntStore,
+        InMemoryProfileStore,
+    )
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+
+    class Plain(GenericFakeChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    async def scenario(memory):
+        model = Plain(messages=iter([AIMessage("Hi."), AIMessage("Hi again.")]))
+        agent = LangGraphShopperAgent(
+            chat=lambda: model,
+            profiles=InMemoryProfileStore(),
+            hunts=InMemoryHuntStore(),
+            clock=FakeClock(NOW),
+            checkpointer=memory.checkpointer,
+            prompt="test",
+            threads=memory.thread_ids,
+        )
+        config = {"configurable": {"thread_id": USER}}
+        await agent.turn(USER, "hi", NOW, None, "conv-1")
+        await agent._graph.aupdate_state(
+            config,
+            {
+                "pending": {
+                    "conv-1": {
+                        "at": NOW.isoformat(),
+                        "search": {"request": {"description": "leather jacket"}},
+                    }
+                }
+            },
+            as_node="finish",
+        )
+        await agent.turn(USER, "hello", NOW + timedelta(days=31), None, "conv-1")
+        before = [c async for c in memory.checkpointer.alist(config)]
+        await agent.expire_pending(NOW + timedelta(days=1))
+        after = [c async for c in memory.checkpointer.alist(config)]
+        values = (await agent._graph.aget_state(config)).values
+        return before, after, values
+
+    before, after, values = run(scenario)
+    assert len(before) > 1
+    assert len(after) == 1
+    assert values["pending"] == {}
+    assert [t["text"] for t in values["turns"]][-2:] == ["hello", "Hi again."]

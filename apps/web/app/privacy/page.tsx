@@ -26,7 +26,7 @@ const PROCESSORS = [
   ],
   [
     "Shopify",
-    "When you search, your search words (for an open search, with up to two material, silhouette or style words you said you like), the filters applied (size, budget, colours, men's, women's or unisex), the currency for prices and the country you ship to. Never your name, email or account.",
+    "When you search, your search words (for an open search, with up to two material, silhouette or style words you said you like or your style quiz found), the filters applied (size, budget, colours, men's, women's or unisex), the currency for prices and the country you ship to. Never your name, email or account.",
   ],
   [
     CACHE_PROVIDER,

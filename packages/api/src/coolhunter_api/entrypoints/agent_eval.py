@@ -65,6 +65,7 @@ from coolhunter_api.application.profile_enrichment import (
     PendingGarmentSearch,
     ProfileFactBatch,
     ProfileGap,
+    names_someone_else,
     next_gap,
     refined_request,
     unsupported,
@@ -676,17 +677,17 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
         return enriched(request)
 
     def save_profile_facts(batch: ProfileFactBatch) -> dict[str, Any]:
-        """Save facts the person stated about themselves, all at once, or apply facts that are only for this search. Each fact needs `evidence`: its field and the exact words of the person's latest message it comes from (literal_text, copied, not paraphrased); a fact without them is refused. scope self saves to their profile: an answer to the app's question, or a clear first-person general statement ("I prefer black"). scope search changes only the search in progress (a gift, a one-off, a trip) and saves nothing. A size needs its garment class: one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie. A country is the two-letter code they ship to; a new country brings its usual currency as a default they can change. clothing.set_department is mens, womens, unisex or any; clothing.upsert adds colour, material, silhouette, aesthetic or brand choices with polarity like, avoid or exclude, and clothing.remove drops one. Never the colour season, and nothing to forget. When a garment search is in progress it runs again at once with the new facts and you get its result under `search`, with at most one next_question to ask. You get saved false and an error (unsupported with the fields refused, or for_someone_else) when nothing was saved: then say so, never that it was saved."""
+        """Save facts the person stated about themselves, all at once, or apply facts that are only for this search. Each fact needs `evidence`: its field and the exact words of the person's latest message it comes from (literal_text, copied, not paraphrased); a fact without them is refused. scope self saves to their profile: an answer to the app's question, or a clear first-person general statement ("I prefer black"). scope search changes only the search in progress (a gift, a one-off, a trip) and saves nothing. A size needs its garment class: one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie. A country is the two-letter code they ship to; a new country brings its usual currency as a default they can change. clothing.set_department is mens, womens, unisex or any; clothing.upsert adds colour, material, silhouette, aesthetic or brand choices with polarity like, avoid or exclude, and clothing.remove drops one. Never the colour season, and nothing to forget. When a garment search is in progress it runs again at once with the new facts and you get its result under `search`, with at most one next_question to ask. You get saved false and an error (unsupported with the fields refused, or for_someone_else) when nothing was saved: then say so, never that it was saved. whose_unclear means their message speaks of someone else: ask whether it is about them, or use scope search."""
         pending = state.pending
-        refused = unsupported(
-            batch,
-            case.user or "",
-            question=pending.question if pending else None,
-            scope=pending.request.scope if pending else "self",
-        )
-        if refused:
+        if batch.scope == "self":
             if pending is not None and pending.request.scope == "other":
                 return {"saved": False, "error": "for_someone_else"}
+            if names_someone_else(case.user or ""):
+                return {"saved": False, "error": "whose_unclear"}
+        refused = unsupported(
+            batch, case.user or "", question=pending.question if pending else None
+        )
+        if refused:
             return {"saved": False, "error": "unsupported", "fields": list(refused)}
         result: dict[str, Any] = {"saved": batch.scope == "self"}
         if batch.scope == "self":

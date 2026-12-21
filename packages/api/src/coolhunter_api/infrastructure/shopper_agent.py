@@ -26,7 +26,6 @@ import hashlib
 import json
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
-from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -88,6 +87,7 @@ from coolhunter_api.application.profile_enrichment import (
     ProfileGap,
     StatedEvidence,
     apply_confirmed_batch,
+    names_someone_else,
     next_gap,
     refined_request,
     unsupported,
@@ -149,6 +149,9 @@ class TurnContext:
     answered: set[str] = field(default_factory=set)
     # a new garment task replaced the one the turn began with
     replaced: bool = False
+    # this turn searched, or asked to search, for someone else: nothing personal
+    # is saved in it, whatever order the calls come in
+    for_someone_else: bool = False
 
 
 class AgentState(TypedDict, total=False):
@@ -214,7 +217,9 @@ class ShopperTools:
             at once with the new facts and you get its result under `search`, with
             at most one next_question to ask. You get saved false and an error
             (unsupported with the fields refused, or for_someone_else) when nothing
-            was saved: then say so, never that it was saved."""
+            was saved: then say so, never that it was saved. whose_unclear means
+            their message speaks of someone else: ask whether it is about them, or
+            use scope search."""
             return await self._save(ctx, batch)
 
         async def save_profile_fact(
@@ -364,6 +369,8 @@ class ShopperTools:
                     if name in fields:
                         return {"found": False, "reason": reason}
                 return {"found": False, "reason": "needs_description"}
+            if for_someone_else:
+                ctx.for_someone_else = True
             self._track(ctx, request)
             return await self._search(ctx, request, profile, last if more else None)
 
@@ -504,15 +511,18 @@ class ShopperTools:
     async def _save(self, ctx: TurnContext, batch: ProfileFactBatch) -> dict[str, Any]:
         pending = ctx.pending
         question = ctx.asked or (pending.question if pending else None)
-        refused = unsupported(
-            batch,
-            ctx.text,
-            question=question,
-            scope=pending.request.scope if pending else "self",
-        )
+        personal = batch.scope == "self"
+        if personal and (
+            ctx.for_someone_else
+            or (pending is not None and pending.request.scope == "other")
+        ):
+            return {"saved": False, "error": "for_someone_else"}
+        if personal and names_someone_else(ctx.text):
+            # the message speaks of another person: ask whose it is, or keep it to
+            # the search with scope search
+            return {"saved": False, "error": "whose_unclear"}
+        refused = unsupported(batch, ctx.text, question=question)
         if refused:
-            if pending is not None and pending.request.scope == "other":
-                return {"saved": False, "error": "for_someone_else"}
             return {"saved": False, "error": "unsupported", "fields": list(refused)}
         result: dict[str, Any] = {"saved": False}
         if batch.scope == "self":
@@ -724,8 +734,14 @@ class LangGraphShopperAgent:
         kept = _fresh(state.get("pending") or {}, ctx.now - self._pending_retention)
         entry = kept.get(ctx.conversation_id)
         if entry is not None:
-            ctx.pending = PendingGarmentSearch.model_validate(entry["search"])
-            ctx.asked = ctx.pending.question
+            try:
+                ctx.pending = PendingGarmentSearch.model_validate(entry["search"])
+            except ValidationError, KeyError, TypeError:
+                # stored by another version of the app: dropped, never a failed turn
+                _log.warning("pending_search_unreadable")
+                kept = {k: v for k, v in kept.items() if k != ctx.conversation_id}
+            else:
+                ctx.asked = ctx.pending.question
         return {
             "turns": [{"role": t.role, "text": t.text} for t in folded.turns],
             "summary": folded.summary,
@@ -836,6 +852,13 @@ class LangGraphShopperAgent:
         tools = {tool.name: tool for tool in self._tools.build(runtime.context)}
         used = state.get("calls", 0)
         results: list[BaseMessage] = []
+        if any(
+            request["name"] == "search_garment"
+            and (request.get("args") or {}).get("for_someone_else") is True
+            for request in last.tool_calls
+        ):
+            # a save asked for before the gift search in the same answer
+            runtime.context.for_someone_else = True
         for request in last.tool_calls:
             tool = tools.get(request["name"])
             args = dict(request.get("args") or {})
@@ -947,8 +970,10 @@ class LangGraphShopperAgent:
 
     async def expire_pending(self, older_than: datetime) -> int:
         """Drop every pending garment search last touched before `older_than`, in
-        every person's thread, and the older checkpoints that still hold it. Returns
-        how many were dropped; one thread's failure is left for the next run."""
+        every person's thread, then keep only each thread's latest checkpoint, so no
+        earlier checkpoint still holds a search that was dropped (here, at a turn,
+        or replaced by a new one). Returns how many were dropped here; one thread's
+        failure is left for the next run."""
         dropped = 0
         for thread_id in await self._thread_ids():
             config: Any = {"configurable": {"thread_id": thread_id}}
@@ -956,18 +981,29 @@ class LangGraphShopperAgent:
                 snapshot = await self._graph.aget_state(config)
                 pending = snapshot.values.get("pending") or {}
                 kept = _fresh(pending, older_than)
-                if len(kept) == len(pending):
-                    continue
-                await self._graph.aupdate_state(
-                    config, {"pending": kept}, as_node="finish"
-                )
-                with suppress(NotImplementedError):
-                    await self._checkpointer.aprune([thread_id])
+                if len(kept) != len(pending):
+                    await self._graph.aupdate_state(
+                        config, {"pending": kept}, as_node="finish"
+                    )
+                await self._keep_latest(thread_id, config)
             except Exception:  # noqa: BLE001 - left for the next run
                 _log.warning("pending_expiry_failed")
                 continue
             dropped += len(pending) - len(kept)
         return dropped
+
+    async def _keep_latest(self, thread_id: str, config: Any) -> None:
+        """Only the thread's latest checkpoint stays. A saver without pruning (the
+        in-memory one) has the thread rewritten from its latest state instead."""
+        try:
+            await self._checkpointer.aprune([thread_id])
+        except NotImplementedError:
+            history = [c async for c in self._checkpointer.alist(config, limit=2)]
+            if len(history) < 2:
+                return
+            values = (await self._graph.aget_state(config)).values
+            await self._checkpointer.adelete_thread(thread_id)
+            await self._graph.aupdate_state(config, values, as_node="finish")
 
     async def _thread_ids(self) -> Sequence[str]:
         if self._threads is not None:

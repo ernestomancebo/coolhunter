@@ -345,3 +345,83 @@ def test_a_search_scoped_batch_changes_nothing_persistent():
 @pytest.mark.parametrize("field", ["country", "size", "department", "colour"])
 def test_evidence_field_names_are_typed(field):
     assert StatedEvidence(field=field, literal_text="x").field == field
+
+
+# --- fix round 1: the span must agree with the value, and a third party is not you
+
+
+@pytest.mark.parametrize(
+    ("field", "span", "facts"),
+    [
+        ("country", "Canada", {"country": "US"}),
+        ("currency", "euros", {"currency": "USD"}),
+        ("gender", "a", {"gender": "male"}),
+        ("gender", "I'm a woman", {"gender": "male"}),
+        ("match", "something similar", {"match": "exact"}),
+    ],
+    ids=["country", "currency", "gender-one-letter", "gender-wrong", "match"],
+)
+def test_a_span_that_disagrees_with_its_value_is_refused(field, span, facts):
+    proposal = batch([(field, span)], **facts)
+    assert unsupported(proposal, f"{span} please", question=None) == (field,)
+
+
+@pytest.mark.parametrize(
+    ("field", "span", "facts"),
+    [
+        ("country", "Canada", {"country": "CA"}),
+        ("country", "the UK", {"country": "GB"}),
+        ("country", "USA", {"country": "US"}),
+        ("country", "CA", {"country": "CA"}),
+        ("currency", "euros", {"currency": "EUR"}),
+        ("currency", "CAD", {"currency": "CAD"}),
+        ("gender", "I'm a woman", {"gender": "female"}),
+        ("gender", "non-binary", {"gender": "non-binary"}),
+        ("match", "the exact one", {"match": "exact"}),
+        ("match", "something similar", {"match": "style"}),
+    ],
+)
+def test_a_span_that_states_its_value_is_supported(field, span, facts):
+    proposal = batch([(field, span)], **facts)
+    assert unsupported(proposal, f"{span} please", question=None) == ()
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "a jacket for my brother, size L",
+        "it's a gift, size L",
+        "size L, it's for him",
+        "he wears a size L",
+        "a present for my wife, size L",
+    ],
+)
+def test_a_message_that_names_a_third_party_is_not_about_the_shopper(message):
+    from coolhunter_api.application.profile_enrichment import names_someone_else
+
+    assert names_someone_else(message)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "I'm a size L in jackets",
+        "Medium. I prefer black",
+        "Canada",
+        "I shop men's",
+        "I'm looking for a leather jacket for myself",
+        "for me, size L",
+    ],
+)
+def test_first_person_statements_are_the_shoppers_own(message):
+    from coolhunter_api.application.profile_enrichment import names_someone_else
+
+    assert not names_someone_else(message)
+
+
+def test_the_reviewers_probe_is_refused_for_scope():
+    proposal = batch(
+        [("size", "size L")], sizes=(StatedSize(garment_class="outer", value="L"),)
+    )
+    message = "a jacket for my brother, size L"
+    assert unsupported(proposal, message, question=None) == ("size",)
