@@ -24,10 +24,14 @@ The data is the same backend; the transport is not the gain, the operations are.
 6. Alternatives are editor-curated and short: two results for Aventus although five were allowed.
 7. Links carry `utm_source=mcp` tags. Attribution is satisfied by showing the link; decide whether to keep the tags.
 
-## Not probed yet
-- Whether avoided notes truly exclude in `recommend_perfumes` (spot-check: first picks listed no patchouli, not proven).
-- Cursor paging, locale, the `steer` and `closeness` options, gender and audience filters.
-- Rate limits and `Retry-After` on this endpoint, and session expiry. The provider terms ask for paced use and notice before heavy traffic.
+## Second probe (same day, about 25 more paced calls)
+- Avoided notes exclude. With `avoided_notes` of patchouli, and of vanilla and oud, all 15 picks showed none of them in their notes, pyramid or accords. `search_perfumes` with `notes_exclude` behaved the same (15 results, none with patchouli). The check covers only the notes the provider lists; a note it omits stays unknown.
+- Paging works. `next_cursor` is a string; page two shared no id with page one.
+- The server is stateless. It issued no session id, and calls without an initialise, or with a made-up session id, worked. The adapter needs no session handling or recovery; it can send plain calls.
+- No rate-limit headers and no `Retry-After` were seen at this pace. The provider terms still ask for paced use, so keep the cooldown.
+- `limit` is at most 15. Too large a value comes back as `isError` with an input-validation sentence, so the adapter clamps it.
+- `steer` changes the results (a "sweeter" steer gave a different set). `closeness` filters alternatives ("very close" kept one of two). `gender` of women also returns unisex, as documented, so an audience filter never means women only.
+- Not probed: `locale`, the other nine tools, and behaviour under sustained load.
 
 ## Recommendation
-Use the MCP through one provider-independent port, for all fragrance operations. Keep the Tenacity retries, the five-minute cache and the cooldown from the REST adapter, add the identity guard (1), read `isError` (2) and map "not covered" to its own result (3). Leave the quiz preview on its current REST path until the new port has shipped, then move it so there is one adapter.
+Use the MCP through one provider-independent port for the shopper's fragrance operations. Keep the Tenacity retries, the five-minute cache and the cooldown, add the identity guard (1), read `isError` (2), clamp `limit` to 15 and map "not covered" to its own result (3). The quiz keeps its REST adapter for its favourite-perfume search, which is more precise there (decision of 2026-12-21); the two adapters stay separate.
