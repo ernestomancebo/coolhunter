@@ -111,7 +111,7 @@ _Avoid_: Fix, override, feedback
 ### The shopper
 
 **Profile**:
-What the shopper knows about one user and keeps until the user changes or deletes it: gender, sizes, measurements, budget, whether they want the exact item or the same style, their country and currency, and their season and palette, and their confirmed personal style and fragrance preferences. The user edits it in the app (My Profile) or in the chat, and both write the same store.
+What the shopper knows about one user and keeps until the user changes or deletes it: gender, sizes, measurements, budget, whether they want the exact item or the same style, their country and currency, and their season and palette, their shopping department and direct clothing preferences, and their confirmed personal style and fragrance preferences. The user edits it in the app (My Profile) or in the chat, and both write the same store.
 _Avoid_: Account, user data, memory (that is the conversation's)
 
 **Fact**:
@@ -157,6 +157,22 @@ _Avoid_: Basics, base colours
 **Gender**:
 The gender a user shops for: female, male or non-binary, kept as a fact. It filters catalog searches to the Female or Male department; non-binary, or none saved, applies no filter. A gender stated in a message overrides the profile's for that search. It is saved only from the user's own first-person statement, never for a gift or someone else. Unlike the palette, it hides results.
 _Avoid_: Sex, department (that is the catalog's word)
+
+**Shopping department**:
+Where a user shops in the catalog: men's, women's, unisex or any, kept in the profile. It filters a search to the Male, Female or Unisex department, or to none for any, and wins over the gender, which filters only when no department is saved. Saving one never sets the other.
+_Avoid_: Gender (that is the user's own), section
+
+**Direct clothing preference**:
+A colour, material, silhouette, aesthetic or brand the user said they like, avoid or never want, kept in the profile apart from the style quiz's answers. Where both speak to the same thing, the direct one wins. A like or avoid only ranks results; a never removes a product whose listing shows it. It is saved from the chat only with the user's own words as evidence, or in My Profile.
+_Avoid_: Fact (one per kind; these are a list), taste, quiz result
+
+**Profile enrichment**:
+Filling the profile while shopping: a search runs as soon as it can, and the app picks at most one missing detail to ask. The country, and the currency of a price cap, come first because the search needs them. Then, only after results and only for the user's own search: the department, the size for the garment's class, a colour or style, a budget. A declined question is not asked again for the same search.
+_Avoid_: Onboarding (that is the first-run flow), interview, quiz
+
+**Result reference**:
+What a search leaves in its conversation: an id, a title, the query and filters, the catalog's cursor, the catalog product ids with the reasons each matched, and what the search was ranked by. Never a title, price or shop. The chat shows it as a button; the results panel opens it and pages through it without asking the model. It is deleted with its conversation.
+_Avoid_: Saved search (that is a hunt), result card, cache
 
 **Onboarding**:
 The first-run flow of four steps (gender, sizes, colour, shopping) that a new user sees before the chat. It records `completed` or `skipped` with a time, and the first record wins. A user's `joined_at` is the time the profile was first read or written. Neither is a fact.
