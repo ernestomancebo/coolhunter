@@ -34,3 +34,14 @@ _BY_CURRENCY: Mapping[str, str] = MappingProxyType(
 def country_for_currency(currency: str) -> str | None:
     """The country a single-country currency belongs to; None for EUR or unknown."""
     return _BY_CURRENCY.get(currency)
+
+
+_BY_COUNTRY: Mapping[str, str] = MappingProxyType(
+    {country: currency for currency, country in _BY_CURRENCY.items()}
+)
+
+
+def usual_currency(country: str) -> str | None:
+    """The currency a single-country currency's country usually prices in; None
+    for the euro area and countries the registry does not know."""
+    return _BY_COUNTRY.get(country)

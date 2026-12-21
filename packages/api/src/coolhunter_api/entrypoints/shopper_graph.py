@@ -78,6 +78,7 @@ from coolhunter_api.application.find_products import (
     FindProducts,
     LastSearch,
     NeedCountry,
+    NeedCurrency,
     NeedQuery,
     NoResults,
     Results,
@@ -655,6 +656,8 @@ def build_shopper_graph() -> CompiledStateGraph[
                     user_key, lambda latest: latest.ask_country(state["now"])
                 )
                 return {"reply": offered(say(ASK_COUNTRY))}
+            case NeedCurrency():
+                return {"reply": say(ASK_CURRENCY)}
             case Busy():
                 return {"reply": say(CATALOG_BUSY)}
             case Exhausted():

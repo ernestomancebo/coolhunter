@@ -53,17 +53,17 @@ from coolhunter_api.application.find_products import (
     Exhausted,
     FindProducts,
     NeedCountry,
+    NeedCurrency,
     NeedQuery,
     NoResults,
     Results,
+    garment_words,
 )
 from coolhunter_api.application.ports import (
     Clock,
     HuntNotFound,
     HuntStore,
-    Intent,
     ProfileStore,
-    SearchAsk,
     ShopperReply,
     StatedBudget,
     StatedFacts,
@@ -71,6 +71,7 @@ from coolhunter_api.application.ports import (
     StatedSize,
 )
 from coolhunter_api.application.search_checks import colour_clash, over_budget_count
+from coolhunter_api.domain.catalog import GarmentRequest
 from coolhunter_api.domain.hunt import HuntRejected
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.infrastructure.llm_guard import content_text, invoke_retrying
@@ -224,12 +225,23 @@ class ShopperTools:
             colour: str | None = None,
             garment_class: str | None = None,
             more: bool = False,
+            department: Literal["mens", "womens", "any", "unisex"] | None = None,
+            size: str | None = None,
+            country: str | None = None,
+            currency: str | None = None,
+            max_price: float | None = None,
+            for_someone_else: bool = False,
         ) -> dict[str, Any]:
             """Search shopping listings for one garment described in words; pass the
             colour asked for in `colour` too, and the garment's class in
             `garment_class` (one of bag, belt, footwear, outer, dress, sunglasses,
             pants, top, shorts, skirt, headwear or scarf/tie) so their saved size
-            for it is used. The app shows the results as cards by
+            for it is used. Pass only what the person said for this search: `department`
+            (mens, womens, any or unisex), `size`, `country` (a two-letter code they
+            ship to), `currency` and `max_price` (a three-letter code and the amount
+            of a price cap; a cap needs its currency), and `for_someone_else` when
+            it is for another person, so none of the person's own size, department
+            or budget is used. The app shows the results as cards by
             itself. You get how many were found, over_budget_count (how many cost
             more than the person's budget, null when unknown) and colour_clash (true
             when the colour asked is outside their colour season's palette, null when
@@ -239,17 +251,32 @@ class ShopperTools:
             want), no_results (say nothing matched and offer to change the
             search), no_more (nothing further to show), busy (the shops did not
             answer: say so once and offer to try again), search_unavailable
-            (search is switched off: say so plainly, do not retry)."""
+            (search is switched off: say so plainly, do not retry), needs_currency
+            (a price cap came without a currency: ask which one, then run the same
+            search again)."""
             if self._find is None:
                 return {"found": False, "reason": "search_unavailable"}
             profile = await profiles.load(ctx.user_key)
-            intent = Intent(
-                kind="revise" if more else "find",
-                query=description.strip() or None,
-                search=SearchAsk(colour=colour, garment_class=garment_class, more=more),
-            )
             try:
-                found = await self._find(intent, profile, ctx.last_search)
+                words = description.strip() or garment_words(colour, "", garment_class)
+                if not words and not (more and ctx.last_search is not None):
+                    return {"found": False, "reason": "needs_description"}
+                request = GarmentRequest(
+                    description=words,
+                    garment_class=garment_class,
+                    colour=colour,
+                    department=department,
+                    sizes=() if size is None else (size,),
+                    country=country,
+                    currency=None if currency is None else currency.strip().upper(),
+                    max_price=None if max_price is None else Decimal(str(max_price)),
+                    scope="other" if for_someone_else else "self",
+                    more=more,
+                )
+            except ValidationError:
+                return {"found": False, "reason": "needs_description"}
+            try:
+                found = await self._find(request, profile, ctx.last_search)
             except UpstreamError as error:
                 _log.warning("catalog_search_failed", error_type=type(error).__name__)
                 return {"found": False, "reason": "busy"}
@@ -273,6 +300,8 @@ class ShopperTools:
                     return {"found": False, "reason": "needs_country"}
                 case NeedQuery():
                     return {"found": False, "reason": "needs_description"}
+                case NeedCurrency():
+                    return {"found": False, "reason": "needs_currency"}
                 case Exhausted():
                     return {"found": False, "reason": "no_more"}
                 case Busy():

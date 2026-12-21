@@ -179,6 +179,16 @@ def test_search_leaves_out_empty_filters_and_sends_the_cursor():
     }
 
 
+def test_search_sends_currency_context_without_a_price_cap():
+    wire = Wire(ok(result([])))
+    filters = CatalogFilters(country="CA", currency="CAD")
+    run(wire, lambda c: c.search("linen shirt", filters))
+
+    catalog = wire.bodies()[0]["params"]["arguments"]["catalog"]
+    assert catalog["context"] == {"currency": "CAD"}
+    assert "price" not in catalog["filters"]
+
+
 def test_search_maps_products_and_cursor():
     second = product(
         2,

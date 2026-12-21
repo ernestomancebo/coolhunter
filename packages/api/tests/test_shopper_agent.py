@@ -9,7 +9,12 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
-from coolhunter_api.application.find_products import LastSearch, NeedCountry, Results
+from coolhunter_api.application.find_products import (
+    LastSearch,
+    NeedCountry,
+    NeedCurrency,
+    Results,
+)
 from coolhunter_api.application.ports import Intent
 from coolhunter_api.domain.catalog import CatalogFilters, ProductRef
 from coolhunter_api.domain.profile import BudgetPreference, PersonalStyleFact, Profile
@@ -233,15 +238,50 @@ def test_the_garment_class_reaches_the_search(build):
         "Which country?",
     )
     turn(build(model, find_products=finder), "a blue polo")
-    assert finder.asked[0].search.garment_class == "top"
-    assert finder.asked[0].search.colour == "blue"
+    assert finder.asked[0].garment_class == "top"
+    assert finder.asked[0].colour == "blue"
+
+
+def test_the_contextual_search_inputs_reach_the_search(build):
+    finder = Finder(NeedCountry())
+    model = asked(
+        (
+            "search_garment",
+            {
+                "description": "scarf",
+                "department": "unisex",
+                "size": "L",
+                "country": "GB",
+                "currency": "gbp",
+                "max_price": 80,
+                "for_someone_else": True,
+            },
+        ),
+        "Ok.",
+    )
+    turn(build(model, find_products=finder), "a scarf for my brother")
+    request = finder.asked[0]
+    assert (request.department, request.sizes, request.country) == (
+        "unisex",
+        ("L",),
+        "GB",
+    )
+    assert (request.currency, request.max_price) == ("GBP", Decimal(80))
+    assert request.scope == "other"
+
+
+def test_an_unknown_currency_for_a_price_cap_is_asked(build):
+    model = asked(("search_garment", {"description": "coat"}), "Which currency?")
+    finder = Finder(NeedCurrency())
+    turn(build(model, find_products=finder), "a coat under 80")
+    assert tool_results(model) == [{"found": False, "reason": "needs_currency"}]
 
 
 def test_a_search_gives_the_model_a_state_never_a_listing(build):
     finder = Finder(NeedCountry())
     model = asked(("search_garment", {"description": "blue polo"}), "Which country?")
     reply = turn(build(model, find_products=finder), "a blue polo")
-    assert finder.asked[0].query == "blue polo"
+    assert finder.asked[0].description == "blue polo"
     assert tool_results(model) == [{"found": False, "reason": "needs_country"}]
     assert reply.text == "Which country?"
 

@@ -7,19 +7,25 @@ title, query or price.
 
 import re
 from dataclasses import dataclass
-from decimal import Decimal
-from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
-
+from coolhunter_api.application.garment_search_context import (
+    LastSearch,
+    NeedCountry,
+    NeedCurrency,
+    NeedQuery,
+    ResolvedGarmentSearch,
+    department_for_gender,
+    profile_gender_filter,
+    resolve_garment_search,
+)
 from coolhunter_api.application.ports import CatalogSearch, Intent
 from coolhunter_api.domain.catalog import (
     CatalogFilters,
     CatalogProduct,
     CatalogVariant,
+    GarmentRequest,
     ProductRef,
 )
-from coolhunter_api.domain.country import country_for_currency
 from coolhunter_api.domain.palette_match import (
     PaletteFit,
     matches_requested_colour,
@@ -28,15 +34,23 @@ from coolhunter_api.domain.palette_match import (
 from coolhunter_api.domain.profile import Profile, Season
 from coolhunter_api.platform.errors import CatalogBusy, UpstreamError
 
+__all__ = [
+    "SHOWN",
+    "Busy",
+    "Exhausted",
+    "FindProducts",
+    "Found",
+    "LastSearch",
+    "NeedCountry",
+    "NeedCurrency",
+    "NeedQuery",
+    "NoResults",
+    "Results",
+    "garment_words",
+    "profile_gender_filter",
+]
+
 SHOWN = 6
-
-
-class LastSearch(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    query: str
-    filters: CatalogFilters
-    cursor: str | None
 
 
 @dataclass(frozen=True)
@@ -53,11 +67,6 @@ class NoResults:
 
 
 @dataclass(frozen=True)
-class NeedCountry:
-    pass
-
-
-@dataclass(frozen=True)
 class Busy:
     pass
 
@@ -69,28 +78,7 @@ class Exhausted:
     search: LastSearch
 
 
-@dataclass(frozen=True)
-class NeedQuery:
-    """A find with nothing to search for: no query, garment or colour was read."""
-
-
-Found = Results | NoResults | NeedCountry | Busy | Exhausted | NeedQuery
-
-
-def _country(intent: Intent, profile: Profile) -> str | None:
-    """The country this search ships to: stated, saved, or read off a currency."""
-    if intent.facts.country is not None:
-        return intent.facts.country
-    if profile.country is not None:
-        return profile.country.code
-    currencies = (
-        None if profile.budget is None else profile.budget.currency,
-        None if intent.facts.budget is None else intent.facts.budget.currency,
-    )
-    for currency in currencies:
-        if currency is not None and (code := country_for_currency(currency)):
-            return code
-    return None
+Found = Results | NoResults | NeedCountry | Busy | Exhausted | NeedQuery | NeedCurrency
 
 
 # the words a garment class is searched by when the Router read no query
@@ -111,43 +99,20 @@ _CLASS_WORDS = {
 _ARTICLE = re.compile(r"^(?:the|a|an|my|some)\s+", re.IGNORECASE)
 
 
+def garment_words(colour: str | None, garment: str, garment_class: str | None) -> str:
+    """A colour and a garment, in words; a class names the garment when none is given."""
+    if not garment and garment_class is not None:
+        garment = _CLASS_WORDS.get(garment_class, "")
+    return " ".join(w for w in (colour or "", garment) if w)
+
+
 def _query(intent: Intent) -> str | None:
     """The Router's query, else its colour and garment reading; never the raw message."""
     if intent.query:
         return intent.query
     ask = intent.search
     garment = next((_ARTICLE.sub("", g).strip() for g in intent.garments), "")
-    if not garment and ask.garment_class is not None:
-        garment = _CLASS_WORDS.get(ask.garment_class, "")
-    words = " ".join(w for w in (ask.colour or "", garment) if w)
-    return words or None
-
-
-def _sizes(intent: Intent, profile: Profile, garment_class: str) -> tuple[str, ...]:
-    """A size the message states for the class wins over the profile's, as budget does."""
-    stated = tuple(
-        s.value for s in intent.facts.sizes if s.garment_class == garment_class
-    )
-    if stated:
-        return stated
-    return tuple(s.value for s in profile.sizes if s.garment_class == garment_class)
-
-
-def _max_price(intent: Intent, profile: Profile) -> tuple[Decimal | None, str | None]:
-    profile_currency = None if profile.budget is None else profile.budget.currency
-    stated = intent.facts.budget
-    if stated is not None and stated.max_price is not None:
-        return stated.max_price, stated.currency or profile_currency
-    if profile.budget is not None and profile.budget.max_price is not None:
-        return profile.budget.max_price, profile.budget.currency
-    return None, None
-
-
-def profile_gender_filter(profile: Profile) -> Literal["Female", "Male"] | None:
-    """The catalog department the profile shops in; non-binary or unset applies none."""
-    if profile.gender is None:
-        return None
-    return {"female": "Female", "male": "Male"}.get(profile.gender.value)
+    return garment_words(ask.colour, garment, ask.garment_class) or None
 
 
 def _in_size(variant: CatalogVariant, sizes: set[str]) -> bool:
@@ -197,73 +162,67 @@ def _best_variant(
     )
 
 
+def _request(intent: Intent, query: str, revising: bool) -> GarmentRequest:
+    """The typed reading of an Intent's search: what the message itself states."""
+    ask, facts = intent.search, intent.facts
+    budget = facts.budget
+    sizes = (
+        tuple(s.value for s in facts.sizes if s.garment_class == ask.garment_class)
+        if ask.garment_class is not None
+        else ()
+    )
+    return GarmentRequest(
+        description=query,
+        garment_class=ask.garment_class,
+        colour=ask.colour,
+        department=department_for_gender(ask.gender),
+        sizes=sizes,
+        country=facts.country,
+        currency=(budget.currency if budget is not None else None) or facts.currency,
+        max_price=None if budget is None else budget.max_price,
+        mode=facts.match,
+        more=revising and ask.more,
+    )
+
+
 class FindProducts:
     def __init__(self, catalog: CatalogSearch) -> None:
         self._catalog = catalog
 
     async def __call__(
-        self, intent: Intent, profile: Profile, last: LastSearch | None
+        self, ask: Intent | GarmentRequest, profile: Profile, last: LastSearch | None
     ) -> Found:
-        ask = intent.search
-        revising = intent.kind == "revise" and last is not None
-        more = revising and ask.more
-        if last is not None and more:
-            if last.cursor is None:
-                # the last page was shown: asking again would start over at page 1
-                return Exhausted(search=last)
-            # the cursor belongs to the filters it came with: send them as they were
-            return await self._run(last.query, last.filters, last.cursor, profile)
+        """Search for an Intent's reading of a message, or for a typed request."""
+        if isinstance(ask, GarmentRequest):
+            return await self.search(ask, profile, last)
+        revising = ask.kind == "revise" and last is not None
+        # a revise states only what it changes: the last search's words stay
+        query = "" if revising else _query(ask)
+        if not revising and query is None:
+            return NeedQuery()
+        return await self.search(_request(ask, query or "", revising), profile, last)
 
-        if last is not None and revising:
-            # a revise searches where the last search did, unless it states a country
-            country: str | None = intent.facts.country or last.filters.country
-        else:
-            query = _query(intent)
-            if query is None:
-                return NeedQuery()
-            # a country the message states is this search's first choice; the
-            # Stylist path, not this use case, saves it
-            country = _country(intent, profile)
-        if country is None:
-            return NeedCountry()
-        max_price, currency = _max_price(intent, profile)
-
-        if last is not None and revising:
-            query = last.query
-            base = last.filters
-            cursor = None
-            stated_price = intent.facts.budget
-            if stated_price is None or stated_price.max_price is None:
-                max_price, currency = base.max_price, base.currency
-            elif stated_price.currency is None:
-                currency = base.currency or currency
-            sizes = base.sizes
-            colours = base.colours
-            gender = base.gender
-        else:
-            cursor = None
-            sizes = colours = ()
-            # the profile's gender stands in only when the message states none
-            gender = profile_gender_filter(profile)
-        if ask.garment_class is not None:
-            sizes = _sizes(intent, profile, ask.garment_class)
-        if ask.colour is not None:
-            colours = (ask.colour,)
-        if ask.gender is not None:
-            gender = ask.gender
-
-        filters = CatalogFilters(
-            country=country,
-            max_price=max_price,
-            currency=currency if max_price is not None else None,
-            sizes=sizes,
-            colours=colours,
-            gender=gender,
+    async def search(
+        self, request: GarmentRequest, profile: Profile, last: LastSearch | None
+    ) -> Found:
+        if last is not None and request.more and last.cursor is None:
+            # the last page was shown: asking again would start over at page 1
+            return Exhausted(search=last)
+        resolved = resolve_garment_search(request, profile, last)
+        if not isinstance(resolved, ResolvedGarmentSearch):
+            return resolved
+        cursor = last.cursor if last is not None and request.more else None
+        return await self._run(
+            resolved.query, resolved.filters, cursor, profile, resolved.request
         )
-        return await self._run(query, filters, cursor, profile)
 
     async def _run(
-        self, query: str, filters: CatalogFilters, cursor: str | None, profile: Profile
+        self,
+        query: str,
+        filters: CatalogFilters,
+        cursor: str | None,
+        profile: Profile,
+        request: GarmentRequest,
     ) -> Found:
         sizes = filters.sizes
         fresh_restart = False
@@ -278,12 +237,16 @@ class FindProducts:
         except CatalogBusy:
             return Busy()
 
-        search = LastSearch(query=query, filters=filters, cursor=page.cursor)
+        search = LastSearch(
+            query=query, filters=filters, cursor=page.cursor, request=request
+        )
         if not page.products:
             return NoResults(search=search)
 
         size_set = {s.casefold() for s in sizes}
-        season = profile.colour.season if profile.colour else None
+        # the shopper's own palette never ranks a search for someone else
+        own = request.scope == "self"
+        season = profile.colour.season if own and profile.colour else None
         candidates = [
             (product, _best_variant(product, size_set, season, filters.colours))
             for product in page.products

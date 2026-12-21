@@ -7,6 +7,7 @@ from coolhunter_api.application.find_products import (
     FindProducts,
     LastSearch,
     NeedCountry,
+    NeedCurrency,
     NeedQuery,
     NoResults,
     Results,
@@ -23,6 +24,7 @@ from coolhunter_api.domain.catalog import (
     CatalogPage,
     CatalogProduct,
     CatalogVariant,
+    GarmentRequest,
 )
 from coolhunter_api.domain.palette_colours import SHADES
 from coolhunter_api.domain.profile import (
@@ -31,6 +33,7 @@ from coolhunter_api.domain.profile import (
     BudgetPreference,
     ColourFact,
     CountryFact,
+    CurrencyFact,
     GenderFact,
     Profile,
     Season,
@@ -615,3 +618,46 @@ async def test_a_revise_keeps_the_last_gender():
 
     assert catalog.searches[0][1].gender == "Male"
     assert catalog.searches[1][1].gender == "Unisex"
+
+
+@sync
+async def test_the_saved_currency_reaches_the_catalog_without_a_budget():
+    catalog = FakeCatalog()
+    profile = _profile("CA").model_copy(
+        update={"currency": CurrencyFact(code="USD", confirmed_at=NOW)}
+    )
+    await FindProducts(catalog)(_find(), profile, None)
+    filters = catalog.searches[0][1]
+    assert (filters.currency, filters.max_price) == ("USD", None)
+
+
+@sync
+async def test_a_countrys_usual_currency_is_the_default():
+    catalog = FakeCatalog()
+    await FindProducts(catalog)(_find(), _profile("CA"), None)
+    assert catalog.searches[0][1].currency == "CAD"
+
+
+@sync
+async def test_a_bare_price_cap_with_no_currency_asks_for_one():
+    intent = _find(
+        facts=StatedFacts(budget=StatedBudget(kind="max_price", max_price=Decimal(80)))
+    )
+    found = await FindProducts(FakeCatalog())(intent, _profile("CA"), None)
+    assert found == NeedCurrency()
+
+
+@sync
+async def test_the_typed_request_searches_and_a_gift_keeps_its_scope():
+    catalog = FakeCatalog([_page(_product(1), cursor="c2"), _page(_product(2))])
+    find = FindProducts(catalog)
+    request = GarmentRequest(description="scarf", scope="other", country="GB")
+    first = await find(request, _profile("CA", size=("outer", "M")), None)
+    assert isinstance(first, Results)
+    assert first.search.request is not None and first.search.request.scope == "other"
+    more = await find(
+        GarmentRequest(description="", more=True), _profile("CA"), first.search
+    )
+    assert isinstance(more, Results)
+    assert catalog.searches[1][2] == "c2"
+    assert more.search.request is not None and more.search.request.scope == "other"
