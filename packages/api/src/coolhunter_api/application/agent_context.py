@@ -40,7 +40,7 @@ from coolhunter_api.application.profile_enrichment import (
     PendingGarmentSearch,
     ProfileGap,
 )
-from coolhunter_api.domain.fragrance_taste import FragranceTaste
+from coolhunter_api.domain.fragrance_taste import FragranceTaste, occasion_words
 from coolhunter_api.domain.garment_style_match import quiz_preference
 from coolhunter_api.domain.garment_vocabulary import normalize_value
 from coolhunter_api.domain.profile import Profile
@@ -122,7 +122,7 @@ def fragrance_context(profile: Profile) -> dict[str, Any]:
     return {
         "liked": list(taste.liked_notes[:_FRAGRANCE_NOTES]),
         "avoided": list(taste.avoided_notes[:_FRAGRANCE_NOTES]),
-        "occasions": list(taste.occasions),
+        "occasions": [occasion_words(o) for o in taste.occasions],
         "fragrance_free": taste.fragrance_free,
         "source": taste.source,
     }

@@ -1079,6 +1079,8 @@ class FakeFragranceDiscovery:
         self.alternative_items = tuple(alternatives)
         self.compared = tuple(compared)
         self.fail: dict[str, Exception] = {}
+        # what compare answers, when set; else the compared profiles, bare
+        self.comparison: FragranceComparison | None = None
 
     def _record(self, method: str, payload: object) -> None:
         self.calls.append((method, payload))
@@ -1117,6 +1119,8 @@ class FakeFragranceDiscovery:
 
     async def compare(self, provider_ids: Sequence[str]) -> FragranceComparison:
         self._record("compare", tuple(provider_ids))
+        if self.comparison is not None:
+            return self.comparison
         return FragranceComparison(
             perfumes=tuple(p for p in self.compared if p.id in provider_ids),
             shared_notes=(),

@@ -1559,9 +1559,11 @@ def test_the_stub_keeps_a_waiting_budget_as_the_shopper_shows_it_and_reuses_a_cu
 
 
 def test_the_prompt_says_how_to_use_the_fragrance_tools_and_what_10ml_lacks():
-    prompt = agent_eval.load_prompt()
+    # only an eval that opts in, as the shopper with its fragrance tools does
+    assert "find_fragrances" not in agent_eval.load_prompt()
+    prompt = agent_eval.load_prompt(fragrance=True)
+    assert prompt.startswith(agent_eval.load_prompt())
     for words in (
-        "only when you have the fragrance tools",
         "find_fragrances",
         "inspect_fragrances",
         "10ML does not cover",

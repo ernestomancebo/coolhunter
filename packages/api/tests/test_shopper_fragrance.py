@@ -252,7 +252,7 @@ def test_the_memory_carries_the_quiz_summary_never_its_answers(build, stores):
         "source",
     }
     assert fragrance["source"] == "quiz"
-    assert fragrance["occasions"] == ["work"]
+    assert fragrance["occasions"] == ["the office"]
     assert fragrance["liked"] and fragrance["avoided"]
     system = system_of(model)
     # no answers, scores, moods, affinities or favourites
@@ -524,8 +524,16 @@ def test_fragrance_calls_count_against_the_turns_cap(build, stores):
     model = asked(calls, "Enough.")
     turn(build(model))
     answered = results(model)
-    assert [a.get("error") for a in answered].count("too_many_tool_calls") == 1
-    assert stores.discovery.methods().count("recommend") == 4
+    # 3 provider calls a turn, then the tool says so; the 5th call is over the cap
+    assert [a.get("status") for a in answered[:4]] == [
+        "results",
+        "results",
+        "results",
+        "budget_spent",
+    ]
+    assert "next message" in answered[3]["say"]
+    assert answered[4]["error"] == "too_many_tool_calls"
+    assert stores.discovery.methods().count("recommend") == 3
 
 
 def test_a_cold_start_turn_with_searches_and_a_save_fits_under_the_cap(build, stores):
@@ -548,3 +556,153 @@ def test_a_cold_start_turn_with_searches_and_a_save_fits_under_the_cap(build, st
     assert found[0]["status"] == "needs_question"
     assert found[1]["status"] == "results"
     assert found[2]["saved"] is True
+
+
+def test_two_finds_in_one_turn_share_the_three_provider_calls(build, stores):
+    stores.discovery.lookups["Seed"] = FragranceLookup(
+        status="found", profile=perfume("seed")
+    )
+    stores.discovery.pages["similar"] = page(perfume("p1"))
+    stores.discovery.pages["search"] = page(perfume("p2"))
+    model = asked(
+        [
+            ("find_fragrances", {"mode": "similar", "like_name": "Seed"}),
+            ("find_fragrances", {"mode": "search", "liked_notes": ["rose"]}),
+            ("inspect_fragrances", {"names": ["Seed"]}),
+        ],
+        "Ok.",
+    )
+    turn(build(model))
+    first, second, third = results(model)
+    assert first["status"] == "results" and second["status"] == "results"
+    assert third["status"] == "budget_spent"
+    assert stores.discovery.methods() == ["get", "similar", "search"]
+
+
+def test_the_budget_is_fresh_each_turn(build, stores):
+    save(stores, scents_profile())
+    built = build(asked(*[("find_fragrances", {"mode": "recommend"})] * 3, "a"))
+    turn(built)
+    model = asked(("find_fragrances", {"mode": "recommend"}), "b")
+    built._chat = lambda: model
+    turn(built)
+    assert results(model)[0]["status"] == "results"
+    assert stores.discovery.methods().count("recommend") == 4
+
+
+# --- flag off: nothing changes
+
+
+def test_with_the_flag_off_the_prompt_is_unchanged(build):
+    from coolhunter_api.infrastructure.shopper_agent import FRAGRANCE_PROMPT
+
+    off, on = asked("Hi."), asked("Hi.")
+    built_off = build(off, fragrance=False)
+    built_on = build(on)
+    turn(built_off)
+    turn(built_on)
+    assert FRAGRANCE_PROMPT not in system_of(off)
+    assert "fragrance" not in system_of(off).casefold()
+    assert FRAGRANCE_PROMPT in system_of(on)
+    plain = build(asked("Hi."), fragrance=False)
+    assert built_off.prompt_version == plain.prompt_version
+    assert built_on.prompt_version != built_off.prompt_version
+
+
+def test_with_the_flag_off_a_fragrance_call_is_unknown_and_marks_nothing(build, stores):
+    model = asked(
+        [
+            (
+                "save_profile_facts",
+                {
+                    "facts": {"country": "CA"},
+                    "evidence": [{"field": "country", "literal_text": "Canada"}],
+                },
+            ),
+            ("find_fragrances", {"mode": "search", "for_someone_else": True}),
+        ],
+        "Ok.",
+    )
+    turn(build(model, fragrance=False), "I live in Canada")
+    saved, unknown = results(model)
+    assert saved["saved"] is True
+    assert unknown == {"error": "unknown_tool"}
+    assert asyncio.run(stores.profiles.load(USER)).country is not None
+
+
+def test_a_gift_find_refuses_a_self_save_in_the_same_answer(build, stores):
+    model = asked(
+        [
+            (
+                "save_profile_facts",
+                {
+                    "facts": {"country": "CA"},
+                    "evidence": [{"field": "country", "literal_text": "Canada"}],
+                },
+            ),
+            (
+                "find_fragrances",
+                {"mode": "search", "liked_notes": ["rose"], "for_someone_else": True},
+            ),
+        ],
+        "Ok.",
+    )
+    turn(build(model), "for my sister in Canada")
+    saved, _ = results(model)
+    assert saved == {"saved": False, "error": "for_someone_else"}
+    assert asyncio.run(stores.profiles.load(USER)).country is None
+
+
+# --- the review's smaller points
+
+
+def test_the_memory_says_the_quiz_occasions_in_words(build, stores):
+    save(stores, quiz_profile())
+    model = asked("Hi.")
+    turn(build(model))
+    assert memory_of(model)["fragrance"]["occasions"] == ["the office"]
+
+
+def test_the_find_description_says_the_saved_taste_is_applied():
+    assert (
+        "saved taste is applied automatically" in TOOL_DESCRIPTIONS["find_fragrances"]
+    )
+
+
+def test_another_value_error_is_not_read_as_needing_a_fragrance(build, stores):
+    async def broken(*args, **kwargs):
+        raise ValueError("something else")
+
+    stores.discovery.recommend = broken
+    save(stores, scents_profile())
+    model = asked(("find_fragrances", {"mode": "recommend"}), "Ok.")
+    turn(build(model))
+    [found] = results(model)
+    assert found.get("status") != "needs_a_fragrance"
+
+
+def test_inspect_compares_picks_by_their_ids_without_a_name_lookup(build, stores):
+    from coolhunter_api.domain.fragrance import FragranceComparison
+
+    stores.discovery.comparison = FragranceComparison(
+        perfumes=(perfume("p1"), perfume("p2")),
+        shared_notes=("bergamot",),
+        unique_notes={"p1": ("iris",), "p2": ("oud",)},
+        shared_accords=("citrus",),
+        differences=("PROVIDER DIFFERENCE TEXT",),
+        closeness="PROVIDER CLOSENESS TEXT",
+    )
+    model = asked(("inspect_fragrances", {"ids": ["p1", "p2"], "compare": True}), "Ok.")
+    turn(build(model))
+    [found] = results(model)
+    assert stores.discovery.methods() == ["compare"]
+    assert found["comparison"] == {
+        "compared": ["p1", "p2"],
+        "shared_notes": ["bergamot"],
+        "unique_notes": {"p1": ["iris"], "p2": ["oud"]},
+        "shared_accords": ["citrus"],
+    }
+    text = json.dumps(found)
+    for leaked in ("PROVIDER", "differences", "closeness", "score", "secret-link"):
+        assert leaked not in text
+    assert [f["in_comparison"] for f in found["fragrances"]] == [True, True]

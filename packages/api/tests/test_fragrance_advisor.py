@@ -833,3 +833,75 @@ def test_nothing_matched_needs_a_taste_and_some_picks():
         FakeDiscovery(), FragranceRequest(mode="recommend", liked_notes=("rose",))
     )
     assert empty.nothing_matched is False
+
+
+# --- the turn's call budget, shared across requests -----------------------------
+
+
+def test_a_shared_budget_caps_the_provider_calls_across_requests():
+    from coolhunter_api.application.fragrance_advisor import (
+        CallBudget,
+        CallBudgetSpent,
+    )
+
+    fake = FakeDiscovery(
+        pages={"similar": page(perfume("near"))},
+        lookups={"Seed": found(perfume("seed"))},
+    )
+    advisor = FragranceAdvisor(fake, Clock())
+    budget = CallBudget()
+    similar = FragranceRequest(mode="similar", like=FragranceRef(name="Seed"))
+    asyncio.run(advisor.advise(similar, Profile(), budget))
+    assert budget.left == 1
+    # a second similar needs a lookup and a search: refused before any call
+    with pytest.raises(CallBudgetSpent):
+        asyncio.run(advisor.advise(similar, Profile(), budget))
+    assert len(fake.calls) == 2
+    recommend = FragranceRequest(mode="recommend", liked_notes=("rose",))
+    asyncio.run(advisor.advise(recommend, Profile(), budget))
+    assert budget.left == 0 and len(fake.calls) == 3
+    with pytest.raises(CallBudgetSpent):
+        asyncio.run(
+            advisor.inspect([FragranceRef(name="Seed")], False, Profile(), budget)
+        )
+    assert len(fake.calls) == 3
+
+
+def test_answers_that_need_no_provider_call_come_with_no_budget_left():
+    from coolhunter_api.application.fragrance_advisor import CallBudget
+
+    fake = FakeDiscovery()
+    budget = CallBudget(left=0)
+    advisor = FragranceAdvisor(fake, Clock())
+    answer = asyncio.run(
+        advisor.advise(FragranceRequest(mode="recommend"), Profile(), budget)
+    )
+    assert answer.status == "needs_question"
+    assert fake.calls == []
+
+
+def test_alternatives_with_one_call_left_skip_the_compare():
+    from coolhunter_api.application.fragrance_advisor import CallBudget
+
+    fake = FakeDiscovery(
+        alternatives=(
+            Alternative(
+                profile_id="alt", name="Alt", house="H", closeness="c", why="w"
+            ),
+        )
+    )
+    request = FragranceRequest(
+        mode="alternatives", like=FragranceRef(provider_id="seed")
+    )
+    answer = asyncio.run(
+        FragranceAdvisor(fake, Clock()).advise(request, Profile(), CallBudget(left=1))
+    )
+    assert fake.methods() == ["alternatives"]
+    assert [i.profile.id for i in answer.items] == ["alt"]
+
+
+def test_similar_without_a_fragrance_raises_its_own_error():
+    from coolhunter_api.application.fragrance_advisor import NeedsAFragrance
+
+    with pytest.raises(NeedsAFragrance):
+        advise(FakeDiscovery(), FragranceRequest(mode="similar"))

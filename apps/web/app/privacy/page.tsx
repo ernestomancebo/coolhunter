@@ -22,7 +22,7 @@ const PROCESSORS = [
   ["Neon", "The database that holds your profile and chats."],
   [
     "10ML Fragrance Index",
-    "Fragrance search terms, scent and occasion tags and fragrance references for discovery. In the chat, the search terms taken from what you say (notes, occasion, season, audience), the notes you like or avoid, and fragrance ids. No account or complete profile is sent.",
+    "Fragrance search terms, scent and occasion tags and fragrance references for discovery. In the chat, the search terms taken from what you say (notes, occasion, season, audience and the words you describe it with), the notes you like or avoid, the names and houses of fragrances you mention or saved as favourites, and fragrance ids. No account or complete profile is sent.",
   ],
   [
     "Shopify",

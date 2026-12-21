@@ -138,13 +138,28 @@ class FragranceInspection(BaseModel):
     comparison: FragranceComparison | None = None
 
 
-class _Calls:
-    def __init__(self) -> None:
-        self.left = CALL_BUDGET
+class CallBudgetSpent(Exception):
+    """The provider calls left are too few for this request; none was made for it."""
+
+
+class NeedsAFragrance(ValueError):
+    """Similar and alternatives were asked for without a fragrance."""
+
+
+class CallBudget:
+    """The provider calls left. One per request by default; a caller that makes
+    several requests in one turn passes the same budget to each."""
+
+    def __init__(self, left: int = CALL_BUDGET) -> None:
+        self.left = left
+
+    def need(self, calls: int) -> None:
+        """Refuse, before any call, a request that needs more than is left."""
+        if self.left < calls:
+            raise CallBudgetSpent()
 
     def spend(self) -> None:
-        if self.left <= 0:
-            raise RuntimeError("the fragrance call budget is spent")
+        self.need(1)
         self.left -= 1
 
 
@@ -188,7 +203,10 @@ class FragranceAdvisor:
     # --- discovery ------------------------------------------------------------
 
     async def advise(
-        self, request: FragranceRequest, profile: Profile
+        self,
+        request: FragranceRequest,
+        profile: Profile,
+        budget: CallBudget | None = None,
     ) -> FragranceAnswer:
         """Discovery for a request.
 
@@ -196,9 +214,12 @@ class FragranceAdvisor:
         what the provider takes: checked first for the avoided notes that must
         all be sent (the request's and the stated scents'), which are never
         trimmed; the port checks the rest. The error carries no input.
+        Raises NeedsAFragrance for similar or alternatives with none named, and
+        CallBudgetSpent, with nothing sent, when `budget` (a fresh one by
+        default) has too few calls left for the request.
         """
         try:
-            return await self._advise(request, profile)
+            return await self._advise(request, profile, budget or CallBudget())
         except _Stop as stop:
             return stop.answer
         except FragranceNotInIndex:
@@ -207,7 +228,7 @@ class FragranceAdvisor:
             return FragranceAnswer(status="unavailable")
 
     async def _advise(
-        self, request: FragranceRequest, profile: Profile
+        self, request: FragranceRequest, profile: Profile, calls: CallBudget
     ) -> FragranceAnswer:
         own = request.scope == "self"
         saved = (
@@ -216,14 +237,19 @@ class FragranceAdvisor:
         if saved.fragrance_free:
             return FragranceAnswer(status="fragrance_free")
         if request.mode in ("similar", "alternatives") and request.like is None:
-            raise ValueError("similar and alternatives need a fragrance")
+            raise NeedsAFragrance("similar and alternatives need a fragrance")
 
         question = self._question(request, saved)
         if question is not None:
             return FragranceAnswer(status="needs_question", question=question)
 
         avoided_sent = self._avoided_to_send(request, saved)
-        calls = _Calls()
+        # the named fragrance's lookup and the main call; compare is optional
+        like = request.like
+        looked_up = (
+            like is not None and request.mode != "search" and like.provider_id is None
+        )
+        calls.need(2 if looked_up else 1)
         used: list[str] = []
         if not own:
             used.append("this request only (for someone else)")
@@ -320,7 +346,7 @@ class FragranceAdvisor:
             )
 
         if seed_id is None:
-            raise ValueError("similar and alternatives need a fragrance")
+            raise NeedsAFragrance("similar and alternatives need a fragrance")
         if request.mode == "similar":
             calls.spend()
             page = await self._discovery.similar(
@@ -346,7 +372,7 @@ class FragranceAdvisor:
             :_COMPARED_ALTERNATIVES
         ]
         profiles: dict[str, FragranceProfile] = {}
-        if picked:
+        if picked and calls.left > 0:
             # the alternatives carry no notes: compare fetches what they verifiably hold
             # a failed compare leaves the bare alternatives, still filtered below
             calls.spend()
@@ -419,7 +445,7 @@ class FragranceAdvisor:
         return explicit
 
     async def _seed(
-        self, like: FragranceRef, calls: _Calls, used: list[str]
+        self, like: FragranceRef, calls: CallBudget, used: list[str]
     ) -> tuple[str, FragranceProfile | None]:
         """The provider id of the fragrance the request names, and its profile if fetched."""
         used.append("the fragrance you named")
@@ -445,7 +471,7 @@ class FragranceAdvisor:
     async def _favourites(
         self,
         favourites: Sequence[Favorite],
-        calls: _Calls,
+        calls: CallBudget,
         main_calls: int,
         as_likes: bool,
         used: list[str],
@@ -513,7 +539,11 @@ class FragranceAdvisor:
     # --- lookup and compare ---------------------------------------------------
 
     async def inspect(
-        self, refs: Sequence[FragranceRef], compare: bool, profile: Profile
+        self,
+        refs: Sequence[FragranceRef],
+        compare: bool,
+        profile: Profile,
+        budget: CallBudget | None = None,
     ) -> FragranceInspection:
         """Look named fragrances up, and compare them when asked.
 
@@ -521,17 +551,24 @@ class FragranceAdvisor:
         id first. Compared: exact matches, refs given by id, and a bare name's
         concentration as the provider assumed it (flagged as such); never
         another version than the one asked for. Each compared item says so.
+        Raises CallBudgetSpent, with nothing sent, when `budget` (a fresh one
+        by default) has no call left.
         """
+        calls = budget or CallBudget()
+        calls.need(1)
         try:
-            return await self._inspect(refs, compare, profile)
+            return await self._inspect(refs, compare, profile, calls)
         except FragranceCatalogUnavailable:
             return FragranceInspection(status="unavailable")
 
     async def _inspect(
-        self, refs: Sequence[FragranceRef], compare: bool, profile: Profile
+        self,
+        refs: Sequence[FragranceRef],
+        compare: bool,
+        profile: Profile,
+        calls: CallBudget,
     ) -> FragranceInspection:
         taste = FragranceTaste.from_profile(profile, ())
-        calls = _Calls()
         reserve = 1 if compare and len(refs) >= 2 else 0
         items: list[InspectedFragrance] = [
             InspectedFragrance(status="not_looked_up") for _ in refs

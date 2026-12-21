@@ -72,10 +72,13 @@ from coolhunter_api.application.find_products import (
     garment_words,
 )
 from coolhunter_api.application.fragrance_advisor import (
+    CallBudget,
+    CallBudgetSpent,
     FragranceAdvisor,
     FragranceAnswer,
     FragranceInspection,
     FragranceRequest,
+    NeedsAFragrance,
 )
 from coolhunter_api.application.ports import (
     Clock,
@@ -131,6 +134,10 @@ def prompt_version(prompt: str) -> str:
 
 
 PROMPT_FILE = Path(__file__).resolve().parents[1] / "application" / "agent_prompt.txt"
+# appended to the prompt only when the fragrance tools are on, so with them off
+# the prompt and its version are what they were
+FRAGRANCE_PROMPT_FILE = PROMPT_FILE.with_name("agent_prompt_fragrance.txt")
+FRAGRANCE_PROMPT = FRAGRANCE_PROMPT_FILE.read_text("utf-8").strip()
 # said when no model answered with text (a tool-only or empty answer)
 NO_REPLY = "Sorry, I lost my train of thought. Could you say that again?"
 SUMMARY_ASK = (
@@ -172,6 +179,8 @@ class TurnContext:
     # this turn searched, or asked to search, for someone else: nothing personal
     # is saved in it, whatever order the calls come in
     for_someone_else: bool = False
+    # the fragrance provider calls left this turn, shared by every fragrance tool
+    fragrance_calls: CallBudget = field(default_factory=CallBudget)
 
 
 class AgentState(TypedDict, total=False):
@@ -286,18 +295,21 @@ TOOL_DESCRIPTIONS: Mapping[str, str] = {
         "liked_notes and avoided_notes (at most 8 each, a note each), occasion, "
         "season, audience (men, women or unisex), steer for similar, and "
         "for_someone_else for a gift or another person, so their own taste is not "
-        "used. You get a status, `say` (how to present it: follow it), taste_used, "
+        "used. The person's saved taste is applied automatically; pass occasion "
+        "only when they name one now. You get a status, `say` (how to present it: follow it), taste_used, "
         "generic, relaxed, nothing_matched and fragrances: one compact line each (id,"
         " name, house, concentration, family, up to five notes, projection, our "
         "reasons and fit). Explain a pick only from its reasons. Statuses: results, "
         "needs_question (ask only the one `question`), fragrance_free, not_in_index, "
         "other_version, unavailable, too_many_terms (ask them to narrow it), "
-        "needs_a_fragrance (ask which fragrance they mean)."
+        "needs_a_fragrance (ask which fragrance they mean), budget_spent (no more "
+        "lookups this turn: say you will look again with their next message)."
     ),
     "inspect_fragrances": (
         "Look up fragrances the person names, at most four, and compare them with "
         "compare true. `names` as they said them (with the concentration when they "
-        "gave one), `houses` the house of each in the same order, when said. Always "
+        "gave one), `houses` the house of each in the same order, when said, and "
+        "`ids` for fragrances an earlier result listed (its id). Always "
         "allowed, whatever their taste. You get a status, `say` (follow it) and for "
         "each fragrance its status (found, assumed_concentration, other_version, "
         "not_in_index, not_looked_up), its compact line, the conflicts with their "
@@ -498,32 +510,45 @@ class ShopperTools:
                 return bad_input(invalid)
             profile = await profiles.load(ctx.user_key)
             try:
-                answer = await advisor.advise(request, profile)
+                answer = await advisor.advise(request, profile, ctx.fragrance_calls)
             except FragranceQueryRejected:
                 return fragrance_refusal("too_many_terms")
-            except ValueError:
-                # similar or alternatives with no fragrance named
+            except NeedsAFragrance:
                 return fragrance_refusal("needs_a_fragrance")
+            except CallBudgetSpent:
+                return fragrance_refusal("budget_spent")
             return found_fragrances(answer)
 
         async def inspect_fragrances(
-            names: list[str],
+            names: list[str] | None = None,
             houses: list[str | None] | None = None,
+            ids: list[str] | None = None,
             compare: bool = False,
         ) -> dict[str, Any]:
-            if len(names) > _MOST_INSPECTED:
-                return fragrance_refusal("too_many_terms")
+            names = names or []
             # a house belongs to the name at its place; a missing one is unknown
             given = [*(houses or ()), *([None] * len(names))]
             named = (_named(name, given[i]) for i, name in enumerate(names))
             refs = [ref for ref in named if ref is not None]
+            # an id from an earlier result is looked up as itself, never by name
+            refs += [
+                FragranceRef(provider_id=pid.strip())
+                for pid in ids or ()
+                if pid.strip()
+            ]
+            if len(refs) > _MOST_INSPECTED:
+                return fragrance_refusal("too_many_terms")
             if not refs:
                 return fragrance_refusal("needs_a_fragrance")
             profile = await profiles.load(ctx.user_key)
             try:
-                inspection = await advisor.inspect(refs, compare, profile)
+                inspection = await advisor.inspect(
+                    refs, compare, profile, ctx.fragrance_calls
+                )
             except FragranceQueryRejected:
                 return fragrance_refusal("too_many_terms")
+            except CallBudgetSpent:
+                return fragrance_refusal("budget_spent")
             return inspected_fragrances(inspection)
 
         return [find_fragrances, inspect_fragrances]
@@ -813,6 +838,10 @@ _FRAGRANCE_SAY: Mapping[str, str] = {
     "needs_a_fragrance": (
         "This needs a fragrance by name: ask which one they mean. Nothing was searched."
     ),
+    "budget_spent": (
+        "No more fragrance lookups this turn: nothing was searched. Tell them you "
+        "will look again with their next message."
+    ),
 }
 _FRAGRANCE_QUESTIONS: Mapping[str, str] = {
     "scents": "which scents or notes they like or would rather avoid",
@@ -1004,7 +1033,9 @@ class LangGraphShopperAgent:
         self._tools = ShopperTools(
             profiles, hunts, find_products, study_begin, fragrance
         )
-        self._prompt = prompt if prompt is not None else PROMPT_FILE.read_text("utf-8")
+        base = prompt if prompt is not None else PROMPT_FILE.read_text("utf-8")
+        # the fragrance rules only with the fragrance tools
+        self._prompt = base if fragrance is None else f"{base}\n\n{FRAGRANCE_PROMPT}"
         self.prompt_version = prompt_version(self._prompt)
         self._window = window_tokens
         self._cap = max_tool_calls
@@ -1176,6 +1207,7 @@ class LangGraphShopperAgent:
         results: list[BaseMessage] = []
         if any(
             request["name"] in ("search_garment", "find_fragrances")
+            and request["name"] in tools
             and (request.get("args") or {}).get("for_someone_else") is True
             for request in last.tool_calls
         ):

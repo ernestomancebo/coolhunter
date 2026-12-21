@@ -94,6 +94,7 @@ from coolhunter_api.infrastructure.gateway_llm import (
 )
 from coolhunter_api.infrastructure.llm_guard import content_text, invoke_retrying
 from coolhunter_api.infrastructure.shopper_agent import (
+    FRAGRANCE_PROMPT,
     TOOL_ARGS,
     TOOL_DESCRIPTIONS,
     bad_input,
@@ -380,8 +381,11 @@ def load_cases(path: Path = CASES_FILE) -> list[AgentCase]:
         return [AgentCase.model_validate_json(line) for line in lines if line.strip()]
 
 
-def load_prompt(path: Path = PROMPT_FILE) -> str:
-    return path.read_text(encoding="utf-8").strip()
+def load_prompt(path: Path = PROMPT_FILE, *, fragrance: bool = False) -> str:
+    """The shopper's prompt; with `fragrance`, its fragrance rules appended, as
+    the shopper sends them when its fragrance tools are on."""
+    prompt = path.read_text(encoding="utf-8").strip()
+    return f"{prompt}\n\n{FRAGRANCE_PROMPT}" if fragrance else prompt
 
 
 # --- what the model is shown

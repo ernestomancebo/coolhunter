@@ -59,6 +59,11 @@ _REASON_NOTES = 3
 TasteSource = Literal["quiz", "scents", "none"]
 
 
+def occasion_words(occasion: str) -> str:
+    """A quiz occasion id in words ("work" is "the office"); an unknown id as is."""
+    return _OCCASION_WORDS.get(occasion, occasion)
+
+
 def projection_label(projection: int | None) -> str | None:
     """The provider's 1 to 5 projection as a word to show; never a ranking signal."""
     return None if projection is None else _PROJECTION_LABELS.get(projection)
