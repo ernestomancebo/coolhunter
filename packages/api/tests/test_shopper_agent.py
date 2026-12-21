@@ -345,6 +345,21 @@ def test_an_empty_answer_becomes_a_plain_apology(build):
     assert turn(build(asked("")), "hi").text == NO_REPLY
 
 
+@pytest.mark.parametrize("bad", [0, -20, float("nan"), float("inf")])
+def test_a_price_cap_that_is_not_a_positive_finite_number_is_refused(build, bad):
+    finder = Finder(NeedCountry())
+    model = asked(
+        (
+            "search_garment",
+            {"description": "coat", "currency": "USD", "max_price": bad},
+        ),
+        "How much?",
+    )
+    turn(build(model, find_products=finder), "a coat")
+    assert finder.asked == []
+    assert tool_results(model)[0]["found"] is False
+
+
 def test_a_search_tells_the_model_the_budget_and_colour_facts_never_a_listing(
     build, stores, make_product
 ):

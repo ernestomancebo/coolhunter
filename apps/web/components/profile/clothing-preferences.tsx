@@ -64,7 +64,7 @@ function TagGroup({
               type="button"
               aria-label={`Remove ${CATEGORY_LABELS[tag.category].toLowerCase()} ${tag.label}`}
               onClick={() => onRemove(tag)}
-              className="flex size-5 items-center justify-center rounded-full hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-neutral-900 dark:hover:bg-neutral-800 dark:focus-visible:outline-neutral-100"
+              className="flex size-6 items-center justify-center rounded-full hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-neutral-900 dark:hover:bg-neutral-800 dark:focus-visible:outline-neutral-100"
             >
               <span aria-hidden="true">×</span>
             </button>

@@ -37,7 +37,7 @@ class GarmentRequest(BaseModel):
     sizes: tuple[str, ...] = ()
     country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
-    max_price: Decimal | None = None
+    max_price: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
     mode: Literal["exact", "style"] | None = None
     # "other": a search for someone else, so the shopper's own defaults stay out
     scope: Literal["self", "other"] = "self"

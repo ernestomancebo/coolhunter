@@ -73,6 +73,12 @@ const GENDER_WORDS: Record<(typeof GENDERS)[number], string> = {
 const texts = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v !== "") : [];
 
+/** A search reference as the API accepts it: a generated id, or a legacy part's `<message id>.<n>`. */
+const SEARCH_ID = /^[A-Za-z0-9_-]{1,200}(\.[0-9]{1,3})?$/;
+
+export const isSearchId = (value: unknown): value is string =>
+  typeof value === "string" && SEARCH_ID.test(value);
+
 const optionalText = (value: unknown, max = 200): string | null =>
   typeof value === "string" && value.trim() !== "" && value.length <= max ? value : null;
 
@@ -118,7 +124,7 @@ export function parseProductsPart(data: unknown): ProductsPartData | null {
   const query = optionalText(data.query) ?? "";
   const cursor = data.cursor;
   return {
-    searchId: optionalText(data.search_id, 128),
+    searchId: isSearchId(data.search_id) ? data.search_id : null,
     title: optionalText(data.search_title) ?? (query || "Search results"),
     query,
     country: code,

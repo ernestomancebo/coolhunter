@@ -105,6 +105,13 @@ describe("parseProductsPart", () => {
     });
   });
 
+  it("keeps the longest search id the API takes, a legacy `<message id>.<n>` included", () => {
+    const legacy = `${"m".repeat(200)}.123`;
+    expect(parseProductsPart({ ...PART, search_id: legacy })!.searchId).toBe(legacy);
+    expect(parseProductsPart({ ...PART, search_id: `${"m".repeat(201)}` })!.searchId).toBeNull();
+    expect(parseProductsPart({ ...PART, search_id: "a/b" })!.searchId).toBeNull();
+  });
+
   it("keeps an empty search, so the chat can point at its empty state", () => {
     const part = parseProductsPart({ ...PART, items: [], search_id: "e1", cursor: "c" });
     expect(part).toMatchObject({ searchId: "e1", items: [], matches: [], cursor: "c" });
