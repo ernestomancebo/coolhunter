@@ -1271,3 +1271,61 @@ def test_a_same_turn_gift_refusal_is_unchanged(build, stores):
     model = asked(save_call(["oud"], evidence="oud", for_someone_else=True), "Ok.")
     turn(build(model), "oud")
     assert results(model) == [{"saved": False, "error": "for_someone_else"}]
+
+
+# --- the fragrances part the turn leaves for the graph
+
+
+def test_a_find_with_results_leaves_one_part_for_the_reply(build, stores):
+    save(stores, scents_profile())
+    stores.discovery.pages["recommend"] = page(perfume("p1"), perfume("p2"))
+    model = asked(
+        ("find_fragrances", {"mode": "recommend", "occasion": "office"}), "Here."
+    )
+    reply = turn(build(model))
+    [part] = reply.fragrances
+    assert part["kind"] == "results" and part["search_id"] == ""
+    assert part["title"] == "Fragrance picks for office"
+    assert [i["id"] for i in part["items"]] == ["p1", "p2"]
+    text = json.dumps(part)
+    for leaked in ("10ml.example", "PROVIDER WHY TEXT", "secret-link"):
+        assert leaked not in text
+
+
+def test_a_question_leaves_no_part(build, stores):
+    model = asked(("find_fragrances", {"mode": "recommend"}), "Which scents?")
+    reply = turn(build(model))
+    [found] = results(model)
+    assert found["status"] == "needs_question"
+    assert reply.fragrances == ()
+
+
+def test_a_compare_of_two_leaves_a_compare_part(build, stores):
+    from coolhunter_api.domain.fragrance import FragranceComparison
+
+    stores.discovery.comparison = FragranceComparison(
+        perfumes=(perfume("p1"), perfume("p2")),
+        shared_notes=("bergamot",),
+        unique_notes={"p1": ("iris",), "p2": ("oud",)},
+        shared_accords=("citrus",),
+        differences=("PROVIDER DIFFERENCE TEXT",),
+        closeness="PROVIDER CLOSENESS TEXT",
+    )
+    model = asked(("inspect_fragrances", {"ids": ["p1", "p2"], "compare": True}), "Ok.")
+    reply = turn(build(model))
+    [part] = reply.fragrances
+    assert part["kind"] == "compare"
+    assert [i["id"] for i in part["items"]] == ["p1", "p2"]
+    assert "PROVIDER" not in json.dumps(part)
+
+
+def test_an_inspect_without_compare_leaves_no_part(build, stores):
+    stores.discovery.lookups = {}
+    model = asked(("inspect_fragrances", {"ids": ["p1"]}), "Ok.")
+    assert turn(build(model)).fragrances == ()
+
+
+def test_with_the_flag_off_no_part_is_possible(build, stores):
+    model = asked(("find_fragrances", {"mode": "recommend"}), "Done.")
+    reply = turn(build(model, fragrance=False))
+    assert reply.fragrances == ()

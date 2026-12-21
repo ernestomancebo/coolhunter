@@ -702,6 +702,10 @@ def build_shopper_graph() -> CompiledStateGraph[
             _products_part(found, search_title(found.search, typed))
             for found in done.searches
         )
+        parts.extend(
+            _part("fragrances", **{**data, "search_id": uuid.uuid4().hex})
+            for data in done.fragrances
+        )
         if done.profile is not None:
             parts.append(_profile_part(done.profile))
         return {"reply": done.text, "parts": parts}

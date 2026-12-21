@@ -48,7 +48,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from coolhunter_api.application.agent_context import (
     FRAGRANCE_QUESTIONS,
@@ -81,9 +81,11 @@ from coolhunter_api.application.fragrance_advisor import (
     FragranceAnswer,
     FragranceInspection,
     FragranceRequest,
+    InspectedFragrance,
     NeedsAFragrance,
     Question,
 )
+from coolhunter_api.application.fragrance_part import compare_part, results_part
 from coolhunter_api.application.ports import (
     Clock,
     HuntNotFound,
@@ -201,6 +203,8 @@ class TurnContext:
     # turns, so a scent said the turn after a gift question is not saved
     fragrance_scope: Literal["self", "other"] = "self"
     fragrance_changed: bool = False
+    # the `data-fragrances` parts this turn's finds and compares left, for the reply
+    fragrance_parts: list[dict[str, JsonValue]] = field(default_factory=list)
 
 
 class AgentState(TypedDict, total=False):
@@ -573,6 +577,9 @@ class ShopperTools:
                 if asked != ctx.fragrance_asked:
                     ctx.fragrance_asked = asked
                     ctx.fragrance_changed = True
+                shown = results_part(answer, request, search_id="")
+                if shown is not None:
+                    ctx.fragrance_parts.append(shown)
             return payload
 
         async def inspect_fragrances(
@@ -587,7 +594,14 @@ class ShopperTools:
             if not refs:
                 return fragrance_refusal("needs_a_fragrance")
             profile = await profiles.load(ctx.user_key)
-            return await inspected(advisor, refs, compare, profile, ctx.fragrance_calls)
+            payload, items = await inspected(
+                advisor, refs, compare, profile, ctx.fragrance_calls
+            )
+            if compare:
+                together = compare_part(items, search_id="")
+                if together is not None:
+                    ctx.fragrance_parts.append(together)
+            return payload
 
         async def save_scents(
             evidence: str,
@@ -1097,15 +1111,16 @@ async def inspected(
     compare: bool,
     profile: Profile,
     budget: CallBudget,
-) -> dict[str, Any]:
-    """What `inspect_fragrances` answers the model for these fragrances."""
+) -> tuple[dict[str, Any], tuple[InspectedFragrance, ...]]:
+    """What `inspect_fragrances` answers the model for these fragrances, and the
+    items looked up (none when the request was refused)."""
     try:
         inspection = await advisor.inspect(refs, compare, profile, budget)
     except FragranceQueryRejected:
-        return fragrance_refusal("too_many_terms")
+        return fragrance_refusal("too_many_terms"), ()
     except CallBudgetSpent:
-        return fragrance_refusal("budget_spent")
-    return inspected_fragrances(inspection)
+        return fragrance_refusal("budget_spent"), ()
+    return inspected_fragrances(inspection), inspection.items
 
 
 def asked_after(
@@ -1621,6 +1636,7 @@ class LangGraphShopperAgent:
             searches=tuple(ctx.searches),
             profile=ctx.profile,
             study=ctx.study,
+            fragrances=tuple(ctx.fragrance_parts),
         )
 
     # --- retention

@@ -139,6 +139,37 @@ def test_forget_me_removes_products_parts():
     ]
 
 
+def test_forget_me_removes_fragrances_parts():
+    rig = Rig()
+    part = {
+        "type": "data-fragrances",
+        "data": {
+            "v": 1,
+            "kind": "results",
+            "search_id": "a" * 32,
+            "title": "Fragrance picks",
+            "items": [{"id": "p1", "house": "Maison", "name": "Name"}],
+        },
+    }
+
+    async def run():
+        conversation = await rig.fill(USER)
+        await rig.conversations.append_message(
+            USER,
+            conversation.id,
+            ConversationMessage(
+                id="m2", role="assistant", text="", parts=(part,), created_at=NOW
+            ),
+        )
+        await rig.forget(USER)
+        return conversation
+
+    gone = asyncio.run(run())
+
+    assert asyncio.run(rig.conversations.list_conversations(USER)) == ()
+    assert gone.id not in rig.conversations._messages
+
+
 def test_forget_me_with_nothing_stored_is_fine():
     assert asyncio.run(Rig().forget(USER)) == FORGOTTEN
 
