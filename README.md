@@ -18,7 +18,7 @@ flowchart LR
     api --> blob[("Private Vercel Blob<br/>selfies, deleted once read")]
     api --> gw["Vercel AI Gateway<br/>hosted models"]
     api --> shopify["Shopify Global Catalog<br/>clothing search"]
-    api --> tenml["10ML Fragrance Index<br/>fragrance quiz"]
+    api --> tenml["10ML Fragrance Index<br/>quiz and fragrance discovery"]
     api --> cache[("Redis<br/>catalog cache, 5 minutes")]
     browser -. selfie upload .-> blob
     api -. request spans .-> logfire["Logfire"]
