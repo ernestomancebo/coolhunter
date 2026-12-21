@@ -8,7 +8,7 @@ models and validated back on load. The tables come from the Alembic migrations
 
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
@@ -31,6 +31,7 @@ from sqlalchemy import (
     event,
     func,
     select,
+    text,
     update,
 )
 from sqlalchemy.dialects.postgresql import JSONB, insert
@@ -188,9 +189,55 @@ async def _transaction(
         raise to_upstream(error, UpstreamError) from None
 
 
+_PROFILE_LOCK_NAMESPACE = "coolhunter.profile:"
+
+
+async def _lock_profile(connection: AsyncConnection, user_key: str) -> None:
+    """Hold a transaction-scoped advisory lock on this user's profile.
+
+    A stable 64-bit hash of a namespaced key; Postgres frees it when the
+    transaction ends, whether it commits or fails.
+    """
+    await connection.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": _PROFILE_LOCK_NAMESPACE + user_key},
+    )
+
+
+@asynccontextmanager
+async def profile_lock(engine: AsyncEngine, user_key: str) -> AsyncIterator[None]:
+    """Serialize work on one user's profile across every container sharing the
+    database. Nothing awaited inside may call a model or provider."""
+    async with _transaction(engine, "profile lock") as connection:
+        await _lock_profile(connection, user_key)
+        yield
+
+
 class SqlProfileStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
+
+    async def mutate(
+        self, user_key: str, change: Callable[[Profile], Profile]
+    ) -> Profile:
+        async with _transaction(self._engine, "profile mutate") as connection:
+            await _lock_profile(connection, user_key)
+            stored = await connection.scalar(
+                select(profiles.c.profile).where(profiles.c.user_key == user_key)
+            )
+            current = Profile() if stored is None else Profile.model_validate(stored)
+            profile = change(current)
+            if profile != current:
+                document = profile.model_dump(mode="json")
+                await connection.execute(
+                    insert(profiles)
+                    .values(user_key=user_key, profile=document, updated_at=func.now())
+                    .on_conflict_do_update(
+                        index_elements=[profiles.c.user_key],
+                        set_={"profile": document, "updated_at": func.now()},
+                    )
+                )
+        return profile
 
     async def load(self, user_key: str) -> Profile:
         async with _transaction(self._engine, "profile load") as connection:
@@ -213,6 +260,7 @@ class SqlProfileStore:
 
     async def forget(self, user_key: str) -> None:
         async with _transaction(self._engine, "profile forget") as connection:
+            await _lock_profile(connection, user_key)
             await connection.execute(
                 delete(profiles).where(profiles.c.user_key == user_key)
             )

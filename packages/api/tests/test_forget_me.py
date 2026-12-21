@@ -230,6 +230,33 @@ def test_forget_me_removes_a_personal_style():
     assert asyncio.run(rig.profiles.load(USER)) == Profile()
 
 
+def test_forget_me_removes_direct_clothing_preferences():
+    from coolhunter_api.domain.clothing_preferences import (
+        ClothingChoice,
+        ClothingPreferenceChange,
+        ClothingPreferences,
+        apply_clothing_change,
+    )
+
+    rig = Rig()
+    preferences = apply_clothing_change(
+        ClothingPreferences(),
+        ClothingPreferenceChange(
+            set_department="womens",
+            upsert=(ClothingChoice(category="colour", value="black", polarity="like"),),
+        ),
+        NOW,
+    )
+
+    async def run():
+        await rig.profiles.save(USER, Profile(clothing_preferences=preferences))
+        await rig.forget(USER)
+
+    asyncio.run(run())
+
+    assert asyncio.run(rig.profiles.load(USER)) == Profile()
+
+
 def test_forget_me_removes_fragrance_preferences():
     from coolhunter_api.domain.fragrance_quiz import FragranceAnswers, derive_affinities
     from coolhunter_api.domain.profile import FragranceFact

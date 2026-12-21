@@ -39,16 +39,20 @@ class FragranceQuiz:
         preferences = await self._discovery.preferences(answers)
         # An independent profile edit may complete during fragrance lookup.
         now = self._clock.now()
-        profile = (await self._profiles.load(user_key)).joined(now)
         fact = FragranceFact(
             version=FRAGRANCE_QUIZ.version,
             confirmed_at=now,
             preferences=preferences,
         )
-        await self._profiles.save(user_key, profile.set(fact, now))
+        await self._profiles.mutate(
+            user_key, lambda latest: latest.joined(now).set(fact, now)
+        )
         return fragrance_view(fact)
 
     async def clear(self, user_key: str) -> None:
-        profile = await self._profiles.load(user_key)
-        if profile.fragrance is not None:
-            await self._profiles.save(user_key, profile.forget("fragrance"))
+        await self._profiles.mutate(
+            user_key,
+            lambda latest: (
+                latest if latest.fragrance is None else latest.forget("fragrance")
+            ),
+        )

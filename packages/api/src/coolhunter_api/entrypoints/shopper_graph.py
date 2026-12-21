@@ -563,8 +563,9 @@ def build_shopper_graph() -> CompiledStateGraph[
         forget_answer = answering.result()
         if state["forget_asked"] and forget_answer is not True:
             # anything but a clear yes drops the request (a yes deletes it all)
-            profile = await deps.profiles.load(state["user_key"])
-            await deps.profiles.save(state["user_key"], profile.drop_forget_request())
+            await deps.profiles.mutate(
+                state["user_key"], lambda latest: latest.drop_forget_request()
+            )
         if forget_answer is not None:
             # the answer to "delete everything?" decides the turn
             return {"intent": intent, "forget_answer": forget_answer, "route": "forget"}
@@ -650,7 +651,9 @@ def build_shopper_graph() -> CompiledStateGraph[
             case NeedQuery():
                 return {"reply": say(ASK_WHAT)}
             case NeedCountry():
-                await deps.profiles.save(user_key, profile.ask_country(state["now"]))
+                await deps.profiles.mutate(
+                    user_key, lambda latest: latest.ask_country(state["now"])
+                )
                 return {"reply": offered(say(ASK_COUNTRY))}
             case Busy():
                 return {"reply": say(CATALOG_BUSY)}
@@ -721,9 +724,9 @@ def build_shopper_graph() -> CompiledStateGraph[
             and not _FORGET_ALL_KINDS <= set(named.forget)
         ):
             return await stylist(state, runtime)
-        profile = await deps.profiles.load(user_key)
-        await deps.profiles.save(
-            user_key, profile.ask_to_forget(state["now"], state["conversation_id"])
+        await deps.profiles.mutate(
+            user_key,
+            lambda latest: latest.ask_to_forget(state["now"], state["conversation_id"]),
         )
         return {"reply": deps.phrases.say(CONFIRM_FORGET)}
 

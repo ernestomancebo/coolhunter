@@ -14,6 +14,7 @@ Whether a message answers that question is decided by the caller (`currency_answ
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict
@@ -192,11 +193,20 @@ class FactsTurn:
         if pending is not None and intent.facts.is_empty and currency_answer:
             return await self._currency_answer(user_key, before, pending, text, now)
         reply = await self._agent.reply(profile=before, text=text, intent=intent)
-        after = apply_stated(before, reply.facts, now)
         code = named_currency(text)
-        if pending is not None and after.pending_budget == pending and code is not None:
-            after = after.set(pending.with_currency(code, now), now)
-        await self._save(user_key, before, after)
+
+        def apply(latest: Profile) -> Profile:
+            # the model call is done: only the typed edit meets the latest profile
+            result = apply_stated(latest, reply.facts, now)
+            if (
+                pending is not None
+                and result.pending_budget == pending
+                and code is not None
+            ):
+                result = result.set(pending.with_currency(code, now), now)
+            return result
+
+        after = await self._save(user_key, before, apply)
         changed = _facts_of(after) != _facts_of(before)
         if after.pending_budget is not None and after.pending_budget != pending:
             return FactsResult(
@@ -234,12 +244,20 @@ class FactsTurn:
                 profile=before,
                 changed=False,
             )
-        after = before.set(pending.with_currency(code, now), now)
-        await self._save(user_key, before, after)
+        after = await self._save(
+            user_key,
+            before,
+            lambda latest: latest.set(pending.with_currency(code, now), now),
+        )
         return FactsResult(
             text=f"Got it, {code}. {summary_line(after)}", profile=after, changed=True
         )
 
-    async def _save(self, user_key: str, before: Profile, after: Profile) -> None:
-        if after != before:
-            await self._profiles.save(user_key, after)
+    async def _save(
+        self, user_key: str, before: Profile, edit: Callable[[Profile], Profile]
+    ) -> Profile:
+        """Apply `edit` to the latest profile; nothing is written when it changes
+        nothing against what was read."""
+        if edit(before) == before:
+            return before
+        return await self._profiles.mutate(user_key, edit)

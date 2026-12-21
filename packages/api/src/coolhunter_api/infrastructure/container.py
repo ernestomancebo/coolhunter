@@ -343,7 +343,9 @@ def _agent_memory(settings: Settings, closers: list[Any]) -> AgentMemory | None:
 
 def _profile_store(engine: AsyncEngine, memory: AgentMemory | None) -> Any:
     return (
-        SqlProfileStore(engine) if memory is None else StoreProfileStore(memory.store)
+        SqlProfileStore(engine)
+        if memory is None
+        else StoreProfileStore(memory.store, engine)
     )
 
 

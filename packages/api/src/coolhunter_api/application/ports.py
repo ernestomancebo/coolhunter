@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -389,6 +389,19 @@ class ProfileStore(Protocol):
 
     async def save(self, user_key: str, profile: Profile) -> None:
         """Replace the user's Profile with this one."""
+        ...
+
+    async def mutate(
+        self, user_key: str, change: Callable[[Profile], Profile]
+    ) -> Profile:
+        """Atomically replace the user's latest Profile with `change(profile)`.
+
+        The read, the transform and the write happen under one per-user lock, so
+        concurrent writers never overwrite one another. `change` is synchronous:
+        do any slow work (a model call) before, and re-apply only the typed edit
+        here. A raised exception leaves the stored Profile as it was. Returns the
+        Profile as stored.
+        """
         ...
 
     async def forget(self, user_key: str) -> None:

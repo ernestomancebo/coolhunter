@@ -176,10 +176,9 @@ class ShopperTools:
             A letter size (M) and a number size (42) of one class are both kept.
             """
             stated = _stated(kind, value, garment, currency)
-            profile = await profiles.load(ctx.user_key)
-            profile = apply_stated(profile, stated, ctx.now)
-            await profiles.save(ctx.user_key, profile)
-            ctx.profile = profile
+            ctx.profile = await profiles.mutate(
+                ctx.user_key, lambda latest: apply_stated(latest, stated, ctx.now)
+            )
             return {"saved": True, "kind": kind}
 
         async def run_study_step(answer: str) -> dict[str, Any]:
@@ -196,9 +195,9 @@ class ShopperTools:
             forgotten, deleted or wiped. This deletes nothing: reply with one short
             question asking them to confirm, and stop. The app deletes only on
             their next message, when it reads a clear yes."""
-            profile = await profiles.load(ctx.user_key)
-            await profiles.save(
-                ctx.user_key, profile.ask_to_forget(ctx.now, ctx.conversation_id)
+            await profiles.mutate(
+                ctx.user_key,
+                lambda latest: latest.ask_to_forget(ctx.now, ctx.conversation_id),
             )
             return {"asked": True}
 

@@ -37,17 +37,21 @@ class StyleQuiz:
     ) -> PersonalStyleView:
         now = self._clock.now()
         result = score_answers(answers)
-        profile = (await self._profiles.load(user_key)).joined(now)
         fact = PersonalStyleFact(
             version=QUIZ.version, answers=answers, result=result, confirmed_at=now
         )
-        profile = profile.set(fact, now)
-        await self._profiles.save(user_key, profile)
+        profile = await self._profiles.mutate(
+            user_key, lambda latest: latest.joined(now).set(fact, now)
+        )
         assert profile.personal_style is not None
         return personal_style_view(profile.personal_style)
 
     async def clear(self, user_key: str) -> None:
-        profile = await self._profiles.load(user_key)
-        if profile.personal_style is None:
-            return
-        await self._profiles.save(user_key, profile.forget("personal_style"))
+        await self._profiles.mutate(
+            user_key,
+            lambda latest: (
+                latest
+                if latest.personal_style is None
+                else latest.forget("personal_style")
+            ),
+        )

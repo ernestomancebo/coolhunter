@@ -11,6 +11,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from coolhunter_api.application.ports import Clock, ProfileStore
+from coolhunter_api.domain.clothing_preferences import (
+    ClothingPreferenceChange,
+    ClothingPreferences,
+    apply_clothing_change,
+)
 from coolhunter_api.domain.fragrance_quiz import FragrancePreferences
 from coolhunter_api.domain.profile import (
     CountryFact,
@@ -89,6 +94,7 @@ class ProfileView(BaseModel):
     joined_at: datetime | None
     personal_style: PersonalStyleView | None
     fragrance: FragranceView | None
+    clothing_preferences: ClothingPreferences
     onboarding: OnboardingView
 
 
@@ -111,6 +117,8 @@ class ProfileChange(BaseModel):
     country: str | None = None
     currency: str | None = None
     onboarded: Literal["completed", "skipped"] | None = None
+    # an optional patch; old request bodies without it still validate
+    clothing_preferences: ClothingPreferenceChange | None = None
 
 
 def missing_items(profile: Profile) -> tuple[OnboardingStep, ...]:
@@ -176,6 +184,7 @@ def _view(profile: Profile) -> ProfileView:
             else None
         ),
         fragrance=fragrance_view(profile.fragrance) if profile.fragrance else None,
+        clothing_preferences=profile.clothing_preferences,
         onboarding=OnboardingView(
             needed=needs_onboarding(profile),
             onboarded=profile.onboarded,
@@ -207,6 +216,14 @@ def _apply(profile: Profile, change: ProfileChange, now: datetime) -> Profile:
     if change.onboarded is not None:
         outcome: OnboardingOutcome = change.onboarded
         profile = profile.mark_onboarded(outcome, now)
+    if change.clothing_preferences is not None:
+        profile = profile.model_copy(
+            update={
+                "clothing_preferences": apply_clothing_change(
+                    profile.clothing_preferences, change.clothing_preferences, now
+                )
+            }
+        )
     return profile
 
 
@@ -218,16 +235,18 @@ class ProfileSettings:
     async def view(self, user_key: str) -> ProfileView:
         profile = await self._profiles.load(user_key)
         if profile.joined_at is None:
-            profile = profile.joined(self._clock.now())
-            await self._profiles.save(user_key, profile)
+            now = self._clock.now()
+            profile = await self._profiles.mutate(
+                user_key, lambda latest: latest.joined(now)
+            )
         return _view(profile)
 
     async def change(self, user_key: str, change: ProfileChange) -> ProfileView:
         now = self._clock.now()
-        profile = (await self._profiles.load(user_key)).joined(now)
         try:
-            profile = _apply(profile, change, now)
+            profile = await self._profiles.mutate(
+                user_key, lambda latest: _apply(latest.joined(now), change, now)
+            )
         except ValidationError as error:
             raise InvalidProfileChange("that is not a valid profile change") from error
-        await self._profiles.save(user_key, profile)
         return _view(profile)

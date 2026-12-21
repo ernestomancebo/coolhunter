@@ -121,9 +121,8 @@ class ColourStudyActions:
         if study is None or study.step != "playback" or study.season is None:
             raise StudyNotReady("there is no colour reading to confirm")
         now = self._clock.now()
-        profile = await self._profiles.load(user_key)
-        profile = profile.set(ColourFact(season=study.season, confirmed_at=now), now)
-        await self._profiles.save(user_key, profile)
+        fact = ColourFact(season=study.season, confirmed_at=now)
+        await self._profiles.mutate(user_key, lambda latest: latest.set(fact, now))
         await self._studies.clear(user_key)
         return _state(study, confirmed=True).model_copy(update={"step": "confirmed"})
 
