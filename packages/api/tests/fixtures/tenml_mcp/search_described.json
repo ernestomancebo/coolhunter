@@ -1,0 +1,136 @@
+{
+  "total": 679,
+  "results": [
+    {
+      "id": "paris-corner-ciao-citrus",
+      "name": "Ciao Citrus",
+      "house": "Paris Corner",
+      "gender": "unisex",
+      "family": "Citrus floral",
+      "accords": [
+        "citrus",
+        "fresh",
+        "white floral",
+        "musky",
+        "sandalwood",
+        "amber"
+      ],
+      "key_notes": [
+        "orange blossom",
+        "lily of the valley",
+        "musk",
+        "sandalwood",
+        "grapefruit"
+      ],
+      "character": "Grapefruit and bergamot over orange blossom and lily of the valley, drying to musk, sandalwood and amber.",
+      "links": [
+        {
+          "type": "try",
+          "title": "Try it at 10ML",
+          "url": "https://10ml.com/search"
+        },
+        {
+          "type": "note",
+          "title": "Grapefruit on 10ML",
+          "url": "https://10ml.com/notes/grapefruit"
+        }
+      ],
+      "profile": "core",
+      "pyramid": {
+        "top": [
+          "grapefruit",
+          "bergamot",
+          "ginger candy accord"
+        ],
+        "heart": [
+          "orange blossom",
+          "lily of the valley"
+        ],
+        "base": [
+          "musk",
+          "sandalwood",
+          "amber"
+        ]
+      },
+      "seasons": [
+        "summer",
+        "spring"
+      ],
+      "occasions": [
+        "daytime",
+        "date night"
+      ],
+      "styles": [
+        "citrusy",
+        "fresh",
+        "clean"
+      ]
+    },
+    {
+      "id": "maison-crivelli-citrus-batikanga-edp",
+      "name": "Citrus Batikanga",
+      "house": "Maison Crivelli",
+      "gender": "unisex",
+      "family": "Citrus spicy",
+      "accords": [
+        "citrus",
+        "fresh",
+        "spicy",
+        "vetiver",
+        "woody"
+      ],
+      "key_notes": [
+        "citrus",
+        "bergamot"
+      ],
+      "character": "Bitter orange, kalamansi and bergamot are pressed fresh, then a pinch of chili and a vetiver-cedar base keep it lively.",
+      "links": [
+        {
+          "type": "try",
+          "title": "Try it at 10ML",
+          "url": "https://10ml.com/search"
+        },
+        {
+          "type": "note",
+          "title": "Bergamot on 10ML",
+          "url": "https://10ml.com/notes/bergamot"
+        }
+      ],
+      "profile": "core",
+      "concentration": "EDP",
+      "pyramid": {
+        "top": [],
+        "heart": [
+          "citrus",
+          "bergamot",
+          "bitter orange",
+          "kalamansi",
+          "chili pepper",
+          "vetiver",
+          "cedar",
+          "myrrh"
+        ],
+        "base": []
+      },
+      "seasons": [
+        "spring",
+        "summer"
+      ],
+      "occasions": [
+        "daytime",
+        "casual"
+      ],
+      "styles": [
+        "fresh",
+        "citrusy",
+        "spicy"
+      ]
+    }
+  ],
+  "filters": {
+    "season": "summer"
+  },
+  "relaxed": false,
+  "source": "10ML Fragrance Index",
+  "next_cursor": "bzU"
+}

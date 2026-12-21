@@ -148,3 +148,25 @@ def test_the_agent_flag_on_builds_the_memory_and_the_store_backed_stores(clean_e
     assert isinstance(profiles, StoreProfileStore)
     assert isinstance(studies, StoreColourStudyStore)
     assert closers  # the pool is closed on shutdown
+
+
+def test_the_container_builds_the_fragrance_discovery_and_closes_its_client(clean_env):
+    from coolhunter_api.container import ShopperContainer
+    from coolhunter_api.infrastructure.tenml_mcp import TenMLDiscovery
+
+    clean_env.setenv("COOLHUNTER_TENML_MCP_URL", "https://mcp.example.test/mcp")
+
+    async def build():
+        adapters = ShopperContainer().adapters
+        discovery = adapters.fragrance_discovery()
+        client = discovery._client
+        assert not client.is_closed
+        for close in adapters.closers():
+            await close()
+        return discovery, client
+
+    discovery, client = asyncio.run(build())
+    assert isinstance(discovery, TenMLDiscovery)
+    assert discovery._url == "https://mcp.example.test/mcp"
+    assert client.timeout.read == 8.0  # the shared catalog timeout
+    assert client.is_closed

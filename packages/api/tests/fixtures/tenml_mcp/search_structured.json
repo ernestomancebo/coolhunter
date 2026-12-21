@@ -1,0 +1,164 @@
+{
+  "total": 954,
+  "results": [
+    {
+      "id": "xerjoff-alexandria-ii-edp",
+      "name": "Alexandria II",
+      "house": "Xerjoff",
+      "year": 2012,
+      "gender": "unisex",
+      "family": "Oud rose",
+      "accords": [
+        "woody",
+        "spicy",
+        "oud",
+        "rose"
+      ],
+      "key_notes": [
+        "rose",
+        "lily of the valley",
+        "oud",
+        "sandalwood",
+        "rosewood"
+      ],
+      "character": "An opulent, regal woody oriental with a rich, resinous presence.",
+      "links": [
+        {
+          "type": "try",
+          "title": "Try it at 10ML",
+          "url": "https://10ml.com/search"
+        },
+        {
+          "type": "guide",
+          "title": "Xerjoff Alexandria II Dupes 2026: 6 Clones vs Original",
+          "url": "https://10ml.com/guides/alexandria-ii-dupes"
+        },
+        {
+          "type": "note",
+          "title": "Rose on 10ML",
+          "url": "https://10ml.com/notes/rose"
+        }
+      ],
+      "profile": "full",
+      "concentration": "EDP",
+      "pyramid": {
+        "top": [
+          "rosewood",
+          "lavender",
+          "apple",
+          "cinnamon"
+        ],
+        "heart": [
+          "rose",
+          "lily of the valley",
+          "cedar"
+        ],
+        "base": [
+          "oud",
+          "sandalwood",
+          "amber",
+          "vanilla",
+          "musk"
+        ]
+      },
+      "seasons": [
+        "autumn",
+        "winter"
+      ],
+      "occasions": [
+        "evening",
+        "special occasion"
+      ],
+      "styles": [
+        "woody",
+        "spicy",
+        "dark"
+      ],
+      "longevity": 5,
+      "projection": 4
+    },
+    {
+      "id": "parfums-de-marly-althair-edp",
+      "name": "Althaïr",
+      "house": "Parfums de Marly",
+      "year": 2023,
+      "gender": "men",
+      "family": "Vanilla gourmand",
+      "accords": [
+        "vanilla",
+        "sweet",
+        "spicy",
+        "woody",
+        "gourmand"
+      ],
+      "key_notes": [
+        "vanilla",
+        "elemi",
+        "praline",
+        "musk",
+        "cinnamon"
+      ],
+      "character": "A decadent vanilla with a praline-like creaminess and a pinch of cinnamon, dessert-sweet but sophisticated.",
+      "links": [
+        {
+          "type": "try",
+          "title": "Try it at 10ML",
+          "url": "https://10ml.com/search"
+        },
+        {
+          "type": "guide",
+          "title": "Best Althaïr Dupes 2026: 3 Picks",
+          "url": "https://10ml.com/guides/althair-dupes"
+        },
+        {
+          "type": "note",
+          "title": "Cinnamon on 10ML",
+          "url": "https://10ml.com/notes/cinnamon"
+        }
+      ],
+      "profile": "full",
+      "concentration": "EDP",
+      "pyramid": {
+        "top": [
+          "cinnamon",
+          "orange blossom",
+          "cardamom",
+          "bergamot"
+        ],
+        "heart": [
+          "vanilla",
+          "elemi"
+        ],
+        "base": [
+          "praline",
+          "musk",
+          "guaiac wood",
+          "tonka bean"
+        ]
+      },
+      "seasons": [
+        "autumn",
+        "winter"
+      ],
+      "occasions": [
+        "evening",
+        "date night"
+      ],
+      "styles": [
+        "sweet",
+        "gourmand",
+        "spicy"
+      ],
+      "longevity": 5,
+      "projection": 4
+    }
+  ],
+  "filters": {
+    "notes_include": "vanilla",
+    "notes_exclude": "patchouli",
+    "occasion": "evening"
+  },
+  "relaxed": false,
+  "source": "10ML Fragrance Index",
+  "next_cursor": "bzU"
+}

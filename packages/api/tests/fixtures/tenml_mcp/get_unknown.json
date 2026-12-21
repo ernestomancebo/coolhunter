@@ -1,0 +1,71 @@
+{
+  "found": false,
+  "exact": false,
+  "suggestions": [
+    {
+      "id": "juliette-has-a-gun-not-a-perfume-edp",
+      "name": "Not a Perfume",
+      "house": "Juliette Has a Gun",
+      "year": 2010,
+      "gender": "unisex",
+      "family": "Woody musky",
+      "accords": [
+        "musky",
+        "woody",
+        "clean"
+      ],
+      "key_notes": [
+        "ambroxan"
+      ],
+      "character": "A single-note ambergris-style musk, clean, airy and skin-like, meant to disappear into your own scent.",
+      "links": [
+        {
+          "type": "try",
+          "title": "Try it at 10ML",
+          "url": "https://10ml.com/search"
+        },
+        {
+          "type": "note",
+          "title": "Ambroxan on 10ML",
+          "url": "https://10ml.com/notes/ambroxan"
+        }
+      ],
+      "profile": "full"
+    },
+    {
+      "id": "afnan-supremacy-not-only-intense",
+      "name": "Supremacy Not Only Intense",
+      "house": "Afnan",
+      "gender": "men",
+      "family": "Fruity woody",
+      "accords": [
+        "fruity",
+        "woody",
+        "musky"
+      ],
+      "key_notes": [
+        "lavender",
+        "patchouli",
+        "saffron",
+        "musk",
+        "bergamot"
+      ],
+      "character": "A fruity, woody blend with a heavier musky base and strong projection.",
+      "links": [
+        {
+          "type": "try",
+          "title": "Try it at 10ML",
+          "url": "https://10ml.com/search"
+        },
+        {
+          "type": "note",
+          "title": "Bergamot on 10ML",
+          "url": "https://10ml.com/notes/bergamot"
+        }
+      ],
+      "profile": "full"
+    }
+  ],
+  "message": "\"Zzzz Not A Perfume Qqq\" is not in the 10ML Fragrance Index. Closest matches below. Use search_perfumes to browse, or find_similar_perfumes with notes to work from any other perfume.",
+  "source": "10ML Fragrance Index"
+}

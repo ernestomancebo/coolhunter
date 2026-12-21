@@ -1,0 +1,186 @@
+{
+  "total": 6018,
+  "picks": [
+    {
+      "perfume": {
+        "id": "maison-francis-kurkdjian-baccarat-rouge-540-edp",
+        "name": "Baccarat Rouge 540",
+        "house": "Maison Francis Kurkdjian",
+        "year": 2015,
+        "gender": "unisex",
+        "family": "Amber floral",
+        "accords": [
+          "amber",
+          "woody",
+          "sweet",
+          "floral",
+          "musky"
+        ],
+        "key_notes": [
+          "amberwood",
+          "ambergris",
+          "fir resin",
+          "cedar",
+          "saffron"
+        ],
+        "character": "A glowing, airy amber with a sugared, almost cotton-candy sweetness over mineral woods. Instantly recognisable and famously long-lasting.",
+        "links": [
+          {
+            "type": "try",
+            "title": "Try it at 10ML",
+            "url": "https://10ml.com/search"
+          },
+          {
+            "type": "guide",
+            "title": "Baccarat Rouge 540 Dupes 2026: 6 Clones vs the Original",
+            "url": "https://10ml.com/guides/baccarat-rouge-540-dupes"
+          },
+          {
+            "type": "note",
+            "title": "Saffron on 10ML",
+            "url": "https://10ml.com/notes/saffron"
+          }
+        ],
+        "profile": "full",
+        "concentration": "EDP",
+        "pyramid": {
+          "top": [
+            "saffron",
+            "jasmine"
+          ],
+          "heart": [
+            "amberwood",
+            "ambergris"
+          ],
+          "base": [
+            "fir resin",
+            "cedar"
+          ]
+        },
+        "seasons": [
+          "autumn",
+          "winter",
+          "spring"
+        ],
+        "occasions": [
+          "evening",
+          "date night",
+          "special occasion"
+        ],
+        "styles": [
+          "sweet",
+          "musky",
+          "woody"
+        ],
+        "longevity": 5,
+        "projection": 5,
+        "perfumers": [
+          "Francis Kurkdjian"
+        ],
+        "other_versions": [
+          "maison-francis-kurkdjian-baccarat-rouge-540-extrait"
+        ]
+      },
+      "why": "a well-loved, versatile pick"
+    },
+    {
+      "perfume": {
+        "id": "creed-aventus-edp",
+        "name": "Aventus",
+        "house": "Creed",
+        "year": 2010,
+        "gender": "men",
+        "family": "Chypre fruity",
+        "accords": [
+          "fruity",
+          "woody",
+          "smoky",
+          "musky",
+          "fresh"
+        ],
+        "key_notes": [
+          "birch",
+          "jasmine",
+          "musk",
+          "oakmoss",
+          "pineapple"
+        ],
+        "character": "A confident blend of juicy pineapple and smoky birch over mossy musk. The modern benchmark for a polished, success-flavoured masculine.",
+        "links": [
+          {
+            "type": "try",
+            "title": "Try it at 10ML",
+            "url": "https://10ml.com/search"
+          },
+          {
+            "type": "guide",
+            "title": "Creed Aventus Dupes 2026: 3 Clones vs the Original",
+            "url": "https://10ml.com/guides/creed-aventus-dupes"
+          },
+          {
+            "type": "note",
+            "title": "Jasmine on 10ML",
+            "url": "https://10ml.com/notes/jasmine"
+          }
+        ],
+        "profile": "full",
+        "concentration": "EDP",
+        "pyramid": {
+          "top": [
+            "pineapple",
+            "bergamot",
+            "apple",
+            "black currant"
+          ],
+          "heart": [
+            "birch",
+            "jasmine",
+            "rose",
+            "patchouli"
+          ],
+          "base": [
+            "musk",
+            "oakmoss",
+            "ambergris",
+            "vanilla"
+          ]
+        },
+        "seasons": [
+          "spring",
+          "summer",
+          "autumn"
+        ],
+        "occasions": [
+          "daytime",
+          "office",
+          "evening",
+          "date night"
+        ],
+        "styles": [
+          "fruity",
+          "smoky",
+          "fresh"
+        ],
+        "longevity": 4,
+        "projection": 4,
+        "perfumers": [
+          "Olivier Creed",
+          "Erwin Creed"
+        ],
+        "other_versions": [
+          "creed-absolu-aventus-edp",
+          "creed-aventus-cologne-cologne"
+        ]
+      },
+      "why": "a well-loved, versatile pick"
+    }
+  ],
+  "taste": {
+    "liked_perfumes": [],
+    "liked_notes": [],
+    "avoided_notes": []
+  },
+  "message": "No perfumes or notes were recognised, so these are well-loved picks for the filters given. Pass likes or liked_notes for a personal match.",
+  "next_cursor": "bzU",
+  "source": "10ML Fragrance Index"
+}

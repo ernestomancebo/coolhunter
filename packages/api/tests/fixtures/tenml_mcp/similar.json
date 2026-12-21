@@ -1,0 +1,192 @@
+{
+  "target": {
+    "name": "Baccarat Rouge 540",
+    "house": "Maison Francis Kurkdjian",
+    "in_index": true,
+    "id": "maison-francis-kurkdjian-baccarat-rouge-540-edp",
+    "notes": [
+      "saffron",
+      "jasmine",
+      "amberwood",
+      "ambergris",
+      "fir resin",
+      "cedar"
+    ],
+    "accords": [
+      "amber",
+      "woody",
+      "sweet",
+      "floral",
+      "musky"
+    ]
+  },
+  "results": [
+    {
+      "perfume": {
+        "id": "armaf-club-de-nuit-untold",
+        "name": "Club de Nuit Untold",
+        "house": "Armaf",
+        "gender": "unisex",
+        "family": "Amber woody",
+        "accords": [
+          "amber",
+          "warm spicy",
+          "sweet",
+          "woody"
+        ],
+        "key_notes": [
+          "amberwood",
+          "ambergris",
+          "fir resin",
+          "cedar",
+          "saffron"
+        ],
+        "character": "A warm, spiced amber with sweet woods, deeper and more evening-oriented than other Club de Nuit options.",
+        "links": [
+          {
+            "type": "try",
+            "title": "Try it at 10ML",
+            "url": "https://10ml.com/search"
+          },
+          {
+            "type": "note",
+            "title": "Saffron on 10ML",
+            "url": "https://10ml.com/notes/saffron"
+          }
+        ],
+        "profile": "full",
+        "concentration": "EDP",
+        "pyramid": {
+          "top": [
+            "saffron",
+            "jasmine"
+          ],
+          "heart": [
+            "amberwood",
+            "ambergris"
+          ],
+          "base": [
+            "fir resin",
+            "cedar"
+          ]
+        },
+        "seasons": [
+          "autumn",
+          "winter"
+        ],
+        "occasions": [
+          "evening",
+          "date night",
+          "special occasion"
+        ],
+        "styles": [
+          "sweet",
+          "spicy",
+          "woody"
+        ],
+        "longevity": 4,
+        "projection": 4
+      },
+      "closeness": "very close",
+      "shared_notes": [
+        "saffron",
+        "jasmine",
+        "amberwood",
+        "ambergris",
+        "fir resin",
+        "cedar"
+      ],
+      "shared_accords": [
+        "amber",
+        "woody",
+        "sweet"
+      ],
+      "why": "shares saffron, jasmine, amberwood, ambergris"
+    },
+    {
+      "perfume": {
+        "id": "afnan-adwaa-al-sharq",
+        "name": "Adwaa Al Sharq",
+        "house": "Afnan",
+        "gender": "unisex",
+        "family": "Oriental woody",
+        "accords": [
+          "saffron",
+          "amber",
+          "woody",
+          "sweet",
+          "musky"
+        ],
+        "key_notes": [
+          "amberwood",
+          "ambergris",
+          "fir resin",
+          "cedar",
+          "saffron"
+        ],
+        "character": "Saffron, jasmine and caramel lead into amberwood and ambergris, closing on fir resin and cedar.",
+        "links": [
+          {
+            "type": "try",
+            "title": "Try it at 10ML",
+            "url": "https://10ml.com/search"
+          },
+          {
+            "type": "note",
+            "title": "Saffron on 10ML",
+            "url": "https://10ml.com/notes/saffron"
+          }
+        ],
+        "profile": "core",
+        "pyramid": {
+          "top": [
+            "saffron",
+            "jasmine",
+            "caramel"
+          ],
+          "heart": [
+            "amberwood",
+            "ambergris",
+            "musk"
+          ],
+          "base": [
+            "fir resin",
+            "cedar"
+          ]
+        },
+        "seasons": [
+          "autumn",
+          "winter"
+        ],
+        "occasions": [
+          "evening",
+          "special occasion"
+        ],
+        "styles": [
+          "spicy",
+          "sweet",
+          "woody"
+        ]
+      },
+      "closeness": "very close",
+      "shared_notes": [
+        "saffron",
+        "jasmine",
+        "amberwood",
+        "ambergris",
+        "fir resin",
+        "cedar"
+      ],
+      "shared_accords": [
+        "amber",
+        "woody",
+        "sweet",
+        "musky"
+      ],
+      "why": "shares saffron, jasmine, amberwood, ambergris"
+    }
+  ],
+  "total": 14,
+  "source": "10ML Fragrance Index",
+  "next_cursor": "bzU"
+}

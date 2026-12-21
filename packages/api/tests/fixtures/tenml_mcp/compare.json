@@ -1,0 +1,164 @@
+{
+  "perfumes": [
+    {
+      "id": "dior-sauvage-edp",
+      "name": "Sauvage Eau de Parfum",
+      "house": "Dior",
+      "year": 2018,
+      "gender": "men",
+      "family": "Aromatic fougere",
+      "accords": [
+        "fresh",
+        "spicy",
+        "woody"
+      ],
+      "key_notes": [
+        "lavender",
+        "star anise",
+        "vanilla"
+      ],
+      "character": "A deeper, vanilla-tinged take on Sauvage with more spice and warmth than the original.",
+      "links": [
+        {
+          "type": "try",
+          "title": "Try it at 10ML",
+          "url": "https://10ml.com/search"
+        }
+      ],
+      "profile": "full",
+      "concentration": "EDP",
+      "pyramid": {
+        "top": [
+          "bergamot",
+          "sichuan pepper"
+        ],
+        "heart": [
+          "lavender",
+          "star anise",
+          "nutmeg"
+        ],
+        "base": [
+          "vanilla",
+          "labdanum",
+          "ambroxan"
+        ]
+      },
+      "seasons": [
+        "autumn",
+        "winter",
+        "spring"
+      ],
+      "occasions": [
+        "daytime",
+        "evening",
+        "date night"
+      ],
+      "styles": [
+        "spicy",
+        "sweet",
+        "woody"
+      ],
+      "longevity": 4,
+      "projection": 4,
+      "other_versions": [
+        "dior-sauvage-edt",
+        "dior-sauvage-parfum",
+        "dior-sauvage-elixir"
+      ]
+    },
+    {
+      "id": "creed-aventus-edp",
+      "name": "Aventus",
+      "house": "Creed",
+      "year": 2010,
+      "gender": "men",
+      "family": "Chypre fruity",
+      "accords": [
+        "fruity",
+        "woody",
+        "smoky"
+      ],
+      "key_notes": [
+        "birch",
+        "jasmine",
+        "musk"
+      ],
+      "character": "A confident blend of juicy pineapple and smoky birch over mossy musk. The modern benchmark for a polished, success-flavoured masculine.",
+      "links": [
+        {
+          "type": "try",
+          "title": "Try it at 10ML",
+          "url": "https://10ml.com/search"
+        }
+      ],
+      "profile": "full",
+      "concentration": "EDP",
+      "pyramid": {
+        "top": [
+          "pineapple",
+          "bergamot",
+          "apple"
+        ],
+        "heart": [
+          "birch",
+          "jasmine",
+          "rose"
+        ],
+        "base": [
+          "musk",
+          "oakmoss",
+          "ambergris"
+        ]
+      },
+      "seasons": [
+        "spring",
+        "summer",
+        "autumn"
+      ],
+      "occasions": [
+        "daytime",
+        "office",
+        "evening"
+      ],
+      "styles": [
+        "fruity",
+        "smoky",
+        "fresh"
+      ],
+      "longevity": 4,
+      "projection": 4,
+      "other_versions": [
+        "creed-absolu-aventus-edp",
+        "creed-aventus-cologne-cologne"
+      ]
+    }
+  ],
+  "shared_notes": [
+    "bergamot",
+    "patchouli",
+    "vanilla"
+  ],
+  "unique_notes": {
+    "dior-sauvage-edp": [
+      "sichuan pepper",
+      "lavender",
+      "star anise"
+    ],
+    "creed-aventus-edp": [
+      "pineapple",
+      "apple",
+      "black currant"
+    ]
+  },
+  "shared_accords": [
+    "fresh",
+    "woody"
+  ],
+  "differences": [
+    "Sauvage Eau de Parfum is fresher; Aventus is darker and deeper; Sauvage Eau de Parfum is spicier.",
+    "Sauvage Eau de Parfum is aromatic fougere; Aventus is chypre fruity.",
+    "Seasons: Sauvage Eau de Parfum also suits winter; Aventus also suits summer."
+  ],
+  "closeness": "different",
+  "source": "10ML Fragrance Index"
+}

@@ -196,6 +196,7 @@ class Settings(BaseSettings):
 
     # Olfactory profile discovery (10ML Fragrance Index).
     tenml_api_url: AnyHttpUrl = AnyHttpUrl("https://mcp.10ml.com/api/v1")
+    tenml_mcp_url: AnyHttpUrl = AnyHttpUrl("https://mcp.10ml.com/mcp")
 
     # Service
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

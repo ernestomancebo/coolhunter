@@ -4,6 +4,7 @@ import logging
 import httpx
 import pytest
 from coolhunter_api.entrypoints import cli
+from coolhunter_api.infrastructure.tenml_mcp import TenMLDiscovery
 
 PHOTO = b"\x89PNG-not-really-a-png\x00\x01\x02"
 
@@ -338,11 +339,12 @@ def _no_global_logfire(monkeypatch):
     # a configured global Logfire would leak into other test modules; the catalog's
     # spans go to a local instance instead
     import logfire
-    from coolhunter_api.infrastructure import shopify_catalog
+    from coolhunter_api.infrastructure import shopify_catalog, tenml_mcp
 
     monkeypatch.setattr(cli, "_quiet_telemetry", lambda: None)
     local = logfire.configure(local=True, send_to_logfire=False, console=False)
     monkeypatch.setattr(shopify_catalog, "logfire", local)
+    monkeypatch.setattr(tenml_mcp, "logfire", local)
 
 
 def _catalog_wire(monkeypatch, products: int):
@@ -419,3 +421,94 @@ def test_smoke_catalog_reports_a_missing_tool(monkeypatch, clean_env, capsys):
     monkeypatch.setattr(container, "_http_client", client)
     assert cli.main(["smoke-catalog"]) == 1
     assert "search_catalog" in capsys.readouterr().err
+
+
+# --- smoke-fragrance
+
+
+def _fragrance_wire(monkeypatch):
+    from coolhunter_api.infrastructure import container
+
+    seen = []
+    item = {"id": "secret-id-1", "house": "Secret House", "name": "Secret Name"}
+
+    def answer(request):
+        body = json.loads(request.content)
+        seen.append(body["params"])
+        tool, arguments = body["params"]["name"], body["params"]["arguments"]
+        if tool == "get_perfume" and arguments["perfume"] != "secret-id-1":
+            content = {"found": False, "suggestions": [item]}
+        elif tool == "get_perfume":
+            content = {"found": True, "perfume": {**item, "concentration": "EDP"}}
+        elif tool == "recommend_perfumes":
+            content = {"picks": [{"perfume": item}, {"perfume": item}]}
+        else:
+            content = {"results": [item], "total": 1}
+        return httpx.Response(
+            200,
+            json={"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": content}},
+        )
+
+    clients = []
+
+    def client(timeout, closers):
+        made = httpx.AsyncClient(transport=httpx.MockTransport(answer), timeout=timeout)
+        closers.append(made.aclose)
+        clients.append(made)
+        return made
+
+    monkeypatch.setattr(container, "_http_client", client)
+    monkeypatch.setattr(cli, "_FRAGRANCE_PAUSE", 0)
+    # the smoke command quiets the httpx logger: restore its level afterwards
+    httpx_logger = logging.getLogger("httpx")
+    monkeypatch.setattr(httpx_logger, "level", httpx_logger.level)
+    return seen, clients
+
+
+def test_smoke_fragrance_prints_counts_and_statuses_only(
+    monkeypatch, clean_env, capsys
+):
+    seen, clients = _fragrance_wire(monkeypatch)
+    assert cli.main(["smoke-fragrance"]) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines() == [
+        "tools recommend search get get",
+        "items 2",
+        "search items 1",
+        "get found",
+        "unknown not_found",
+    ]
+    for private in ("Secret", "secret", "vanilla", "citrus", "Zzyzx", "http"):
+        assert private not in out
+    assert [call["name"] for call in seen] == [
+        "recommend_perfumes",
+        "search_perfumes",
+        "get_perfume",
+        "get_perfume",
+    ]
+    assert all(client.is_closed for client in clients)
+    assert logging.getLogger("httpx").level == logging.WARNING
+
+
+def test_smoke_fragrance_reports_an_outage_by_slug_only(monkeypatch, clean_env, capsys):
+    from coolhunter_api.infrastructure import container
+
+    def answer(request):
+        return httpx.Response(500)
+
+    def client(timeout, closers):
+        return httpx.AsyncClient(transport=httpx.MockTransport(answer))
+
+    async def no_sleep(seconds):
+        return None
+
+    def discovery(http, url):
+        return TenMLDiscovery(http, url, sleep=no_sleep)
+
+    monkeypatch.setattr(container, "_http_client", client)
+    monkeypatch.setattr(container, "TenMLDiscovery", discovery)
+    monkeypatch.setattr(cli, "_FRAGRANCE_PAUSE", 0)
+    httpx_logger = logging.getLogger("httpx")
+    monkeypatch.setattr(httpx_logger, "level", httpx_logger.level)
+    assert cli.main(["smoke-fragrance"]) == 1
+    assert capsys.readouterr().err == "error: fragrance-catalog-unavailable\n"

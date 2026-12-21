@@ -37,7 +37,20 @@ from coolhunter_api.domain.conversation import (
     StoredGarment,
     StoredListing,
 )
-from coolhunter_api.domain.fragrance import FragranceProfile
+from coolhunter_api.domain.fragrance import (
+    Alternative,
+    FragranceCloseness,
+    FragranceComparison,
+    FragranceGender,
+    FragranceLookup,
+    FragranceOccasion,
+    FragrancePage,
+    FragranceProfile,
+    FragranceRef,
+    FragranceSeason,
+    FragranceSteer,
+    FragranceStyle,
+)
 from coolhunter_api.domain.garment import Garment, PersonGarment
 from coolhunter_api.domain.hunt import Hunt
 from coolhunter_api.domain.listing import Listing
@@ -187,6 +200,84 @@ class FragranceCatalog(Protocol):
         self, profile: FragranceProfile, *, limit: int = 10
     ) -> tuple[FragranceProfile, ...]:
         """Find fragrances similar to a resolved profile."""
+        ...
+
+
+@runtime_checkable
+class FragranceDiscovery(Protocol):
+    """Provider-independent fragrance discovery.
+
+    Every method raises FragranceNotInIndex when the provider does not cover
+    the fragrance or house, FragranceQueryRejected, before sending anything,
+    when an input exceeds what the provider accepts (too many items, text too
+    long, an id that is not a provider id), and FragranceCatalogUnavailable on
+    an outage.
+    """
+
+    async def recommend(
+        self,
+        *,
+        likes: Sequence[str] = (),
+        dislikes: Sequence[str] = (),
+        liked_notes: Sequence[str] = (),
+        avoided_notes: Sequence[str] = (),
+        gender: FragranceGender | None = None,
+        season: FragranceSeason | None = None,
+        occasion: FragranceOccasion | None = None,
+        styles: Sequence[FragranceStyle] = (),
+        family: str | None = None,
+        limit: int = 6,
+        cursor: str | None = None,
+    ) -> FragrancePage:
+        """Personalised picks.
+
+        `likes` and `dislikes` must be provider ids: a bare name is silently
+        resolved to one concentration. Saved favourites are therefore resolved
+        with `get()` first, costing one call each. Without anything recognised
+        the page is `generic`.
+        """
+        ...
+
+    async def search(
+        self,
+        *,
+        query: str | None = None,
+        house: str | None = None,
+        notes_include: Sequence[str] = (),
+        notes_exclude: Sequence[str] = (),
+        accords: Sequence[str] = (),
+        family: str | None = None,
+        gender: FragranceGender | None = None,
+        season: FragranceSeason | None = None,
+        occasion: FragranceOccasion | None = None,
+        style: FragranceStyle | None = None,
+        limit: int = 6,
+        cursor: str | None = None,
+    ) -> FragrancePage: ...
+
+    async def similar(
+        self,
+        provider_id: str,
+        *,
+        steer: FragranceSteer | None = None,
+        gender: FragranceGender | None = None,
+        other_houses_only: bool = False,
+        limit: int = 6,
+        cursor: str | None = None,
+    ) -> FragrancePage: ...
+
+    async def alternatives(
+        self,
+        provider_id: str,
+        *,
+        closeness: FragranceCloseness | None = None,
+        limit: int = 5,
+    ) -> tuple[Alternative, ...]: ...
+
+    async def get(self, ref: FragranceRef) -> FragranceLookup: ...
+
+    async def compare(self, provider_ids: Sequence[str]) -> FragranceComparison:
+        """Compare 2 to 4 fragrances by provider id."""
         ...
 
 
