@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import type { ProfileChange, ProfileView } from "@/lib/profile";
 import { ProfileController } from "@/lib/profile-controller";
 import { SAVE_FAILED } from "@/lib/profile-edits";
-import type { ProfileChange, ProfileView } from "@/lib/profile";
 import { profile } from "./profile-fixture";
 
 function deferred<T>() {

@@ -2,15 +2,17 @@
 
 import { UserButton } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
-import { useId, type ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { DashboardShell } from "@/components/dashboard-shell";
+import { FragranceCredit } from "@/components/fragrance-quiz/favorite-search";
+import { PerfumeIcon } from "@/components/fragrance-quiz/fragrance-icons";
+import { flagUrl } from "@/lib/countries";
 import { incompleteFor } from "@/lib/dashboard";
 import type { ProfileView } from "@/lib/profile";
 import type { ProfileController, ProfileState } from "@/lib/profile-controller";
-import { flagUrl } from "@/lib/countries";
 import {
-  genderLabel,
   fragranceLabels,
+  genderLabel,
   locationSummary,
   sizesSummary,
   styleLabels,
@@ -19,16 +21,14 @@ import {
 import { useProfile } from "@/lib/use-profile";
 import { CountryCurrency } from "./country-currency";
 import { DangerZone } from "./danger-zone";
+import { FragranceRowActions } from "./fragrance-row-actions";
 import { GenderCards } from "./gender-cards";
 import { CoatHanger, Globe, Palette, Pants, UserCircle } from "./icons";
 import { ProfileRow } from "./profile-row";
 import { RedoStudyAction } from "./redo-study-dialog";
-import { StyleRowActions } from "./style-row-actions";
-import { FragranceRowActions } from "./fragrance-row-actions";
-import { PerfumeIcon } from "@/components/fragrance-quiz/fragrance-icons";
-import { FragranceCredit } from "@/components/fragrance-quiz/favorite-search";
 import { SizeCards } from "./size-cards";
 import { Swatches } from "./study-result";
+import { StyleRowActions } from "./style-row-actions";
 
 type Actions = Pick<ProfileController, "pickGender" | "setSizes" | "setLocation">;
 

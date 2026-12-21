@@ -1,10 +1,12 @@
 "use client";
 
-import type { DataMessagePartProps } from "@assistant-ui/react";
-import { useEffect, useState } from "react";
+import { type DataMessagePartProps, useAuiState } from "@assistant-ui/react";
+import { useMemo } from "react";
 import { swatch } from "@/lib/colours";
-import { type ProductsState, parseProductsPart, productsUrl, stateFor } from "@/lib/products";
+import { type ProductsPartData, parseProductsPart } from "@/lib/products";
+import { parseProfilePart, toReference } from "@/lib/search-results-controller";
 import { isStudyStep, SELFIE_HINT, STEP_LABELS, STUDY_STEPS } from "@/lib/study";
+import { RESULTS_PANEL_ID, useSearchResults } from "./search-results-context";
 
 type StudyData = { step: unknown };
 type PaletteData = { season?: unknown; colours?: unknown; confirmed?: unknown };
@@ -81,7 +83,7 @@ export function PalettePart({ data }: DataMessagePartProps<PaletteData>) {
 
 /** data-profile: what the shopper keeps about the user, after it changed. */
 export function ProfilePart({ data }: DataMessagePartProps<ProfileData>) {
-  const summary = typeof data?.summary === "string" ? data.summary.trim() : "";
+  const { summary } = parseProfilePart(data);
   return (
     <section
       aria-label="Your profile"
@@ -95,93 +97,66 @@ export function ProfilePart({ data }: DataMessagePartProps<ProfileData>) {
   );
 }
 
-/** The cards, or the reason there are none. */
-export function ProductCards({ state }: { state: ProductsState }) {
-  if (state.status === "loading") return null;
-  if (state.status === "error") {
-    if (state.reason === "busy") {
-      return (
-        <p className="my-2 text-sm text-neutral-500">
-          Search providers are busy, try again in a moment.
-        </p>
-      );
-    }
-    if (state.reason === "unavailable") {
-      return (
-        <p className="my-2 text-sm text-neutral-500">These items aren&apos;t available any more.</p>
-      );
-    }
-    return (
-      <p className="my-2 text-sm text-neutral-500">
-        Couldn&apos;t load these items. Try again shortly.
-      </p>
-    );
-  }
+/**
+ * The chat's pointer at a search's results: one compact button with the search title and how
+ * many products it returned. The products themselves only appear in the results panel.
+ */
+export function SearchReferenceButton({
+  part,
+  onOpen,
+  current = false,
+}: {
+  part: ProductsPartData;
+  onOpen(opener: HTMLButtonElement): void;
+  /** Whether the panel shows this search right now. */
+  current?: boolean;
+}) {
+  const count = part.items.length;
+  const empty = count === 0;
   return (
-    <ul aria-label="Products" className="my-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
-      {state.cards.map((card, index) =>
-        card.kind === "gone" ? (
-          <li
-            key={index}
-            className="rounded-lg border border-neutral-200 p-3 text-sm text-neutral-500 dark:border-neutral-700"
-          >
-            No longer available
-          </li>
-        ) : (
-          <li
-            key={index}
-            className="flex flex-col gap-1 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-700"
-          >
-            {card.imageUrl && (
-              // eslint-disable-next-line @next/next/no-img-element -- Shopify CDN hosts are not configured for next/image
-              <img
-                src={card.imageUrl}
-                alt={card.title}
-                loading="lazy"
-                className="mb-1 aspect-square w-full rounded object-cover"
-              />
-            )}
-            <h3 className="font-semibold">{card.title}</h3>
-            {card.price && <p>{card.price}</p>}
-            {card.seller && <p className="text-neutral-500">{card.seller}</p>}
-            {card.size && <p className="text-neutral-500">Size {card.size}</p>}
-            <a href={card.url} target="_blank" rel="noopener noreferrer" className="mt-1 underline">
-              Open in shop
-            </a>
-          </li>
-        ),
+    <button
+      type="button"
+      onClick={(event) => onOpen(event.currentTarget)}
+      aria-controls={current ? RESULTS_PANEL_ID : undefined}
+      aria-current={current ? "true" : undefined}
+      className="my-2 flex max-w-full items-center gap-3 rounded-xl border border-neutral-300 px-3 py-2 text-left text-sm hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 aria-[current=true]:border-neutral-900 dark:border-neutral-700 dark:hover:bg-neutral-900 dark:focus-visible:outline-neutral-100 dark:aria-[current=true]:border-neutral-100"
+    >
+      <span className="font-semibold">{empty ? "No matches" : "View results"}</span>
+      <span className="min-w-0 truncate">{part.title}</span>
+      {!empty && (
+        <span className="shrink-0 text-neutral-500">
+          {count === 1 ? "1 product" : `${count} products`}
+        </span>
       )}
-    </ul>
+    </button>
   );
 }
 
-/** data-products: the items a catalog search found, as cards loaded once per mount. */
+/**
+ * data-products: a search's reference button. It opens the search's immutable result set in
+ * the results panel; a search that just finished streaming opens by itself on desktop (the
+ * workspace provider announces it from the thread runtime, not from this mount).
+ */
 export function ProductsPart({ data }: DataMessagePartProps<unknown>) {
-  const part = parseProductsPart(data);
-  const url = part ? productsUrl(part) : null;
-  const [loaded, setLoaded] = useState<{ url: string; state: ProductsState } | null>(null);
-  // Another url means another set of items: show loading until its answer arrives.
-  const state: ProductsState = loaded && loaded.url === url ? loaded.state : { status: "loading" };
-
-  useEffect(() => {
-    if (!part || !url) return;
-    const controller = new AbortController();
-    (async () => {
-      try {
-        const response = await fetch(url, { signal: controller.signal });
-        const body = response.status === 200 ? await response.json() : null;
-        setLoaded({ url, state: stateFor(response.status, body, part.items) });
-      } catch {
-        if (!controller.signal.aborted)
-          setLoaded({ url, state: { status: "error", reason: "failed" } });
-      }
-    })();
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the url is the part's identity
-  }, [url]);
-
+  const { openFrom, snapshot } = useSearchResults();
+  const messageId = useAuiState((s) => s.message.id);
+  const conversationId = useAuiState((s) => s.threadListItem.remoteId ?? null);
+  const part = useMemo(() => parseProductsPart(data), [data]);
   if (!part) return null;
-  return <ProductCards state={state} />;
+  const ref = toReference(part, conversationId, messageId);
+  const shown = snapshot.selected;
+  const current =
+    snapshot.open &&
+    shown !== null &&
+    shown.searchId === ref.searchId &&
+    shown.conversationId === ref.conversationId;
+  return (
+    <SearchReferenceButton
+      part={part}
+      current={current}
+      onOpen={(opener) => openFrom(ref, opener)}
+    />
+  );
 }
 
 export const DATA_PARTS = {

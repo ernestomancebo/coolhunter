@@ -158,6 +158,14 @@ _Avoid_: Basics, base colours
 The gender a user shops for: female, male or non-binary, kept as a fact. It filters catalog searches to the Female or Male department; non-binary, or none saved, applies no filter. A gender stated in a message overrides the profile's for that search. It is saved only from the user's own first-person statement, never for a gift or someone else. Unlike the palette, it hides results.
 _Avoid_: Sex, department (that is the catalog's word)
 
+**Profile enrichment**:
+Filling the profile while shopping: a search runs as soon as it can, and the app picks at most one missing detail to ask. The country, and the currency of a price cap, come first because the search needs them. Then, only after results and only for the user's own search: the size for the garment's class, a colour or style, a budget. A declined question is not asked again for the same search.
+_Avoid_: Onboarding (that is the first-run flow), interview, quiz
+
+**Result reference**:
+What a search leaves in its conversation: an id, a title, the query and filters, the catalog's cursor, the catalog product ids with the reasons each matched, and what the search was ranked by. Never a title, price or shop. The chat shows it as a button; the results panel opens it and pages through it without asking the model. It is deleted with its conversation.
+_Avoid_: Saved search (that is a hunt), result card, cache
+
 **Onboarding**:
 The first-run flow of four steps (gender, sizes, colour, shopping) that a new user sees before the chat. It records `completed` or `skipped` with a time, and the first record wins. A user's `joined_at` is the time the profile was first read or written. Neither is a fact.
 _Avoid_: Setup, tour, wizard

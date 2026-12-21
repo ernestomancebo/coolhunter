@@ -738,3 +738,97 @@ def test_deleting_a_conversation_and_forgetting_a_user_leave_no_products_part_ro
     assert stored[0].parts == (part,)
     assert after_delete == 1
     assert after_forget == 0
+
+
+def test_mutate_concurrent_disjoint_facts_on_one_store(stores):
+    from coolhunter_api.domain.profile import MatchPreference, SizeFact
+
+    async def scenario(profiles, conversations, studies):
+        await asyncio.gather(
+            *(
+                profiles.mutate(
+                    "mutating-user",
+                    lambda p, cls=cls: p.set(
+                        SizeFact(garment_class=cls, value="M", confirmed_at=START),
+                        START,
+                    ),
+                )
+                for cls in ("outer", "top", "pants", "footwear")
+            ),
+            profiles.mutate(
+                "mutating-user",
+                lambda p: p.set(
+                    MatchPreference(value="style", confirmed_at=START), START
+                ),
+            ),
+        )
+        return await profiles.load("mutating-user")
+
+    profile = run(stores, scenario)
+    assert sorted(s.garment_class for s in profile.sizes) == [
+        "footwear",
+        "outer",
+        "pants",
+        "top",
+    ]
+    assert profile.match is not None
+
+
+@pytest.mark.skipif(TEST_DATABASE_URL is None, reason=NO_DATABASE)
+def test_two_application_instances_sharing_the_database_do_not_lose_writes(
+    migrated_database,
+):
+    """Two engines stand for two containers: each serializes through Postgres."""
+    from coolhunter_api.domain.profile import MatchPreference, SizeFact
+    from coolhunter_api.infrastructure.agent_memory import open_agent_memory
+    from coolhunter_api.infrastructure.pg_stores import SqlProfileStore, create_engine
+    from coolhunter_api.infrastructure.store_stores import StoreProfileStore
+
+    async def scenario():
+        first, second = (
+            create_engine(migrated_database),
+            create_engine(migrated_database),
+        )
+        memory = await open_agent_memory(migrated_database)
+        try:
+            for kind in ("sql", "langgraph"):
+                key = f"two-instances-{kind}"
+                if kind == "sql":
+                    a, b = SqlProfileStore(first), SqlProfileStore(second)
+                else:
+                    a = StoreProfileStore(memory.store, first)
+                    b = StoreProfileStore(memory.store, second)
+                await asyncio.gather(
+                    *(
+                        store.mutate(
+                            key,
+                            lambda p, cls=cls: p.set(
+                                SizeFact(
+                                    garment_class=cls, value="M", confirmed_at=START
+                                ),
+                                START,
+                            ),
+                        )
+                        for store, cls in (
+                            (a, "outer"),
+                            (b, "top"),
+                            (a, "pants"),
+                            (b, "footwear"),
+                        )
+                    ),
+                    b.mutate(
+                        key,
+                        lambda p: p.set(
+                            MatchPreference(value="exact", confirmed_at=START), START
+                        ),
+                    ),
+                )
+                held = await a.load(key)
+                assert len(held.sizes) == 4 and held.match is not None, kind
+                await a.forget(key)
+        finally:
+            await memory.close()
+            await first.dispose()
+            await second.dispose()
+
+    asyncio.run(scenario())

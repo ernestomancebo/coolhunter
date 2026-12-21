@@ -13,18 +13,21 @@ The routed shopper keeps using the SQL stores; the container picks one set by
 `agent_enabled`. These adapters begin empty, so nothing of today's profiles moves.
 """
 
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Literal
 
 import structlog
 from langgraph.store.base import BaseStore
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from coolhunter_api.application.ports import ColourStudy, HuntNotFound
 from coolhunter_api.domain.hunt import Hunt, opened
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.infrastructure.errors import to_upstream
+from coolhunter_api.infrastructure.pg_stores import profile_lock
 from coolhunter_api.platform.errors import UpstreamError
 
 _log = structlog.get_logger(__name__)
@@ -44,8 +47,36 @@ async def _guard(what: str) -> AsyncIterator[None]:
 
 
 class StoreProfileStore:
-    def __init__(self, store: BaseStore) -> None:
+    """The profile on a LangGraph store.
+
+    `engine` is the shared SQL engine: with it, `mutate` and `forget` hold a
+    PostgreSQL advisory lock per user, so two containers never interleave. Without
+    it (tests on an in-process store) a per-process lock stands in.
+    """
+
+    def __init__(self, store: BaseStore, engine: AsyncEngine | None = None) -> None:
         self._store = store
+        self._engine = engine
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    @asynccontextmanager
+    async def _locked(self, user_key: str) -> AsyncIterator[None]:
+        if self._engine is not None:
+            async with profile_lock(self._engine, user_key):
+                yield
+        else:
+            async with self._locks.setdefault(user_key, asyncio.Lock()):
+                yield
+
+    async def mutate(
+        self, user_key: str, change: Callable[[Profile], Profile]
+    ) -> Profile:
+        async with self._locked(user_key):
+            current = await self.load(user_key)
+            profile = change(current)
+            if profile != current:
+                await self.save(user_key, profile)
+        return profile
 
     async def load(self, user_key: str) -> Profile:
         async with _guard("profile load"):
@@ -59,7 +90,7 @@ class StoreProfileStore:
             )
 
     async def forget(self, user_key: str) -> None:
-        async with _guard("profile forget"):
+        async with self._locked(user_key), _guard("profile forget"):
             await self._store.adelete(("profile", user_key), "profile")
 
 

@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -391,6 +391,19 @@ class ProfileStore(Protocol):
         """Replace the user's Profile with this one."""
         ...
 
+    async def mutate(
+        self, user_key: str, change: Callable[[Profile], Profile]
+    ) -> Profile:
+        """Atomically replace the user's latest Profile with `change(profile)`.
+
+        The read, the transform and the write happen under one per-user lock, so
+        concurrent writers never overwrite one another. `change` is synchronous:
+        do any slow work (a model call) before, and re-apply only the typed edit
+        here. A raised exception leaves the stored Profile as it was. Returns the
+        Profile as stored.
+        """
+        ...
+
     async def forget(self, user_key: str) -> None:
         """Delete the user's Profile; nothing stored is fine."""
         ...
@@ -613,6 +626,17 @@ class WorkingMemory(Protocol):
 
     async def forget(self, user_key: str) -> None:
         """Delete everything the agent kept for the user; nothing stored is fine."""
+        ...
+
+
+@runtime_checkable
+class PendingSearches(Protocol):
+    """The garment searches the model-led shopper keeps pending, per conversation,
+    in each person's thread."""
+
+    async def expire_pending(self, older_than: datetime) -> int:
+        """Drop every pending search last touched before older_than, and any
+        earlier copy of it; returns how many were dropped."""
         ...
 
 

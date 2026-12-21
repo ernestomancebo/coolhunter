@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 
 import pytest
+from coolhunter_api.domain.profile import Profile
 from coolhunter_api.testing import NOW, OTHER_USER, USER
 
 TEST_DATABASE_URL = os.environ.get("COOLHUNTER_TEST_DATABASE_URL")
@@ -26,14 +27,18 @@ async def _fakes():
     yield InMemoryProfileStore(), InMemoryColourStudyStore(), InMemoryHuntStore()
 
 
-def _adapters(store):
+def _adapters(store, engine=None):
     from coolhunter_api.infrastructure.store_stores import (
         StoreColourStudyStore,
         StoreHuntStore,
         StoreProfileStore,
     )
 
-    return StoreProfileStore(store), StoreColourStudyStore(store), StoreHuntStore(store)
+    return (
+        StoreProfileStore(store, engine),
+        StoreColourStudyStore(store),
+        StoreHuntStore(store),
+    )
 
 
 @asynccontextmanager
@@ -49,15 +54,19 @@ async def _postgres_store():
     from coolhunter_api.infrastructure.agent_memory import open_agent_memory
 
     upgrade(TEST_DATABASE_URL)
+    from coolhunter_api.infrastructure.pg_stores import create_engine
+
     memory = await open_agent_memory(TEST_DATABASE_URL)
+    engine = create_engine(TEST_DATABASE_URL)
     try:
         for user in (USER, OTHER_USER):
             await memory.forget(user)
-        yield _adapters(memory.store)
+        yield _adapters(memory.store, engine)
     finally:
         for user in (USER, OTHER_USER):
             await memory.forget(user)
         await memory.close()
+        await engine.dispose()
 
 
 STORES = [
@@ -166,3 +175,156 @@ def test_a_study_is_saved_cleared_and_purged_when_idle(run):
         assert await studies.load(OTHER_USER) is None
 
     run(scenario)
+
+
+# --- atomic profile edits
+
+
+def _outerwear(profile):
+    from coolhunter_api.domain.profile import SizeFact
+
+    return profile.set(
+        SizeFact(garment_class="outer", value="M", confirmed_at=NOW), NOW
+    )
+
+
+def _currency(profile):
+    from coolhunter_api.domain.profile import CurrencyFact
+
+    return profile.set(CurrencyFact(code="CAD", confirmed_at=NOW), NOW)
+
+
+def test_mutate_concurrent_disjoint_facts(run):
+    async def scenario(profiles, studies, hunts):
+        await asyncio.gather(
+            profiles.mutate(USER, _outerwear),
+            profiles.mutate(USER, _currency),
+        )
+        return await profiles.load(USER)
+
+    profile = run(scenario)
+    assert [s.value for s in profile.sizes] == ["M"]
+    assert profile.currency is not None and profile.currency.code == "CAD"
+
+
+def test_mutate_many_concurrent_writers_lose_nothing(run):
+    from coolhunter_api.domain.profile import SizeFact
+
+    classes = ["bag", "belt", "footwear", "outer", "dress", "pants", "top", "skirt"]
+
+    def sized(garment_class):
+        return lambda p: p.set(
+            SizeFact(garment_class=garment_class, value="M", confirmed_at=NOW), NOW
+        )
+
+    async def scenario(profiles, studies, hunts):
+        await asyncio.gather(*(profiles.mutate(USER, sized(c)) for c in classes))
+        return await profiles.load(USER)
+
+    profile = run(scenario)
+    assert sorted(s.garment_class for s in profile.sizes) == sorted(classes)
+
+
+def test_concurrent_quiz_confirmation_and_my_profile_edit_both_survive(run):
+    from coolhunter_api.domain.profile import PersonalStyleFact
+    from coolhunter_api.domain.style_quiz import Affinity, StyleResult
+
+    style = PersonalStyleFact(
+        version=1,
+        answers=(),
+        result=StyleResult(
+            affinities=(Affinity(archetype="classic", percent=100.0),),
+            primary=("classic",),
+            secondary=(),
+            liked=(),
+            avoided=(),
+        ),
+        confirmed_at=NOW,
+    )
+
+    async def scenario(profiles, studies, hunts):
+        await asyncio.gather(
+            profiles.mutate(USER, lambda p: p.set(style, NOW)),
+            profiles.mutate(USER, _outerwear),
+        )
+        return await profiles.load(USER)
+
+    profile = run(scenario)
+    assert profile.personal_style == style
+    assert [s.value for s in profile.sizes] == ["M"]
+
+
+def test_a_failing_mutation_changes_nothing_and_frees_the_user(run):
+    async def scenario(profiles, studies, hunts):
+        await profiles.save(USER, _outerwear(Profile()))
+
+        def boom(profile):
+            raise RuntimeError("no")
+
+        with pytest.raises(RuntimeError):
+            await profiles.mutate(USER, boom)
+        after = await profiles.mutate(USER, lambda p: p)
+        return after, await profiles.load(USER)
+
+    after, loaded = run(scenario)
+    assert after == loaded and [s.value for s in loaded.sizes] == ["M"]
+
+
+def test_mutate_on_an_unknown_user_starts_from_an_empty_profile(run):
+    async def scenario(profiles, studies, hunts):
+        returned = await profiles.mutate(OTHER_USER, _outerwear)
+        return returned, await profiles.load(OTHER_USER)
+
+    returned, loaded = run(scenario)
+    assert returned == loaded and len(loaded.sizes) == 1
+
+
+def test_forgetting_a_profile_removes_every_fact(run):
+    async def scenario(profiles, studies, hunts):
+        await profiles.mutate(USER, _outerwear)
+        await profiles.forget(USER)
+        return await profiles.load(USER)
+
+    assert run(scenario) == Profile()
+
+
+def test_a_row_stored_with_dropped_clothing_preferences_still_loads_and_is_cleaned():
+    """Rollback and upgrade safety: a profile saved while direct clothing
+    preferences and the shopping department existed keeps loading; the next write
+    leaves them out, and a write that changes nothing leaves the row as it was."""
+    from coolhunter_api.infrastructure.store_stores import StoreProfileStore
+    from langgraph.store.memory import InMemoryStore
+
+    legacy = {
+        "country": {"code": "CA", "confirmed_at": NOW.isoformat()},
+        "clothing_preferences": {
+            "department": "womens",
+            "department_confirmed_at": NOW.isoformat(),
+            "choices": [
+                {
+                    "category": "colour",
+                    "value": "black",
+                    "polarity": "like",
+                    "confirmed_at": NOW.isoformat(),
+                }
+            ],
+        },
+        "department": "womens",
+    }
+
+    async def scenario():
+        store = InMemoryStore()
+        profiles = StoreProfileStore(store)
+        await store.aput(("profile", USER), "profile", legacy)
+        loaded = await profiles.load(USER)
+        assert loaded.country is not None and loaded.country.code == "CA"
+        await profiles.mutate(USER, lambda p: p)
+        untouched = (await store.aget(("profile", USER), "profile")).value
+        await profiles.mutate(USER, _outerwear)
+        rewritten = (await store.aget(("profile", USER), "profile")).value
+        return untouched, rewritten, await profiles.load(USER)
+
+    untouched, rewritten, after = asyncio.run(scenario())
+    assert "clothing_preferences" in untouched
+    assert "clothing_preferences" not in rewritten and "department" not in rewritten
+    assert after.country is not None and [s.value for s in after.sizes] == ["M"]

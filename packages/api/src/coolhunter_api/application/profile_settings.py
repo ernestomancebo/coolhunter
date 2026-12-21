@@ -218,16 +218,18 @@ class ProfileSettings:
     async def view(self, user_key: str) -> ProfileView:
         profile = await self._profiles.load(user_key)
         if profile.joined_at is None:
-            profile = profile.joined(self._clock.now())
-            await self._profiles.save(user_key, profile)
+            now = self._clock.now()
+            profile = await self._profiles.mutate(
+                user_key, lambda latest: latest.joined(now)
+            )
         return _view(profile)
 
     async def change(self, user_key: str, change: ProfileChange) -> ProfileView:
         now = self._clock.now()
-        profile = (await self._profiles.load(user_key)).joined(now)
         try:
-            profile = _apply(profile, change, now)
+            profile = await self._profiles.mutate(
+                user_key, lambda latest: _apply(latest.joined(now), change, now)
+            )
         except ValidationError as error:
             raise InvalidProfileChange("that is not a valid profile change") from error
-        await self._profiles.save(user_key, profile)
         return _view(profile)

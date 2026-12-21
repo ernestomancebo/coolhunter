@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { getProfile, patchProfile, type ProfileView } from "./profile";
+import { getProfile, type ProfileView, patchProfile } from "./profile";
 import { ProfileController, type ProfileState } from "./profile-controller";
 
 export type ProfileEditing = {

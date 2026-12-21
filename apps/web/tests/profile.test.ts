@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  ProblemError,
   getProfile,
-  patchProfile,
+  ProblemError,
   parseProfile,
   parseStudyState,
+  patchProfile,
   sendAnswers,
 } from "@/lib/profile";
 
@@ -81,6 +81,17 @@ describe("parseProfile personal_style", () => {
     expect(() =>
       parseProfile({ ...profile, personal_style: { ...personalStyle, confirmed_at: undefined } }),
     ).toThrow();
+  });
+});
+
+describe("parseProfile and a profile from before clothing preferences were dropped", () => {
+  it("ignores clothing_preferences an older API still sends", () => {
+    const view = parseProfile({
+      ...profile,
+      clothing_preferences: { department: "womens", department_confirmed_at: "t", choices: [] },
+    });
+    expect(view).not.toHaveProperty("clothing_preferences");
+    expect(view.country).toBe("ES");
   });
 });
 

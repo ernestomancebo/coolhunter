@@ -419,9 +419,8 @@ class ColourStudyFlow:
     async def _confirm(self, user_key: str, study: ColourStudy) -> StudyTurn:
         assert study.season is not None
         now = self._clock.now()
-        profile = await self._profiles.load(user_key)
-        profile = profile.set(ColourFact(season=study.season, confirmed_at=now), now)
-        await self._profiles.save(user_key, profile)
+        fact = ColourFact(season=study.season, confirmed_at=now)
+        await self._profiles.mutate(user_key, lambda latest: latest.set(fact, now))
         await self._studies.clear(user_key)
         palette = PALETTES[study.season]
         colours = ", ".join(palette[:PLAYBACK_COLOURS])

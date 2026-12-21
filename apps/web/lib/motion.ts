@@ -7,6 +7,8 @@ export const transitions = {
   row: { duration: 0.2, ease: "easeInOut" },
   dialog: { duration: 0.2, ease: "easeOut" },
   picker: { duration: 0.25, ease: "easeInOut" },
+  /** The results panel sliding in beside the chat, or over it on mobile. */
+  panel: { duration: 0.3, ease: "easeOut" },
 } satisfies Record<string, Transition>;
 
 export const variants = {
@@ -23,6 +25,17 @@ export const variants = {
   picker: {
     closed: { width: 0, opacity: 0 },
     open: { width: "auto", opacity: 1 },
+  },
+  // The desktop results pane: it opens from zero width, so the chat gives up its space smoothly.
+  // The consuming element sets `overflow-hidden` and a fixed-width child.
+  panel: {
+    closed: { width: 0, opacity: 0 },
+    open: { width: "auto", opacity: 1 },
+  },
+  // The mobile results view rises over the chat.
+  sheet: {
+    closed: { y: 24, opacity: 0 },
+    open: { y: 0, opacity: 1 },
   },
 } satisfies Record<string, Variants>;
 

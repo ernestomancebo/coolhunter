@@ -230,6 +230,25 @@ def test_forget_me_removes_a_personal_style():
     assert asyncio.run(rig.profiles.load(USER)) == Profile()
 
 
+def test_forget_me_empties_a_profile_stored_with_dropped_clothing_preferences():
+
+    rig = Rig()
+    legacy = Profile.model_validate(
+        {
+            "clothing_preferences": {"department": "womens"},
+            "department": "womens",
+        }
+    )
+
+    async def run():
+        await rig.profiles.save(USER, legacy)
+        await rig.forget(USER)
+
+    asyncio.run(run())
+
+    assert asyncio.run(rig.profiles.load(USER)) == Profile()
+
+
 def test_forget_me_removes_fragrance_preferences():
     from coolhunter_api.domain.fragrance_quiz import FragranceAnswers, derive_affinities
     from coolhunter_api.domain.profile import FragranceFact

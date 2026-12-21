@@ -22,6 +22,27 @@ class CatalogFilters(BaseModel):
     gender: Literal["Female", "Male", "Unisex"] | None = None
 
 
+class GarmentRequest(BaseModel):
+    """What one garment search asks for, typed: the current message's own
+    constraints, before the saved profile fills any gap."""
+
+    model_config = _MODEL
+
+    description: str
+    garment_class: str | None = None
+    colour: str | None = None
+    # the catalog gender the message itself asked for
+    gender: Literal["Female", "Male", "Unisex"] | None = None
+    sizes: tuple[str, ...] = ()
+    country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    max_price: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    mode: Literal["exact", "style"] | None = None
+    # "other": a search for someone else, so the shopper's own defaults stay out
+    scope: Literal["self", "other"] = "self"
+    more: bool = False
+
+
 class CatalogVariant(BaseModel):
     model_config = _MODEL
 

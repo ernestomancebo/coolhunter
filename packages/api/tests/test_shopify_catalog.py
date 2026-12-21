@@ -179,6 +179,16 @@ def test_search_leaves_out_empty_filters_and_sends_the_cursor():
     }
 
 
+def test_search_sends_currency_context_without_a_price_cap():
+    wire = Wire(ok(result([])))
+    filters = CatalogFilters(country="CA", currency="CAD")
+    run(wire, lambda c: c.search("linen shirt", filters))
+
+    catalog = wire.bodies()[0]["params"]["arguments"]["catalog"]
+    assert catalog["context"] == {"currency": "CAD"}
+    assert "price" not in catalog["filters"]
+
+
 def test_search_maps_products_and_cursor():
     second = product(
         2,
@@ -205,6 +215,30 @@ def test_search_maps_products_and_cursor():
     assert other.image_url is None
     assert [v.price for v in other.variants] == [Decimal("19.99"), Decimal(25)]
     assert other.variants[0].available is False
+
+
+def test_structured_garment_options_reach_ranking_and_inferred_text_does_not():
+    # the probe found no brand, vendor or material field: only variant options
+    # (Color, Size, Fit, ...) are structured; description and metadata are
+    # provider-inferred text, never kept as evidence
+    item = variant(1)
+    item["options"] = [
+        {"name": "Color", "label": "Black"},
+        {"name": "Fit", "label": "Relaxed"},
+    ]
+    item["description"] = {"plain": "Invented leather-free text"}
+    wired = product(1, variants=[item])
+    wired["description"] = {"plain": "Invented text"}
+    wired["metadata"] = {"top_features": ["Invented"], "unique_selling_points": []}
+    wire = Wire(ok(result([wired])))
+    (found,) = run(wire, lambda c: c.search("jacket", US)).products
+
+    (only,) = found.variants
+    assert dict(only.options) == {"Color": "Black", "Fit": "Relaxed"}
+    # the seller is the retailer; nothing names a brand
+    assert only.seller == "Fake Shop"
+    assert "brand" not in CatalogProduct.model_fields
+    assert "description" not in CatalogProduct.model_fields
 
 
 def test_search_without_next_page_has_no_cursor():

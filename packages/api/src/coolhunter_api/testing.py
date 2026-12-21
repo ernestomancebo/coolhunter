@@ -4,7 +4,7 @@ import asyncio
 import functools
 import hashlib
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal, Protocol
@@ -669,9 +669,21 @@ class InMemoryProfileStore:
     def __init__(self) -> None:
         self._profiles: dict[str, Profile] = {}
         self.saves: list[tuple[str, Profile]] = []
+        self._locks: dict[str, asyncio.Lock] = {}
 
     async def load(self, user_key: str) -> Profile:
         return self._profiles.get(user_key, Profile())
+
+    async def mutate(
+        self, user_key: str, change: Callable[[Profile], Profile]
+    ) -> Profile:
+        lock = self._locks.setdefault(user_key, asyncio.Lock())
+        async with lock:
+            current = self._profiles.get(user_key, Profile())
+            profile = change(current)
+            if profile != current:
+                await self.save(user_key, profile)
+            return profile
 
     async def save(self, user_key: str, profile: Profile) -> None:
         self.saves.append((user_key, profile))

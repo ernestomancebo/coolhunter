@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  type FlowDeps,
   OnboardingController,
   READY_MS,
   READY_NOTICE,
-  type FlowDeps,
 } from "@/lib/onboarding-controller";
 import type { ProfileChange, ProfileView } from "@/lib/profile";
 import { profile } from "./profile-fixture";

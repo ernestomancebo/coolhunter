@@ -33,6 +33,7 @@ from coolhunter_api.application.ports import (
     GarmentFinder,
     ShoppingSearch,
 )
+from coolhunter_api.application.product_search_pages import ProductSearchPages
 from coolhunter_api.application.profile_settings import ProfileSettings
 from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
 from coolhunter_api.application.refine_listings import RefineListings
@@ -184,6 +185,8 @@ def _shopper_agent(
         study_begin=study.begin,
         window_tokens=settings.agent_window_tokens,
         max_tool_calls=settings.agent_max_tool_calls,
+        pending_retention=timedelta(days=settings.conversation_retention_days),
+        threads=memory.thread_ids,
     )
 
 
@@ -226,6 +229,12 @@ class ShopperContainer(containers.DeclarativeContainer):
         redis=adapters.catalog_redis,
     )
     find_products = providers.Singleton(FindProducts, catalog=cached_catalog)
+    # a recorded search's further batches: no model, no new message
+    product_search_pages = providers.Singleton(
+        ProductSearchPages,
+        conversations=adapters.conversations,
+        find=find_products,
+    )
     # the model-led shopper (COOLHUNTER_AGENT_ENABLED); None runs the routed graph
     shopper_agent = providers.Singleton(
         _shopper_agent,
@@ -282,4 +291,5 @@ class ShopperContainer(containers.DeclarativeContainer):
         retention=providers.Callable(
             timedelta, days=platform.settings.provided.conversation_retention_days
         ),
+        pending=shopper_agent,
     )
