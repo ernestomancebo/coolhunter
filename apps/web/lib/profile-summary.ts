@@ -120,6 +120,16 @@ const SCENT_LABELS: Record<string, string> = {
   special: "Special occasion",
   home: "At home",
 };
+const PROJECTION_LABELS: Record<string, string> = {
+  close: "Close to skin",
+  moderate: "Moderate",
+  prominent: "Prominent",
+};
+
+/** The class label beside a stated note: only a class the quiz names, never invented. */
+export const scentClassLabel = (scentClass: string | null): string | null =>
+  scentClass ? (SCENT_LABELS[scentClass] ?? null) : null;
+
 export function fragranceLabels(fragrance: FragranceView) {
   const label = (ids: string[]) =>
     ids
@@ -132,5 +142,6 @@ export function fragranceLabels(fragrance: FragranceView) {
     occasions: label(answers.occasions),
     avoids: label(answers.avoids),
     favourites: answers.favourites,
+    projection: PROJECTION_LABELS[answers.projection] ?? null,
   };
 }

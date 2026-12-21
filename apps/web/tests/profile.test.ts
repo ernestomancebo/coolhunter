@@ -23,6 +23,7 @@ const profile = {
   },
   personal_style: null,
   fragrance: null,
+  scents: null,
 };
 
 const personalStyle = {
@@ -54,6 +55,7 @@ describe("parseProfile", () => {
       sizes: [],
       personal_style: null,
       fragrance: null,
+      scents: null,
       onboarding: { needed: true, onboarded: null, incomplete: ["gender", "sizes"], signal: false },
     };
     expect(parseProfile(empty)).toEqual(empty);

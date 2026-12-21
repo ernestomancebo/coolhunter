@@ -2,11 +2,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { FragranceRowActions } from "@/components/profile/fragrance-row-actions";
+import { StatedScents } from "@/components/profile/stated-scents";
 import { ProfileBody } from "@/components/profile/profile-page";
 import type { ProfileView } from "@/lib/profile";
 import type { ProfileState } from "@/lib/profile-controller";
 import { fromProfile } from "@/lib/sizes";
 import { result } from "./fragrance-quiz-fixture";
+import type { ScentsView } from "@/lib/scents";
 import { profile } from "./profile-fixture";
 
 const noop = () => {};
@@ -25,10 +27,12 @@ function render(view: ProfileView = profile(), error: string | null = null) {
       colourAction: createElement("button", null, "colour action slot"),
       styleActions: createElement("button", null, "style action slot"),
       fragranceActions: createElement(FragranceRowActions, {
-        hasResult: view.fragrance !== null,
+        hasResult: view.fragrance !== null || view.scents !== null,
+        hasQuiz: view.fragrance !== null,
         refresh: async () => {},
       }),
       footer: createElement("p", null, "footer slot"),
+      refresh: async () => {},
     }),
   );
 }
@@ -160,5 +164,99 @@ describe("My Profile load error", () => {
     expect(html).toMatch(/role="alert"[^>]*>We couldn&#x27;t load your profile/);
     expect(html).toContain(">Try again<");
     expect(html).not.toContain("data-incomplete-dot");
+  });
+});
+
+describe("My Fragrance row", () => {
+  describe("stated scents", () => {
+    const scents: ScentsView = {
+      liked: [
+        { note: "oud", scent_class: "woods", guessed: false },
+        { note: "tuberose", scent_class: "floral", guessed: true },
+      ],
+      avoided: [{ note: "patchouli", scent_class: null, guessed: false }],
+      confirmed_at: "2026-12-22T00:00:00Z",
+    };
+    const stated = profile({ scents });
+
+    it("lists liked and avoided notes as stored, the row no longer empty", () => {
+      const html = render(stated);
+      expect(html).toContain("Scents you like");
+      expect(html).toContain("Scents you avoid");
+      expect(html).toContain("oud");
+      expect(html).toContain("tuberose");
+      expect(html).toContain("patchouli");
+      expect(html).not.toContain("Occasions");
+      expect(html.match(/data-add-tag/g)).toHaveLength(5);
+    });
+
+    it("says Still exploring in the summary", () => {
+      expect(render(stated)).toContain("Still exploring");
+      expect(render(filled)).not.toContain("Still exploring");
+    });
+
+    it("shows a known class beside the note, never a guessed or missing one", () => {
+      const html = render(stated);
+      expect(html).toContain("Woods");
+      expect(html).not.toContain("Flowers");
+    });
+
+    it("gives each tag a remove button of at least 24px named after the note", () => {
+      const html = render(stated);
+      expect(html).toContain('aria-label="Remove oud"');
+      expect(html).toContain('aria-label="Remove tuberose"');
+      expect(html).toContain('aria-label="Remove patchouli"');
+      expect(html.match(/min-h-6 min-w-6/g)).toHaveLength(3);
+    });
+
+    it("has no input field: adding is by chat", () => {
+      const html = renderToStaticMarkup(
+        createElement(StatedScents, { scents, refresh: async () => {} }),
+      );
+      expect(html).not.toContain("<input");
+      expect(html).toContain("Remove oud");
+    });
+
+    it("offers clear, and the quiz as a first take", () => {
+      const html = render(stated);
+      expect(html).toContain("Clear my fragrance");
+      expect(html).toContain("Take the fragrance quiz");
+    });
+
+    it("shows the quiz tags alone once a quiz exists", () => {
+      const html = render({ ...filled, scents });
+      expect(html).toContain("Woody");
+      expect(html).not.toContain("Remove oud");
+      expect(html).not.toContain("Still exploring");
+    });
+
+    it("tells an empty row to use the chat or the quiz", () => {
+      expect(render()).toContain("Tell the shopper which scents you like, or take the quiz");
+    });
+  });
+
+  describe("preferred projection", () => {
+    const withProjection = (projection: string) =>
+      profile({
+        fragrance: {
+          version: 1,
+          confirmed_at: "2026-12-19",
+          preferences: {
+            ...result.preferences,
+            answers: { ...result.preferences.answers, projection },
+          },
+        },
+      });
+
+    it("shows the quiz's choice as a plain word", () => {
+      expect(render(withProjection("close"))).toContain("Close to skin");
+      expect(render(withProjection("moderate"))).toContain("Moderate");
+      expect(render(withProjection("prominent"))).toContain("Prominent");
+    });
+
+    it("shows nothing when unsure or unknown", () => {
+      expect(render(withProjection("unsure"))).not.toContain("Preferred presence");
+      expect(render(withProjection("loud"))).not.toContain("Preferred presence");
+    });
   });
 });
