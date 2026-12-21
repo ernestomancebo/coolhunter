@@ -52,7 +52,6 @@ from coolhunter_api.platform.errors import CatalogBusy, UpstreamError
 
 __all__ = [
     "MAX_CANDIDATES",
-    "SHOWN",
     "Busy",
     "Exhausted",
     "FindProducts",
@@ -69,11 +68,9 @@ __all__ = [
     "search_record",
 ]
 
-# the products the model's reply is about; the workspace pages through all items
-SHOWN = 6
 # the most refs one page keeps: the catalog adapter's page size
 MAX_CANDIDATES = 24
-# further pages read when every candidate on a page was excluded
+# further pages a chat search reads when every candidate on a page was excluded
 EXCLUDED_PAGE_RETRIES = 2
 
 
@@ -82,6 +79,7 @@ class Results:
     search: LastSearch
     # every ranked unique candidate, best first
     items: tuple[ProductRef, ...]
+    # the product of each item, in the same order: what the budget check counts
     shown: tuple[CatalogProduct, ...]
     fresh_restart: bool
     # one per item, in the same order
@@ -248,9 +246,11 @@ class FindProducts:
     async def page(self, search: LastSearch, cursor: str | None) -> Found:
         """Another page of a recorded search, ranked by its recorded criteria.
 
-        When the cursor has expired, the restarted first page is returned as it
-        is (fresh_restart), never read past: its caller shows it as the search's
-        new start, so at most two provider calls answer a stale cursor.
+        One provider call: a page whose every candidate was excluded is returned
+        empty with its cursor, never read past, and the caller pages on. When the
+        cursor has expired, the restarted first page is returned as it is
+        (fresh_restart): its caller shows it as the search's new start, so at
+        most two provider calls answer a stale cursor.
         """
         request = search.request or GarmentRequest(description=search.query)
         context = search.rank_context or GarmentRankContext(
@@ -262,7 +262,7 @@ class FindProducts:
             cursor,
             request,
             context,
-            read_past_restart=False,
+            read_past_excluded=False,
         )
 
     async def _run(
@@ -273,7 +273,7 @@ class FindProducts:
         request: GarmentRequest,
         context: GarmentRankContext,
         *,
-        read_past_restart: bool = True,
+        read_past_excluded: bool = True,
     ) -> Found:
         fresh_restart = False
         try:
@@ -295,13 +295,13 @@ class FindProducts:
         )
         retries = 0
         # a page whose every candidate was ruled out says nothing about the next:
-        # read on, a bounded number of times (a restarted page only when asked)
+        # a chat search reads on, a bounded number of times
         while (
-            not candidates
+            read_past_excluded
+            and not candidates
             and excluded
             and page.cursor
             and retries < EXCLUDED_PAGE_RETRIES
-            and (read_past_restart or not fresh_restart)
         ):
             retries += 1
             try:
@@ -350,7 +350,7 @@ class FindProducts:
                 ProductRef(product_id=product.id, variant_id=best.id if best else None)
                 for product, best, _ in ranked
             ),
-            shown=tuple(product for product, _, _ in ranked[:SHOWN]),
+            shown=tuple(product for product, _, _ in ranked),
             fresh_restart=fresh_restart,
             reasons=reasons,
         )

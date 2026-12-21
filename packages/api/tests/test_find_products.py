@@ -19,6 +19,7 @@ from coolhunter_api.application.ports import (
     StatedFacts,
     StatedSize,
 )
+from coolhunter_api.application.search_checks import over_budget_count
 from coolhunter_api.domain.catalog import (
     CatalogFilters,
     CatalogPage,
@@ -412,12 +413,35 @@ async def test_busy():
 
 
 @sync
-async def test_keeps_every_ranked_ref_and_shows_six():
+async def test_keeps_every_ranked_ref_and_product():
     catalog = FakeCatalog(pages=[_page(*(_product(n) for n in range(10)))])
     found = await FindProducts(catalog)(_find(), _profile(), None)
-    # the product workspace pages through every ranked ref; the model sees six
+    # the product workspace pages through every ranked ref
     assert len(found.items) == 10
-    assert len(found.shown) == 6
+    assert len(found.shown) == 10
+
+
+def _priced(product: CatalogProduct, price: int) -> CatalogProduct:
+    return product.model_copy(
+        update={
+            "variants": tuple(
+                v.model_copy(update={"price": Decimal(price)}) for v in product.variants
+            )
+        }
+    )
+
+
+@sync
+async def test_every_ranked_product_counts_against_the_budget():
+    products = [_product(n) if n < 7 else _priced(_product(n), 200) for n in range(9)]
+    catalog = FakeCatalog(pages=[_page(*products)])
+    found = await FindProducts(catalog)(_find(), _profile(), None)
+    assert isinstance(found, Results)
+    budget = BudgetPreference(
+        kind="max_price", max_price=Decimal(80), currency="GBP", confirmed_at=NOW
+    )
+    # products 7 and 8 rank past the sixth: they still count
+    assert over_budget_count(found.shown, budget) == 2
 
 
 def test_every_palette_colour_mapped():
@@ -787,8 +811,7 @@ async def test_every_ranked_candidate_is_kept_up_to_24_with_the_next_cursor():
         f"gid://shopify/p/test-{n}" for n in range(24)
     ]
     assert len(found.reasons) == 24
-    # the model is still shown a handful
-    assert len(found.shown) == 6
+    assert len(found.shown) == 24
     assert found.search.cursor == "next"
 
 
@@ -1135,18 +1158,33 @@ async def test_a_stale_page_makes_two_calls_and_never_reads_past_the_restart():
 
 
 @sync
-async def test_an_all_excluded_page_reads_at_most_two_more_pages():
+async def test_an_all_excluded_page_makes_one_call_and_keeps_its_cursor():
     catalog = FakeCatalog(
         pages=[_page(_titled(n, "Leather jacket"), cursor=f"c{n}") for n in range(1, 5)]
     )
 
     found = await FindProducts(catalog).page(_leather_excluded("c0"), "c0")
 
-    # the asked-for batch, then EXCLUDED_PAGE_RETRIES (2) more, as a chat search
-    # reads on: a batch of only ruled-out products says nothing about the next
-    assert [cursor for _, _, cursor in catalog.searches] == ["c0", "c1", "c2"]
+    # one provider call per page: the empty batch carries its cursor, so the
+    # client pages on by itself
+    assert [cursor for _, _, cursor in catalog.searches] == ["c0"]
     assert isinstance(found, NoResults)
     assert found.excluded_only and not found.fresh_restart
+    assert found.search.cursor == "c1"
+
+
+@sync
+async def test_a_chat_more_still_reads_past_an_all_excluded_page():
+    catalog = FakeCatalog(
+        pages=[_page(_titled(n, "Leather jacket"), cursor=f"c{n}") for n in range(1, 5)]
+    )
+
+    await FindProducts(catalog)(
+        GarmentRequest(description="", more=True), _profile(), _leather_excluded("c0")
+    )
+
+    # the asked-for batch, then EXCLUDED_PAGE_RETRIES (2) more
+    assert [cursor for _, _, cursor in catalog.searches] == ["c0", "c1", "c2"]
 
 
 @sync

@@ -981,6 +981,14 @@ class LangGraphShopperAgent:
                 snapshot = await self._graph.aget_state(config)
                 pending = snapshot.values.get("pending") or {}
                 kept = _fresh(pending, older_than)
+                # Not atomic: a turn of this person that writes its checkpoint
+                # between the read above and this write has its pending change
+                # (a new or updated search for its conversation) overwritten by
+                # the older map. Re-reading here would only narrow the window;
+                # the graph's update has no compare-and-set. Acceptable: it needs
+                # an expired entry in the same thread, a daily purge racing a
+                # turn, and costs only that chat context (the next search starts
+                # afresh); the results already shown stay in the conversation.
                 if len(kept) != len(pending):
                     await self._graph.aupdate_state(
                         config, {"pending": kept}, as_node="finish"

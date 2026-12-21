@@ -32,7 +32,7 @@ It never holds a title, price, shop or URL. `POST /v1/conversations/{id}/searche
 
 There is no signed token. Ownership comes from loading the signed-in user's own conversation, so another user's, a deleted or a purged conversation is a 404. The cursor is the provider's own: opaque, at most 2048 characters, with no control characters. A tampered cursor can only page the caller's own recorded query and filters.
 
-A page never calls the model, never writes to the conversation, and never touches the agent's pending search. It makes one provider call. A cursor the provider no longer takes is a 409 `stale-page` that carries the search's first batch fetched again; the client replaces its pages with it. A stale page is never more than two provider calls, and the restarted batch is never read past.
+A page never calls the model, never writes to the conversation, and never touches the agent's pending search. It makes one provider call: a batch whose every product was excluded comes back empty with its cursor, and the client pages on. A cursor the provider no longer takes is a 409 `stale-page` that carries the search's first batch fetched again; the client replaces its pages with it. A stale page is never more than two provider calls, and the restarted batch is never read past.
 
 Without a Shopify token, the catalog caps a batch at 10 products whatever limit is asked (the docs allow 50), so the workspace assumes no batch size.
 

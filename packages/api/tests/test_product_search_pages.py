@@ -339,6 +339,43 @@ def test_a_stale_page_whose_restart_is_all_excluded_makes_two_calls():
     assert stale.value.restart == ProductSearchPage((), (), "r1")
 
 
+def test_an_all_excluded_page_is_one_call_and_an_empty_batch_with_its_cursor():
+    rig = Rig(
+        catalog=FakeCatalog(
+            pages=[
+                CatalogPage(
+                    products=(_product(f"l-{n}", title="Black leather jacket"),),
+                    cursor=f"c{n}",
+                )
+                for n in range(1, 4)
+            ]
+        )
+    )
+    ruled_out = _results(
+        "black jacket",
+        JACKET_FILTERS,
+        "next",
+        1,
+        GarmentRankContext(
+            preferences=(
+                RankPreference(
+                    category="material",
+                    value="leather",
+                    polarity="exclude",
+                    source="direct",
+                ),
+            )
+        ),
+    )
+    rig.append("a2", (_part(ruled_out, "ruled-out"),))
+
+    page = rig.page("ruled-out", "next")
+
+    # exactly one provider call; the client pages on from the cursor
+    assert [c for _, _, c in rig.catalog.searches] == ["next"]
+    assert page == ProductSearchPage((), (), "c1")
+
+
 def test_a_search_id_of_one_conversation_is_not_found_in_another():
     rig = Rig([CatalogPage(products=(_product("j-1"),), cursor=None)])
     other = asyncio.run(rig.conversations.create_conversation(USER, NOW)).id

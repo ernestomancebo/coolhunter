@@ -14,7 +14,9 @@
  * Bounds, for one browser session: at most MAX_REFERENCES searches keep their loaded refs and
  * last viewed page (the least recently selected is forgotten first, and reopens at page one);
  * each keeps at most MAX_PAGES pages (MAX_PAGES * PAGE_SIZE refs); one Next asks for at most
- * MAX_BATCHES_PER_STEP provider batches.
+ * MAX_BATCHES_PER_STEP provider batches. A batch is one provider call (an all-excluded one comes
+ * back empty with its cursor, and the step asks for the next); a stale one is at most two and ends
+ * the step.
  */
 import {
   type ProductMatch,
@@ -299,11 +301,9 @@ export class SearchResultsController {
   /**
    * Show a search. "new": a search that just finished streaming; it opens by itself on desktop,
    * once (announcing it again, from a repeated effect, does nothing). "button": the shopper asked
-   * for it; it opens at its last viewed page. "history": a search rendered from loaded history;
-   * nothing opens.
+   * for it; it opens at its last viewed page.
    */
-  select = (ref: SearchReference, source: "new" | "button" | "history"): void => {
-    if (source === "history") return;
+  select = (ref: SearchReference, source: "new" | "button"): void => {
     const key = keyOf(ref);
     if (source === "new") {
       if (this.announced.has(key)) return;

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ProductMatch, ProductRef, ProductsState, SearchPageState } from "@/lib/products";
 import {
   afterRun,
+  MAX_BATCHES_PER_STEP,
   MAX_PAGES,
   MAX_REFERENCES,
   PAGE_SIZE,
@@ -215,8 +216,8 @@ describe("SearchResultsController paging", () => {
     const { controller } = setup({ nextBatch });
     controller.select(reference("s", refs("a", 6), "c1"), "button");
     await controller.next();
-    expect(nextBatch.mock.calls.length).toBeGreaterThan(1);
-    expect(nextBatch.mock.calls.length).toBeLessThanOrEqual(3);
+    // each batch is one provider call: an all-excluded batch comes back empty with its cursor
+    expect(nextBatch.mock.calls.length).toBe(MAX_BATCHES_PER_STEP);
     expect(controller.snapshot().page).toBe(1);
     expect(controller.snapshot().hasNext).toBe(true);
     expect(controller.snapshot().step).toEqual({ status: "idle", nothingNew: true });
@@ -391,13 +392,6 @@ describe("SearchResultsController selection", () => {
     expect(controller.snapshot().selected?.searchId).toBe("refined");
     expect(controller.snapshot().page).toBe(1);
     expect(controller.snapshot().open).toBe(true);
-  });
-
-  it("does not open anything for a search rendered from history", () => {
-    const { controller } = setup();
-    controller.select(ref24, "history");
-    expect(controller.snapshot().open).toBe(false);
-    expect(controller.snapshot().selected).toBeNull();
   });
 
   it("leaves a new search in the chat on mobile until its button is pressed", () => {

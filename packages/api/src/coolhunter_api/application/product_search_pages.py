@@ -3,9 +3,10 @@
 A search's data-products part (find_products.search_record) is its durable
 reference: the results workspace shows the part's own refs first, then asks here
 for each further batch. A page never asks the model, never writes to the
-conversation and never touches the agent's pending chat context: it runs one
-bounded provider query (FindProducts.page) with the recorded query, filters,
-request and rank criteria, unchanged.
+conversation and never touches the agent's pending chat context: it makes one
+provider call (FindProducts.page) with the recorded query, filters, request and
+rank criteria, unchanged. A batch whose every product was excluded comes back
+empty with its cursor, never read past; the client pages on.
 
 Ownership is the conversation's: the part is found only by loading the
 signed-in user's conversation, so another user's, a deleted or a purged one
