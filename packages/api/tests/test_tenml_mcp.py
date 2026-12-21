@@ -283,7 +283,7 @@ def test_alternatives_request_has_no_response_format_and_parses():
 
 
 def test_compare_request_and_result():
-    ids = ["dior-sauvage-edp", "armaf-club-de-nuit-untold"]
+    ids = ["dior-sauvage-edp", "creed-aventus-edp"]
     wire = Wire(reply("compare"))
     result = run(wire, lambda a: a.compare(ids))
     assert wire.call() == (
@@ -291,14 +291,15 @@ def test_compare_request_and_result():
         {"perfumes": ids, "response_format": "detailed"},
     )
     assert [p.id for p in result.perfumes] == ids
-    assert result.shared_notes == ("vanilla",)
+    assert result.shared_notes == ("bergamot", "patchouli", "vanilla")
     assert result.unique_notes == {
-        "dior-sauvage-edp": ("lavender",),
-        "armaf-club-de-nuit-untold": ("saffron",),
+        "dior-sauvage-edp": ("sichuan pepper", "lavender", "star anise"),
+        "creed-aventus-edp": ("pineapple", "apple", "black currant"),
     }
-    assert result.shared_accords == ("spicy",)
-    assert len(result.differences) == 2
-    assert result.closeness == "same spirit"
+    assert result.shared_accords == ("fresh", "woody")
+    assert len(result.differences) == 3
+    assert result.closeness == "different"
+    assert all("?" not in (p.source_url or "") for p in result.perfumes)
 
 
 @pytest.mark.parametrize("count", [0, 1, 5])
@@ -691,6 +692,19 @@ def test_errors_are_not_cached():
 
     async def call(a):
         with pytest.raises(FragranceNotInIndex):
+            await a.search(query="x")
+        await a.search(query="x")
+
+    run(wire, call)
+    assert len(wire.requests) == 2
+
+
+def test_a_reply_that_fails_to_parse_is_not_cached():
+    broken = {"perfumes": "not a list"}
+    wire = Wire(reply(broken), reply("search_described"))
+
+    async def call(a):
+        with pytest.raises(FragranceCatalogUnavailable):
             await a.search(query="x")
         await a.search(query="x")
 

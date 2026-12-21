@@ -364,6 +364,10 @@ def _lookup(body: dict[str, Any], ref: FragranceRef) -> FragranceLookup:
     return FragranceLookup(status=status, profile=profile)
 
 
+def _cache_key(tool: str, arguments: dict[str, Any]) -> str:
+    return tool + json.dumps(arguments, sort_keys=True, separators=(",", ":"))
+
+
 class TenMLDiscovery:
     def __init__(
         self,
@@ -545,6 +549,8 @@ class TenMLDiscovery:
                 span.set_attribute("status", "not_in_index")
                 raise
             except Exception:  # noqa: BLE001 - sanitized provider error
+                # a reply that cannot be parsed must not be served again from cache
+                self._cache.pop(_cache_key(tool, arguments), None)
                 # nothing of the provider's text, ids or URLs travels with the error
                 span.set_attribute("status", "unavailable")
                 raise FragranceCatalogUnavailable() from None
@@ -553,7 +559,7 @@ class TenMLDiscovery:
             return result
 
     async def _call(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        key = tool + json.dumps(arguments, sort_keys=True, separators=(",", ":"))
+        key = _cache_key(tool, arguments)
         entry = self._cache.get(key)
         if entry is not None:
             expiry, body = entry
