@@ -1,6 +1,6 @@
 # Triage Labels
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker (beads).
+The skills speak in terms of five canonical triage roles. This file maps those roles to the label strings used in this repo's issue tracker (GitHub Issues).
 
 | Label in mattpocock/skills | Label in our tracker | Meaning                                  |
 | -------------------------- | -------------------- | ---------------------------------------- |
@@ -12,6 +12,6 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
-Apply with `bd label add <id> <label>`; beads creates labels on first use, so there is nothing to pre-create.
+Apply with `gh issue edit <number> --add-label <label>`. GitHub does not create labels on first use: `wontfix` already exists, and the other four must be created once with `gh label create <label>` before they can be applied.
 
 Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
