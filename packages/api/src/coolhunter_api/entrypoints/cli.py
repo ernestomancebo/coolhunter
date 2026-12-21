@@ -195,6 +195,60 @@ def _smoke_catalog() -> int:
     return 0
 
 
+_FRAGRANCE_PAUSE = 1.2  # the provider asks for paced usage
+_FRAGRANCE_UNKNOWN = "Zzyzx Nonexistent Eau"
+
+
+async def _smoke_fragrance_calls() -> list[str]:
+    from coolhunter_api.domain.fragrance import FragranceRef
+    from coolhunter_api.infrastructure.container import ShopperAdaptersContainer
+    from coolhunter_api.platform.errors import FragranceNotInIndex
+
+    adapters = ShopperAdaptersContainer(settings=Settings())
+    try:
+        discovery = adapters.fragrance_discovery()
+        called = ["recommend", "search"]
+        recommended = await discovery.recommend(liked_notes=["vanilla"], limit=3)
+        await asyncio.sleep(_FRAGRANCE_PAUSE)
+        found = await discovery.search(query="citrus", limit=3)
+        lines = [f"items {len(recommended.items)}", f"search items {len(found.items)}"]
+        known = next((i.id for i in found.items + recommended.items), None)
+        if known is not None:
+            await asyncio.sleep(_FRAGRANCE_PAUSE)
+            called.append("get")
+            lookup = await discovery.get(FragranceRef(name="known", provider_id=known))
+            lines.append(f"get {lookup.status}")
+        await asyncio.sleep(_FRAGRANCE_PAUSE)
+        called.append("get")
+        try:
+            unknown = (
+                await discovery.get(FragranceRef(name=_FRAGRANCE_UNKNOWN))
+            ).status
+        except FragranceNotInIndex:
+            unknown = "not-in-index"
+        lines.append(f"unknown {unknown}")
+        return [f"tools {' '.join(called)}", *lines]
+    finally:
+        for close in adapters.closers():
+            await close()
+
+
+def _smoke_fragrance() -> int:
+    """Call the live fragrance MCP at most four times, paced; print counts and statuses only."""
+    from coolhunter_api.platform.errors import AppError
+
+    _quiet_telemetry()
+    # httpx logs each request line at INFO; only the constant endpoint, but keep it quiet
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    try:
+        lines = asyncio.run(_smoke_fragrance_calls())
+    except AppError as error:
+        print(f"error: {error.slug}", file=sys.stderr)
+        return 1
+    print("\n".join(lines))
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="coolhunter-api")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -208,6 +262,10 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "smoke-catalog", help="check the Shopify catalog: tools, one search, one lookup"
     )
+    commands.add_parser(
+        "smoke-fragrance",
+        help="check the 10ML fragrance MCP: recommend, search, two lookups (counts only)",
+    )
     return parser
 
 
@@ -217,6 +275,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _serve()
     if args.command == "smoke-catalog":
         return _smoke_catalog()
+    if args.command == "smoke-fragrance":
+        return _smoke_fragrance()
     return _match(args)
 
 

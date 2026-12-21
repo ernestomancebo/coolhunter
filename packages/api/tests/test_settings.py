@@ -570,3 +570,11 @@ def test_cache_redis_url_must_be_a_redis_scheme(clean_env, url):
         Settings(_env_file=None)
     assert "pw-789" not in str(caught.value)
     assert "host:6379" not in str(caught.value)
+
+
+def test_the_fragrance_mcp_url_defaults_to_the_public_endpoint_and_can_be_overridden(
+    clean_env,
+):
+    assert str(Settings(_env_file=None).tenml_mcp_url) == "https://mcp.10ml.com/mcp"
+    clean_env.setenv("COOLHUNTER_TENML_MCP_URL", "https://mcp.example.test/mcp")
+    assert str(Settings(_env_file=None).tenml_mcp_url) == "https://mcp.example.test/mcp"

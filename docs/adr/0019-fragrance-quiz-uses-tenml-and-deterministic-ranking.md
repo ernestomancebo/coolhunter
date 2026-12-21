@@ -9,3 +9,7 @@ Only quiz confirmation writes the fragrance fact, using the existing profile sto
 This decision builds on [ADR 0018](0018-profile-is-edited-in-the-app-and-the-chat.md). The [research memo](../memos/fragrance-personality-and-preferences.md) records the research, provider comparison and scoring hypothesis. The next milestone adds Stylist personalization and Shopify merchant lookup, subject to retailer coverage.
 
 Costs include reliance on a third-party reference service, imperfect coverage of perfume variants, estimated scent characteristics and the need to validate ranking quality through shopper feedback.
+
+## Addendum: shopper discovery uses the 10ML MCP
+
+The shopper's fragrance discovery (recommend, search, similar, alternatives, get, compare) reads the 10ML MCP endpoint through the `FragranceDiscovery` port; the quiz keeps the REST adapter for its favourite-perfume search. A named fragrance is returned only when its identity (house, name and concentration) matches what the person asked for, and a bare name that the provider resolved to a concentration is flagged as assumed, never silently presented as chosen. Tool failures arrive as HTTP 200 with `isError`, so that flag decides: a "not covered" reply is a not-in-index answer, anything else is a sanitised outage, and replies that fail to parse are not cached. Coverage is partial, and a missing fragrance or house means unknown, not absent. Projection is shown for information and is not used for ranking.

@@ -25,6 +25,10 @@ purge:
 smoke-catalog:
     uv run --locked python -m coolhunter_api.entrypoints.cli smoke-catalog
 
+# Check the 10ML fragrance MCP live: up to four paced calls; prints counts and statuses only
+smoke-fragrance:
+    uv run --locked python -m coolhunter_api.entrypoints.cli smoke-fragrance
+
 # Stop the local Postgres and Redis; Postgres data is kept, the catalog cache is not (persistence is off)
 down:
     docker compose -f compose.shopper.yaml stop

@@ -50,6 +50,7 @@ from coolhunter_api.infrastructure.store_stores import (
 )
 from coolhunter_api.infrastructure.stylist import GatewayStylist
 from coolhunter_api.infrastructure.tenml_catalog import TenMLCatalog
+from coolhunter_api.infrastructure.tenml_mcp import TenMLDiscovery
 from coolhunter_api.infrastructure.thumbnails import HttpThumbnailFetcher
 from coolhunter_api.infrastructure.vercel_oidc import oidc_token_source
 from coolhunter_api.platform.clock import SystemClock
@@ -320,6 +321,13 @@ def _fragrance_catalog(settings: Settings, closers: list[Any]) -> TenMLCatalog:
     )
 
 
+def _fragrance_discovery(settings: Settings, closers: list[Any]) -> TenMLDiscovery:
+    return TenMLDiscovery(
+        _http_client(_CATALOG_TIMEOUT_SECONDS, closers),
+        str(settings.tenml_mcp_url),
+    )
+
+
 def _catalog_redis(settings: Settings, closers: list[Any]) -> Redis | None:
     # The shared catalog cache is optional: no URL leaves the in-process cache.
     url = settings.cache_redis_url
@@ -405,6 +413,9 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
     catalog = providers.Singleton(_catalog, settings=settings, closers=closers)
     fragrance_catalog = providers.Singleton(
         _fragrance_catalog, settings=settings, closers=closers
+    )
+    fragrance_discovery = providers.Singleton(
+        _fragrance_discovery, settings=settings, closers=closers
     )
     catalog_redis = providers.Singleton(
         _catalog_redis, settings=settings, closers=closers
