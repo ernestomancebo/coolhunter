@@ -4,7 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from coolhunter_api.application.ports import StatedFacts, StatedSize
+from coolhunter_api.application.ports import StatedBudget, StatedFacts, StatedSize
 from coolhunter_api.application.profile_enrichment import (
     PendingGarmentSearch,
     ProfileFactBatch,
@@ -213,6 +213,21 @@ def test_evidence_matches_whole_words_only():
     )
     # the "m" of "I'm" is no size
     assert unsupported(proposal, "I'm not sure", question=medium) == ("size",)
+
+
+def test_a_span_with_punctuation_the_message_lacks_at_its_ends_is_still_said():
+    # a model copies "I prefer black." from "Medium. I prefer black"
+    black = ClothingPreferenceChange(
+        upsert=(ClothingChoice(category="colour", value="black", polarity="like"),)
+    )
+    proposal = batch([("colour", "I prefer black.")], clothing=black)
+    assert unsupported(proposal, "Medium. I prefer black", question=None) == ()
+    canada = batch([("country", '"Canada!"')], country="CA")
+    assert unsupported(canada, "Canada", question=None) == ()
+    # the words themselves still have to be there
+    assert unsupported(
+        batch([("country", "Canada.")], country="CA"), "Can", question=None
+    ) == ("country",)
 
 
 def test_a_size_needs_its_class_in_the_message_or_a_pending_size_question():
@@ -425,3 +440,39 @@ def test_the_reviewers_probe_is_refused_for_scope():
     )
     message = "a jacket for my brother, size L"
     assert unsupported(proposal, message, question=None) == ("size",)
+
+
+# --- a budget stated over two messages
+
+
+def _waiting_budget():
+    """The profile after "my budget is 80 dollars": the amount waits for its currency."""
+    stated = batch(
+        [("budget", "80 dollars")], budget=StatedBudget(kind="max_price", max_price=80)
+    )
+    assert unsupported(stated, "my budget is 80 dollars", question=None) == ()
+    profile = apply_confirmed_batch(Profile(), stated, NOW)
+    assert profile.budget is None and profile.pending_budget is not None
+    return profile
+
+
+def test_the_currency_answer_completes_a_budget_waiting_for_it():
+    profile = _waiting_budget()
+    answer = batch([("currency", "US dollars")], currency="USD")
+    assert unsupported(answer, "US dollars", question=None) == ()
+    done = apply_confirmed_batch(profile, answer, NOW)
+    assert done.budget is not None
+    assert (done.budget.max_price, done.budget.currency) == (Decimal(80), "USD")
+    assert done.pending_budget is None
+
+
+def test_the_waiting_amount_backs_a_budget_restated_with_its_currency():
+    restated = batch(
+        [("budget", "US dollars")],
+        budget=StatedBudget(kind="max_price", max_price=80, currency="USD"),
+    )
+    assert unsupported(restated, "US dollars", question=None) == ("budget",)
+    assert unsupported(restated, "US dollars", question=None, waiting=Decimal(80)) == ()
+    assert unsupported(restated, "US dollars", question=None, waiting=Decimal(90)) == (
+        "budget",
+    )

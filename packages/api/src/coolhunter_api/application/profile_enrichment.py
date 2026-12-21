@@ -33,7 +33,12 @@ from coolhunter_api.application.garment_search_context import (
     NeedCurrency,
     resolve_garment_search,
 )
-from coolhunter_api.application.ports import StatedFacts
+from coolhunter_api.application.ports import (
+    StatedBudget,
+    StatedFacts,
+    StatedMeasurements,
+    StatedSize,
+)
 from coolhunter_api.domain.catalog import GarmentRequest
 from coolhunter_api.domain.clothing_preferences import (
     ClothingPreferenceChange,
@@ -110,6 +115,74 @@ class ProfileFactBatch(BaseModel):
     clothing: ClothingPreferenceChange | None = None
     scope: Literal["self", "search"] = "self"
     evidence: tuple[StatedEvidence, ...] = ()
+
+
+FactKind = Literal[
+    "size", "budget", "match", "country", "measurement", "gender", "currency"
+]
+_MEASUREMENTS = {
+    "height": "height_cm",
+    "chest": "chest_cm",
+    "waist": "waist_cm",
+    "hips": "hips_cm",
+    "inseam": "inseam_cm",
+}
+
+
+def one_fact_batch(
+    kind: FactKind,
+    value: str,
+    garment: str | None = None,
+    currency: str | None = None,
+    evidence: str | None = None,
+) -> ProfileFactBatch:
+    """The batch save_profile_fact proposes for one fact, its evidence `evidence`
+    or else the value itself; a ValueError or ValidationError refuses it."""
+    return ProfileFactBatch(
+        facts=_one_fact(kind, value, garment, currency),
+        evidence=(StatedEvidence(field=kind, literal_text=evidence or value),),
+    )
+
+
+def _one_fact(
+    kind: str, value: str, garment: str | None, currency: str | None
+) -> StatedFacts:
+    match kind:
+        case "size":
+            if not garment:
+                raise ValueError("a size needs its garment class")
+            return StatedFacts(
+                sizes=(StatedSize(garment_class=garment.strip().lower(), value=value),)
+            )
+        case "budget":
+            if not currency:
+                raise ValueError("a budget needs its currency code")
+            return StatedFacts(
+                budget=StatedBudget(
+                    kind="max_price",
+                    max_price=Decimal(value),
+                    currency=currency.upper(),
+                )
+            )
+        case "match":
+            if value not in ("exact", "style"):
+                raise ValueError("match is exact or style")
+            return StatedFacts(match=value)  # type: ignore[arg-type]
+        case "country":
+            return StatedFacts(country=value.upper())
+        case "gender":
+            return StatedFacts(gender=value.strip().lower())  # type: ignore[arg-type]
+        case "currency":
+            return StatedFacts(currency=value.strip().upper())
+        case "measurement":
+            if garment not in _MEASUREMENTS:
+                raise ValueError("name the measurement")
+            return StatedFacts(
+                measurements=StatedMeasurements(
+                    **{_MEASUREMENTS[garment]: Decimal(value)}
+                )
+            )
+    raise ValueError("unknown kind")
 
 
 # --- the next question
@@ -292,9 +365,14 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"[\w-]+", _plain(text).replace("'", "")))
 
 
+# what a copied span may carry at its ends that the message need not have
+_EDGE_PUNCTUATION = " .,;:!?\"'()"
+
+
 def _said(span: str, text: str) -> bool:
-    """`span` occurs in `text` as whole words, case and spacing aside."""
-    span = _plain(span)
+    """`span` occurs in `text` as whole words, case, spacing and the punctuation at
+    its ends aside (a span copied with the full stop of its sentence still counts)."""
+    span = _plain(span).strip(_EDGE_PUNCTUATION)
     if not span:
         return False
     # an apostrophe joins a word: the "m" of "I'm" is not a size
@@ -330,12 +408,15 @@ def unsupported(
     *,
     question: ProfileGap | None,
     scope: Literal["self", "other"] = "self",
+    waiting: Decimal | None = None,
 ) -> tuple[str, ...]:
     """The proposed fields the latest message does not support; empty when all are.
 
     `question` is the question the message answers; `scope` the pending search's
     (or this turn's), so nothing personal is kept while shopping for someone else
-    or when the message speaks of someone else. Each span must state its value.
+    or when the message speaks of someone else. Each span must state its value;
+    a budget's amount may instead be `waiting`, the amount the profile keeps
+    waiting for its currency (stated, and checked, in an earlier message).
     """
     if batch.scope == "search":
         return ()
@@ -392,7 +473,9 @@ def unsupported(
         price = facts.budget.max_price
         check(
             "budget",
-            price is None or any_span("budget", lambda s: _number_in(price, s)),
+            price is None
+            or price == waiting
+            or any_span("budget", lambda s: _number_in(price, s)),
         )
     if facts.measurements is not None:
         numbers = facts.measurements.model_dump(exclude_none=True).values()
@@ -449,7 +532,8 @@ def apply_confirmed_batch(
     """The profile with a checked batch applied; a search-scoped batch changes nothing.
 
     A newly confirmed country brings its usual currency as an editable default,
-    only when no currency was ever chosen and none is stated in the batch.
+    only when no currency was ever chosen and none is stated in the batch. A
+    stated currency completes a budget waiting for one.
     """
     if batch.scope == "search":
         return profile
@@ -463,6 +547,11 @@ def apply_confirmed_batch(
                 )
             }
         )
+    waiting = profile.pending_budget
+    stated = batch.facts.currency
+    if waiting is not None and stated is not None and result.budget is None:
+        # the currency answers the budget kept waiting for it
+        result = result.set(waiting.with_currency(stated, now), now)
     country = batch.facts.country
     if country is not None and batch.facts.currency is None and not chosen_currency:
         code = usual_currency(country)
