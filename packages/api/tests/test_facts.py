@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -9,6 +9,7 @@ from coolhunter_api.application.facts import (
     apply_stated,
     missing_line,
     offer_line,
+    settled_line,
     summary_line,
 )
 from coolhunter_api.application.ports import (
@@ -229,7 +230,7 @@ def test_missing_line_asks_for_the_currency_of_a_pending_budget():
     profile = Profile().await_currency(
         PendingBudget(kind="max_price", max_price=Decimal(80), stated_at=NOW)
     )
-    assert missing_line(profile, "top") == (
+    assert missing_line(profile, "top", now=NOW) == (
         "One thing first: tell me your top size, which currency your budget is "
         "in, and whether you want the exact item or the same style."
     )
@@ -280,13 +281,13 @@ def test_missing_line_asks_for_the_currency_of_a_pending_budget():
 def test_missing_line_asks_for_what_a_search_needs_in_one_line(
     profile, garment_class, line
 ):
-    assert missing_line(profile, garment_class) == line
+    assert missing_line(profile, garment_class, now=NOW) == line
 
 
 def test_missing_line_never_asks_for_the_palette():
     profile = _profile().set(MatchPreference(value="exact", confirmed_at=THEN), THEN)
     assert profile.colour is None
-    assert missing_line(profile, "top") is None
+    assert missing_line(profile, "top", now=NOW) is None
 
 
 # --- the facts turn
@@ -436,8 +437,11 @@ def test_a_budget_without_currency_reuses_the_known_one_and_says_so():
     assert asyncio.run(profiles.load(USER)).budget.confirmed_at == NOW
 
 
+# stated an hour ago: a budget waits PENDING_BUDGET_LIFETIME for its currency
 PENDING = Profile().await_currency(
-    PendingBudget(kind="max_price", max_price=Decimal(80), stated_at=THEN)
+    PendingBudget(
+        kind="max_price", max_price=Decimal(80), stated_at=NOW - timedelta(hours=1)
+    )
 )
 
 
@@ -577,3 +581,42 @@ def test_forgetting_gender_works():
     profile = apply_stated(known, StatedFacts(forget=("gender", "currency")), NOW)
     assert profile.gender is None
     assert profile.currency is None
+
+
+def _stated_ago(hours: float) -> Profile:
+    return Profile().await_currency(
+        PendingBudget(
+            kind="max_price",
+            max_price=Decimal(80),
+            stated_at=NOW - timedelta(hours=hours),
+        )
+    )
+
+
+def test_a_budget_waiting_past_a_day_is_asked_for_again():
+    asks_currency = "which currency your budget is in"
+    assert asks_currency in missing_line(_stated_ago(24), now=NOW)
+    stale = missing_line(_stated_ago(24.01), now=NOW)
+    assert asks_currency not in stale and "your budget" in stale
+    assert "your budget" in settled_line(_stated_ago(24.01), NOW)
+
+
+def test_a_currency_does_not_complete_a_budget_that_waited_past_a_day():
+    size = StatedFacts(sizes=(StatedSize(garment_class="top", value="M"),))
+    agent = ScriptedStylist([StylistReply(text="Noted.", facts=size)])
+    turn, profiles = _turn(agent, _waiting_profiles(_stated_ago(25)))
+
+    asyncio.run(
+        turn(USER, "CAD, and I'm an M in tops", Intent(kind="profile", facts=size))
+    )
+
+    saved = asyncio.run(profiles.load(USER))
+    assert saved.budget is None
+    # the stale amount is cleared on this write
+    assert saved.pending_budget is None
+    assert saved.size_for("top").value == "M"
+
+
+def test_offer_line_still_names_the_amount_it_offers_to_keep():
+    facts = StatedFacts(budget=StatedBudget(kind="max_price", max_price=Decimal(80)))
+    assert "under 80" in offer_line(facts)

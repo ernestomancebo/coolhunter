@@ -311,6 +311,7 @@ def test_healthz_answers_without_a_token_or_the_database(clean_env):
         ("PATCH", "/v1/conversations/chat-1"),
         ("DELETE", "/v1/conversations/chat-1"),
         ("GET", "/v1/conversations/chat-1/messages"),
+        ("POST", "/v1/conversations/chat-1/searches/s-1/pages"),
     ],
 )
 def test_every_v1_route_needs_a_valid_clerk_session(clean_env, headers, method, path):
@@ -701,6 +702,7 @@ def test_purge_drops_idle_conversations_their_files_old_studies_and_stale_selfie
         "files_failed": 0,
         "studies": 1,
         "selfies": 3,
+        "pending_searches": 0,
     }
     assert sorted(rig.blobs.deleted_conversations) == sorted(
         [(alice, "old-a"), (bob, "old-b")]
@@ -731,6 +733,7 @@ def test_purge_keeps_going_when_a_conversations_files_fail(clean_env):
         "files_failed": 1,
         "studies": 0,
         "selfies": 0,
+        "pending_searches": 0,
     }
     # the rows stay, so the next run deletes the files and then the rows
     assert [
@@ -1088,6 +1091,252 @@ def test_search_then_products_hits_cache(clean_env):
     assert rig.catalog.lookups == []
 
 
+# --- POST /v1/conversations/{id}/searches/{search_id}/pages: the next batch
+
+
+_NEXT = CatalogPage(
+    products=(_PAGE.products[0].model_copy(update={"id": "gid://shopify/p/test-2"}),),
+    cursor="c3",
+)
+
+
+def _searched(**overrides):
+    """A rig whose chat-1 holds one search, and that search's data part."""
+    rig = Rig([FIND_LINEN], catalog_enabled=True, **overrides)
+    rig.catalog._pages.append(_NEXT)
+    _ships_to_us(rig)
+    response = rig.chat("find me a white linen shirt")
+    [part] = [
+        e for e in events(response) if e != "[DONE]" and e["type"] == "data-products"
+    ]
+    return rig, part["data"]
+
+
+def _page(rig, search_id, body, conversation="chat-1", sub=OWNER):
+    return rig.call(
+        "POST",
+        f"/v1/conversations/{conversation}/searches/{search_id}/pages",
+        json=body,
+        headers=bearer(sub),
+    )
+
+
+class _Logs:
+    def __init__(self):
+        self.entries = []
+
+    def info(self, event, **fields):
+        self.entries.append({"event": event, **fields})
+
+    def warning(self, event, **fields):
+        self.entries.append({"event": event, **fields})
+
+
+def test_a_page_continues_the_recorded_search_without_the_model(clean_env, monkeypatch):
+    from coolhunter_api.entrypoints import shopper_api
+
+    rig, data = _searched()
+    before = rig.messages()
+    routed = len(rig.router.calls)
+    log = _Logs()
+    monkeypatch.setattr(shopper_api, "_log", log)
+
+    response = _page(rig, data["search_id"], {"cursor": data["cursor"]})
+    logs = log.entries
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"items", "matches", "next_cursor"}
+    assert body["items"] == [
+        {"product_id": "gid://shopify/p/test-2", "variant_id": f"{_PID}/v1"}
+    ]
+    assert body["matches"] == [{"reasons": []}]
+    assert body["next_cursor"] == "c3"
+    # the recorded query and filters, the cursor given, one provider call
+    first, second = rig.catalog.searches
+    assert second == (first[0], first[1], "c2")
+    # nothing written, no model asked
+    assert rig.messages() == before
+    assert len(rig.router.calls) == routed
+    # telemetry: count, duration and outcome only
+    [entry] = [e for e in logs if e["event"] == "search_page"]
+    assert set(entry) == {"event", "outcome", "count", "duration_ms"}
+    assert entry["outcome"] == "page" and entry["count"] == 1
+
+
+def test_a_later_batch_takes_the_cursor_the_provider_returned(clean_env):
+    rig, data = _searched()
+
+    response = _page(rig, data["search_id"], {"cursor": "c3"})
+
+    assert response.status_code == 200
+    assert rig.catalog.searches[-1][2] == "c3"
+
+
+def test_another_users_search_reads_as_not_found(clean_env):
+    rig, data = _searched()
+
+    response = _page(rig, data["search_id"], {"cursor": "c2"}, sub=OTHER_OWNER)
+
+    assert is_problem(response, 404, "conversation-not-found")
+    assert len(rig.catalog.searches) == 1
+
+
+def test_an_unknown_search_or_conversation_is_404(clean_env):
+    rig, data = _searched()
+
+    assert is_problem(_page(rig, "0" * 32, {"cursor": "c2"}), 404, "search-not-found")
+    assert is_problem(_page(rig, "a.b", {"cursor": "c2"}), 404, "search-not-found")
+    assert is_problem(
+        _page(rig, data["search_id"], {"cursor": "c2"}, conversation="chat-9"),
+        404,
+        "conversation-not-found",
+    )
+    rig.call("DELETE", "/v1/conversations/chat-1", headers=bearer())
+    assert is_problem(
+        _page(rig, data["search_id"], {"cursor": "c2"}), 404, "conversation-not-found"
+    )
+    assert len(rig.catalog.searches) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"cursor": ""},
+        {"cursor": 7},
+        {"cursor": None},
+        {"cursor": "x" * 2049},
+        {"cursor": "a\nb"},
+        {"cursor": "c2", "query": "anything else"},
+        {"cursor": "c2", "filters": {"country": "GB"}},
+        ["c2"],
+    ],
+)
+def test_a_malformed_cursor_or_an_injected_criterion_is_422(clean_env, body):
+    rig, data = _searched()
+
+    response = _page(rig, data["search_id"], body)
+
+    assert is_problem(response, 422, "invalid-request")
+    assert len(rig.catalog.searches) == 1
+
+
+def test_pages_are_404_while_the_catalog_is_off(clean_env):
+    rig = Rig()
+
+    response = _page(rig, "0" * 32, {"cursor": "c2"})
+
+    assert is_problem(response, 404, "not-found")
+    assert rig.catalog.searches == []
+
+
+def test_a_busy_or_down_provider_is_its_problem(clean_env):
+    from coolhunter_api.platform.errors import CatalogBusy
+
+    rig, data = _searched()
+
+    async def busy(query, filters, cursor=None):
+        raise CatalogBusy("busy")
+
+    rig.catalog.search = busy
+    assert is_problem(
+        _page(rig, data["search_id"], {"cursor": "c2"}), 503, "catalog-busy"
+    )
+
+    async def down(query, filters, cursor=None):
+        raise UpstreamError("down")
+
+    rig.catalog.search = down
+    assert is_problem(
+        _page(rig, data["search_id"], {"cursor": "c2"}), 502, "upstream-error"
+    )
+
+
+def test_an_expired_cursor_is_a_stale_page_with_a_restart_action(clean_env):
+    rig, data = _searched()
+    calls = []
+
+    async def expiring(query, filters, cursor=None):
+        calls.append(cursor)
+        if cursor is not None:
+            raise UpstreamError("expired")
+        return _PAGE
+
+    rig.catalog.search = expiring
+
+    response = _page(rig, data["search_id"], {"cursor": "c2"})
+
+    assert is_problem(response, 409, "stale-page")
+    body = response.json()
+    assert body["action"] == "restart"
+    # the restarted first batch, shaped as a page, replaces the client's pages
+    assert body["restart"] == {
+        "items": [{"product_id": _PID, "variant_id": f"{_PID}/v1"}],
+        "matches": [{"reasons": []}],
+        "next_cursor": "c2",
+    }
+    assert calls == ["c2", None]
+
+
+def test_a_search_id_under_another_of_the_users_conversations_is_404(clean_env):
+    rig, data = _searched()
+    rig.call("POST", "/v1/conversations", json={"id": "chat-2"}, headers=bearer())
+
+    response = _page(rig, data["search_id"], {"cursor": "c2"}, conversation="chat-2")
+
+    assert is_problem(response, 404, "search-not-found")
+    assert len(rig.catalog.searches) == 1
+
+
+def test_the_end_of_a_search_is_an_empty_page(clean_env):
+    rig, data = _searched()
+    rig.catalog._pages = []
+
+    response = _page(rig, data["search_id"], {"cursor": "c2"})
+
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "matches": [], "next_cursor": None}
+
+
+def test_history_serves_a_part_stored_without_a_search_id_as_stored(clean_env):
+    rig, data = _searched()
+    old = {
+        "type": "data-products",
+        "data": {
+            "query": "old coat",
+            "filters": {"country": "US"},
+            "cursor": "old-2",
+            "items": [],
+        },
+    }
+    asyncio.run(
+        rig.conversations.append_message(
+            rig.key(),
+            "chat-1",
+            ConversationMessage(
+                id="old-1",
+                role="assistant",
+                text="Earlier results.",
+                parts=(old,),
+                created_at=NOW,
+            ),
+        )
+    )
+
+    messages = rig.call(
+        "GET", "/v1/conversations/chat-1/messages", headers=bearer()
+    ).json()["messages"]
+
+    assert messages[1]["parts"][1]["data"] == data
+    # served exactly as stored: no invented search id, so nothing pages it
+    assert messages[2]["parts"][1] == old
+    assert rig.messages()[-1].parts[0] == old
+    response = _page(rig, "old-1.1", {"cursor": "old-2"})
+    assert response.status_code == 404
+    assert all(search[0] != "old coat" for search in rig.catalog.searches)
+
+
 # --- /v1/profile
 
 
@@ -1156,35 +1405,19 @@ def test_patch_saves_gender_and_sizes_and_the_agent_sees_them(clean_env):
     assert stored.sizes[0].value == "M"
 
 
-def test_patch_clothing_preferences_returns_server_state_and_old_bodies_still_work(
-    clean_env,
-):
+def test_the_profile_has_no_clothing_preferences_any_more(clean_env):
     rig = Rig()
-    patch = {
-        "clothing_preferences": {
-            "set_department": "womens",
-            "upsert": [{"category": "colour", "value": " Black ", "polarity": "like"}],
-        }
-    }
 
-    changed = rig.call("PATCH", "/v1/profile", json=patch, headers=bearer())
-    untouched = rig.call(
-        "PATCH", "/v1/profile", json={"country": "GB"}, headers=bearer()
-    )
-    invalid = rig.call(
+    sent = rig.call(
         "PATCH",
         "/v1/profile",
-        json={"clothing_preferences": {"set_department": "kids"}},
+        json={"clothing_preferences": {"set_department": "womens"}},
         headers=bearer(),
     )
+    read = rig.call("GET", "/v1/profile", headers=bearer())
 
-    prefs = changed.json()["clothing_preferences"]
-    assert prefs["department"] == "womens"
-    assert [(c["value"], c["polarity"]) for c in prefs["choices"]] == [
-        ("black", "like")
-    ]
-    assert untouched.json()["clothing_preferences"] == prefs
-    assert invalid.status_code == 422
+    assert sent.status_code == 422
+    assert "clothing_preferences" not in read.json()
 
 
 def test_chat_facts_show_in_the_profile(clean_env):

@@ -99,3 +99,71 @@ def test_one_huge_message_is_trimmed_keeping_its_start_and_end():
     text = "start " + "y" * 5000 + " end"
     cut = trim(text)
     assert len(cut) <= 2010 and cut.startswith("start") and cut.endswith("end")
+
+
+# --- the compact style context and the pending search
+
+
+def _quizzed(profile):
+    from coolhunter_api.domain.profile import PersonalStyleFact
+    from coolhunter_api.domain.style_quiz import Affinity, StyleResult
+    from coolhunter_api.testing import NOW
+
+    style = PersonalStyleFact(
+        version=1,
+        answers=(),
+        result=StyleResult(
+            affinities=(Affinity(archetype="magnetic", percent=100.0),),
+            primary=("magnetic",),
+            secondary=(),
+            liked=("materials.leather", "colours.black-and-dark"),
+            avoided=("materials.silk-satin",),
+        ),
+        confirmed_at=NOW,
+    )
+    return profile.set(style, NOW)
+
+
+def test_no_quiz_and_no_preferences_give_no_style_context():
+    from coolhunter_api.application.agent_context import style_context
+    from coolhunter_api.domain.profile import Profile
+
+    assert style_context(Profile()) == {}
+
+
+def test_the_style_context_is_compact_and_comes_from_the_quiz():
+    from coolhunter_api.application.agent_context import style_context
+    from coolhunter_api.domain.profile import ColourFact, Profile, Season
+    from coolhunter_api.testing import NOW
+
+    profile = _quizzed(Profile()).set(
+        ColourFact(season=Season.DEEP_WINTER, confirmed_at=NOW), NOW
+    )
+    context = style_context(profile)
+    assert "department" not in context
+    assert context["season"] == "Deep Winter"
+    assert context["archetypes"] == ["magnetic"]
+    assert context["like"]["material"] == ["leather"]
+    assert context["avoid"]["material"] == ["silk-satin"]
+    assert context["like"]["colour"] == ["black-and-dark"]
+    # no answers, stamps or scores: only the headline and the quiz's choices
+    dumped = str(context)
+    assert "confirmed_at" not in dumped and "percent" not in dumped
+
+
+def test_the_pending_note_names_the_search_and_the_one_question():
+    from coolhunter_api.application.agent_context import pending_note
+    from coolhunter_api.application.profile_enrichment import (
+        PendingGarmentSearch,
+        ProfileGap,
+    )
+    from coolhunter_api.domain.catalog import GarmentRequest
+
+    pending = PendingGarmentSearch(
+        request=GarmentRequest(description="leather jacket", garment_class="outer"),
+        question=ProfileGap(field="size", garment_class="outer"),
+    )
+    note = pending_note(pending)
+    assert "leather jacket" in note
+    assert "outer size" in note
+    assert "ask" in pending_note(pending).casefold()

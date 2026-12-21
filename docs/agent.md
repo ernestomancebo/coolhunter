@@ -53,7 +53,7 @@ The four reads in **route**:
 
 1. **The Router** (`GatewayIntentReader` in `infrastructure/gateway_intent.py`) reads the intent of every message. It is one structured-output call to the shopper's chat model. The model sees the message, the study step, whether an image came, and the last reply. It sees no profile and no id.
 2. **The study classifier** (`ColourStudyFlow.classify`) runs only while the study has asked a question or waits for a selfie. It asks the decision models which answer the reply gives (for example gold, silver, cancel, help).
-3. **The currency check** runs only while a budget waits for its currency. A decision model says whether the reply names a currency.
+3. **The currency check** runs only while a budget waits for its currency, at most 24 hours after its amount was stated. A decision model says whether the reply names a currency.
 4. **The forget check** runs only while "delete everything?" waits for its answer in this conversation. A decision model says whether the reply is a clear yes or a clear no.
 
 The decision models are described in [ADR 0011](adr/0011-intent-decisions-on-gateway-decision-models.md). The models only read. The decision is plain code. First `route` checks two cases:
@@ -144,7 +144,7 @@ The live shopper keeps three things, in Postgres. Rows are stored under an HMAC 
 
 | What | Where | How long |
 |---|---|---|
-| The **profile**: gender, sizes (one per notation in a garment class), measurements, budget, exact item or same style, the season, the ships-to country (which never goes stale; only "forget my country" clears it) and the currency prices are shown in. It also notes a budget that waits for its currency, a pending "delete everything?", when the user joined (`joined_at`) and how they left onboarding (`onboarded`: `completed` or `skipped`, with a time). The last two are not facts | `Profile` in `domain/profile.py`, `SqlProfileStore` | Until the person changes or deletes it |
+| The **profile**: gender, sizes (one per notation in a garment class), measurements, budget, exact item or same style, the season, the ships-to country (which never goes stale; only "forget my country" clears it) and the currency prices are shown in. It also notes a budget that waits for its currency (for 24 hours after its amount was stated; after that it counts as absent, the budget is asked for again, and the next save clears it), a pending "delete everything?", when the user joined (`joined_at`) and how they left onboarding (`onboarded`: `completed` or `skipped`, with a time). The last two are not facts | `Profile` in `domain/profile.py`, `SqlProfileStore` | Until the person changes or deletes it |
 | The **colour study** in progress: the step, the answers and the measured numbers, never the photo | `ColourStudy` in `application/ports.py`, `SqlColourStudyStore` | Cleared when the season is confirmed or the study is cancelled; deleted after 30 days idle |
 | The **conversations**: text messages and the data parts of each reply, including a search's ids but no product details | `SqlConversationHistory` | Deleted, with their files in Blob, after 30 days idle |
 

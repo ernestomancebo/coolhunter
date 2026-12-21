@@ -6,19 +6,28 @@ the app's restarts and is one conversation per person. What lasts is held in two
 fields: the real turns (the person's words and the shopper's replies, never tool
 traffic or notes) and a summary of the older ones. The profile, the hunts and the
 study step are not history: they are read from their stores and rebuilt into the
-memory section and the state note before every model call.
+memory section and the state note before every model call. One more thing lasts in
+the thread: the garment search in progress in each conversation (its request, the
+search it last ran, the one question the app chose and the questions declined),
+keyed by conversation id and stamped, so a reply such as "Canada" resumes it even
+after the history was summarised. It is dropped after the retention (at the next
+turn, and by the daily purge through `expire_pending`) and with the whole thread by
+"forget me".
 
 The tools wrap the app's use cases. The model sees counts and states, never a
 listing, price or shop: cards are built from the search's results by the entrypoint
-(ADR 0017). "Forget me", the selfie and the study's own questions stay code gates
+(ADR 0017). A fact it proposes for the profile is saved only with a literal span of
+the person's latest message (`profile_enrichment.unsupported`), and saving resumes
+the pending search in the same tool call. "Forget me", the selfie and the study's own questions stay code gates
 outside this graph.
 """
 
 import hashlib
 import json
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal, TypedDict
@@ -37,40 +46,54 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from coolhunter_api.application.agent_context import (
     OPENING,
     Turn,
     compact,
     memory_section,
+    pending_note,
+    question_words,
     render_context,
     render_summary,
+    style_context,
 )
-from coolhunter_api.application.facts import apply_stated
 from coolhunter_api.application.find_products import (
     Busy,
     Exhausted,
     FindProducts,
     NeedCountry,
+    NeedCurrency,
     NeedQuery,
     NoResults,
     Results,
+    garment_words,
 )
 from coolhunter_api.application.ports import (
     Clock,
     HuntNotFound,
     HuntStore,
-    Intent,
     ProfileStore,
-    SearchAsk,
     ShopperReply,
-    StatedBudget,
     StatedFacts,
-    StatedMeasurements,
-    StatedSize,
+)
+from coolhunter_api.application.profile_enrichment import (
+    FactKind,
+    PendingGarmentSearch,
+    ProfileFactBatch,
+    ProfileGap,
+    StatedEvidence,
+    apply_confirmed_batch,
+    names_someone_else,
+    next_gap,
+    one_fact_batch,
+    refined_request,
+    unsupported,
+    waiting_amount,
 )
 from coolhunter_api.application.search_checks import colour_clash, over_budget_count
+from coolhunter_api.domain.catalog import GarmentRequest
 from coolhunter_api.domain.hunt import HuntRejected
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.infrastructure.llm_guard import content_text, invoke_retrying
@@ -98,6 +121,12 @@ SUMMARY_ASK = (
 )
 
 
+# a pending search not touched for this long is dropped
+PENDING_RETENTION = timedelta(days=30)
+# the most reasons the model is told about, most common first
+_EVIDENCE_REASONS = 3
+
+
 @dataclass(slots=True)
 class TurnContext:
     """What one turn's tools need, and what they leave behind for the entrypoint."""
@@ -109,12 +138,28 @@ class TurnContext:
     profile: Profile | None = None
     conversation_id: str = ""
     study: Any | None = None
+    # the person's message: the only place a saved fact's evidence may come from
+    text: str = ""
+    # this conversation's garment search in progress, and the question it had
+    # waiting when the turn began
+    pending: PendingGarmentSearch | None = None
+    pending_changed: bool = False
+    asked: ProfileGap | None = None
+    # the gap fields this turn saved or stated for the search
+    answered: set[str] = field(default_factory=set)
+    # a new garment task replaced the one the turn began with
+    replaced: bool = False
+    # this turn searched, or asked to search, for someone else: nothing personal
+    # is saved in it, whatever order the calls come in
+    for_someone_else: bool = False
 
 
 class AgentState(TypedDict, total=False):
     # kept between turns, by the checkpointer
     turns: list[dict[str, str]]
     summary: str | None
+    # conversation id -> {"at": ISO time, "search": PendingGarmentSearch as JSON}
+    pending: dict[str, dict[str, Any]]
     # this turn's
     text: str
     scratch: list[BaseMessage]
@@ -127,6 +172,98 @@ class AgentState(TypedDict, total=False):
 
 
 Ctx = Runtime[TurnContext]
+
+
+# What the model reads about each tool. The evals' stub tools use the same words,
+# so a model is scored on the descriptions the shopper really sends.
+TOOL_DESCRIPTIONS: Mapping[str, str] = {
+    "save_profile_facts": (
+        "Save facts the person stated about themselves, all at once, or apply facts "
+        "that are only for this search. Each fact, and each removal, needs its "
+        "`evidence`: the field and the exact words of the person's latest message it "
+        "comes from (literal_text, copied, not paraphrased); a fact without them is "
+        "refused. `scope` self saves to their profile: an answer to the app's question,"
+        ' or a clear first-person general statement ("I prefer black"). scope search '
+        "changes only the search in progress (a gift, a one-off, a trip) and saves "
+        "nothing. In `facts`, a size needs its garment class: one of bag, belt, "
+        "footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or "
+        "scarf/tie; a country is the two-letter code they ship to, and a new country "
+        "brings its usual currency as a default they can change; a budget is a "
+        "max_price with its currency, or without one when they named none: it then "
+        "waits, and the currency they name next, saved as currency, completes it. "
+        "Never the colour season, and nothing to forget. When a garment search is in "
+        "progress it runs again at once with the new facts and you get its result under `search`, with "
+        "at most one next_question to ask. You get saved false and an error when "
+        "nothing was saved: unsupported with the fields whose words were missing or did"
+        " not state the value (when their message has those words, send them once "
+        "more; else say it was not saved), or for_someone_else. Never say it was saved"
+        " then. whose_unclear means "
+        "their message speaks of someone else: ask whether it is about them, or use "
+        "scope search."
+    ),
+    "save_profile_fact": (
+        "Save one profile fact the person stated; save_profile_facts saves one or "
+        "several at once. kind size:"
+        " value is the size, garment its class, exactly one of bag, belt, footwear, "
+        "outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie. "
+        "kind budget: value is the maximum amount, currency its ISO 4217 code, and "
+        "evidence the words of their latest message, not an earlier one, that state "
+        'both ("80 euros"). kind '
+        "match: value is exact or style. kind country: value is the two-letter code. "
+        "kind measurement: garment is height, chest, waist, hips or inseam and value "
+        "the number in centimetres. kind gender: value is female, male or non-binary, "
+        "only the person's own, never for a gift or someone else. kind currency: value "
+        "is the ISO 4217 code they want prices in. evidence: the exact words of their "
+        "latest message the fact comes from, when the value itself is not among them "
+        '("Canada" for CA). A letter size (M) and a number size (42) of one class are '
+        "both kept. The result is save_profile_facts'."
+    ),
+    "run_study_step": (
+        "Start the colour study when the person asks for it; its questions and the "
+        "selfie are handled by the app itself."
+    ),
+    "request_forget": (
+        "Ask whether to delete everything about the person, when they ask to be "
+        "forgotten, deleted or wiped. This deletes nothing: reply with one short "
+        "question asking them to confirm, and stop. The app deletes only on their next "
+        "message, when it reads a clear yes."
+    ),
+    "add_hunt": ("Add a hunt to the person's list, after they asked or agreed."),
+    "close_hunt": ("Close a hunt."),
+    "record_yes": (
+        "Record that the person said yes to a colour or budget clash, for one piece or "
+        "search of a hunt."
+    ),
+    "search_garment": (
+        "Search shopping listings for one garment described in words; pass the colour "
+        "asked for in `colour` too, and the garment's class in `garment_class` (one of "
+        "bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, "
+        "headwear or scarf/tie) so their saved size for it is used. Pass only what the "
+        "person said for this search: `size`, "
+        "`country` (a two-letter code they ship to), `currency` and `max_price`"
+        " (a three-letter code and the amount of a price cap; a cap needs its "
+        "currency), and `for_someone_else` when it is for another person, so none of "
+        "the person's own size or budget is used. The app shows the results"
+        " as cards by itself. You get how many were found, over_budget_count (how many "
+        "cost more than the person's budget, null when unknown), colour_clash (true "
+        "when the colour asked is outside their colour season's palette, null when "
+        "unknown), evidence (the app's match reasons and how many results each backs) "
+        "and next_question: the one detail the app wants asked next, or null (then ask "
+        "nothing about their profile). When nothing is found you get a reason: "
+        "needs_country (ask next_question; when they answer, save it with "
+        "save_profile_facts, which runs this search again by itself), needs_description"
+        " (ask what they want), no_results (say nothing matched and offer to change the"
+        " search), no_more (nothing further to show), busy (the shops did not answer: "
+        "say so once and offer to try again), search_unavailable (search is switched off: say so "
+        "plainly, do not retry), needs_currency (a price cap came without a currency: "
+        "ask which one, then run the same search again)."
+    ),
+}
+
+
+# tools whose arguments are checked by a model of their own: an argument it does
+# not know is bad input, never silently dropped
+TOOL_ARGS: Mapping[str, type[BaseModel]] = {"save_profile_facts": ProfileFactBatch}
 
 
 class ShopperTools:
@@ -151,39 +288,31 @@ class ShopperTools:
     def build(self, ctx: TurnContext) -> list[BaseTool]:
         profiles, hunts = self._profiles, self._hunts
 
+        async def save_profile_facts(
+            facts: StatedFacts | None = None,
+            scope: Literal["self", "search"] = "self",
+            evidence: list[StatedEvidence] | None = None,
+        ) -> dict[str, Any]:
+            # flat, not one `batch` argument: models put scope and evidence beside
+            # a wrapper as often as inside it, and what sat beside it was dropped
+            batch = ProfileFactBatch(
+                facts=facts or StatedFacts(),
+                scope=scope,
+                evidence=tuple(evidence or ()),
+            )
+            return await self._save(ctx, batch)
+
         async def save_profile_fact(
-            kind: Literal[
-                "size",
-                "budget",
-                "match",
-                "country",
-                "measurement",
-                "gender",
-                "currency",
-            ],
+            kind: FactKind,
             value: str,
             garment: str | None = None,
             currency: str | None = None,
+            evidence: str | None = None,
         ) -> dict[str, Any]:
-            """Save one profile fact the person stated.
-
-            kind size: value is the size, garment its class, exactly one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie.
-            kind budget: value is the maximum amount, currency its ISO 4217 code.
-            kind match: value is exact or style. kind country: value is the two-letter
-            code. kind measurement: garment is height, chest, waist, hips or inseam
-            and value the number in centimetres. kind gender: value is female, male or
-            non-binary, only the person's own, never for a gift or someone else. kind currency: value is the ISO 4217 code they want prices in.
-            A letter size (M) and a number size (42) of one class are both kept.
-            """
-            stated = _stated(kind, value, garment, currency)
-            ctx.profile = await profiles.mutate(
-                ctx.user_key, lambda latest: apply_stated(latest, stated, ctx.now)
-            )
-            return {"saved": True, "kind": kind}
+            batch = one_fact_batch(kind, value, garment, currency, evidence)
+            return await self._save(ctx, batch)
 
         async def run_study_step(answer: str) -> dict[str, Any]:
-            """Start the colour study when the person asks for it; its questions and
-            the selfie are handled by the app itself."""
             if self._study_begin is None:
                 return {"started": False, "reason": "unavailable"}
             turn = await self._study_begin(ctx.user_key, answer)
@@ -191,10 +320,6 @@ class ShopperTools:
             return {"started": True, "next": turn.text}
 
         async def request_forget() -> dict[str, Any]:
-            """Ask whether to delete everything about the person, when they ask to be
-            forgotten, deleted or wiped. This deletes nothing: reply with one short
-            question asking them to confirm, and stop. The app deletes only on
-            their next message, when it reads a clear yes."""
             await profiles.mutate(
                 ctx.user_key,
                 lambda latest: latest.ask_to_forget(ctx.now, ctx.conversation_id),
@@ -202,20 +327,16 @@ class ShopperTools:
             return {"asked": True}
 
         async def add_hunt(text: str) -> dict[str, Any]:
-            """Add a hunt to the person's list, after they asked or agreed."""
             hunt = await hunts.add(ctx.user_key, text, ctx.now)
             return {"id": hunt.id, "text": hunt.text}
 
         async def close_hunt(id: int) -> dict[str, Any]:
-            """Close a hunt."""
             await hunts.close(ctx.user_key, id)
             return {"closed": id}
 
         async def record_yes(
             hunt: int, piece: str, what: Literal["colour", "budget"]
         ) -> dict[str, Any]:
-            """Record that the person said yes to a colour or budget clash, for one
-            piece or search of a hunt."""
             done = await hunts.acknowledge(ctx.user_key, hunt, piece, what)
             return {"hunt": hunt, "recorded": done.acks[-1] if done.acks else None}
 
@@ -224,61 +345,48 @@ class ShopperTools:
             colour: str | None = None,
             garment_class: str | None = None,
             more: bool = False,
+            size: str | None = None,
+            country: str | None = None,
+            currency: str | None = None,
+            max_price: float | None = None,
+            for_someone_else: bool = False,
         ) -> dict[str, Any]:
-            """Search shopping listings for one garment described in words; pass the
-            colour asked for in `colour` too, and the garment's class in
-            `garment_class` (one of bag, belt, footwear, outer, dress, sunglasses,
-            pants, top, shorts, skirt, headwear or scarf/tie) so their saved size
-            for it is used. The app shows the results as cards by
-            itself. You get how many were found, over_budget_count (how many cost
-            more than the person's budget, null when unknown) and colour_clash (true
-            when the colour asked is outside their colour season's palette, null when
-            unknown). When nothing is found you get a reason: needs_country (ask
-            which country they shop in, save it with save_profile_fact, then run
-            the same search again at once), needs_description (ask what they
-            want), no_results (say nothing matched and offer to change the
-            search), no_more (nothing further to show), busy (the shops did not
-            answer: say so once and offer to try again), search_unavailable
-            (search is switched off: say so plainly, do not retry)."""
             if self._find is None:
                 return {"found": False, "reason": "search_unavailable"}
             profile = await profiles.load(ctx.user_key)
-            intent = Intent(
-                kind="revise" if more else "find",
-                query=description.strip() or None,
-                search=SearchAsk(colour=colour, garment_class=garment_class, more=more),
-            )
             try:
-                found = await self._find(intent, profile, ctx.last_search)
-            except UpstreamError as error:
-                _log.warning("catalog_search_failed", error_type=type(error).__name__)
-                return {"found": False, "reason": "busy"}
-            match found:
-                case Results():
-                    ctx.searches.append(found)
-                    ctx.last_search = found.search
-                    return {
-                        "found": True,
-                        "count": len(found.items),
-                        "over_budget_count": over_budget_count(
-                            found.shown, profile.budget
-                        ),
-                        "colour_clash": colour_clash(colour, profile.colour),
-                    }
-                case NoResults():
-                    ctx.searches.append(found)
-                    ctx.last_search = found.search
-                    return {"found": False, "reason": "no_results"}
-                case NeedCountry():
-                    return {"found": False, "reason": "needs_country"}
-                case NeedQuery():
+                words = description.strip() or garment_words(colour, "", garment_class)
+                last = ctx.last_search or (ctx.pending.last if ctx.pending else None)
+                if not words and not (more and last is not None):
                     return {"found": False, "reason": "needs_description"}
-                case Exhausted():
-                    return {"found": False, "reason": "no_more"}
-                case Busy():
-                    return {"found": False, "reason": "busy"}
+                request = GarmentRequest(
+                    description=words,
+                    garment_class=garment_class,
+                    colour=colour,
+                    sizes=() if size is None else (size,),
+                    country=None if country is None else country.strip().upper(),
+                    currency=None if currency is None else currency.strip().upper(),
+                    max_price=None if max_price is None else Decimal(str(max_price)),
+                    scope="other" if for_someone_else else "self",
+                    more=more,
+                )
+            except ValidationError as invalid:
+                # the reason names the field that failed, so the model re-asks that
+                fields = {str(e["loc"][0]) for e in invalid.errors() if e["loc"]}
+                for name, reason in (
+                    ("country", "needs_country"),
+                    ("currency", "needs_currency"),
+                ):
+                    if name in fields:
+                        return {"found": False, "reason": reason}
+                return {"found": False, "reason": "needs_description"}
+            if for_someone_else:
+                ctx.for_someone_else = True
+            self._track(ctx, request)
+            return await self._search(ctx, request, profile, last if more else None)
 
         functions: list[Callable[..., Any]] = [
+            save_profile_facts,
             save_profile_fact,
             run_study_step,
             request_forget,
@@ -288,56 +396,262 @@ class ShopperTools:
             search_garment,
         ]
         return [
-            StructuredTool.from_function(coroutine=function, name=function.__name__)
+            StructuredTool.from_function(
+                coroutine=function,
+                name=function.__name__,
+                description=TOOL_DESCRIPTIONS[function.__name__],
+                args_schema=TOOL_ARGS.get(function.__name__),
+            )
             for function in functions
         ]
 
+    # --- the garment task in progress
 
-def _stated(
-    kind: str, value: str, garment: str | None, currency: str | None
-) -> StatedFacts:
-    """The StatedFacts for one tool call; a ValueError or ValidationError refuses it."""
-    match kind:
-        case "size":
-            if not garment:
-                raise ValueError("a size needs its garment class")
-            return StatedFacts(
-                sizes=(StatedSize(garment_class=garment.strip().lower(), value=value),)
+    @staticmethod
+    def _track(ctx: TurnContext, request: GarmentRequest) -> None:
+        """Keep the pending search up to date with a search the model asked for: a
+        different garment starts a new task (its declined questions forgotten); the
+        same one keeps them. "More" continues whatever is pending."""
+        pending = ctx.pending
+        if request.more:
+            return
+        same = pending is not None and _same_task(pending.request, request)
+        if not same:
+            ctx.replaced = pending is not None
+        suppressed = pending.suppressed if pending is not None and same else frozenset()
+        if pending is not None and same and request.description == "":
+            request = request.model_copy(
+                update={"description": pending.request.description}
             )
-        case "budget":
-            if not currency:
-                raise ValueError("a budget needs its currency code")
-            return StatedFacts(
-                budget=StatedBudget(
-                    kind="max_price",
-                    max_price=Decimal(value),
-                    currency=currency.upper(),
+        ctx.pending = PendingGarmentSearch(
+            request=request, last=None, question=None, suppressed=suppressed
+        )
+        ctx.pending_changed = True
+        for gap_field, given in (
+            ("country", request.country),
+            ("size", request.sizes),
+            ("colour", request.colour),
+            ("currency", request.currency),
+        ):
+            if given:
+                ctx.answered.add(gap_field)
+
+    async def _search(
+        self,
+        ctx: TurnContext,
+        request: GarmentRequest,
+        profile: Profile,
+        last: Any | None,
+    ) -> dict[str, Any]:
+        """Run one search and say what came of it, with the app's next question."""
+        assert self._find is not None
+        try:
+            found = await self._find(request, profile, last)
+        except UpstreamError as error:
+            _log.warning("catalog_search_failed", error_type=type(error).__name__)
+            return self._with_question(ctx, profile, {"found": False, "reason": "busy"})
+        payload: dict[str, Any]
+        match found:
+            case Results():
+                ctx.searches.append(found)
+                ctx.last_search = found.search
+                self._ran(ctx, found.search)
+                payload = {
+                    "found": True,
+                    "count": len(found.items),
+                    "over_budget_count": over_budget_count(found.shown, profile.budget),
+                    "colour_clash": colour_clash(request.colour, profile.colour),
+                    "evidence": _evidence(found.reasons),
+                }
+                return self._with_question(ctx, profile, payload, succeeded=True)
+            case NoResults():
+                ctx.searches.append(found)
+                ctx.last_search = found.search
+                self._ran(ctx, found.search)
+                payload = {"found": False, "reason": "no_results"}
+            case NeedCountry():
+                payload = {"found": False, "reason": "needs_country"}
+            case NeedQuery():
+                payload = {"found": False, "reason": "needs_description"}
+            case NeedCurrency():
+                payload = {"found": False, "reason": "needs_currency"}
+            case Exhausted():
+                payload = {"found": False, "reason": "no_more"}
+            case Busy():
+                payload = {"found": False, "reason": "busy"}
+        return self._with_question(ctx, profile, payload)
+
+    @staticmethod
+    def _ran(ctx: TurnContext, search: Any) -> None:
+        if ctx.pending is not None:
+            ctx.pending = ctx.pending.model_copy(update={"last": search})
+            ctx.pending_changed = True
+
+    @staticmethod
+    def _with_question(
+        ctx: TurnContext,
+        profile: Profile,
+        payload: dict[str, Any],
+        *,
+        succeeded: bool = False,
+    ) -> dict[str, Any]:
+        """The payload with the one question the app chose for the pending search.
+
+        The question waiting when the turn began and still unanswered is not
+        chosen again: the person passed over it."""
+        pending = ctx.pending
+        if pending is None:
+            return payload
+        skipped = set(pending.suppressed)
+        passed = _passed_over(ctx)
+        if passed is not None:
+            skipped.add(passed.field)
+        gap = next_gap(
+            profile,
+            pending.model_copy(update={"suppressed": frozenset(skipped)}),
+            search_succeeded=succeeded,
+            now=ctx.now,
+        )
+        ctx.pending = pending.model_copy(update={"question": gap})
+        ctx.pending_changed = True
+        payload["next_question"] = (
+            None
+            if gap is None
+            else {**gap.model_dump(mode="json"), "ask": question_words(gap)}
+        )
+        return payload
+
+    async def _save(self, ctx: TurnContext, batch: ProfileFactBatch) -> dict[str, Any]:
+        pending = ctx.pending
+        question = ctx.asked or (pending.question if pending else None)
+        personal = batch.scope == "self"
+        if personal and (
+            ctx.for_someone_else
+            or (pending is not None and pending.request.scope == "other")
+        ):
+            return {"saved": False, "error": "for_someone_else"}
+        if personal and names_someone_else(ctx.text):
+            # the message speaks of another person: ask whose it is, or keep it to
+            # the search with scope search
+            return {"saved": False, "error": "whose_unclear"}
+        waiting = None
+        facts = batch.facts
+        if personal and (facts.budget is not None or facts.currency is not None):
+            current = await self._profiles.load(ctx.user_key)
+            waiting = waiting_amount(current, ctx.now)
+        refused = unsupported(batch, ctx.text, question=question, waiting=waiting)
+        if refused:
+            return unsupported_result(refused)
+        result: dict[str, Any] = {"saved": False}
+        if batch.scope == "self":
+            outcome: dict[str, Any] = {}
+
+            def apply(current: Profile) -> Profile:
+                # applied to the latest stored profile, so an edit made meanwhile
+                # in My Profile is kept
+                changed = apply_confirmed_batch(current, batch, ctx.now)
+                outcome["changed"] = changed != current
+                outcome["default"] = (
+                    changed.currency.code
+                    if batch.facts.country is not None
+                    and batch.facts.currency is None
+                    and current.currency is None
+                    and changed.currency is not None
+                    else None
                 )
-            )
-        case "match":
-            if value not in ("exact", "style"):
-                raise ValueError("match is exact or style")
-            return StatedFacts(match=value)  # type: ignore[arg-type]
-        case "country":
-            return StatedFacts(country=value.upper())
-        case "gender":
-            return StatedFacts(gender=value.strip().lower())  # type: ignore[arg-type]
-        case "currency":
-            return StatedFacts(currency=value.strip().upper())
-        case "measurement":
-            fields = {
-                "height": "height_cm",
-                "chest": "chest_cm",
-                "waist": "waist_cm",
-                "hips": "hips_cm",
-                "inseam": "inseam_cm",
-            }
-            if garment not in fields:
-                raise ValueError("name the measurement")
-            return StatedFacts(
-                measurements=StatedMeasurements(**{fields[garment]: Decimal(value)})
-            )
-    raise ValueError("unknown kind")
+                return changed
+
+            latest = await self._profiles.mutate(ctx.user_key, apply)
+            ctx.profile = latest
+            result = {"saved": True, "changed": outcome["changed"]}
+            if outcome["default"] is not None:
+                result["currency_default"] = outcome["default"]
+        else:
+            latest = await self._profiles.load(ctx.user_key)
+        ctx.answered |= _gap_fields(batch)
+        if pending is not None and self._find is not None:
+            request = refined_request(pending.request, batch)
+            ctx.pending = pending.model_copy(update={"request": request})
+            ctx.pending_changed = True
+            # refined: from the first page, with the latest profile
+            result["search"] = await self._search(ctx, request, latest, None)
+        return result
+
+
+def _same_task(before: GarmentRequest, now: GarmentRequest) -> bool:
+    if now.description == "":
+        return True
+    return (
+        before.description.casefold() == now.description.casefold()
+        and before.garment_class == now.garment_class
+        and before.scope == now.scope
+    )
+
+
+def _passed_over(ctx: TurnContext) -> ProfileGap | None:
+    """The optional question waiting when the turn began, if this turn neither
+    answered it nor moved to a new task."""
+    asked = ctx.asked
+    if asked is None or asked.required or ctx.replaced:
+        return None
+    return None if asked.field in ctx.answered else asked
+
+
+def _gap_fields(batch: ProfileFactBatch) -> set[str]:
+    facts = batch.facts
+    fields = {
+        name
+        for name, given in (
+            ("country", facts.country),
+            ("currency", facts.currency),
+            ("size", facts.sizes),
+            ("budget", facts.budget),
+        )
+        if given
+    }
+    return fields
+
+
+def _evidence(reasons: Sequence[Any]) -> dict[str, int]:
+    """How many results each match reason backs, the most common few. The reasons
+    are the app's own labels for the person's preferences, never listing text."""
+    counted = Counter(reason for match in reasons for reason in match.reasons)
+    return dict(counted.most_common(_EVIDENCE_REASONS))
+
+
+# what to resend when a budget or its currency was refused
+MONEY_WORDS = (
+    "evidence copied from their latest message, not an earlier one, that states "
+    "the amount and its currency together (80 euros, 80 USD); a bare dollars or $ "
+    "names no currency: ask which"
+)
+
+
+def unsupported_result(refused: Sequence[str]) -> dict[str, Any]:
+    """What a save refused by the evidence check answers."""
+    result: dict[str, Any] = {
+        "saved": False,
+        "error": "unsupported",
+        "fields": list(refused),
+    }
+    if {"budget", "currency"} & set(refused):
+        result["resend"] = MONEY_WORDS
+    return result
+
+
+_BAD_INPUT_PROBLEMS = 3
+
+
+def bad_input(invalid: ValidationError | None = None) -> dict[str, Any]:
+    """What a call with arguments its tool rejects gets back: where they went wrong,
+    the first few, so the model can send them right once (never the values)."""
+    if invalid is None:
+        return {"error": "bad_input"}
+    problems = [
+        f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+        for error in invalid.errors(include_url=False, include_input=False)
+    ]
+    return {"error": "bad_input", "problems": problems[:_BAD_INPUT_PROBLEMS]}
 
 
 def _tool_content(payload: dict[str, Any]) -> str:
@@ -359,6 +673,8 @@ class LangGraphShopperAgent:
         prompt: str | None = None,
         window_tokens: int = 64_000,
         max_tool_calls: int = 4,
+        pending_retention: timedelta = PENDING_RETENTION,
+        threads: Callable[[], Awaitable[Sequence[str]]] | None = None,
     ) -> None:
         self._chat = chat
         self._profiles = profiles
@@ -369,6 +685,9 @@ class LangGraphShopperAgent:
         self.prompt_version = prompt_version(self._prompt)
         self._window = window_tokens
         self._cap = max_tool_calls
+        self._pending_retention = pending_retention
+        self._checkpointer = checkpointer
+        self._threads = threads
         self._graph = self._compile(checkpointer)
 
     # --- the graph
@@ -402,23 +721,48 @@ class LangGraphShopperAgent:
             window_tokens=self._window,
             summarise=self._summarise,
         )
+        kept = _fresh(state.get("pending") or {}, ctx.now - self._pending_retention)
+        entry = kept.get(ctx.conversation_id)
+        if entry is not None:
+            try:
+                ctx.pending = PendingGarmentSearch.model_validate(entry["search"])
+            except ValidationError, KeyError, TypeError:
+                # stored by another version of the app: dropped, never a failed turn
+                _log.warning("pending_search_unreadable")
+                kept = {k: v for k, v in kept.items() if k != ctx.conversation_id}
+            else:
+                ctx.asked = ctx.pending.question
         return {
             "turns": [{"role": t.role, "text": t.text} for t in folded.turns],
             "summary": folded.summary,
-            "system": self._system(profile),
-            "context_note": self._note(open_hunts, state.get("text", "")),
+            "pending": kept,
+            "system": self._system(profile, ctx.now),
+            "context_note": self._note(open_hunts, state.get("text", ""), ctx.pending),
             "scratch": [],
             "calls": 0,
             "rounds": 0,
         }
 
-    def _system(self, profile: Profile) -> str:
-        # Quiz results are not for the model: no feature uses them yet and the
-        # privacy notice does not list them among what providers see
-        facts = profile.model_dump(mode="json", exclude={"personal_style", "fragrance"})
+    def _system(self, profile: Profile, now: datetime) -> str:
+        # The style quiz reaches the model only as the compact style context
+        # (liked and avoided choices, season, headline archetypes), never the quiz answers or scores; the privacy notice lists
+        # it. Fragrance preferences are not for the model yet.
+        # a budget that waited too long for its currency is not shown as waiting
+        facts = profile.without_expired_pending(now).model_dump(
+            mode="json",
+            exclude={"personal_style", "fragrance"},
+        )
+        style = style_context(profile)
+        if style:
+            facts["style"] = style
         return f"{self._prompt}\n\n{memory_section(facts)}"
 
-    def _note(self, hunts: Sequence[Any], text: str) -> str:
+    def _note(
+        self,
+        hunts: Sequence[Any],
+        text: str,
+        pending: PendingGarmentSearch | None = None,
+    ) -> str:
         lines = (
             "\n".join(
                 f"- #{h.id} {h.text}"
@@ -433,6 +777,8 @@ class LangGraphShopperAgent:
                 "The search tool works right now. Call it afresh when they ask for a "
                 "search, whatever an earlier reply of yours said."
             )
+        if pending is not None:
+            context["garment_search"] = pending_note(pending)
         if not text:
             context["opening"] = OPENING
         return render_context(context)
@@ -446,8 +792,12 @@ class LangGraphShopperAgent:
         )
         return content_text(answer.content).strip()
 
-    def _messages(self, state: AgentState) -> list[BaseMessage]:
-        messages: list[BaseMessage] = [SystemMessage(state["system"])]
+    def _messages(
+        self, state: AgentState, now: datetime, profile: Profile | None = None
+    ) -> list[BaseMessage]:
+        # a fact saved this turn shows at once; the next turn reads it afresh
+        system = state["system"] if profile is None else self._system(profile, now)
+        messages: list[BaseMessage] = [SystemMessage(system)]
         if state.get("summary"):
             messages.append(HumanMessage(render_summary(state["summary"] or "")))
         for turn in state.get("turns", []):
@@ -470,7 +820,9 @@ class LangGraphShopperAgent:
         if calls < self._cap and rounds < self._cap + 3:
             chat = chat.bind_tools(self._tools.build(ctx))  # type: ignore[assignment]
         try:
-            answer = await invoke_retrying(chat, self._messages(state))
+            answer = await invoke_retrying(
+                chat, self._messages(state, ctx.now, ctx.profile)
+            )
         except Exception as error:  # noqa: BLE001 - every failure is the same ChatFailed
             _log.warning("agent_model_failed", error_type=type(error).__name__)
             raise ChatFailed("") from None
@@ -492,6 +844,13 @@ class LangGraphShopperAgent:
         tools = {tool.name: tool for tool in self._tools.build(runtime.context)}
         used = state.get("calls", 0)
         results: list[BaseMessage] = []
+        if any(
+            request["name"] == "search_garment"
+            and (request.get("args") or {}).get("for_someone_else") is True
+            for request in last.tool_calls
+        ):
+            # a save asked for before the gift search in the same answer
+            runtime.context.for_someone_else = True
         for request in last.tool_calls:
             tool = tools.get(request["name"])
             args = dict(request.get("args") or {})
@@ -517,22 +876,53 @@ class LangGraphShopperAgent:
             return {"error": "hunt_rejected", "reason": str(rejected)}
         except HuntNotFound:
             return {"error": "no_such_hunt"}
-        except ValidationError, ValueError, ArithmeticError:
-            return {"error": "bad_input"}
+        except ValidationError as invalid:
+            return bad_input(invalid)
+        except ValueError, ArithmeticError:
+            return bad_input()
         except UpstreamError:
             return {"error": "store_unavailable"}
         except Exception:  # noqa: BLE001 - a failing tool is a tool result, not a crash
             _log.warning("agent_tool_failed")
             return {"error": "tool_error"}
 
-    async def _finish(self, state: AgentState) -> AgentState:
+    async def _finish(self, state: AgentState, runtime: Ctx) -> AgentState:
+        ctx = runtime.context
         last = state["scratch"][-1]
         reply = content_text(last.content).strip() or NO_REPLY
         turns = list(state.get("turns", []))
         if state.get("text"):
             turns.append({"role": "user", "text": state["text"]})
         turns.append({"role": "assistant", "text": reply})
-        return {"turns": turns, "reply": reply, "scratch": []}
+        return {
+            "turns": turns,
+            "reply": reply,
+            "scratch": [],
+            "pending": self._kept_pending(state.get("pending") or {}, ctx),
+        }
+
+    @staticmethod
+    def _kept_pending(
+        pending: dict[str, dict[str, Any]], ctx: TurnContext
+    ) -> dict[str, dict[str, Any]]:
+        """The pending searches after this turn: an optional question passed over
+        is suppressed for the rest of the task."""
+        search = ctx.pending
+        if search is None:
+            return pending
+        passed = _passed_over(ctx)
+        if passed is not None:
+            search = search.model_copy(
+                update={
+                    "suppressed": search.suppressed | {passed.field},
+                    "question": None if search.question == passed else search.question,
+                }
+            )
+            ctx.pending_changed = True
+        if not ctx.pending_changed:
+            return pending
+        entry = {"at": ctx.now.isoformat(), "search": search.model_dump(mode="json")}
+        return {**pending, ctx.conversation_id: entry}
 
     # --- the port
 
@@ -549,6 +939,7 @@ class LangGraphShopperAgent:
             now=now,
             last_search=last_search,
             conversation_id=conversation_id,
+            text=text,
         )
         out = await self._graph.ainvoke(
             {"text": text},
@@ -568,3 +959,69 @@ class LangGraphShopperAgent:
             profile=ctx.profile,
             study=ctx.study,
         )
+
+    # --- retention
+
+    async def expire_pending(self, older_than: datetime) -> int:
+        """Drop every pending garment search last touched before `older_than`, in
+        every person's thread, then keep only each thread's latest checkpoint, so no
+        earlier checkpoint still holds a search that was dropped (here, at a turn,
+        or replaced by a new one). Returns how many were dropped here; one thread's
+        failure is left for the next run."""
+        dropped = 0
+        for thread_id in await self._thread_ids():
+            config: Any = {"configurable": {"thread_id": thread_id}}
+            try:
+                snapshot = await self._graph.aget_state(config)
+                pending = snapshot.values.get("pending") or {}
+                kept = _fresh(pending, older_than)
+                # Not atomic: a turn of this person that writes its checkpoint
+                # between the read above and this write has its pending change
+                # (a new or updated search for its conversation) overwritten by
+                # the older map. Re-reading here would only narrow the window;
+                # the graph's update has no compare-and-set. Acceptable: it needs
+                # an expired entry in the same thread, a daily purge racing a
+                # turn, and costs only that chat context (the next search starts
+                # afresh); the results already shown stay in the conversation.
+                if len(kept) != len(pending):
+                    await self._graph.aupdate_state(
+                        config, {"pending": kept}, as_node="finish"
+                    )
+                await self._keep_latest(thread_id, config)
+            except Exception:  # noqa: BLE001 - left for the next run
+                _log.warning("pending_expiry_failed")
+                continue
+            dropped += len(pending) - len(kept)
+        return dropped
+
+    async def _keep_latest(self, thread_id: str, config: Any) -> None:
+        """Only the thread's latest checkpoint stays. A saver without pruning (the
+        in-memory one) has the thread rewritten from its latest state instead."""
+        try:
+            await self._checkpointer.aprune([thread_id])
+        except NotImplementedError:
+            history = [c async for c in self._checkpointer.alist(config, limit=2)]
+            if len(history) < 2:
+                return
+            values = (await self._graph.aget_state(config)).values
+            await self._checkpointer.adelete_thread(thread_id)
+            await self._graph.aupdate_state(config, values, as_node="finish")
+
+    async def _thread_ids(self) -> Sequence[str]:
+        if self._threads is not None:
+            return await self._threads()
+        seen: dict[str, None] = {}
+        async for saved in self._checkpointer.alist(None):
+            seen[saved.config["configurable"]["thread_id"]] = None
+        return tuple(seen)
+
+
+def _fresh(
+    pending: dict[str, dict[str, Any]], older_than: datetime
+) -> dict[str, dict[str, Any]]:
+    """The pending searches touched at or after `older_than`."""
+    return {
+        conversation: entry
+        for conversation, entry in pending.items()
+        if datetime.fromisoformat(entry["at"]) >= older_than
+    }

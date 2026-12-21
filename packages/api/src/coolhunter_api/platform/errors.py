@@ -142,6 +142,21 @@ class ConversationNotFound(AppError):
     slug = "conversation-not-found"
 
 
+class SearchNotFound(AppError):
+    """No catalog search of this conversation has the reference given."""
+
+    status = 404
+    slug = "search-not-found"
+
+
+class StalePage(AppError):
+    """The provider no longer takes the search's cursor: start again from the first
+    batch the conversation holds, never read the provider's first page as the next."""
+
+    status = 409
+    slug = "stale-page"
+
+
 class Unauthorized(AppError):
     """The request carries no valid session token."""
 

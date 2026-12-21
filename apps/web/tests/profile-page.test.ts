@@ -1,16 +1,20 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ProfileBody } from "@/components/profile/profile-page";
-import type { ProfileState } from "@/lib/profile-controller";
-import type { ProfileView } from "@/lib/profile";
-import { fromProfile } from "@/lib/sizes";
-import { profile } from "./profile-fixture";
-import { result } from "./fragrance-quiz-fixture";
 import { FragranceRowActions } from "@/components/profile/fragrance-row-actions";
+import { ProfileBody } from "@/components/profile/profile-page";
+import type { ProfileView } from "@/lib/profile";
+import type { ProfileState } from "@/lib/profile-controller";
+import { fromProfile } from "@/lib/sizes";
+import { result } from "./fragrance-quiz-fixture";
+import { profile } from "./profile-fixture";
 
 const noop = () => {};
-const actions = { pickGender: noop, setSizes: noop, setLocation: noop };
+const actions = {
+  pickGender: noop,
+  setSizes: noop,
+  setLocation: noop,
+};
 
 function render(view: ProfileView = profile(), error: string | null = null) {
   const state: ProfileState = { profile: view, sizes: fromProfile(view.sizes), error };
@@ -73,7 +77,7 @@ describe("My Profile page body", () => {
   it("shows None and an Add tag on every empty row", () => {
     const html = render();
     expect(html.match(/data-add-tag/g)).toHaveLength(6);
-    expect(html.match(/>None</g)!.length).toBeGreaterThanOrEqual(6);
+    expect(html.match(/>None</g)!.length).toBeGreaterThanOrEqual(5);
     expect(html).toContain(">Add<");
   });
 
@@ -128,6 +132,15 @@ describe("My Profile page body", () => {
         }),
       ),
     ).toContain("Fragrance-free");
+  });
+
+  it("has no clothing preferences row any more", () => {
+    const html = render(filled);
+    expect(html).not.toContain("Clothing preferences");
+    expect(html).not.toContain("Clear preferences");
+    // the My Style quiz summary and its own controls stay
+    expect(html).toContain("Classic · Elegant");
+    expect(html).toContain("style action slot");
   });
 
   it("shows a save error as an alert", () => {

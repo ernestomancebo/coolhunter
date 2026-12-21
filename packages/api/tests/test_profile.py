@@ -778,3 +778,18 @@ def test_legacy_profile_without_fragrance_round_trips_and_new_fact_is_nonempty()
     assert not profile.is_empty
     assert not profile.stale(NOW)
     assert Profile.model_validate_json(profile.model_dump_json()) == profile
+
+
+def test_the_profile_ignores_unknown_top_level_keys_but_nested_models_do_not():
+    profile = Profile.model_validate(
+        {
+            "country": {"code": "CA", "confirmed_at": NOW.isoformat()},
+            "a_key_from_another_version": {"x": 1},
+        }
+    )
+    assert profile.country is not None and profile.country.code == "CA"
+    assert "a_key_from_another_version" not in profile.model_dump()
+    with pytest.raises(ValidationError):
+        Profile.model_validate(
+            {"country": {"code": "CA", "confirmed_at": NOW.isoformat(), "extra": 1}}
+        )

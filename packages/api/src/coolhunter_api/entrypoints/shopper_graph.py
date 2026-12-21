@@ -33,11 +33,17 @@ part, {"type": "data-<name>", "data": {...}}:
 - data-palette {"season", "colours", "confirmed"}: at playback (confirmed false)
   and once the user confirms (confirmed true).
 - data-profile {"summary"}: after the Profile changed (Facts saved or forgotten,
-  a season confirmed, "forget me"); "" for an empty Profile.
-- data-products {"query", "filters", "cursor", "items": [{"product_id",
-  "variant_id"}]}: after a catalog search (items empty when nothing matched).
-  Only our references to the catalog: no title, price, shop or URL is stored.
-  last_search() reads the newest one back for "show me more" and "under 50".
+  a season confirmed, "forget me"); "" for an empty Profile. Only "forget me"
+  adds "forgotten": true: the web app clears its results workspace on it, not
+  on an empty summary (forgetting the last fact also empties the Profile).
+- data-products {"search_id", "search_title", "query", "filters", "cursor",
+  "items": [{"product_id", "variant_id"}], "matches": [{"reasons"}], "request",
+  "rank_context"}: after a catalog search (items empty when nothing matched),
+  from the routed finder and the agent alike. Only
+  our references to the catalog: no title, price, shop or URL is stored. It is
+  the search's durable reference: the results workspace pages it through
+  product_search_pages without a turn. last_search() reads the newest one back
+  for "show me more" and "under 50".
 
 `find` and `revise` reach the finder only while the catalog is on
 (ShopperDeps.catalog_enabled, with FindProducts wired); otherwise they are
@@ -63,7 +69,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from opentelemetry import trace
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, JsonValue
 
 from coolhunter_api.application.colour_study import ColourStudyFlow, StudyTurn
 from coolhunter_api.application.facts import (
@@ -78,9 +84,12 @@ from coolhunter_api.application.find_products import (
     FindProducts,
     LastSearch,
     NeedCountry,
+    NeedCurrency,
     NeedQuery,
     NoResults,
     Results,
+    read_search,
+    search_record,
 )
 from coolhunter_api.application.forget_me import (
     CONFIRM_FORGET,
@@ -376,35 +385,29 @@ def last_search(messages: Sequence[ConversationMessage]) -> LastSearch | None:
         for part in reversed(message.parts):
             if part.get("type") != "data-products":
                 continue
-            data = part.get("data")
-            if not isinstance(data, dict):
-                continue
-            try:
-                return LastSearch.model_validate(
-                    {k: data.get(k) for k in ("query", "filters", "cursor")}
-                )
-            except ValidationError:
-                continue
+            search = read_search(part.get("data"))
+            if search is not None:
+                return search
     return None
 
 
-def _products_part(found: Results | NoResults) -> DataPart:
-    search = found.search
-    items: list[JsonValue] = (
-        [
-            {"product_id": ref.product_id, "variant_id": ref.variant_id}
-            for ref in found.items
-        ]
-        if isinstance(found, Results)
-        else []
-    )
-    return _part(
-        "products",
-        query=search.query,
-        filters=search.filters.model_dump(mode="json"),
-        cursor=search.cursor,
-        items=items,
-    )
+# the longest title a search reference carries
+_TITLE_CHARS = 120
+
+
+def search_title(search: LastSearch, typed: set[str], said: str | None = None) -> str:
+    """What a search is called on its reference: the words searched for, before the
+    taste terms were added; `said` (the Router's own query) is always fine to show,
+    but words that match a message as the user typed it are never quoted back."""
+    request = search.request
+    words = (request.description if request is not None else "") or search.query
+    if words != said and words in typed:
+        return SEARCH_WORDS
+    return words[:_TITLE_CHARS]
+
+
+def _products_part(found: Results | NoResults, title: str) -> DataPart:
+    return _part("products", **search_record(found, uuid.uuid4().hex, title))
 
 
 def _applied(filters: CatalogFilters) -> str:
@@ -494,7 +497,7 @@ def build_shopper_graph() -> CompiledStateGraph[
         return {
             "last_reply": last_reply,
             "study_step": None if study is None else study.step,
-            "currency_pending": profile.pending_budget is not None,
+            "currency_pending": profile.live_pending_budget(state["now"]) is not None,
             "forget_asked": profile.forget_asked_at is not None,
             "forget_awaits": profile.awaits_forget_answer(
                 state["now"], conversation_id
@@ -655,20 +658,30 @@ def build_shopper_graph() -> CompiledStateGraph[
                     user_key, lambda latest: latest.ask_country(state["now"])
                 )
                 return {"reply": offered(say(ASK_COUNTRY))}
+            case NeedCurrency():
+                return {"reply": say(ASK_CURRENCY)}
             case Busy():
                 return {"reply": say(CATALOG_BUSY)}
             case Exhausted():
                 line = say(EXHAUSTED)
                 return {"reply": _fill(line, found.search, what(found.search))}
             case NoResults():
+                title = search_title(found.search, typed, intent.query)
                 filtered = _applied(found.search.filters)
                 line = say(NONE_FOUND if filtered else NONE_FOUND_PLAIN)
                 reply = _fill(line, found.search, what(found.search))
-                return {"reply": offered(reply), "parts": [_products_part(found)]}
+                return {
+                    "reply": offered(reply),
+                    "parts": [_products_part(found, title)],
+                }
             case Results():
+                title = search_title(found.search, typed, intent.query)
                 line = say(FOUND_FRESH if found.fresh_restart else FOUND)
                 reply = _fill(line, found.search, what(found.search), len(found.items))
-                return {"reply": offered(reply), "parts": [_products_part(found)]}
+                return {
+                    "reply": offered(reply),
+                    "parts": [_products_part(found, title)],
+                }
 
     async def agent(state: TurnState, runtime: Ctx) -> TurnState:
         shopper = runtime.context.agent
@@ -683,7 +696,11 @@ def build_shopper_graph() -> CompiledStateGraph[
         parts: list[DataPart] = []
         if done.study is not None:
             parts.extend(_study_parts(done.study))
-        parts.extend(_products_part(found) for found in done.searches)
+        typed = {state["text"], *state.get("user_texts", ())}
+        parts.extend(
+            _products_part(found, search_title(found.search, typed))
+            for found in done.searches
+        )
         if done.profile is not None:
             parts.append(_profile_part(done.profile))
         return {"reply": done.text, "parts": parts}
@@ -706,7 +723,7 @@ def build_shopper_graph() -> CompiledStateGraph[
                 text = await deps.forget_me(user_key, state["owner"])
                 return {
                     "reply": deps.phrases.say(text),
-                    "parts": [_profile_part(Profile())],
+                    "parts": [_part("profile", summary="", forgotten=True)],
                     "forgotten": True,
                 }
             case False:

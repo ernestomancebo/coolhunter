@@ -1,9 +1,9 @@
-import type { FragranceView } from "./fragrance-quiz";
 /** The one-line summaries on My Profile's rows; null means the row is empty ("None"). */
 import { COUNTRIES, type Country } from "./countries";
+import type { FragranceView } from "./fragrance-quiz";
 import type { Gender, PersonalStyleView } from "./profile";
-import type { Archetype } from "./style-quiz";
 import { summary, UI_CLASSES, type UiClass, type UiSizes } from "./sizes";
+import type { Archetype } from "./style-quiz";
 
 const GENDER_LABELS: Record<Gender, string> = {
   female: "Female",

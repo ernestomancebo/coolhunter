@@ -230,26 +230,18 @@ def test_forget_me_removes_a_personal_style():
     assert asyncio.run(rig.profiles.load(USER)) == Profile()
 
 
-def test_forget_me_removes_direct_clothing_preferences():
-    from coolhunter_api.domain.clothing_preferences import (
-        ClothingChoice,
-        ClothingPreferenceChange,
-        ClothingPreferences,
-        apply_clothing_change,
-    )
+def test_forget_me_empties_a_profile_stored_with_dropped_clothing_preferences():
 
     rig = Rig()
-    preferences = apply_clothing_change(
-        ClothingPreferences(),
-        ClothingPreferenceChange(
-            set_department="womens",
-            upsert=(ClothingChoice(category="colour", value="black", polarity="like"),),
-        ),
-        NOW,
+    legacy = Profile.model_validate(
+        {
+            "clothing_preferences": {"department": "womens"},
+            "department": "womens",
+        }
     )
 
     async def run():
-        await rig.profiles.save(USER, Profile(clothing_preferences=preferences))
+        await rig.profiles.save(USER, legacy)
         await rig.forget(USER)
 
     asyncio.run(run())

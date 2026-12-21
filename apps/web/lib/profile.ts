@@ -1,5 +1,5 @@
 import { type FragranceView, parseFragranceView } from "@/lib/fragrance-quiz";
-import { type StyleResult, parseStyleResult } from "@/lib/style-quiz";
+import { parseStyleResult, type StyleResult } from "@/lib/style-quiz";
 
 /** The profile as the API sends it (snake_case), and a client for the web app's /api/profile routes. */
 

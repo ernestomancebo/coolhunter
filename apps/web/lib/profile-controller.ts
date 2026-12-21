@@ -5,7 +5,7 @@
  * profile the previous one returned; a failed save puts the last confirmed profile back and shows an
  * error. A re-read that settles after a newer one, during a save, or after dispose is dropped.
  */
-import type { Gender, ProfileChange, ProfileView } from "./profile";
+import { type Gender, type ProfileChange, type ProfileView } from "./profile";
 import { SAVE_FAILED, sizesChange } from "./profile-edits";
 import { fromProfile, type UiSizes } from "./sizes";
 

@@ -1,4 +1,6 @@
 import asyncio
+import json
+import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -39,6 +41,11 @@ from coolhunter_api.domain.catalog import (
     CatalogPage,
     CatalogProduct,
     CatalogVariant,
+    GarmentRequest,
+)
+from coolhunter_api.domain.garment_style_match import (
+    GarmentRankContext,
+    RankPreference,
 )
 from coolhunter_api.domain.profile import (
     FACT_KINDS,
@@ -61,6 +68,7 @@ from coolhunter_api.entrypoints.shopper_graph import (
     NOT_UNDERSTOOD,
     OUTFIT_PHOTO_SOON,
     SEARCH_SOON,
+    SEARCH_WORDS,
     ShopperDeps,
     TurnResult,
     build_shopper_graph,
@@ -773,6 +781,22 @@ def test_forget_naming_some_kinds_still_forgets_just_those():
     assert len(rig.profile().sizes) == 1
 
 
+def test_forgetting_the_last_fact_empties_the_profile_without_the_forgotten_flag():
+    rig = Rig(
+        [
+            Intent(kind="profile", facts=MIXED_FACTS),
+            Intent(kind="forget", facts=StatedFacts(forget=("sizes", "budget"))),
+        ]
+    )
+    rig.turn(MIXED)
+
+    result = rig.turn("forget my size and budget")
+
+    assert rig.profile() == Profile()
+    parts = _parts(result, "data-profile")
+    assert parts == [{"type": "data-profile", "data": {"summary": ""}}]
+
+
 def test_forget_with_nothing_named_asks_to_confirm_and_deletes_nothing():
     rig = Rig([Intent(kind="profile", facts=MIXED_FACTS), Intent(kind="forget")])
     rig.turn(MIXED)
@@ -814,7 +838,7 @@ def test_yes_to_the_confirmation_deletes_everything():
     assert rig.blobs.deleted_users == [USER]
     assert rig.inbox.deleted_owners == [OWNER]
     assert _parts(result, "data-profile") == [
-        {"type": "data-profile", "data": {"summary": ""}}
+        {"type": "data-profile", "data": {"summary": "", "forgotten": True}}
     ]
 
 
@@ -830,6 +854,9 @@ def test_with_the_agent_a_yes_to_its_forget_question_still_deletes_everything():
     assert result.text == FORGOTTEN
     assert rig.profile() == Profile()
     assert rig.router.calls == []
+    assert _parts(result, "data-profile") == [
+        {"type": "data-profile", "data": {"summary": "", "forgotten": True}}
+    ]
 
 
 def test_no_to_the_confirmation_keeps_everything():
@@ -1268,7 +1295,20 @@ def test_finder_reply_names_the_max_price_and_currency():
     assert "1 " in result.text
 
 
-def test_products_part_holds_only_ids_query_filters_cursor():
+PART_KEYS = {
+    "search_id",
+    "search_title",
+    "query",
+    "filters",
+    "cursor",
+    "items",
+    "matches",
+    "request",
+    "rank_context",
+}
+
+
+def test_products_part_holds_only_refs_reasons_and_the_recorded_search():
     catalog = FakeCatalog([_page(1, 2)])
     rig = Rig([LINEN], catalog=catalog)
     _with_country(rig)
@@ -1277,8 +1317,22 @@ def test_products_part_holds_only_ids_query_filters_cursor():
 
     [part] = _products(result)
     data = part["data"]
-    assert set(data) == {"query", "filters", "cursor", "items"}
+    assert set(data) == PART_KEYS
+    assert re.fullmatch(r"[0-9a-f]{32}", data["search_id"])
+    assert data["search_title"] == "white linen shirt"
     assert data["query"] == "white linen shirt"
+    # one match per item, reason labels and unknowns only
+    assert len(data["matches"]) == len(data["items"])
+    assert all(set(m) == {"reasons"} for m in data["matches"])
+    assert GarmentRequest.model_validate(data["request"]).description == (
+        "white linen shirt"
+    )
+    assert GarmentRankContext.model_validate(data["rank_context"]).mode == "style"
+    assert last_search(rig.messages()) == LastSearch.model_validate(
+        {k: data[k] for k in ("query", "filters", "cursor", "request", "rank_context")}
+    )
+    for word in ("Test shirt", "Shop X", "123", "example.test"):
+        assert word not in str(data)
     assert data["cursor"] == "c2"
     assert CatalogFilters.model_validate(data["filters"]).country == "US"
     assert data["items"] == [
@@ -1309,6 +1363,32 @@ def test_show_more_reads_last_products_part():
     assert catalog.searches[1][1] == catalog.searches[0][1]
     assert _products(second)[0]["data"]["cursor"] == "c3"
     assert _products(first)[0]["data"]["cursor"] == "c2"
+    # each search is its own reference
+    assert (
+        _products(first)[0]["data"]["search_id"]
+        != _products(second)[0]["data"]["search_id"]
+    )
+
+
+def test_a_title_that_matches_a_typed_message_is_not_echoed():
+    catalog = FakeCatalog([_page(1)])
+    rig = Rig([Intent(kind="find", search=SearchAsk(colour="red"))], catalog=catalog)
+    _with_country(rig)
+
+    result = rig.turn("red")
+
+    assert _products(result)[0]["data"]["search_title"] == SEARCH_WORDS
+
+
+def test_a_part_with_24_candidates_keeps_every_ref_and_reason():
+    catalog = FakeCatalog([_page(*range(1, 25))])
+    rig = Rig([LINEN], catalog=catalog)
+    _with_country(rig)
+
+    data = _products(rig.turn("find me a white linen shirt"))[0]["data"]
+
+    assert len(data["items"]) == len(data["matches"]) == 24
+    assert len(json.dumps(data)) < 16 * 1024
 
 
 def test_last_search_reads_the_newest_products_part():
@@ -1343,6 +1423,38 @@ def test_last_search_reads_the_newest_products_part():
     assert last_search([]) is None
     broken = message(5, ({"type": "data-products", "data": {"query": 1}},))
     assert last_search([*messages, broken]) == last_search(messages)
+
+    # a part that also records its request and rank context reads them back
+    request = GarmentRequest(description="wool coat", scope="other")
+    context = GarmentRankContext(
+        preferences=(
+            RankPreference(
+                category="material", value="wool", polarity="like", source="quiz"
+            ),
+        ),
+        mode="style",
+    )
+    full = part("wool coat", "c")
+    full["data"]["request"] = request.model_dump(mode="json")
+    full["data"]["rank_context"] = context.model_dump(mode="json")
+    assert last_search([message(6, (full,))]) == LastSearch(
+        query="wool coat",
+        filters=filters,
+        cursor="c",
+        request=request,
+        rank_context=context,
+    )
+    # an unreadable optional field drops; the search itself still loads
+    odd = part("wool coat", "d")
+    odd["data"]["rank_context"] = {"mode": "nonsense"}
+    assert last_search([message(7, (odd,))]) == LastSearch(
+        query="wool coat", filters=filters, cursor="d"
+    )
+    # each optional field is read on its own: a bad rank context keeps the request
+    odd["data"]["request"] = request.model_dump(mode="json")
+    assert last_search([message(8, (odd,))]) == LastSearch(
+        query="wool coat", filters=filters, cursor="d", request=request
+    )
 
 
 def test_ask_country_sets_asked_at():
@@ -1572,3 +1684,100 @@ def test_named_fragrance_forget_preserves_other_profile_facts():
     assert rig.profile().fragrance is None
     assert rig.profile().budget is not None
     assert rig.profile().forget_asked_at is None
+
+
+# --- the model-led shopper's progressive enrichment through the entry point
+
+
+def _agent_rig(steps, catalog):
+    import dataclasses
+
+    from coolhunter_api.infrastructure.shopper_agent import LangGraphShopperAgent
+    from coolhunter_api.testing import InMemoryHuntStore
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    class Scripted(GenericFakeChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    def message(i, step):
+        if isinstance(step, str):
+            return AIMessage(step)
+        return AIMessage(
+            "",
+            tool_calls=[
+                {"name": step[0], "args": step[1], "id": f"c{i}", "type": "tool_call"}
+            ],
+        )
+
+    model = Scripted(messages=iter([message(i, s) for i, s in enumerate(steps)]))
+    rig = Rig(catalog=catalog)
+    rig.deps = dataclasses.replace(
+        rig.deps,
+        agent=LangGraphShopperAgent(
+            chat=lambda: model,
+            profiles=rig.profiles,
+            hunts=InMemoryHuntStore(),
+            clock=FakeClock(NOW),
+            checkpointer=InMemorySaver(),
+            find_products=FindProducts(catalog),
+            prompt="test shopper",
+        ),
+    )
+    return rig
+
+
+def test_a_country_answer_saves_the_profile_and_shows_the_resumed_results():
+    catalog = FakeCatalog([_page(1)])
+    rig = _agent_rig(
+        [
+            (
+                "search_garment",
+                {"description": "leather jacket", "garment_class": "outer"},
+            ),
+            "Which country should it ship to?",
+            (
+                "save_profile_facts",
+                {
+                    "facts": {"country": "CA"},
+                    "evidence": [{"field": "country", "literal_text": "Canada"}],
+                },
+            ),
+            "Here are some that ship to Canada. Men's or women's?",
+        ],
+        catalog,
+    )
+    first = rig.turn("I'm looking for a leather jacket")
+    assert first.text == "Which country should it ship to?"
+    assert not [p for p in first.parts if p["type"] == "data-products"]
+    second = rig.turn("Canada")
+    kinds = [p["type"] for p in second.parts]
+    assert "data-products" in kinds and "data-profile" in kinds
+    # the agent's search part has the same shape as the routed graph's
+    [products] = [p for p in second.parts if p["type"] == "data-products"]
+    assert set(products["data"]) == PART_KEYS
+    assert products["data"]["search_title"] == "leather jacket"
+    assert rig.profile().country.code == "CA"
+    assert rig.profile().currency.code == "CAD"
+    # the resumed search shipped to the saved country
+    assert catalog.searches[-1][1].country == "CA"
+
+
+@pytest.mark.parametrize(
+    ("later", "checked"),
+    [(timedelta(hours=24), True), (timedelta(hours=24, seconds=1), False)],
+    ids=["at-24h", "past-24h"],
+)
+def test_a_budget_waits_a_day_for_its_currency_answer(later, checked):
+    rig = Rig(
+        [Intent(kind="profile", facts=UNDER_80), Intent(kind="help")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
+    rig.turn("keep it under 80")
+
+    rig.turn("cad", now=NOW + later)
+
+    # past a day the router no longer reads the reply as the currency answer
+    assert bool(rig.classifier.calls) is checked

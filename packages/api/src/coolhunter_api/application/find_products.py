@@ -1,25 +1,45 @@
-"""Turn an intent and a profile into a ranked handful of catalog products.
+"""Turn an intent and a profile into ranked catalog products.
 
 The profile's sizes and the season's palette only rank; the shopper's own words
-(colour, gender, budget, a size for the garment) filter. Nothing here logs a
-title, query or price.
+(colour, gender, budget, a size for the garment) filter. Within the requested
+colour, size and palette order, confirmed style evidence ranks comparable
+candidates (domain/garment_style_match). Every ranked unique ref of the page is kept,
+up to the provider page size. Nothing here logs a title, query or price.
 """
 
 import re
 from dataclasses import dataclass
-from decimal import Decimal
-from typing import Literal
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import JsonValue, ValidationError
 
+from coolhunter_api.application.garment_search_context import (
+    LastSearch,
+    NeedCountry,
+    NeedCurrency,
+    NeedQuery,
+    ResolvedGarmentSearch,
+    garment_rank_context,
+    profile_gender_filter,
+    resolve_garment_search,
+)
 from coolhunter_api.application.ports import CatalogSearch, Intent
 from coolhunter_api.domain.catalog import (
     CatalogFilters,
+    CatalogPage,
     CatalogProduct,
     CatalogVariant,
+    GarmentRequest,
     ProductRef,
 )
-from coolhunter_api.domain.country import country_for_currency
+from coolhunter_api.domain.garment_style_match import (
+    PALETTE_REASON,
+    GarmentRankContext,
+    StyleMatch,
+    garment_evidence,
+    query_terms,
+    score_garment,
+)
 from coolhunter_api.domain.palette_match import (
     PaletteFit,
     matches_requested_colour,
@@ -28,33 +48,45 @@ from coolhunter_api.domain.palette_match import (
 from coolhunter_api.domain.profile import Profile, Season
 from coolhunter_api.platform.errors import CatalogBusy, UpstreamError
 
-SHOWN = 6
+__all__ = [
+    "MAX_CANDIDATES",
+    "Busy",
+    "Exhausted",
+    "FindProducts",
+    "Found",
+    "LastSearch",
+    "NeedCountry",
+    "NeedCurrency",
+    "NeedQuery",
+    "NoResults",
+    "Results",
+    "garment_words",
+    "profile_gender_filter",
+    "read_search",
+    "search_record",
+]
 
-
-class LastSearch(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    query: str
-    filters: CatalogFilters
-    cursor: str | None
+# the most refs one page keeps: the catalog adapter's page size
+MAX_CANDIDATES = 24
 
 
 @dataclass(frozen=True)
 class Results:
     search: LastSearch
+    # every ranked unique candidate, best first
     items: tuple[ProductRef, ...]
+    # the product of each item, in the same order: what the budget check counts
     shown: tuple[CatalogProduct, ...]
     fresh_restart: bool
+    # one per item, in the same order
+    reasons: tuple[StyleMatch, ...] = ()
 
 
 @dataclass(frozen=True)
 class NoResults:
     search: LastSearch
-
-
-@dataclass(frozen=True)
-class NeedCountry:
-    pass
+    # the cursor given had expired: this is the first page again
+    fresh_restart: bool = False
 
 
 @dataclass(frozen=True)
@@ -69,28 +101,7 @@ class Exhausted:
     search: LastSearch
 
 
-@dataclass(frozen=True)
-class NeedQuery:
-    """A find with nothing to search for: no query, garment or colour was read."""
-
-
-Found = Results | NoResults | NeedCountry | Busy | Exhausted | NeedQuery
-
-
-def _country(intent: Intent, profile: Profile) -> str | None:
-    """The country this search ships to: stated, saved, or read off a currency."""
-    if intent.facts.country is not None:
-        return intent.facts.country
-    if profile.country is not None:
-        return profile.country.code
-    currencies = (
-        None if profile.budget is None else profile.budget.currency,
-        None if intent.facts.budget is None else intent.facts.budget.currency,
-    )
-    for currency in currencies:
-        if currency is not None and (code := country_for_currency(currency)):
-            return code
-    return None
+Found = Results | NoResults | NeedCountry | Busy | Exhausted | NeedQuery | NeedCurrency
 
 
 # the words a garment class is searched by when the Router read no query
@@ -111,43 +122,20 @@ _CLASS_WORDS = {
 _ARTICLE = re.compile(r"^(?:the|a|an|my|some)\s+", re.IGNORECASE)
 
 
+def garment_words(colour: str | None, garment: str, garment_class: str | None) -> str:
+    """A colour and a garment, in words; a class names the garment when none is given."""
+    if not garment and garment_class is not None:
+        garment = _CLASS_WORDS.get(garment_class, "")
+    return " ".join(w for w in (colour or "", garment) if w)
+
+
 def _query(intent: Intent) -> str | None:
     """The Router's query, else its colour and garment reading; never the raw message."""
     if intent.query:
         return intent.query
     ask = intent.search
     garment = next((_ARTICLE.sub("", g).strip() for g in intent.garments), "")
-    if not garment and ask.garment_class is not None:
-        garment = _CLASS_WORDS.get(ask.garment_class, "")
-    words = " ".join(w for w in (ask.colour or "", garment) if w)
-    return words or None
-
-
-def _sizes(intent: Intent, profile: Profile, garment_class: str) -> tuple[str, ...]:
-    """A size the message states for the class wins over the profile's, as budget does."""
-    stated = tuple(
-        s.value for s in intent.facts.sizes if s.garment_class == garment_class
-    )
-    if stated:
-        return stated
-    return tuple(s.value for s in profile.sizes if s.garment_class == garment_class)
-
-
-def _max_price(intent: Intent, profile: Profile) -> tuple[Decimal | None, str | None]:
-    profile_currency = None if profile.budget is None else profile.budget.currency
-    stated = intent.facts.budget
-    if stated is not None and stated.max_price is not None:
-        return stated.max_price, stated.currency or profile_currency
-    if profile.budget is not None and profile.budget.max_price is not None:
-        return profile.budget.max_price, profile.budget.currency
-    return None, None
-
-
-def profile_gender_filter(profile: Profile) -> Literal["Female", "Male"] | None:
-    """The catalog department the profile shops in; non-binary or unset applies none."""
-    if profile.gender is None:
-        return None
-    return {"female": "Female", "male": "Male"}.get(profile.gender.value)
+    return garment_words(ask.colour, garment, ask.garment_class) or None
 
 
 def _in_size(variant: CatalogVariant, sizes: set[str]) -> bool:
@@ -184,16 +172,26 @@ def _rank(
     )
 
 
-def _best_variant(
-    product: CatalogProduct,
-    sizes: set[str],
-    season: Season | None,
-    requested: tuple[str, ...],
-) -> CatalogVariant | None:
-    return min(
-        product.variants,
-        key=lambda variant: _rank(product, variant, sizes, season, requested),
-        default=None,
+def _request(intent: Intent, query: str, revising: bool) -> GarmentRequest:
+    """The typed reading of an Intent's search: what the message itself states."""
+    ask, facts = intent.search, intent.facts
+    budget = facts.budget
+    sizes = (
+        tuple(s.value for s in facts.sizes if s.garment_class == ask.garment_class)
+        if ask.garment_class is not None
+        else ()
+    )
+    return GarmentRequest(
+        description=query,
+        garment_class=ask.garment_class,
+        colour=ask.colour,
+        gender=ask.gender,
+        sizes=sizes,
+        country=facts.country,
+        currency=(budget.currency if budget is not None else None) or facts.currency,
+        max_price=None if budget is None else budget.max_price,
+        mode=facts.match,
+        more=revising and ask.more,
     )
 
 
@@ -202,70 +200,64 @@ class FindProducts:
         self._catalog = catalog
 
     async def __call__(
-        self, intent: Intent, profile: Profile, last: LastSearch | None
+        self, ask: Intent | GarmentRequest, profile: Profile, last: LastSearch | None
     ) -> Found:
-        ask = intent.search
-        revising = intent.kind == "revise" and last is not None
-        more = revising and ask.more
-        if last is not None and more:
-            if last.cursor is None:
-                # the last page was shown: asking again would start over at page 1
-                return Exhausted(search=last)
-            # the cursor belongs to the filters it came with: send them as they were
-            return await self._run(last.query, last.filters, last.cursor, profile)
+        """Search for an Intent's reading of a message, or for a typed request."""
+        if isinstance(ask, GarmentRequest):
+            return await self.search(ask, profile, last)
+        revising = ask.kind == "revise" and last is not None
+        # a revise states only what it changes: the last search's words stay
+        query = "" if revising else _query(ask)
+        if not revising and query is None:
+            return NeedQuery()
+        return await self.search(_request(ask, query or "", revising), profile, last)
 
-        if last is not None and revising:
-            # a revise searches where the last search did, unless it states a country
-            country: str | None = intent.facts.country or last.filters.country
+    async def search(
+        self, request: GarmentRequest, profile: Profile, last: LastSearch | None
+    ) -> Found:
+        if last is not None and request.more and last.cursor is None:
+            # the last page was shown: asking again would start over at page 1
+            return Exhausted(search=last)
+        resolved = resolve_garment_search(request, profile, last)
+        if not isinstance(resolved, ResolvedGarmentSearch):
+            return resolved
+        continuing = last is not None and request.more
+        if continuing and last is not None and last.rank_context is not None:
+            context = last.rank_context
         else:
-            query = _query(intent)
-            if query is None:
-                return NeedQuery()
-            # a country the message states is this search's first choice; the
-            # Stylist path, not this use case, saves it
-            country = _country(intent, profile)
-        if country is None:
-            return NeedCountry()
-        max_price, currency = _max_price(intent, profile)
-
-        if last is not None and revising:
-            query = last.query
-            base = last.filters
-            cursor = None
-            stated_price = intent.facts.budget
-            if stated_price is None or stated_price.max_price is None:
-                max_price, currency = base.max_price, base.currency
-            elif stated_price.currency is None:
-                currency = base.currency or currency
-            sizes = base.sizes
-            colours = base.colours
-            gender = base.gender
-        else:
-            cursor = None
-            sizes = colours = ()
-            # the profile's gender stands in only when the message states none
-            gender = profile_gender_filter(profile)
-        if ask.garment_class is not None:
-            sizes = _sizes(intent, profile, ask.garment_class)
-        if ask.colour is not None:
-            colours = (ask.colour,)
-        if ask.gender is not None:
-            gender = ask.gender
-
-        filters = CatalogFilters(
-            country=country,
-            max_price=max_price,
-            currency=currency if max_price is not None else None,
-            sizes=sizes,
-            colours=colours,
-            gender=gender,
+            context = garment_rank_context(resolved.request, profile)
+        query = resolved.query
+        if not continuing:
+            terms = query_terms(query, context)
+            if terms:
+                query = " ".join((*terms, query))
+        cursor = last.cursor if continuing and last is not None else None
+        return await self._run(
+            query, resolved.filters, cursor, resolved.request, context
         )
-        return await self._run(query, filters, cursor, profile)
+
+    async def page(self, search: LastSearch, cursor: str | None) -> Found:
+        """Another page of a recorded search, ranked by its recorded criteria.
+
+        One provider call. When the cursor has expired, the restarted first page is
+        returned as it is (fresh_restart): its caller shows it as the search's new
+        start, so at most two provider calls answer a stale cursor.
+        """
+        if search.rank_context is None:
+            raise ValueError("a recorded search to page carries its rank criteria")
+        request = search.request or GarmentRequest(description=search.query)
+        return await self._run(
+            search.query, search.filters, cursor, request, search.rank_context
+        )
 
     async def _run(
-        self, query: str, filters: CatalogFilters, cursor: str | None, profile: Profile
+        self,
+        query: str,
+        filters: CatalogFilters,
+        cursor: str | None,
+        request: GarmentRequest,
+        context: GarmentRankContext,
     ) -> Found:
-        sizes = filters.sizes
         fresh_restart = False
         try:
             try:
@@ -278,32 +270,161 @@ class FindProducts:
         except CatalogBusy:
             return Busy()
 
-        search = LastSearch(query=query, filters=filters, cursor=page.cursor)
-        if not page.products:
-            return NoResults(search=search)
+        size_set = {s.casefold() for s in filters.sizes}
+        # the context of a search for someone else carries no season
+        season = context.season
+        candidates = _candidates(page, size_set, season, filters, context)
 
-        size_set = {s.casefold() for s in sizes}
-        season = profile.colour.season if profile.colour else None
-        candidates = [
-            (product, _best_variant(product, size_set, season, filters.colours))
-            for product in page.products
-        ]
+        search = LastSearch(
+            query=query,
+            filters=filters,
+            cursor=page.cursor,
+            request=request,
+            rank_context=context,
+        )
+        if not candidates:
+            return NoResults(search=search, fresh_restart=fresh_restart)
 
-        def product_rank(pair: tuple[CatalogProduct, CatalogVariant | None]):
+        def product_rank(
+            entry: tuple[CatalogProduct, CatalogVariant | None, StyleMatch],
+        ) -> tuple[bool, bool, PaletteFit, float]:
+            product, best, match = entry
             requested, size, _available, fit = _rank(
-                pair[0], pair[1], size_set, season, filters.colours
+                product, best, size_set, season, filters.colours
             )
-            return requested, size, fit
+            # an exact search keeps provider relevance among comparable candidates
+            style = 0.0 if context.mode == "exact" else -match.score
+            return requested, size, fit, style
 
-        ranked = sorted(candidates, key=product_rank)[:SHOWN]
-        shown = tuple(product for product, _ in ranked)
-        items = [
-            ProductRef(product_id=product.id, variant_id=best.id if best else None)
-            for product, best in ranked
-        ]
+        # sorted is stable: provider order breaks every tie
+        ranked = sorted(candidates, key=product_rank)[:MAX_CANDIDATES]
+        reasons = tuple(
+            _with_palette(match, product, best, season)
+            for product, best, match in ranked
+        )
         return Results(
             search=search,
-            items=tuple(items),
-            shown=shown,
+            items=tuple(
+                ProductRef(product_id=product.id, variant_id=best.id if best else None)
+                for product, best, _ in ranked
+            ),
+            shown=tuple(product for product, _, _ in ranked),
             fresh_restart=fresh_restart,
+            reasons=reasons,
         )
+
+
+Candidate = tuple[CatalogProduct, CatalogVariant | None, StyleMatch]
+
+
+def _candidates(
+    page: CatalogPage,
+    sizes: set[str],
+    season: Season | None,
+    filters: CatalogFilters,
+    context: GarmentRankContext,
+) -> list[Candidate]:
+    """The page's unique products, each with its best-ranked variant."""
+    seen: set[str] = set()
+    kept: list[Candidate] = []
+    for product in page.products:
+        if product.id in seen:
+            continue
+        seen.add(product.id)
+        options: list[tuple[CatalogVariant | None, StyleMatch]] = [
+            (
+                variant,
+                score_garment(garment_evidence(product, variant), context),
+            )
+            for variant in (product.variants or (None,))
+        ]
+        best, match = min(
+            options,
+            key=lambda pair: _rank(product, pair[0], sizes, season, filters.colours),
+        )
+        kept.append((product, best, match))
+    return kept
+
+
+def _with_palette(
+    match: StyleMatch,
+    product: CatalogProduct,
+    variant: CatalogVariant | None,
+    season: Season | None,
+) -> StyleMatch:
+    """The palette reason only when the shown shade verifiably suits the season."""
+    colour = _variant_colour(variant)
+    if (
+        palette_fit(colour or product.title, season, title=not colour)
+        != PaletteFit.MATCH
+    ):
+        return match
+    return StyleMatch(
+        score=match.score,
+        reasons=(PALETTE_REASON, *match.reasons),
+    )
+
+
+def _match_record(match: StyleMatch) -> dict[str, JsonValue]:
+    """A candidate's reason labels: no score."""
+    return {"reasons": list(match.reasons)}
+
+
+def search_record(
+    found: Results | NoResults, search_id: str, title: str
+) -> dict[str, JsonValue]:
+    """A search as its data-products part holds it: the durable reference to it.
+
+    Only our references to the catalog (ids, never a title, price, shop or URL),
+    one match per item, the query and filters it ran with, the provider's cursor,
+    the typed request and the normalized rank criteria (never the profile itself).
+    """
+    search = found.search
+    items = found.items if isinstance(found, Results) else ()
+    reasons = found.reasons if isinstance(found, Results) else ()
+    if len(reasons) != len(items):
+        reasons = tuple(StyleMatch(0.0, ()) for _ in items)
+    return {
+        "search_id": search_id,
+        "search_title": title,
+        "query": search.query,
+        "filters": search.filters.model_dump(mode="json"),
+        "cursor": search.cursor,
+        "items": [
+            {"product_id": ref.product_id, "variant_id": ref.variant_id}
+            for ref in items
+        ],
+        "matches": [_match_record(match) for match in reasons],
+        "request": (
+            None if search.request is None else search.request.model_dump(mode="json")
+        ),
+        "rank_context": (
+            None
+            if search.rank_context is None
+            else search.rank_context.model_dump(mode="json")
+        ),
+    }
+
+
+def read_search(data: Any) -> LastSearch | None:
+    """The search a data-products part's data records; None when it does not read.
+
+    The request and rank context are read when the part holds them, each on its
+    own: one that no longer reads drops alone. A part stored before they were
+    kept still loads, without them.
+    """
+    if not isinstance(data, dict):
+        return None
+    fields = {k: data.get(k) for k in ("query", "filters", "cursor")}
+    try:
+        search = LastSearch.model_validate(fields)
+    except ValidationError:
+        return None
+    for key in ("request", "rank_context"):
+        if data.get(key) is None:
+            continue
+        try:
+            search = LastSearch.model_validate({**search.model_dump(), key: data[key]})
+        except ValidationError:
+            pass
+    return search
