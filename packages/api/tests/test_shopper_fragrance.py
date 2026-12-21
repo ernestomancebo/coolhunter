@@ -1120,7 +1120,7 @@ def test_scents_said_the_turn_after_a_gift_question_are_not_saved(build, stores)
         text="vanilla, no oud",
     )
     [result] = results(second)
-    assert result == {"saved": False, "error": "for_someone_else"}
+    assert result["saved"] is False and result["error"] == "for_someone_else"
     assert stored(stores).scents is None
     assert stores.profiles.saves == []
 
@@ -1244,3 +1244,25 @@ def test_bare_strings_are_notes(build, stores):
 
 def test_the_save_description_names_a_phrase_refusal():
     assert "not_a_note" in TOOL_DESCRIPTIONS["save_scents"]
+
+
+def test_a_refusal_from_a_gift_s_scope_says_how_to_go_on(build, stores):
+    built = build(asked("unused"))
+    next_turn(built, GIFT_RECOMMEND, "Which scents?", text="a perfume for my sister")
+    later = next_turn(
+        built,
+        save_call(["vanilla"], evidence="I love vanilla"),
+        "Ok.",
+        text="I love vanilla",
+    )
+    [result] = results(later)
+    assert result["saved"] is False and result["error"] == "for_someone_else"
+    assert "whose taste" in result["say"]
+    assert "for themselves first" in result["say"]
+    assert "vanilla" not in json.dumps(result)
+
+
+def test_a_same_turn_gift_refusal_is_unchanged(build, stores):
+    model = asked(save_call(["oud"], evidence="oud", for_someone_else=True), "Ok.")
+    turn(build(model), "oud")
+    assert results(model) == [{"saved": False, "error": "for_someone_else"}]

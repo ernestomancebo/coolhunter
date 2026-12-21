@@ -1865,7 +1865,7 @@ def test_the_find_stub_refuses_a_phrase_and_keeps_a_gift_s_scope():
         stub(row, state)["save_scents"],
         {"liked": ["vanilla"], "avoided": ["oud"], "evidence": "vanilla, no oud"},
     )
-    assert saved == {"saved": False, "error": "for_someone_else"}
+    assert saved["saved"] is False and saved["error"] == "for_someone_else"
     assert "scents" not in state.profile
 
 
@@ -1881,3 +1881,14 @@ def test_the_uncovered_house_row_needs_the_lookup():
         result={"status": "results", "fragrances": [{"status": "not_in_index"}]},
     )
     assert all(agent_eval.check(row, said, [looked], POLICY).values())
+
+
+def test_the_save_stub_says_how_to_go_on_after_a_gift_s_scope():
+    row = fragrance_row(user="I love vanilla")
+    state = agent_eval.RunState.of(row)
+    state.fragrance_scope = "other"
+    saved = call(
+        stub(row, state)["save_scents"],
+        {"liked": ["vanilla"], "evidence": "I love vanilla"},
+    )
+    assert saved["error"] == "for_someone_else" and "whose taste" in saved["say"]

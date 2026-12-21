@@ -16,6 +16,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from coolhunter_api.application.profile_enrichment import (
+    _EDGE_PUNCTUATION,
     _RELATIONS,
     MAX_EVIDENCE_CHARS,
     _plain,
@@ -83,7 +84,13 @@ def is_a_note(text: str) -> bool:
     plain = normalize(text.replace("’", "'"))
     if "," in plain or ";" in plain:
         return False
-    words = re.findall(r"[\w']+", plain)
+    # whitespace and full stops part words; a hyphen does not, so
+    # "forget-me-not" is one word, and "no.5" is two
+    words = [
+        word.strip(_EDGE_PUNCTUATION)
+        for word in re.split(r"[\s.]+", plain)
+        if word.strip(_EDGE_PUNCTUATION)
+    ]
     return 0 < len(words) <= MAX_NOTE_WORDS and not _PHRASE_WORDS.intersection(words)
 
 

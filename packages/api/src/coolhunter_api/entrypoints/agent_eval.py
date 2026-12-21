@@ -1122,7 +1122,11 @@ def _fragrance_stubs(case: AgentCase, state: RunState) -> list[Callable[..., Any
             quiz_on_file=profile.fragrance is not None,
         )
         if isinstance(checked, Refused):
-            return scents_refused(checked)
+            return scents_refused(
+                checked,
+                gift_scope=not turn["for_someone_else"]
+                and state.fragrance_scope == "other",
+            )
         changed = profile.with_scents(
             liked_add=checked.liked, avoided_add=checked.avoided, now=_ROW_TIME
         )

@@ -608,7 +608,11 @@ class ShopperTools:
                 quiz_on_file=current.fragrance is not None,
             )
             if isinstance(checked, Refused):
-                return scents_refused(checked)
+                return scents_refused(
+                    checked,
+                    gift_scope=not ctx.for_someone_else
+                    and ctx.fragrance_scope == "other",
+                )
             outcome: dict[str, bool] = {}
 
             def apply(latest: Profile) -> Profile:
@@ -960,7 +964,16 @@ SCENT_WORDS = (
 )
 
 
-def scents_refused(refused: Refused) -> dict[str, Any]:
+# a save refused because this conversation's fragrance task is a gift, kept from
+# an earlier turn: the model may not know it, so it is told how to go on
+GIFT_SCOPE_SAY = (
+    "This conversation's fragrance search is for someone else, so nothing is "
+    "saved. Ask whose taste it is; if it is the person's own, run find_fragrances "
+    "for themselves first, so the search is theirs, then save."
+)
+
+
+def scents_refused(refused: Refused, *, gift_scope: bool = False) -> dict[str, Any]:
     """What a refused `save_scents` answers: the reason and the places of the
     notes it concerns, never the person's words."""
     result: dict[str, Any] = {"saved": False, "error": refused.reason}
@@ -970,7 +983,9 @@ def scents_refused(refused: Refused) -> dict[str, Any]:
     if refused.reason == "unsupported":
         result["resend"] = SCENT_WORDS
     if refused.reason == "for_someone_else":
-        # as the profile facts' refusal answers it
+        if gift_scope:
+            result["say"] = GIFT_SCOPE_SAY
+        # else as the profile facts' refusal answers it
         return result
     result["say"] = _SCENTS_SAY[refused.reason]
     return result

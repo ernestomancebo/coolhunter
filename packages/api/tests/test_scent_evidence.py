@@ -212,6 +212,10 @@ def test_a_refusal_never_carries_the_person_s_text():
         "a very long note name here",
         "can't stand oud",
         "don’t like musk",
+        "I hate patchouli",
+        "vanilla and amber",
+        "no 5",
+        "no.5",
     ],
 )
 def test_a_phrase_is_not_a_note(note):
@@ -220,7 +224,16 @@ def test_a_phrase_is_not_a_note(note):
 
 @pytest.mark.parametrize(
     "note",
-    ["lily of the valley", "tonka bean", "sea salt", "white floral", "vanilla"],
+    [
+        "lily of the valley",
+        "tonka bean",
+        "sea salt",
+        "white floral",
+        "vanilla",
+        "forget-me-not",
+        "lily-like",
+        "ylang-ylang",
+    ],
 )
 def test_real_notes_are_notes(note):
     assert is_a_note(note)
