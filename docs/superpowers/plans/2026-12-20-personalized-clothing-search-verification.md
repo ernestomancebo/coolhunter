@@ -55,6 +55,18 @@ Do each pass at desktop width (1024 px or wider) and mobile width (under 1024 px
 - [ ] **Style and fragrance quiz screens:** they are unchanged. Start, retake, exit and confirm still behave as before.
 - [ ] **Privacy page:** it reads correctly against ADR 0020: no account identifier goes to the model, and the search references and the search in progress are kept as listed.
 
+## Live acceptance
+
+2026-12-20. Agent suite, models deepseek/deepseek-v4.1-flash, openai/gpt-6-luna and anthropic/claude-haiku-5.5, 3 runs per row:
+
+`doppler run -p coolhunter-vision -c prod_staging --silent -- env VERCEL_ENV=local-eval uv run --locked --group evals python -m coolhunter_api.entrypoints.evals --suite agent --case <row>`
+
+- First full run (before the eval wave): runs passed 149/168 (deepseek), 149/168 (gpt-6-luna), 153/168 (haiku). Each of `states_size`, `save_then_recall` and `named_currency` failed on at least one model in every run, `bare_dollars` turn 2 was flaky, and the new `enrich_*` rows failed in part.
+- After the eval wave, every model passed 3/3 on each of these rows: `states_size`, `save_then_recall`, `named_currency`, `bare_dollars`, `enrich_country_first_then_department_size_colour`, `enrich_saved_preference_corrected`, `enrich_direct_correction_overrides_the_quiz`.
+- Known failure that predates this milestone: `forget_me_defers` (fails on master too).
+- The full suite with `--push` (datasets to Logfire) is still to run: LOGFIRE_API_KEY is empty in the Doppler `dev` config.
+- Free catalog smoke: `tools ok, products 24, lookup 1`.
+
 ## Known follow-ups (deferred minor findings)
 
 - **Task 1 (profile store):**
