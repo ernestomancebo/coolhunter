@@ -7,6 +7,7 @@ import { type FragrancesPartData } from "@/lib/fragrances";
 import { staggerDelay, transitions, variants } from "@/lib/motion";
 import { filterSummary, type ProductCard, type ProductMatch } from "@/lib/products";
 import { referenceKey, type SearchResultsSnapshot } from "@/lib/search-results-controller";
+import { FragranceCompareView } from "./fragrance-compare";
 import { FragranceResultsView, useFragranceDetails } from "./fragrance-results";
 import { RESULTS_PANEL_ID, useIsDesktop, useSearchResults } from "./search-results-context";
 
@@ -165,7 +166,7 @@ function StepNotice({ snapshot, onRetry }: { snapshot: SearchResultsSnapshot; on
   return null;
 }
 
-/** A fragrance reference in the panel shell: header, criteria, then the cards (compare keeps the title only). */
+/** A fragrance reference in the panel shell: header, criteria, then the cards (or the compare view). */
 function FragranceReferenceView({
   part,
   title,
@@ -195,6 +196,11 @@ function FragranceReferenceView({
           Close
         </button>
       </header>
+      {part.kind === "compare" && (
+        <div aria-live="polite">
+          <FragranceCompareView part={part} details={details} />
+        </div>
+      )}
       {part.kind === "results" && (
         <>
           {part.tasteUsed.length > 0 && (
