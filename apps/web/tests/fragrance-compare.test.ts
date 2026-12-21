@@ -22,7 +22,20 @@ describe("compareNotes", () => {
       set("c", ["musk", "cedar"]),
     ]);
     expect(r.shared).toEqual(["musk"]);
-    expect(r.only).toEqual({ a: ["rose", "iris"], b: ["iris"], c: ["cedar"] });
+    expect(r.only).toEqual({ a: ["rose"], b: [], c: ["cedar"] });
+  });
+
+  it("lists a note held by two of three sets in no only row and not as shared", () => {
+    const r = compareNotes([set("a", ["iris", "x"]), set("b", ["iris"]), set("c", ["musk"])]);
+    expect(r.shared).toEqual([]);
+    expect(r.only).toEqual({ a: ["x"], b: [], c: ["musk"] });
+  });
+
+  it("is not comparable when one of three has no notes", () => {
+    const r = compareNotes([set("a", ["rose"]), set("b", ["rose"]), set("c", [])]);
+    expect(r.comparable).toBe(false);
+    expect(r.shared).toEqual([]);
+    expect(r.only).toEqual({});
   });
 
   it("trims and keeps the first casing", () => {
@@ -116,8 +129,10 @@ describe("FragranceCompareView", () => {
     expect(html).not.toContain("Shared notes");
   });
 
-  it("shows a hidden skeleton while loading", () => {
+  it("shows a hidden skeleton and the names while loading", () => {
     const html = render("loading");
+    expect(html).toContain("Terra");
+    expect(html).not.toContain("md:hidden");
     expect(html).toContain('aria-hidden="true"');
     expect(html).toContain("motion-reduce:animate-none");
   });
@@ -126,5 +141,15 @@ describe("FragranceCompareView", () => {
     const html = render([d("f1", ["a"]), d("f2", ["b"])]);
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain("https://10ml.com/perfumes/f1");
+  });
+});
+
+describe("FragranceCompareView partial details", () => {
+  it("shows Not listed for the fragrance with no notes and no shared or only rows", () => {
+    const html = render([d("f1", ["rose"]), { ...d("f2", []), accords: [] }]);
+    expect(html).not.toContain("Shared notes");
+    expect(html).not.toContain("Notes only this has");
+    expect(html).toContain("Not listed");
+    expect(html).not.toContain(">None<");
   });
 });

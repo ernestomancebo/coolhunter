@@ -46,7 +46,7 @@ export function FragranceCompareView({
   const found = Array.isArray(details) ? details : null;
   const items = part.items;
   const header = (
-    <ul aria-label="Fragrances compared" className="flex flex-col gap-3 md:hidden">
+    <ul aria-label="Fragrances compared" className="flex flex-col gap-3">
       {items.map((item) => (
         <li key={item.id} className={`rounded-xl border p-3 text-sm ${border}`}>
           <Name item={item} />
@@ -71,13 +71,7 @@ export function FragranceCompareView({
   if (!found) {
     return (
       <div className="flex flex-col gap-3">
-        <ul aria-label="Fragrances compared" className="flex flex-col gap-3">
-          {items.map((item) => (
-            <li key={item.id} className={`rounded-xl border p-3 text-sm ${border}`}>
-              <Name item={item} />
-            </li>
-          ))}
-        </ul>
+        {header}
         <p className="rounded-lg bg-neutral-100 px-3 py-2 text-sm text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
           Details are not available right now
         </p>
@@ -94,14 +88,19 @@ export function FragranceCompareView({
       accords: byId.get(item.id)?.accords ?? [],
     })),
   );
+  const anyNotes = items.some((i) => (byId.get(i.id)?.notes.length ?? 0) > 0);
+  const listed = (terms: string[] | undefined): string =>
+    terms && terms.length > 0 ? list(terms) : "Not listed";
   type Row = { label: string; cells: (item: FragranceItem) => string };
   const rows: Row[] = [
     ...(cmp.comparable
       ? [{ label: "Notes only this has", cells: (i: FragranceItem) => list(cmp.only[i.id] ?? []) }]
-      : []),
+      : anyNotes
+        ? [{ label: "Notes", cells: (i: FragranceItem) => listed(byId.get(i.id)?.notes) }]
+        : []),
     {
       label: "Accords",
-      cells: (i) => list(byId.get(i.id)?.accords ?? []),
+      cells: (i) => listed(byId.get(i.id)?.accords),
     },
     { label: "Projection", cells: (i) => byId.get(i.id)?.projectionLabel ?? "Not listed" },
     { label: "Year", cells: (i) => String(byId.get(i.id)?.year ?? "Not listed") },
