@@ -83,8 +83,10 @@ export default function Privacy() {
             Your messages are answered by AI models reached through Vercel&rsquo;s AI Gateway with
             zero data retention: the model providers keep nothing once they have answered. To
             answer, they see the conversation, the searches you asked Coolhunter to keep watching
-            for, and your profile: gender, sizes, measurements, budget, currency, the country you
-            ship to, whether you want exact or style matches, and when you joined.
+            for, and your profile: gender, sizes, measurements, budget (or one still waiting for its
+            currency), currency, the country you ship to, whether you want exact or style matches,
+            when you joined, whether you finished or skipped the first-run setup, and when
+            Coolhunter last asked for your country or whether to forget you.
           </p>
           <p>
             They also see a short style summary: your colour season, whether you shop men&rsquo;s,
@@ -128,9 +130,10 @@ export default function Privacy() {
             </li>
             <li>A colour study you leave unfinished: deleted after 30 days.</li>
             <li>
-              A clothing search in progress in a chat (what you asked for, its filters and the
-              country it ships to) and the question waiting for your answer: deleted after 30 days
-              without a change, or sooner when you say &ldquo;forget me&rdquo;.
+              A clothing search in progress in a chat (what you asked for, its filters, the country
+              it ships to, and the colour season and style likes and dislikes it was ranked by) and
+              the question waiting for your answer: deleted after 30 days without a change, or
+              sooner when you say &ldquo;forget me&rdquo;.
             </li>
             <li>
               Searches you ask Coolhunter to keep watching for, and its working notes on your
