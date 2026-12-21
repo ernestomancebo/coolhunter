@@ -95,12 +95,13 @@ def offer_line(facts: StatedFacts) -> str | None:
         return None
     profile = apply_stated(Profile(), facts, _OFFERED_AT)
     stated = [profile.summary()] if profile.summary() else []
-    if profile.pending_budget is not None:
-        stated.append(_pending_words(profile.pending_budget))
+    pending = profile.live_pending_budget(_OFFERED_AT)
+    if pending is not None:
+        stated.append(_pending_words(pending))
     return f"Want me to save {', '.join(stated)} to your profile?"
 
 
-def settled_line(profile: Profile) -> str:
+def settled_line(profile: Profile, now: datetime) -> str:
     """The Facts in one line after a reply that changed none, asking for what is missing.
 
     It never asks "Change any of that?": a "no, all good" would get the same
@@ -112,7 +113,7 @@ def settled_line(profile: Profile) -> str:
         if summary
         else "I don't have any of your details yet."
     )
-    ask = missing_line(profile, lead="Next,")
+    ask = missing_line(profile, lead="Next,", now=now)
     return known if ask is None else f"{known} {ask}"
 
 
@@ -120,8 +121,11 @@ def missing_line(
     profile: Profile,
     garment_class: str | None = None,
     lead: str = "One thing first:",
+    *,
+    now: datetime,
 ) -> str | None:
-    """Ask in one line for the Facts a search can use and the Profile lacks.
+    """Ask in one line for the Facts a search can use and the Profile lacks, at
+    `now` (a budget that waited too long for its currency is asked for again).
 
     Size (for `garment_class` when given), budget and exact-or-style. A missing
     Palette never blocks, so it is never asked for here.
@@ -131,7 +135,7 @@ def missing_line(
         wanted.append(f"your {garment_class} size")
     elif garment_class is None and not profile.sizes:
         wanted.append("your size")
-    if profile.budget is None and profile.pending_budget is not None:
+    if profile.budget is None and profile.live_pending_budget(now) is not None:
         wanted.append("which currency your budget is in")
     elif profile.budget is None:
         wanted.append("your budget")
@@ -189,7 +193,7 @@ class FactsTurn:
     ) -> FactsResult:
         now = self._clock.now()
         before = await self._profiles.load(user_key)
-        pending = before.pending_budget
+        pending = before.live_pending_budget(now)
         if pending is not None and intent.facts.is_empty and currency_answer:
             return await self._currency_answer(user_key, before, pending, text, now)
         reply = await self._agent.reply(profile=before, text=text, intent=intent)
@@ -197,7 +201,7 @@ class FactsTurn:
 
         def apply(latest: Profile) -> Profile:
             # the model call is done: only the typed edit meets the latest profile
-            result = apply_stated(latest, reply.facts, now)
+            result = apply_stated(latest.without_expired_pending(now), reply.facts, now)
             if (
                 pending is not None
                 and result.pending_budget == pending
@@ -208,7 +212,8 @@ class FactsTurn:
 
         after = await self._save(user_key, before, apply)
         changed = _facts_of(after) != _facts_of(before)
-        if after.pending_budget is not None and after.pending_budget != pending:
+        waiting = after.live_pending_budget(now)
+        if waiting is not None and waiting != pending:
             return FactsResult(
                 text=f"{reply.text} {self._say(ASK_CURRENCY)}",
                 profile=after,
@@ -222,7 +227,7 @@ class FactsTurn:
             and after.budget is not None
             else None
         )
-        closing = summary_line(after, reused) if changed else settled_line(after)
+        closing = summary_line(after, reused) if changed else settled_line(after, now)
         return FactsResult(
             text=f"{reply.text} {closing}",
             profile=after,

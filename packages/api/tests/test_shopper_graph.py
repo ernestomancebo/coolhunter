@@ -1790,3 +1790,21 @@ def test_a_country_answer_saves_the_profile_and_shows_the_resumed_results():
     assert rig.profile().currency.code == "CAD"
     # the resumed search shipped to the saved country
     assert catalog.searches[-1][1].country == "CA"
+
+
+@pytest.mark.parametrize(
+    ("later", "checked"),
+    [(timedelta(hours=24), True), (timedelta(hours=24, seconds=1), False)],
+    ids=["at-24h", "past-24h"],
+)
+def test_a_budget_waits_a_day_for_its_currency_answer(later, checked):
+    rig = Rig(
+        [Intent(kind="profile", facts=UNDER_80), Intent(kind="help")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
+    rig.turn("keep it under 80")
+
+    rig.turn("cad", now=NOW + later)
+
+    # past a day the router no longer reads the reply as the currency answer
+    assert bool(rig.classifier.calls) is checked

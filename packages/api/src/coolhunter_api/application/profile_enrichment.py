@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from datetime import datetime, timedelta
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -189,9 +189,13 @@ def _one_fact(
 
 
 def next_gap(
-    profile: Profile, pending: PendingGarmentSearch, *, search_succeeded: bool
+    profile: Profile,
+    pending: PendingGarmentSearch,
+    *,
+    search_succeeded: bool,
+    now: datetime,
 ) -> ProfileGap | None:
-    """The one question to ask about `pending`, or None.
+    """The one question to ask about `pending`, or None, at `now`.
 
     Required gaps come first and do not wait for results; optional ones are asked
     only after results, only for the shopper's own search, and in the order
@@ -205,13 +209,15 @@ def next_gap(
         return ProfileGap(field="currency", required=True)
     if not search_succeeded or request.scope != "self":
         return None
-    for gap in _optional_gaps(profile, request):
+    for gap in _optional_gaps(profile, request, now):
         if gap.field not in pending.suppressed:
             return gap
     return None
 
 
-def _optional_gaps(profile: Profile, request: GarmentRequest) -> Iterable[ProfileGap]:
+def _optional_gaps(
+    profile: Profile, request: GarmentRequest, now: datetime
+) -> Iterable[ProfileGap]:
     prefs = profile.clothing_preferences
     if (
         request.department is None
@@ -231,7 +237,8 @@ def _optional_gaps(profile: Profile, request: GarmentRequest) -> Iterable[Profil
         elif not _has_style(profile):
             # a known season already ranks the shades: ask about the style instead
             yield ProfileGap(field="style")
-    if profile.budget is None and profile.pending_budget is None:
+    if profile.budget is None and profile.live_pending_budget(now) is None:
+        # an amount that waited too long for its currency is asked for again
         yield ProfileGap(field="budget")
 
 
@@ -380,9 +387,12 @@ def _said(span: str, text: str) -> bool:
     return re.search(pattern, _plain(text)) is not None
 
 
+def _amounts(text: str) -> set[Decimal]:
+    return {Decimal(n) for n in re.findall(r"\d+(?:\.\d+)?", text)}
+
+
 def _number_in(value: Decimal, span: str) -> bool:
-    numbers = {Decimal(n) for n in re.findall(r"\d+(?:\.\d+)?", span)}
-    return value in numbers
+    return value in _amounts(span)
 
 
 def _size_in(value: str, span: str) -> bool:
@@ -416,7 +426,9 @@ def unsupported(
     (or this turn's), so nothing personal is kept while shopping for someone else
     or when the message speaks of someone else. Each span must state its value;
     a budget's amount may instead be `waiting`, the amount the profile keeps
-    waiting for its currency (stated, and checked, in an earlier message).
+    waiting for its currency (stated, and checked, in an earlier message), when
+    the message states no other amount; with another amount stated, a currency
+    alone (which would complete the waiting one) is refused too.
     """
     if batch.scope == "search":
         return ()
@@ -444,9 +456,16 @@ def unsupported(
     if facts.country is not None:
         country = facts.country
         check("country", any_span("country", lambda s: country in countries_named(s)))
+    # an amount the message states other than the one waiting is a different
+    # budget: it never completes the waiting one
+    other_amount = waiting is not None and bool(_amounts(message) - {waiting})
     if facts.currency is not None:
         currency = facts.currency
-        check("currency", any_span("currency", lambda s: currency in currencies_in(s)))
+        check(
+            "currency",
+            any_span("currency", lambda s: currency in currencies_in(s))
+            and not (other_amount and facts.budget is None),
+        )
     if facts.gender is not None:
         gender = facts.gender
         check(
@@ -480,7 +499,7 @@ def unsupported(
         said = (
             price is None
             or any_span("budget", lambda s: _number_in(price, s))
-            or (code is not None and price == waiting)
+            or (code is not None and price == waiting and not other_amount)
         )
         check("budget", named and said)
     if facts.measurements is not None:
@@ -532,17 +551,10 @@ def unsupported(
 # --- applying
 
 
-# how long an amount stated without its currency waits for one
-WAITING_BUDGET_FOR = timedelta(hours=24)
-
-
 def waiting_amount(profile: Profile, now: datetime) -> Decimal | None:
-    """The amount of a budget waiting for its currency, stated at most
-    WAITING_BUDGET_FOR ago; None when there is none, or it is older."""
-    waiting = profile.pending_budget
-    if waiting is None or now - waiting.stated_at > WAITING_BUDGET_FOR:
-        return None
-    return waiting.max_price
+    """The amount of the budget waiting for its currency at `now`, if any."""
+    waiting = profile.live_pending_budget(now)
+    return None if waiting is None else waiting.max_price
 
 
 def apply_confirmed_batch(
@@ -552,11 +564,12 @@ def apply_confirmed_batch(
 
     A newly confirmed country brings its usual currency as an editable default,
     only when no currency was ever chosen and none is stated in the batch. A
-    stated currency completes a budget waiting for one, within WAITING_BUDGET_FOR
-    of when its amount was stated.
+    stated currency completes a budget still waiting for one
+    (`Profile.live_pending_budget`); an expired one is dropped.
     """
     if batch.scope == "search":
         return profile
+    profile = profile.without_expired_pending(now)
     chosen_currency = profile.currency is not None
     result = apply_stated(profile, batch.facts, now)
     if batch.clothing is not None:
@@ -567,14 +580,9 @@ def apply_confirmed_batch(
                 )
             }
         )
-    waiting = profile.pending_budget
+    waiting = profile.live_pending_budget(now)
     stated = batch.facts.currency
-    if (
-        waiting is not None
-        and waiting_amount(profile, now) is not None
-        and stated is not None
-        and result.budget is None
-    ):
+    if waiting is not None and stated is not None and result.budget is None:
         # the currency answers the budget kept waiting for it
         result = result.set(waiting.with_currency(stated, now), now)
     country = batch.facts.country

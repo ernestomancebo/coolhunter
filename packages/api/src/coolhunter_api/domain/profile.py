@@ -569,12 +569,18 @@ def _stamp[F: BaseModel](fact: F, now: datetime) -> F:
     return fact.model_copy(update={"confirmed_at": now})
 
 
+# how long a budget stated without its currency waits for one
+PENDING_BUDGET_LIFETIME = timedelta(hours=24)
+
+
 class Profile(BaseModel):
     """What the shopper knows about one user. Every operation returns a new Profile.
 
     `pending_budget` is a budget still waiting for its currency: not a Fact, so
     it is in no summary and leaves the Profile empty. Saving or forgetting the
-    budget drops it. `forget_asked_at` is when the shopper asked "delete
+    budget drops it. It waits PENDING_BUDGET_LIFETIME: read it only through
+    `live_pending_budget`, which treats an older one as absent, and the next Fact
+    set drops it. `forget_asked_at` is when the shopper asked "delete
     everything?" and still waits for the answer, and `forget_asked_in` the
     conversation it asked in; not Facts either. `country_asked_at` is when the
     shopper asked which country to ship to; setting any Fact clears it.
@@ -633,6 +639,8 @@ class Profile(BaseModel):
         """Save a Fact as confirmed at `now`; a size replaces only its own class
         and notation."""
         stamped = _stamp(fact, _aware(now))
+        # an expired budget waiting for its currency is cleared on any write
+        pending = self.live_pending_budget(now)
         if isinstance(stamped, SizeFact):
             key = (stamped.garment_class, stamped.notation)
             if all((s.garment_class, s.notation) != key for s in self.sizes):
@@ -642,11 +650,20 @@ class Profile(BaseModel):
                     stamped if (s.garment_class, s.notation) == key else s
                     for s in self.sizes
                 )
-            return self.model_copy(update={"sizes": sizes, "country_asked_at": None})
+            return self.model_copy(
+                update={
+                    "sizes": sizes,
+                    "country_asked_at": None,
+                    "pending_budget": pending,
+                }
+            )
         kind = _FIELD[type(stamped)]
-        update: dict[str, object] = {kind: stamped, "country_asked_at": None}
-        if kind == "budget":
-            update["pending_budget"] = None
+        update: dict[str, object] = {
+            kind: stamped,
+            "country_asked_at": None,
+            # a saved budget answers the one waiting
+            "pending_budget": None if kind == "budget" else pending,
+        }
         return self.model_copy(update=update)
 
     def joined(self, now: datetime) -> Profile:
@@ -668,6 +685,20 @@ class Profile(BaseModel):
     def ask_country(self, now: datetime) -> Profile:
         """Note that the user was asked which country to ship to, at `now`."""
         return self.model_copy(update={"country_asked_at": _aware(now)})
+
+    def live_pending_budget(self, now: datetime) -> PendingBudget | None:
+        """The budget waiting for its currency, if it was stated at most
+        PENDING_BUDGET_LIFETIME before `now`; an older one counts as none."""
+        pending = self.pending_budget
+        if pending is None or _aware(now) - pending.stated_at > PENDING_BUDGET_LIFETIME:
+            return None
+        return pending
+
+    def without_expired_pending(self, now: datetime) -> Profile:
+        """The Profile with a budget that waited too long for its currency dropped."""
+        if self.pending_budget is None or self.live_pending_budget(now) is not None:
+            return self
+        return self.model_copy(update={"pending_budget": None})
 
     def await_currency(self, pending: PendingBudget) -> Profile:
         """Keep a budget stated without a currency until the user names one."""

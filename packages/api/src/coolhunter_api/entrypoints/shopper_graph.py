@@ -506,7 +506,7 @@ def build_shopper_graph() -> CompiledStateGraph[
         return {
             "last_reply": last_reply,
             "study_step": None if study is None else study.step,
-            "currency_pending": profile.pending_budget is not None,
+            "currency_pending": profile.live_pending_budget(state["now"]) is not None,
             "forget_asked": profile.forget_asked_at is not None,
             "forget_awaits": profile.awaits_forget_answer(
                 state["now"], conversation_id

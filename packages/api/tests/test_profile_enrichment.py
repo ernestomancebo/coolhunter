@@ -6,7 +6,6 @@ from decimal import Decimal
 import pytest
 from coolhunter_api.application.ports import StatedBudget, StatedFacts, StatedSize
 from coolhunter_api.application.profile_enrichment import (
-    WAITING_BUDGET_FOR,
     PendingGarmentSearch,
     ProfileFactBatch,
     ProfileGap,
@@ -22,6 +21,7 @@ from coolhunter_api.domain.clothing_preferences import (
     ClothingPreferenceChange,
 )
 from coolhunter_api.domain.profile import (
+    PENDING_BUDGET_LIFETIME,
     ColourFact,
     CountryFact,
     CurrencyFact,
@@ -62,66 +62,88 @@ canada_mens_medium = canada_mens.set(
 
 def test_the_brief_order_country_then_department_then_size():
     assert (
-        next_gap(Profile(), jacket_pending, search_succeeded=False).field == "country"
+        next_gap(Profile(), jacket_pending, search_succeeded=False, now=NOW).field
+        == "country"
     )
-    assert next_gap(canada, jacket_pending, search_succeeded=True).field == "department"
-    gap = next_gap(canada_mens, jacket_pending, search_succeeded=True)
+    assert (
+        next_gap(canada, jacket_pending, search_succeeded=True, now=NOW).field
+        == "department"
+    )
+    gap = next_gap(canada_mens, jacket_pending, search_succeeded=True, now=NOW)
     assert gap == ProfileGap(field="size", garment_class="outer", required=False)
     assert (
         next_gap(
-            canada_mens_medium, jacket_pending_with_black, search_succeeded=True
+            canada_mens_medium,
+            jacket_pending_with_black,
+            search_succeeded=True,
+            now=NOW,
         ).field
         != "size"
     )
     assert (
-        next_gap(canada_mens_medium, declined_budget_pending, search_succeeded=True)
+        next_gap(
+            canada_mens_medium, declined_budget_pending, search_succeeded=True, now=NOW
+        )
         is None
     )
 
 
 def test_country_is_required_and_comes_before_anything_else():
-    gap = next_gap(Profile(), jacket_pending, search_succeeded=False)
+    gap = next_gap(Profile(), jacket_pending, search_succeeded=False, now=NOW)
     assert gap == ProfileGap(field="country", garment_class=None, required=True)
 
 
 def test_a_country_stated_for_the_search_needs_no_question():
     travel = pending(JACKET.model_copy(update={"country": "FR"}))
-    assert next_gap(Profile(), travel, search_succeeded=False) is None
+    assert next_gap(Profile(), travel, search_succeeded=False, now=NOW) is None
 
 
 def test_a_price_cap_with_no_currency_asks_for_the_currency_first():
     capped = pending(JACKET.model_copy(update={"max_price": Decimal(80)}))
     # no country either: the country comes first
-    assert next_gap(Profile(), capped, search_succeeded=False).field == "country"
+    assert (
+        next_gap(Profile(), capped, search_succeeded=False, now=NOW).field == "country"
+    )
     us = Profile().set(CountryFact(code="US", confirmed_at=NOW), NOW)
     uncapped_currency = pending(
         GarmentRequest(description="coat", country="US", max_price=Decimal(80))
     )
     # the destination's currency is not the cap's: a cap needs its own
-    assert next_gap(us, uncapped_currency, search_succeeded=False).field == "currency"
+    assert (
+        next_gap(us, uncapped_currency, search_succeeded=False, now=NOW).field
+        == "currency"
+    )
 
 
 def test_optional_questions_wait_for_results():
-    assert next_gap(canada, jacket_pending, search_succeeded=False) is None
+    assert next_gap(canada, jacket_pending, search_succeeded=False, now=NOW) is None
 
 
 def test_a_saved_gender_answers_the_department_question():
     from coolhunter_api.domain.profile import GenderFact
 
     gendered = canada.set(GenderFact(value="female", confirmed_at=NOW), NOW)
-    assert next_gap(gendered, jacket_pending, search_succeeded=True).field == "size"
+    assert (
+        next_gap(gendered, jacket_pending, search_succeeded=True, now=NOW).field
+        == "size"
+    )
 
 
 def test_no_size_question_without_a_garment_class():
     vague = pending(GarmentRequest(description="something nice"))
-    assert next_gap(canada_mens, vague, search_succeeded=True).field == "colour"
+    assert (
+        next_gap(canada_mens, vague, search_succeeded=True, now=NOW).field == "colour"
+    )
 
 
 def test_a_colour_season_stands_in_for_a_colour_question_and_style_is_asked():
     seasoned = canada_mens_medium.set(
         ColourFact(season=Season.DEEP_WINTER, confirmed_at=NOW), NOW
     )
-    assert next_gap(seasoned, jacket_pending, search_succeeded=True).field == "style"
+    assert (
+        next_gap(seasoned, jacket_pending, search_succeeded=True, now=NOW).field
+        == "style"
+    )
 
 
 def test_a_liked_colour_answers_the_colour_question():
@@ -143,18 +165,23 @@ def test_a_liked_colour_answers_the_colour_question():
         }
     )
     # taste is known: the budget is all that is left to offer
-    assert next_gap(likes, jacket_pending, search_succeeded=True).field == "budget"
+    assert (
+        next_gap(likes, jacket_pending, search_succeeded=True, now=NOW).field
+        == "budget"
+    )
 
 
 def test_suppressed_questions_are_skipped():
     declined = pending(JACKET, suppressed=frozenset({"department"}))
-    assert next_gap(canada, declined, search_succeeded=True).field == "size"
+    assert next_gap(canada, declined, search_succeeded=True, now=NOW).field == "size"
 
 
 def test_the_budget_is_offered_last_and_never_once_saved():
     from coolhunter_api.domain.profile import BudgetPreference
 
-    gap = next_gap(canada_mens_medium, jacket_pending_with_black, search_succeeded=True)
+    gap = next_gap(
+        canada_mens_medium, jacket_pending_with_black, search_succeeded=True, now=NOW
+    )
     assert gap == ProfileGap(field="budget", garment_class=None, required=False)
     budgeted = canada_mens_medium.set(
         BudgetPreference(
@@ -162,14 +189,17 @@ def test_the_budget_is_offered_last_and_never_once_saved():
         ),
         NOW,
     )
-    assert next_gap(budgeted, jacket_pending_with_black, search_succeeded=True) is None
+    assert (
+        next_gap(budgeted, jacket_pending_with_black, search_succeeded=True, now=NOW)
+        is None
+    )
 
 
 def test_a_search_for_someone_else_asks_nothing_personal():
     gift = pending(JACKET.model_copy(update={"scope": "other"}))
-    assert next_gap(canada, gift, search_succeeded=True) is None
+    assert next_gap(canada, gift, search_succeeded=True, now=NOW) is None
     # the destination is still needed to search at all
-    assert next_gap(Profile(), gift, search_succeeded=False).field == "country"
+    assert next_gap(Profile(), gift, search_succeeded=False, now=NOW).field == "country"
 
 
 def test_pending_state_round_trips_through_json():
@@ -528,8 +558,67 @@ def test_a_size_cannot_complete_a_waiting_budget():
 def test_a_waiting_budget_older_than_a_day_is_not_completed():
     profile = _waiting_budget()
     answer = batch([("currency", "US dollars")], currency="USD")
-    later = NOW + WAITING_BUDGET_FOR + timedelta(minutes=1)
+    later = NOW + PENDING_BUDGET_LIFETIME + timedelta(minutes=1)
     done = apply_confirmed_batch(profile, answer, later)
     assert done.budget is None
     assert waiting_amount(profile, later) is None
     assert waiting_amount(profile, NOW + timedelta(hours=1)) == Decimal(80)
+
+
+def test_a_different_amount_does_not_complete_the_waiting_one():
+    message = "I have 500 euros for the trip"
+    restated = batch([("budget", "500 euros")], budget=_budget(80, "EUR"))
+    assert unsupported(restated, message, question=None, waiting=Decimal(80)) == (
+        "budget",
+    )
+    # nor does the currency alone, which would complete the waiting 80
+    currency = batch([("currency", "500 euros")], currency="EUR")
+    assert unsupported(currency, message, question=None, waiting=Decimal(80)) == (
+        "currency",
+    )
+    # the amount they did say stays a budget of its own
+    own = batch([("budget", "500 euros")], budget=_budget(500, "EUR"))
+    assert unsupported(own, message, question=None, waiting=Decimal(80)) == ()
+    # and with no amount in the message the currency completes it
+    plain = batch([("currency", "euros")], currency="EUR")
+    assert unsupported(plain, "euros", question=None, waiting=Decimal(80)) == ()
+
+
+def _waiting_since(stated_at):
+    from coolhunter_api.domain.profile import PendingBudget
+
+    return Profile().await_currency(
+        PendingBudget(kind="max_price", max_price=Decimal(80), stated_at=stated_at)
+    )
+
+
+def test_the_budget_question_comes_back_once_the_waiting_amount_expires():
+    from coolhunter_api.domain.clothing_preferences import apply_clothing_change
+
+    choices = apply_clothing_change(
+        canada_mens_medium.clothing_preferences,
+        ClothingPreferenceChange(
+            upsert=(ClothingChoice(category="colour", value="black", polarity="like"),)
+        ),
+        NOW,
+    )
+    known = canada_mens_medium.model_copy(update={"clothing_preferences": choices})
+    waiting = known.await_currency(_waiting_since(NOW).pending_budget)
+    at_limit = NOW + PENDING_BUDGET_LIFETIME
+    past = at_limit + timedelta(seconds=1)
+    assert (
+        next_gap(waiting, jacket_pending, search_succeeded=True, now=at_limit) is None
+    )
+    gap = next_gap(waiting, jacket_pending, search_succeeded=True, now=past)
+    assert gap is not None and gap.field == "budget"
+
+
+def test_an_expired_waiting_amount_is_dropped_by_the_next_save():
+    stale = _waiting_since(NOW)
+    later = NOW + PENDING_BUDGET_LIFETIME + timedelta(seconds=1)
+    answer = batch([("currency", "US dollars")], currency="USD")
+    done = apply_confirmed_batch(stale, answer, later)
+    assert done.budget is None and done.pending_budget is None
+    assert done.currency is not None and done.currency.code == "USD"
+    at_limit = apply_confirmed_batch(stale, answer, NOW + PENDING_BUDGET_LIFETIME)
+    assert at_limit.budget is not None and at_limit.budget.currency == "USD"

@@ -73,6 +73,7 @@ from coolhunter_api.application.profile_enrichment import (
     one_fact_batch,
     refined_request,
     unsupported,
+    waiting_amount,
 )
 from coolhunter_api.domain.catalog import GarmentRequest
 from coolhunter_api.domain.clothing_preferences import (
@@ -87,6 +88,7 @@ from coolhunter_api.domain.profile import (
     ColourFact,
     CountryFact,
     CurrencyFact,
+    PendingBudget,
     Profile,
     Season,
     SizeFact,
@@ -100,6 +102,7 @@ from coolhunter_api.infrastructure.shopper_agent import (
     TOOL_ARGS,
     TOOL_DESCRIPTIONS,
     bad_input,
+    unsupported_result,
 )
 from coolhunter_api.platform.settings import Settings
 
@@ -499,6 +502,12 @@ def row_profile(facts: Mapping[str, Any]) -> Profile:
             continue
         if not profile.sizes_for(fact.garment_class):
             profile = profile.set(fact, _ROW_TIME)
+    waiting = facts.get("pending_budget")
+    if isinstance(waiting, dict) and waiting.get("stated_at"):
+        try:
+            profile = profile.await_currency(PendingBudget.model_validate(waiting))
+        except ValidationError:
+            pass
     department: ShoppingDepartment | None = facts.get("department")
     if department is not None:
         profile = profile.model_copy(
@@ -666,7 +675,9 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
         else:
             result = listed(request.colour)
             succeeded = bool(listings)
-        gap = next_gap(profile, state.pending, search_succeeded=succeeded)
+        gap = next_gap(
+            profile, state.pending, search_succeeded=succeeded, now=datetime.now(UTC)
+        )
         state.pending = state.pending.model_copy(update={"question": gap})
         result["next_question"] = (
             None
@@ -726,19 +737,14 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
                 return {"saved": False, "error": "for_someone_else"}
             if names_someone_else(case.user or ""):
                 return {"saved": False, "error": "whose_unclear"}
-        waiting = state.profile.get("pending_budget")
         refused = unsupported(
             batch,
             case.user or "",
             question=pending.question if pending else None,
-            waiting=(
-                None
-                if waiting is None or waiting["max_price"] is None
-                else Decimal(waiting["max_price"])
-            ),
+            waiting=waiting_amount(row_profile(state.profile), datetime.now(UTC)),
         )
         if refused:
-            return {"saved": False, "error": "unsupported", "fields": list(refused)}
+            return unsupported_result(refused)
         result: dict[str, Any] = {"saved": batch.scope == "self"}
         if batch.scope == "self":
             default = _save_to_row(state.profile, batch)

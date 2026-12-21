@@ -1218,3 +1218,43 @@ def test_the_waiting_amount_backs_a_budget_restated_with_its_currency(build, sto
     say(build(restated), "US dollars")
     assert tool_results(restated)[0]["saved"] is True
     assert asyncio.run(stores.profiles.load(USER)).budget.currency == "USD"
+
+
+def test_a_currency_after_the_waiting_amount_expired_completes_no_budget(build, stores):
+    from datetime import timedelta
+
+    from coolhunter_api.domain.profile import PendingBudget
+
+    stale = Profile().await_currency(
+        PendingBudget(
+            kind="max_price",
+            max_price=Decimal(80),
+            stated_at=NOW - timedelta(hours=25),
+        )
+    )
+    asyncio.run(stores.profiles.save(USER, stale))
+    model = asked(facts([("currency", "US dollars")], currency="USD"), "Noted.")
+    say(build(model), "US dollars")
+    # the model never saw the stale amount as waiting
+    assert '"pending_budget": null' in str(model.seen[0][0].content)
+    result = tool_results(model)[0]
+    assert result["saved"] is True and "budget" not in json.dumps(result)
+    saved = asyncio.run(stores.profiles.load(USER))
+    assert saved.budget is None and saved.pending_budget is None
+    assert saved.currency.code == "USD"
+
+
+def test_a_refused_budget_says_to_resend_the_amount_and_currency_from_the_latest_message(
+    build,
+):
+    model = asked(
+        facts(
+            [("budget", "80")],
+            budget={"kind": "max_price", "max_price": 80, "currency": "USD"},
+        ),
+        "Which dollars?",
+    )
+    say(build(model), "my budget is 80 dollars")
+    refused = tool_results(model)[0]
+    assert refused["fields"] == ["budget"]
+    assert "latest message" in refused["resend"] and "currency" in refused["resend"]

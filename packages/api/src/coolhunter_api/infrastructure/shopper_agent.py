@@ -212,7 +212,8 @@ TOOL_DESCRIPTIONS: Mapping[str, str] = {
         " value is the size, garment its class, exactly one of bag, belt, footwear, "
         "outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie. "
         "kind budget: value is the maximum amount, currency its ISO 4217 code, and "
-        'evidence their words that state both ("80 euros"). kind '
+        "evidence the words of their latest message, not an earlier one, that state "
+        'both ("80 euros"). kind '
         "match: value is exact or style. kind country: value is the two-letter code. "
         "kind measurement: garment is height, chest, waist, hips or inseam and value "
         "the number in centimetres. kind gender: value is female, male or non-binary, "
@@ -524,6 +525,7 @@ class ShopperTools:
             profile,
             pending.model_copy(update={"suppressed": frozenset(skipped)}),
             search_succeeded=succeeded,
+            now=ctx.now,
         )
         ctx.pending = pending.model_copy(update={"question": gap})
         ctx.pending_changed = True
@@ -548,12 +550,13 @@ class ShopperTools:
             # the search with scope search
             return {"saved": False, "error": "whose_unclear"}
         waiting = None
-        if personal and batch.facts.budget is not None:
+        facts = batch.facts
+        if personal and (facts.budget is not None or facts.currency is not None):
             current = await self._profiles.load(ctx.user_key)
             waiting = waiting_amount(current, ctx.now)
         refused = unsupported(batch, ctx.text, question=question, waiting=waiting)
         if refused:
-            return {"saved": False, "error": "unsupported", "fields": list(refused)}
+            return unsupported_result(refused)
         result: dict[str, Any] = {"saved": False}
         if batch.scope == "self":
             outcome: dict[str, Any] = {}
@@ -634,6 +637,26 @@ def _evidence(reasons: Sequence[Any]) -> dict[str, int]:
     are the app's own labels for the person's preferences, never listing text."""
     counted = Counter(reason for match in reasons for reason in match.reasons)
     return dict(counted.most_common(_EVIDENCE_REASONS))
+
+
+# what to resend when a budget or its currency was refused
+MONEY_WORDS = (
+    "evidence copied from their latest message, not an earlier one, that states "
+    "the amount and its currency together (80 euros, 80 USD); a bare dollars or $ "
+    "names no currency: ask which"
+)
+
+
+def unsupported_result(refused: Sequence[str]) -> dict[str, Any]:
+    """What a save refused by the evidence check answers."""
+    result: dict[str, Any] = {
+        "saved": False,
+        "error": "unsupported",
+        "fields": list(refused),
+    }
+    if {"budget", "currency"} & set(refused):
+        result["resend"] = MONEY_WORDS
+    return result
 
 
 _BAD_INPUT_PROBLEMS = 3
@@ -733,19 +756,20 @@ class LangGraphShopperAgent:
             "turns": [{"role": t.role, "text": t.text} for t in folded.turns],
             "summary": folded.summary,
             "pending": kept,
-            "system": self._system(profile),
+            "system": self._system(profile, ctx.now),
             "context_note": self._note(open_hunts, state.get("text", ""), ctx.pending),
             "scratch": [],
             "calls": 0,
             "rounds": 0,
         }
 
-    def _system(self, profile: Profile) -> str:
+    def _system(self, profile: Profile, now: datetime) -> str:
         # The style quiz and the stated clothing preferences reach the model only
         # as the compact style context (effective choices, season, headline
         # archetypes), never the quiz answers or scores; the privacy notice lists
         # it. Fragrance preferences are not for the model yet.
-        facts = profile.model_dump(
+        # a budget that waited too long for its currency is not shown as waiting
+        facts = profile.without_expired_pending(now).model_dump(
             mode="json",
             exclude={"personal_style", "fragrance", "clothing_preferences"},
         )
@@ -790,10 +814,10 @@ class LangGraphShopperAgent:
         return content_text(answer.content).strip()
 
     def _messages(
-        self, state: AgentState, profile: Profile | None = None
+        self, state: AgentState, now: datetime, profile: Profile | None = None
     ) -> list[BaseMessage]:
         # a fact saved this turn shows at once; the next turn reads it afresh
-        system = state["system"] if profile is None else self._system(profile)
+        system = state["system"] if profile is None else self._system(profile, now)
         messages: list[BaseMessage] = [SystemMessage(system)]
         if state.get("summary"):
             messages.append(HumanMessage(render_summary(state["summary"] or "")))
@@ -817,7 +841,9 @@ class LangGraphShopperAgent:
         if calls < self._cap and rounds < self._cap + 3:
             chat = chat.bind_tools(self._tools.build(ctx))  # type: ignore[assignment]
         try:
-            answer = await invoke_retrying(chat, self._messages(state, ctx.profile))
+            answer = await invoke_retrying(
+                chat, self._messages(state, ctx.now, ctx.profile)
+            )
         except Exception as error:  # noqa: BLE001 - every failure is the same ChatFailed
             _log.warning("agent_model_failed", error_type=type(error).__name__)
             raise ChatFailed("") from None
