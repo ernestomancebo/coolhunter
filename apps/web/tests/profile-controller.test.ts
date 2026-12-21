@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import type { ProfileChange, ProfileView } from "@/lib/profile";
 import { ProfileController } from "@/lib/profile-controller";
 import { SAVE_FAILED } from "@/lib/profile-edits";
-import type { ProfileChange, ProfileView } from "@/lib/profile";
 import { profile } from "./profile-fixture";
 
 function deferred<T>() {
@@ -161,5 +161,74 @@ describe("ProfileController", () => {
     await refreshing;
     await tick();
     expect(seen).not.toHaveBeenCalled();
+  });
+
+  it("sends a clothing delta, never the snapshot, and shows it at once", async () => {
+    const withBlack = {
+      ...done,
+      clothing_preferences: {
+        department: "womens" as const,
+        department_confirmed_at: "t",
+        choices: [
+          {
+            category: "colour" as const,
+            value: "black",
+            polarity: "like" as const,
+            confirmed_at: "t",
+          },
+        ],
+      },
+    };
+    const { controller, calls, gates } = setup(withBlack);
+    controller.changeClothingPreferences({ remove: [{ category: "colour", value: "black" }] });
+    expect(controller.state.profile.clothing_preferences.choices).toEqual([]);
+    expect(controller.state.profile.clothing_preferences.department).toBe("womens");
+    await tick();
+    expect(calls).toEqual([
+      { clothing_preferences: { remove: [{ category: "colour", value: "black" }] } },
+    ]);
+    gates[0]!.resolve({
+      ...withBlack,
+      clothing_preferences: { ...withBlack.clothing_preferences, choices: [] },
+    });
+    await tick();
+    expect(controller.state.profile.clothing_preferences.choices).toEqual([]);
+  });
+
+  it("restores the server's preferences when a clothing save fails", async () => {
+    const { controller, gates } = setup();
+    controller.changeClothingPreferences({ set_department: "mens" });
+    expect(controller.state.profile.clothing_preferences.department).toBe("mens");
+    await tick();
+    gates[0]!.reject(new Error("down"));
+    await tick();
+    expect(controller.state.profile.clothing_preferences.department).toBeNull();
+    expect(controller.state.error).toBe(SAVE_FAILED);
+  });
+
+  it("clearing preferences leaves the My Style result alone", async () => {
+    const style = {
+      affinities: [],
+      primary: ["classic" as const],
+      secondary: [],
+      liked: [],
+      avoided: [],
+      version: 1,
+      confirmed_at: "t",
+    };
+    const { controller, calls } = setup({
+      ...done,
+      personal_style: style,
+      clothing_preferences: {
+        department: "any",
+        department_confirmed_at: "t",
+        choices: [{ category: "brand", value: "Acne", polarity: "exclude", confirmed_at: "t" }],
+      },
+    });
+    controller.changeClothingPreferences({ clear: true, clear_department: true });
+    await tick();
+    expect(controller.state.profile.personal_style).toEqual(style);
+    expect(controller.state.profile.clothing_preferences.choices).toEqual([]);
+    expect(calls).toEqual([{ clothing_preferences: { clear: true, clear_department: true } }]);
   });
 });

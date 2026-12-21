@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { getProfile, patchProfile, type ProfileView } from "./profile";
+import { getProfile, type ProfileView, patchProfile } from "./profile";
 import { ProfileController, type ProfileState } from "./profile-controller";
 
 export type ProfileEditing = {
   state: ProfileState;
-  actions: Pick<ProfileController, "pickGender" | "setSizes" | "setLocation">;
+  actions: Pick<
+    ProfileController,
+    "pickGender" | "setSizes" | "setLocation" | "changeClothingPreferences"
+  >;
   refresh(): Promise<void>;
 };
 
@@ -35,6 +38,7 @@ export function useProfile(initial: ProfileView): ProfileEditing {
       pickGender: controller.pickGender,
       setSizes: controller.setSizes,
       setLocation: controller.setLocation,
+      changeClothingPreferences: controller.changeClothingPreferences,
     }),
     [controller],
   );

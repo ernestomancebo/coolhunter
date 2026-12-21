@@ -2,35 +2,40 @@
 
 import { UserButton } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
-import { useId, type ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { DashboardShell } from "@/components/dashboard-shell";
+import { FragranceCredit } from "@/components/fragrance-quiz/favorite-search";
+import { PerfumeIcon } from "@/components/fragrance-quiz/fragrance-icons";
+import { flagUrl } from "@/lib/countries";
 import { incompleteFor } from "@/lib/dashboard";
 import type { ProfileView } from "@/lib/profile";
 import type { ProfileController, ProfileState } from "@/lib/profile-controller";
-import { flagUrl } from "@/lib/countries";
 import {
-  genderLabel,
+  clothingSummary,
   fragranceLabels,
+  genderLabel,
   locationSummary,
   sizesSummary,
   styleLabels,
   styleSummary,
 } from "@/lib/profile-summary";
 import { useProfile } from "@/lib/use-profile";
+import { ClothingPreferencesEditor } from "./clothing-preferences";
 import { CountryCurrency } from "./country-currency";
 import { DangerZone } from "./danger-zone";
+import { FragranceRowActions } from "./fragrance-row-actions";
 import { GenderCards } from "./gender-cards";
 import { CoatHanger, Globe, Palette, Pants, UserCircle } from "./icons";
 import { ProfileRow } from "./profile-row";
 import { RedoStudyAction } from "./redo-study-dialog";
-import { StyleRowActions } from "./style-row-actions";
-import { FragranceRowActions } from "./fragrance-row-actions";
-import { PerfumeIcon } from "@/components/fragrance-quiz/fragrance-icons";
-import { FragranceCredit } from "@/components/fragrance-quiz/favorite-search";
 import { SizeCards } from "./size-cards";
 import { Swatches } from "./study-result";
+import { StyleRowActions } from "./style-row-actions";
 
-type Actions = Pick<ProfileController, "pickGender" | "setSizes" | "setLocation">;
+type Actions = Pick<
+  ProfileController,
+  "pickGender" | "setSizes" | "setLocation" | "changeClothingPreferences"
+>;
 
 function LocationSummary({ country, currency }: ReturnType<typeof locationSummary> & object) {
   return (
@@ -106,6 +111,7 @@ export function ProfileBody({
   const place = locationSummary(profile.country, profile.currency);
   const styleLine = styleSummary(profile.personal_style);
   const style = profile.personal_style ? styleLabels(profile.personal_style) : null;
+  const clothingLine = clothingSummary(profile.clothing_preferences);
   const fragrance = profile.fragrance ? fragranceLabels(profile.fragrance) : null;
   return (
     <div className="flex flex-col gap-6">
@@ -178,6 +184,17 @@ export function ProfileBody({
             )}
             <div>{styleActions}</div>
           </div>
+        </ProfileRow>
+        <ProfileRow
+          title="Clothing preferences"
+          Icon={CoatHanger}
+          summary={<span className="truncate">{clothingLine}</span>}
+          empty={clothingLine === null}
+        >
+          <ClothingPreferencesEditor
+            value={profile.clothing_preferences}
+            onChange={actions.changeClothingPreferences}
+          />
         </ProfileRow>
         <ProfileRow
           title="My Fragrance"

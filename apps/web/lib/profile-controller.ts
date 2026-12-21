@@ -5,7 +5,13 @@
  * profile the previous one returned; a failed save puts the last confirmed profile back and shows an
  * error. A re-read that settles after a newer one, during a save, or after dispose is dropped.
  */
-import type { Gender, ProfileChange, ProfileView } from "./profile";
+import {
+  applyClothingChange,
+  type ClothingPreferenceChange,
+  type Gender,
+  type ProfileChange,
+  type ProfileView,
+} from "./profile";
 import { SAVE_FAILED, sizesChange } from "./profile-edits";
 import { fromProfile, type UiSizes } from "./sizes";
 
@@ -99,6 +105,15 @@ export class ProfileController {
   }): void =>
     this.save(() => ({ ...(country ? { country } : {}), ...(currency ? { currency } : {}) }), {
       profile: { ...this.state.profile, country, currency },
+    });
+
+  /** Sends the delta only; the screen shows it applied until the API's answer replaces it. */
+  changeClothingPreferences = (change: ClothingPreferenceChange): void =>
+    this.save(() => ({ clothing_preferences: change }), {
+      profile: {
+        ...this.state.profile,
+        clothing_preferences: applyClothingChange(this.state.profile.clothing_preferences, change),
+      },
     });
 
   /** Re-reads the profile (after the colour study confirmed); a stale or interrupted read changes nothing. */

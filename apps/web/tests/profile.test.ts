@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  ProblemError,
+  applyClothingChange,
   getProfile,
-  patchProfile,
+  ProblemError,
   parseProfile,
   parseStudyState,
+  patchProfile,
   sendAnswers,
 } from "@/lib/profile";
 
@@ -23,6 +24,7 @@ const profile = {
   },
   personal_style: null,
   fragrance: null,
+  clothing_preferences: { department: null, department_confirmed_at: null, choices: [] },
 };
 
 const personalStyle = {
@@ -81,6 +83,75 @@ describe("parseProfile personal_style", () => {
     expect(() =>
       parseProfile({ ...profile, personal_style: { ...personalStyle, confirmed_at: undefined } }),
     ).toThrow();
+  });
+});
+
+const black = {
+  category: "colour",
+  value: "black",
+  polarity: "like",
+  confirmed_at: "2026-12-20T10:00:00Z",
+};
+
+describe("parseProfile clothing_preferences", () => {
+  it("reads an omitted field as empty (rolling deployments)", () => {
+    const legacy: Record<string, unknown> = { ...profile };
+    delete legacy.clothing_preferences;
+    expect(parseProfile(legacy).clothing_preferences).toEqual({
+      department: null,
+      department_confirmed_at: null,
+      choices: [],
+    });
+    expect(
+      parseProfile({ ...profile, clothing_preferences: undefined }).clothing_preferences.choices,
+    ).toEqual([]);
+  });
+
+  it("reads a department and choices", () => {
+    const prefs = {
+      department: "womens",
+      department_confirmed_at: "2026-12-20T10:00:00Z",
+      choices: [black],
+    };
+    const view = parseProfile({ ...profile, clothing_preferences: prefs });
+    expect(view.clothing_preferences).toEqual(prefs);
+    expect(view.clothing_preferences.choices[0]!.value).toBe("black");
+  });
+
+  it("refuses invalid values", () => {
+    const bad = (prefs: unknown) => () => parseProfile({ ...profile, clothing_preferences: prefs });
+    expect(bad({ department: "kids", department_confirmed_at: "t", choices: [] })).toThrow();
+    expect(bad({ choices: [{ ...black, category: "shoes" }] })).toThrow();
+    expect(bad({ choices: [{ ...black, polarity: "love" }] })).toThrow();
+    expect(bad({ choices: [{ ...black, value: "  " }] })).toThrow();
+    expect(bad({ choices: [{ ...black, confirmed_at: undefined }] })).toThrow();
+    expect(bad({ choices: "black" })).toThrow();
+    expect(bad("x")).toThrow();
+  });
+});
+
+describe("applyClothingChange", () => {
+  const now = "2026-12-21T00:00:00Z";
+  const base = {
+    department: "mens" as const,
+    department_confirmed_at: "t",
+    choices: [black as never],
+  };
+  it("upserts over the same key, removes, and clears", () => {
+    const upserted = applyClothingChange(
+      base,
+      { upsert: [{ category: "colour", value: "Black", polarity: "avoid" }] },
+      now,
+    );
+    expect(upserted.choices).toEqual([
+      { category: "colour", value: "Black", polarity: "avoid", confirmed_at: now },
+    ]);
+    expect(
+      applyClothingChange(base, { remove: [{ category: "colour", value: "black" }] }, now).choices,
+    ).toEqual([]);
+    const cleared = applyClothingChange(base, { clear: true, clear_department: true }, now);
+    expect(cleared).toEqual({ department: null, department_confirmed_at: null, choices: [] });
+    expect(applyClothingChange(base, { set_department: "any" }, now).department).toBe("any");
   });
 });
 

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  type FlowDeps,
   OnboardingController,
   READY_MS,
   READY_NOTICE,
-  type FlowDeps,
 } from "@/lib/onboarding-controller";
 import type { ProfileChange, ProfileView } from "@/lib/profile";
 import { profile } from "./profile-fixture";
@@ -19,7 +19,8 @@ function setup(initial: ProfileView = profile(), over: Partial<FlowDeps> = {}) {
   const deps: FlowDeps = {
     patch: vi.fn(async (change: ProfileChange) => {
       changes.push(change);
-      const { onboarded, sizes, clear_sizes, ...facts } = change;
+      const { onboarded, sizes, clear_sizes, clothing_preferences, ...facts } = change;
+      void clothing_preferences;
       server = {
         ...server,
         ...facts,

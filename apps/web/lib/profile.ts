@@ -1,5 +1,5 @@
 import { type FragranceView, parseFragranceView } from "@/lib/fragrance-quiz";
-import { type StyleResult, parseStyleResult } from "@/lib/style-quiz";
+import { parseStyleResult, type StyleResult } from "@/lib/style-quiz";
 
 /** The profile as the API sends it (snake_case), and a client for the web app's /api/profile routes. */
 
@@ -18,6 +18,29 @@ export type OnboardingView = {
   signal: boolean;
 };
 export type PersonalStyleView = StyleResult & { version: number; confirmed_at: string };
+export type ShoppingDepartment = "mens" | "womens" | "any" | "unisex";
+export type ClothingCategory = "colour" | "material" | "silhouette" | "aesthetic" | "brand";
+export type ClothingPolarity = "like" | "avoid" | "exclude";
+export type ClothingChoice = {
+  category: ClothingCategory;
+  value: string;
+  polarity: ClothingPolarity;
+};
+/** A choice the shopper confirmed at `confirmed_at`. */
+export type ClothingPreference = ClothingChoice & { confirmed_at: string };
+export type ClothingPreferences = {
+  department: ShoppingDepartment | null;
+  department_confirmed_at: string | null;
+  choices: ClothingPreference[];
+};
+/** A delta for PATCH /v1/profile; never the whole snapshot. */
+export type ClothingPreferenceChange = {
+  set_department?: ShoppingDepartment;
+  clear_department?: boolean;
+  upsert?: ClothingChoice[];
+  remove?: { category: ClothingCategory; value: string }[];
+  clear?: boolean;
+};
 export type ProfileView = {
   gender: Gender | null;
   sizes: SizeView[];
@@ -28,6 +51,7 @@ export type ProfileView = {
   onboarding: OnboardingView;
   personal_style: PersonalStyleView | null;
   fragrance: FragranceView | null;
+  clothing_preferences: ClothingPreferences;
 };
 export type ProfileChange = {
   gender?: Gender;
@@ -36,6 +60,7 @@ export type ProfileChange = {
   country?: string;
   currency?: string;
   onboarded?: OnboardingOutcome;
+  clothing_preferences?: ClothingPreferenceChange;
 };
 export type StudyState = {
   step: StudyStep | null;
@@ -61,6 +86,15 @@ const GENDERS = ["female", "male", "non-binary"] as const;
 const NOTATIONS = ["letter", "number", "waist_length"] as const;
 const STEPS = ["gender", "sizes", "colour", "shopping"] as const;
 const OUTCOMES = ["completed", "skipped"] as const;
+const DEPARTMENTS = ["mens", "womens", "any", "unisex"] as const;
+export const CLOTHING_CATEGORIES = [
+  "colour",
+  "material",
+  "silhouette",
+  "aesthetic",
+  "brand",
+] as const;
+const POLARITIES = ["like", "avoid", "exclude"] as const;
 const STUDY_STEPS = ["awaiting_selfie", "q_jewellery", "q_tan", "playback", "confirmed"] as const;
 
 export function fail(what: string): never {
@@ -135,6 +169,60 @@ export function parsePersonalStyle(raw: unknown): PersonalStyleView {
   };
 }
 
+export const EMPTY_CLOTHING_PREFERENCES: ClothingPreferences = {
+  department: null,
+  department_confirmed_at: null,
+  choices: [],
+};
+
+/** An omitted field (an API from before this release) reads as nothing stated. */
+export function parseClothingPreferences(raw: unknown): ClothingPreferences {
+  if (raw === undefined || raw === null) return EMPTY_CLOTHING_PREFERENCES;
+  const r = record(raw, "clothing preferences");
+  return {
+    department: orNull(r.department ?? null, (v) => oneOf(v, DEPARTMENTS, "department")),
+    department_confirmed_at: orNull(r.department_confirmed_at ?? null, (v) =>
+      text(v, "department_confirmed_at"),
+    ),
+    choices: list(r.choices ?? [], "clothing choices", (entry) => {
+      const c = record(entry, "clothing choice");
+      const value = text(c.value, "clothing value");
+      if (value.trim() === "") fail("clothing value");
+      return {
+        category: oneOf(c.category, CLOTHING_CATEGORIES, "clothing category"),
+        value,
+        polarity: oneOf(c.polarity, POLARITIES, "clothing polarity"),
+        confirmed_at: text(c.confirmed_at, "clothing confirmed_at"),
+      };
+    }),
+  };
+}
+
+const sameKey = (a: { category: string; value: string }, b: { category: string; value: string }) =>
+  a.category === b.category && a.value.trim().toLowerCase() === b.value.trim().toLowerCase();
+
+/** What the screen shows while a change saves; the API's answer replaces it. */
+export function applyClothingChange(
+  old: ClothingPreferences,
+  change: ClothingPreferenceChange,
+  now: string = new Date().toISOString(),
+): ClothingPreferences {
+  let { department, department_confirmed_at } = old;
+  if (change.clear_department) {
+    department = null;
+    department_confirmed_at = null;
+  } else if (change.set_department) {
+    department = change.set_department;
+    department_confirmed_at = now;
+  }
+  let choices = change.clear ? [] : old.choices;
+  choices = choices.filter((c) => !(change.remove ?? []).some((k) => sameKey(c, k)));
+  for (const choice of change.upsert ?? []) {
+    choices = [...choices.filter((c) => !sameKey(c, choice)), { ...choice, confirmed_at: now }];
+  }
+  return { department, department_confirmed_at, choices };
+}
+
 export function parseProfile(raw: unknown): ProfileView {
   const r = record(raw, "profile");
   return {
@@ -147,6 +235,7 @@ export function parseProfile(raw: unknown): ProfileView {
     onboarding: parseOnboarding(r.onboarding),
     personal_style: orNull(r.personal_style ?? null, parsePersonalStyle),
     fragrance: orNull(r.fragrance ?? null, parseFragranceView),
+    clothing_preferences: parseClothingPreferences(r.clothing_preferences),
   };
 }
 

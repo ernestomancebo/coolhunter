@@ -10,6 +10,7 @@ export const profile = (over: Partial<ProfileView> = {}): ProfileView => ({
   joined_at: null,
   personal_style: null,
   fragrance: null,
+  clothing_preferences: { department: null, department_confirmed_at: null, choices: [] },
   onboarding: {
     needed: true,
     onboarded: null,
