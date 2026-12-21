@@ -37,6 +37,8 @@ Each required question contributes 25% of the score, divided equally between sel
 
 Add a dedicated authenticated `/profile/style-quiz` screen with animated progress and card selections, reusing onboarding Motion presets and reduced-motion behavior. Use original editorial fashion photography with diverse models, consistent framing and distinguishable outfits. Each screen shows the selection counter and Next is enabled when the minimum selection requirement is met. Optional questions can be skipped. Support Back and Exit.
 
+See [fashion photography sourcing research](../../research/style-quiz-photography.md) for commercially licensed photo collections, model release requirements, original imagery options and asset distribution permissions.
+
 The result reveal displays the primary and secondary style affinities, all seven scores, and selected preferences. The shopper may review answers, confirm or exit. My Profile shows a My Style row with the confirmed summary and a retake action. Confirmation replaces the previous result atomically. Exiting leaves the prior confirmed result in place.
 
 ## API and profile

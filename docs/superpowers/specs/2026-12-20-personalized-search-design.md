@@ -115,7 +115,7 @@ Show products in a responsive e-commerce grid with six products per visible page
 
 At mobile widths, use a full-screen result view that the shopper can close to return to chat. New searches open automatically on desktop; on mobile the reference button opens the dedicated results view without interrupting the conversation. Reuse the project's Motion library, shared transition presets in `apps/web/lib/motion.ts`, and reduced-motion provider for panel opening/closing and restrained card transitions (at most 0.4 seconds). Keep focus in the desktop chat unless the user explicitly opens the panel; support keyboard navigation, Escape, focus restoration, and modal focus management on mobile.
 
-Approved interactive concept: `.superpowers/brainstorm/92191-1797807509/content/search-results-panel-v1.html` (illustrative catalog data). The same panel infrastructure will support fragrance results and comparisons in Milestone 2.
+The same panel infrastructure will support fragrance results and comparisons in Milestone 2.
 
 ### Milestone 1 acceptance
 
