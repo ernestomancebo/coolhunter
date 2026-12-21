@@ -2,8 +2,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import * as dataParts from "@/components/data-parts";
-import { SearchReferenceButton } from "@/components/data-parts";
+import { FragrancesReferenceButton, SearchReferenceButton } from "@/components/data-parts";
 import { ResultsView } from "@/components/search-results-panel";
+import { parseFragrancesPart } from "@/lib/fragrances";
 import { type ProductRef, parseProductsPart, toCards } from "@/lib/products";
 import type { SearchResultsSnapshot } from "@/lib/search-results-controller";
 import { toReference } from "@/lib/search-results-controller";
@@ -207,5 +208,47 @@ describe("ResultsView", () => {
       "No new products in that batch yet",
     );
     expect(view({ restarted: true })).toContain("started over from the first page");
+  });
+});
+
+describe("FragrancesReferenceButton", () => {
+  const make = (kind: "results" | "compare", count: number) =>
+    parseFragrancesPart({
+      v: 1,
+      kind,
+      search_id: "f1",
+      title: "Fragrance picks",
+      items: Array.from({ length: count }, (_, i) => ({
+        id: `f${i}`,
+        house: "H",
+        name: `N${i}`,
+        concentration: null,
+        reasons: [],
+        status: "found",
+      })),
+    })!;
+  const render = (part: ReturnType<typeof make>, current = false) =>
+    renderToStaticMarkup(
+      createElement(FragrancesReferenceButton, { part, current, onOpen: () => {} }),
+    );
+
+  it("is registered as a data part", () => {
+    expect(dataParts.DATA_PARTS.by_name).toHaveProperty("fragrances");
+  });
+
+  it("counts results, singular for one", () => {
+    expect(render(make("results", 6))).toContain("View results");
+    expect(render(make("results", 6))).toContain("6 fragrances");
+    expect(render(make("results", 1))).toContain("1 fragrance<");
+  });
+
+  it("says compare for a compare part", () => {
+    expect(render(make("compare", 2))).toContain("Compare 2 fragrances");
+  });
+
+  it("carries aria-controls and aria-current only while current", () => {
+    expect(render(make("results", 2), true)).toContain('aria-current="true"');
+    expect(render(make("results", 2), true)).toContain("aria-controls");
+    expect(render(make("results", 2))).not.toContain("aria-current");
   });
 });

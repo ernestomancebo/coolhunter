@@ -183,6 +183,26 @@ export function ResultsView({
 }) {
   const ref = snapshot.selected;
   if (!ref) return null;
+  if (ref.fragrances) {
+    // the fragrance cards arrive with their own view; until then the panel shows the title only
+    return (
+      <div className="flex min-h-full flex-col gap-4 p-4">
+        <header className="flex items-start justify-between gap-3">
+          <h2
+            id={titleId}
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-lg font-semibold outline-none"
+          >
+            {ref.title}
+          </h2>
+          <button type="button" aria-label="Close results" onClick={onClose} className={button}>
+            Close
+          </button>
+        </header>
+      </div>
+    );
+  }
   const shown = snapshot.cards.status === "ready" ? snapshot.cards.cards.length : 0;
   return (
     <div className="flex min-h-full flex-col gap-4 p-4">

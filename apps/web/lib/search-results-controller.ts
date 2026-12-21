@@ -18,6 +18,7 @@
  * with its cursor, and the step asks for the next); a stale one is at most two and ends the
  * step.
  */
+import { type FragrancesPartData, parseFragrancesPart } from "./fragrances";
 import {
   type ProductMatch,
   type ProductRef,
@@ -47,7 +48,27 @@ export type SearchReference = {
   matches: ProductMatchView[];
   /** The cursor for the first further batch; null when nothing further can be fetched. */
   cursor: string | null;
+  /** Set for a fragrance find or compare: such a reference has no products and never pages. */
+  fragrances: FragrancesPartData | null;
 };
+
+/** The reference for a fragrance part: shown from the part itself, with nothing to look up. */
+export function fragrancesReference(
+  part: FragrancesPartData,
+  conversationId: string | null,
+): SearchReference {
+  return {
+    conversationId: conversationId ?? "",
+    searchId: part.searchId,
+    title: part.title,
+    country: "",
+    filters: { country: "", maxPrice: null, currency: null, sizes: [], colours: [], gender: null },
+    items: [],
+    matches: [],
+    cursor: null,
+    fragrances: part,
+  };
+}
 
 /**
  * The reference for a parsed part. A part stored before searches had an id, or one in a
@@ -68,6 +89,7 @@ export function toReference(
     items: part.items,
     matches: part.matches,
     cursor: pageable ? part.cursor : null,
+    fragrances: null,
   };
 }
 
@@ -92,8 +114,9 @@ export function afterRun(
   content: readonly unknown[],
   messageId: string,
   conversationId: string | null,
-): { searches: SearchReference[]; forgotten: boolean } {
+): { searches: SearchReference[]; compares: SearchReference[]; forgotten: boolean } {
   const searches: SearchReference[] = [];
+  const compares: SearchReference[] = [];
   let forgotten = false;
   for (const part of content) {
     if (typeof part !== "object" || part === null) continue;
@@ -102,11 +125,19 @@ export function afterRun(
     if (name === "products") {
       const parsed = parseProductsPart(data);
       if (parsed) searches.push(toReference(parsed, conversationId, messageId));
+    } else if (name === "fragrances") {
+      const parsed = parseFragrancesPart(data);
+      if (parsed) {
+        // a compare never opens by itself: only its button does
+        (parsed.kind === "results" ? searches : compares).push(
+          fragrancesReference(parsed, conversationId),
+        );
+      }
     } else if (name === "profile" && parseProfilePart(data).forgotten) {
       forgotten = true;
     }
   }
-  return { searches, forgotten };
+  return { searches, compares, forgotten };
 }
 
 export type ResultsDeps = {
@@ -368,7 +399,7 @@ export class SearchResultsController {
       this.step = IDLE;
       return this.showPage(session);
     }
-    if (!canExtend(session)) return Promise.resolve();
+    if (session.ref.fragrances || !canExtend(session)) return Promise.resolve();
     const promise = this.extend(session).finally(() => {
       if (this.stepPromise === promise) this.stepPromise = null;
     });
@@ -453,7 +484,8 @@ export class SearchResultsController {
     this.lookupAbort = null;
     const range = session.pages[session.page]!;
     const refs = session.entries.slice(range.start, range.end);
-    if (refs.length === 0) {
+    // a fragrance reference has no products: nothing to look up
+    if (refs.length === 0 || session.ref.fragrances) {
       this.cards = { status: "ready", cards: [] };
       this.emit();
       return;

@@ -35,6 +35,7 @@ const reference = (
   items,
   matches: items.map((item) => ({ reasons: [`fits ${item.product_id}`] })),
   cursor,
+  fragrances: null,
 });
 
 const ready = (items: ProductRef[]): ProductsState => ({
@@ -575,12 +576,70 @@ describe("what a finished run means for the workspace", () => {
 
   it("clears the workspace on forget-me", () => {
     const forgot = { type: "data", name: "profile", data: { summary: "", forgotten: true } };
-    expect(afterRun([forgot], "m", "c")).toEqual({ searches: [], forgotten: true });
+    expect(afterRun([forgot], "m", "c")).toEqual({ searches: [], compares: [], forgotten: true });
   });
 
   it("skips malformed parts", () => {
     expect(
       afterRun([{ type: "data", name: "products", data: "x" }, { type: "data" }, null], "m", "c"),
-    ).toEqual({ searches: [], forgotten: false });
+    ).toEqual({ searches: [], compares: [], forgotten: false });
+  });
+});
+
+describe("fragrance references", () => {
+  const fragrancePart = (kind: "results" | "compare") => ({
+    type: "data",
+    name: "fragrances",
+    data: {
+      v: 1,
+      kind,
+      search_id: `f-${kind}`,
+      title: "Fragrance picks",
+      items: [
+        { id: "a", house: "H", name: "A", concentration: null, reasons: [], status: "found" },
+        { id: "b", house: "H", name: "B", concentration: null, reasons: [], status: "found" },
+      ],
+      taste_used: [],
+      generic: false,
+      relaxed: false,
+      nothing_matched: false,
+    },
+  });
+  const fragranceRef = () =>
+    afterRun([fragrancePart("results")], "m", "conv-1").searches[0] as SearchReference;
+
+  it("puts a results part in searches and a compare part only in compares", () => {
+    const outcome = afterRun([fragrancePart("results"), fragrancePart("compare")], "m", "conv-1");
+    expect(outcome.searches.map((r) => r.searchId)).toEqual(["f-results"]);
+    expect(outcome.compares.map((r) => r.searchId)).toEqual(["f-compare"]);
+    const ref = outcome.searches[0]!;
+    expect(ref).toMatchObject({ items: [], matches: [], cursor: null, country: "" });
+    expect(ref.fragrances?.items).toHaveLength(2);
+  });
+
+  it("keeps a clothing-only run unchanged", () => {
+    expect(afterRun([], "m", "c")).toEqual({ searches: [], compares: [], forgotten: false });
+  });
+
+  it("selects, opens and closes without a lookup or a batch", () => {
+    const lookup = vi.fn();
+    const nextBatch = vi.fn();
+    const controller = new SearchResultsController({
+      lookup,
+      nextBatch,
+      isDesktop: () => true,
+    });
+    const ref = fragranceRef();
+    controller.select(ref, "button");
+    expect(controller.snapshot().open).toBe(true);
+    expect(controller.snapshot().selected).toBe(ref);
+    expect(controller.snapshot().hasNext).toBe(false);
+    void controller.next();
+    void controller.retry();
+    controller.close();
+    expect(controller.snapshot().open).toBe(false);
+    controller.select(ref, "new");
+    expect(lookup).not.toHaveBeenCalled();
+    expect(nextBatch).not.toHaveBeenCalled();
   });
 });
