@@ -1,0 +1,13 @@
+{
+  "name": "Coolhunter | Gateway spend reaches 1 USD per day",
+  "description": "Combined shopper API Gateway spend across environments reaches USD 1 in a rolling 24-hour window. Initial threshold; aggregate only the agent turn operation.cost to avoid double counting children and structured decision logs.",
+  "query": "SELECT round(sum((attributes->>'operation.cost')::float),6) AS spend_usd, count(*) AS turns FROM records WHERE service_name = 'coolhunter-shopper-api' AND kind = 'span' AND attributes->>'gen_ai.operation.name' = 'invoke_agent' AND attributes->>'operation.cost' IS NOT NULL HAVING sum((attributes->>'operation.cost')::float) >= 1",
+  "time_window": "P1D",
+  "frequency": "PT6H",
+  "watermark": "PT1M",
+  "environments": [],
+  "channels": [],
+  "channel_assignments": [],
+  "notify_when": "starts_having_matches",
+  "active": true
+}

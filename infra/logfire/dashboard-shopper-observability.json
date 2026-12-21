@@ -1,0 +1,206 @@
+{
+  "kind": "Dashboard",
+  "metadata": {
+    "name": "Coolhunter Shopper Observability",
+    "project": "coolhunter"
+  },
+  "spec": {
+    "display": {
+      "name": "Coolhunter Shopper Observability",
+      "description": "API health, agent latency, structured errors and Gateway spend (USD) · issue #6"
+    },
+    "datasources": {},
+    "variables": [],
+    "panels": {
+      "gateway": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Gateway spend per hour (USD)",
+            "description": "Turn-level Gateway-reported cost, all shopper API environments."
+          },
+          "plugin": { "kind": "TimeSeriesChart", "spec": { "legend": {} } },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "LogfireTimeSeriesQuery",
+                  "spec": {
+                    "query": "SELECT time_bucket('1 hour', start_timestamp) AS x, coalesce(deployment_environment,'unknown') AS environment, sum((attributes->>'operation.cost')::float) AS spend_usd FROM records WHERE service_name = 'coolhunter-shopper-api' AND kind = 'span' AND attributes->>'gen_ai.operation.name' = 'invoke_agent' AND attributes->>'operation.cost' IS NOT NULL GROUP BY time_bucket('1 hour', start_timestamp),coalesce(deployment_environment,'unknown') ORDER BY x",
+                    "groupBy": "environment"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "latency": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "API latency p50 and p95 (seconds)",
+            "description": "Completed FastAPI SERVER spans."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": { "yAxis": { "format": { "unit": "seconds" } }, "legend": {} }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "LogfireTimeSeriesQuery",
+                  "spec": {
+                    "query": "SELECT time_bucket('1 hour', start_timestamp) AS x, deployment_environment AS environment, approx_percentile_cont(duration,0.50) AS p50_seconds, approx_percentile_cont(duration,0.95) AS p95_seconds FROM records WHERE service_name = 'coolhunter-shopper-api' AND kind = 'span' AND otel_span_kind = 'SERVER' AND deployment_environment IN ('production','preview','staging') GROUP BY time_bucket('1 hour', start_timestamp),deployment_environment ORDER BY x",
+                    "groupBy": "environment"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "overview": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "API health by environment",
+            "description": "Completed server spans; HTTP 5xx and p95 duration in seconds."
+          },
+          "plugin": { "kind": "Table", "spec": {} },
+          "queries": [
+            {
+              "kind": "NonTimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "LogfireNonTimeSeriesQuery",
+                  "spec": {
+                    "query": "SELECT deployment_environment AS environment, count(*) AS requests, sum(CASE WHEN http_response_status_code >= 500 THEN 1 ELSE 0 END) AS errors, round(100.0*sum(CASE WHEN http_response_status_code >= 500 THEN 1 ELSE 0 END)/nullif(count(*),0),2) AS error_percent, round(approx_percentile_cont(duration,0.95),2) AS p95_seconds FROM records WHERE service_name = 'coolhunter-shopper-api' AND kind = 'span' AND otel_span_kind = 'SERVER' AND deployment_environment IN ('production','preview','staging') GROUP BY deployment_environment ORDER BY requests DESC"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "requests": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "API requests and 5xx",
+            "description": "Request and HTTP 5xx count by deployed environment per hour."
+          },
+          "plugin": { "kind": "TimeSeriesChart", "spec": { "legend": {} } },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "LogfireTimeSeriesQuery",
+                  "spec": {
+                    "query": "SELECT time_bucket('1 hour', start_timestamp) AS x, deployment_environment AS environment, count(*) AS requests, sum(CASE WHEN http_response_status_code >= 500 THEN 1 ELSE 0 END) AS server_errors FROM records WHERE service_name = 'coolhunter-shopper-api' AND kind = 'span' AND otel_span_kind = 'SERVER' AND deployment_environment IN ('production','preview','staging') GROUP BY time_bucket('1 hour', start_timestamp), deployment_environment ORDER BY x",
+                    "groupBy": "environment"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "agent_latency": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Agent turn p95 (seconds)",
+            "description": "End-to-end invoke_agent duration, deployed environments."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": { "yAxis": { "format": { "unit": "seconds" } }, "legend": {} }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "LogfireTimeSeriesQuery",
+                  "spec": {
+                    "query": "SELECT time_bucket('1 hour', start_timestamp) AS x, deployment_environment AS environment, approx_percentile_cont(duration,0.95) AS p95_seconds FROM records WHERE service_name = 'coolhunter-shopper-api' AND kind = 'span' AND attributes->>'gen_ai.operation.name' = 'invoke_agent' AND deployment_environment IN ('production','preview','staging') GROUP BY time_bucket('1 hour',start_timestamp),deployment_environment ORDER BY x",
+                    "groupBy": "environment"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "gateway_summary": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Gateway spend by environment (USD)",
+            "description": "Only shopper invoke_agent turn operation.cost, counted once; local/evals distinguished."
+          },
+          "plugin": { "kind": "Table", "spec": {} },
+          "queries": [
+            {
+              "kind": "NonTimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "LogfireNonTimeSeriesQuery",
+                  "spec": {
+                    "query": "SELECT coalesce(deployment_environment,'unknown') AS environment, count(*) AS turns, round(sum((attributes->>'operation.cost')::float),6) AS spend_usd, round(avg((attributes->>'operation.cost')::float),6) AS cost_per_turn_usd FROM records WHERE service_name = 'coolhunter-shopper-api' AND kind = 'span' AND attributes->>'gen_ai.operation.name' = 'invoke_agent' AND attributes->>'operation.cost' IS NOT NULL GROUP BY coalesce(deployment_environment,'unknown') ORDER BY spend_usd DESC"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "structured_errors": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Structured warnings and errors",
+            "description": "Bridge events grouped by environment and stable event name; visible as data arrives."
+          },
+          "plugin": { "kind": "Table", "spec": {} },
+          "queries": [
+            {
+              "kind": "NonTimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "LogfireNonTimeSeriesQuery",
+                  "spec": {
+                    "query": "SELECT coalesce(deployment_environment,'unknown') AS environment, span_name AS event, count(*) AS events, max(start_timestamp) AS latest FROM records WHERE service_name = 'coolhunter-shopper-api' AND kind = 'log' AND (level >= 'warn') AND otel_scope_name LIKE '%structlog%' GROUP BY coalesce(deployment_environment,'unknown'),span_name ORDER BY events DESC LIMIT 25"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "layouts": [
+      {
+        "kind": "Grid",
+        "spec": {
+          "items": [
+            { "x": 0, "y": 0, "width": 6, "height": 4, "content": { "$ref": "#/spec/panels/overview" } },
+            { "x": 6, "y": 0, "width": 6, "height": 4, "content": { "$ref": "#/spec/panels/gateway_summary" } },
+            { "x": 0, "y": 4, "width": 6, "height": 6, "content": { "$ref": "#/spec/panels/requests" } },
+            { "x": 6, "y": 4, "width": 6, "height": 6, "content": { "$ref": "#/spec/panels/latency" } },
+            { "x": 0, "y": 10, "width": 6, "height": 6, "content": { "$ref": "#/spec/panels/agent_latency" } },
+            { "x": 6, "y": 10, "width": 6, "height": 6, "content": { "$ref": "#/spec/panels/gateway" } },
+            { "x": 0, "y": 16, "width": 12, "height": 5, "content": { "$ref": "#/spec/panels/structured_errors" } }
+          ]
+        }
+      }
+    ],
+    "duration": "7d",
+    "refreshInterval": "0s"
+  }
+}
