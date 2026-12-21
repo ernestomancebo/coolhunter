@@ -54,6 +54,9 @@ def apply_stated(profile: Profile, facts: StatedFacts, now: datetime) -> Profile
     """
     for kind in facts.forget:
         profile = profile.forget(kind)
+        if kind == "fragrance":
+            # "forget my fragrance" clears the stated scents with the quiz
+            profile = profile.forget("scents")
     for garment_class in facts.forget_sizes:
         profile = profile.forget_size(garment_class)
     known = profile

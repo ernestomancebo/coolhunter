@@ -45,14 +45,19 @@ class FragranceQuiz:
             preferences=preferences,
         )
         await self._profiles.mutate(
-            user_key, lambda latest: latest.joined(now).set(fact, now)
+            # the quiz supersedes the stated scents: no moment holds both
+            user_key,
+            lambda latest: latest.joined(now).set(fact, now).forget("scents"),
         )
         return fragrance_view(fact)
 
     async def clear(self, user_key: str) -> None:
         await self._profiles.mutate(
             user_key,
+            # clears the quiz fact and the stated scents together
             lambda latest: (
-                latest if latest.fragrance is None else latest.forget("fragrance")
+                latest
+                if latest.fragrance is None and latest.scents is None
+                else latest.forget("fragrance").forget("scents")
             ),
         )

@@ -272,3 +272,17 @@ def test_forget_me_removes_fragrance_preferences():
 
     asyncio.run(run())
     assert asyncio.run(rig.profiles.load(USER)) == Profile()
+
+
+def test_forget_me_removes_stated_scents():
+    from coolhunter_api.domain.profile import ScentNote, ScentsFact
+
+    rig = Rig()
+    scents = ScentsFact(liked=(ScentNote(note="rose"),), confirmed_at=NOW)
+
+    async def run():
+        await rig.profiles.save(USER, Profile().set(scents, NOW))
+        await rig.forget(USER)
+
+    asyncio.run(run())
+    assert asyncio.run(rig.profiles.load(USER)) == Profile()

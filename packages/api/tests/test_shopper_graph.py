@@ -1781,3 +1781,20 @@ def test_a_budget_waits_a_day_for_its_currency_answer(later, checked):
 
     # past a day the router no longer reads the reply as the currency answer
     assert bool(rig.classifier.calls) is checked
+
+
+def test_named_fragrance_forget_clears_the_stated_scents_too():
+    from coolhunter_api.domain.profile import ScentNote, ScentsFact
+
+    rig = Rig(
+        [
+            Intent(kind="profile", facts=MIXED_FACTS),
+            Intent(kind="forget", facts=StatedFacts(forget=("fragrance",))),
+        ]
+    )
+    rig.turn(MIXED)
+    scents = ScentsFact(liked=(ScentNote(note="rose"),), confirmed_at=NOW)
+    asyncio.run(rig.profiles.save(USER, rig.profile().set(scents, NOW)))
+    rig.turn("forget my fragrance")
+    assert rig.profile().scents is None
+    assert rig.profile().budget is not None

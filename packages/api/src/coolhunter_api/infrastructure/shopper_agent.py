@@ -746,11 +746,11 @@ class LangGraphShopperAgent:
     def _system(self, profile: Profile, now: datetime) -> str:
         # The style quiz reaches the model only as the compact style context
         # (liked and avoided choices, season, headline archetypes), never the quiz answers or scores; the privacy notice lists
-        # it. Fragrance preferences are not for the model yet.
+        # it. Fragrance preferences and stated scents are not for the model yet.
         # a budget that waited too long for its currency is not shown as waiting
         facts = profile.without_expired_pending(now).model_dump(
             mode="json",
-            exclude={"personal_style", "fragrance"},
+            exclude={"personal_style", "fragrance", "scents"},
         )
         style = style_context(profile)
         if style:
