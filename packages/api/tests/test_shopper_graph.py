@@ -1798,3 +1798,31 @@ def test_named_fragrance_forget_clears_the_stated_scents_too():
     rig.turn("forget my fragrance")
     assert rig.profile().scents is None
     assert rig.profile().budget is not None
+
+
+def test_named_fragrance_forget_clears_quiz_and_scents_when_both_exist():
+    from coolhunter_api.domain.fragrance_quiz import FragranceAnswers, derive_affinities
+    from coolhunter_api.domain.profile import FragranceFact, ScentNote, ScentsFact
+
+    rig = Rig([Intent(kind="forget", facts=StatedFacts(forget=("fragrance",)))])
+    answers = FragranceAnswers(
+        version=1,
+        notes=("citrus",),
+        moods=("unsure",),
+        impressions=("unsure",),
+        occasions=("unsure",),
+        projection="unsure",
+    )
+    both = (
+        Profile()
+        .set(
+            FragranceFact(
+                version=1, confirmed_at=NOW, preferences=derive_affinities(answers, ())
+            ),
+            NOW,
+        )
+        .set(ScentsFact(liked=(ScentNote(note="rose"),), confirmed_at=NOW), NOW)
+    )
+    asyncio.run(rig.profiles.save(USER, both))
+    rig.turn("forget my fragrance")
+    assert rig.profile().fragrance is None and rig.profile().scents is None

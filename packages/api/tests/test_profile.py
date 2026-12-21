@@ -926,3 +926,39 @@ def test_with_scents_raises_while_the_quiz_fact_is_saved():
         Profile().set(_fragrance(), THEN).with_scents(
             liked_add=(_note("rose"),), now=NOW
         )
+
+
+def test_restating_a_held_note_refreshes_its_recency():
+    p = Profile().with_scents(
+        liked_add=tuple(_note(f"n{i}") for i in range(8)), now=THEN
+    )
+    p = p.with_scents(liked_add=(_note("n0"),), now=NOW)
+    assert [n.note for n in p.scents.liked][-1] == "n0"
+    p = p.with_scents(liked_add=(_note("n8"),), now=NOW)
+    names = [n.note for n in p.scents.liked]
+    assert "n0" in names and "n1" not in names
+
+
+def test_restating_a_note_with_a_new_class_updates_it_and_moves_it_last():
+    p = Profile().with_scents(liked_add=(_note("oud"), _note("rose")), now=THEN)
+    p = p.with_scents(liked_add=(_note("oud", "woods", guessed=True),), now=NOW)
+    assert p.scents.liked == (_note("rose"), _note("oud", "woods", guessed=True))
+
+
+def test_the_scent_classes_are_the_quizs_eleven():
+    from coolhunter_api.domain.fragrance_quiz import SCENT_CLASSES
+
+    assert len(SCENT_CLASSES) == 11
+    assert set(SCENT_CLASSES) == {
+        "citrus",
+        "green",
+        "water",
+        "floral",
+        "fruit",
+        "woods",
+        "moss",
+        "sweet",
+        "spice",
+        "smoke",
+        "musk",
+    }

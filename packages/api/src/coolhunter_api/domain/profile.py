@@ -821,13 +821,9 @@ class Profile(BaseModel):
         ):
             for note in adds:
                 other[:] = [n for n in other if n.note != note.note]
-                if note in own:
-                    continue
-                at = next((i for i, n in enumerate(own) if n.note == note.note), None)
-                if at is None:
-                    own.append(note)
-                else:
-                    own[at] = note
+                # a restated note moves to the end: the latest statement is newest
+                own[:] = [n for n in own if n.note != note.note]
+                own.append(note)
             del own[: max(0, len(own) - MAX_SCENTS)]
         if held and (tuple(liked), tuple(avoided)) == (held.liked, held.avoided):
             return self
