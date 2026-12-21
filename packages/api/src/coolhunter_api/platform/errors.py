@@ -97,6 +97,13 @@ class FragranceCatalogUnavailable(UpstreamError):
     slug = "fragrance-catalog-unavailable"
 
 
+class FragranceQueryRejected(AppError):
+    """A fragrance request exceeds what the provider accepts; it was not sent."""
+
+    status = 422
+    slug = "fragrance-query-rejected"
+
+
 class FragranceNotInIndex(AppError):
     """The fragrance index does not cover this fragrance or house."""
 

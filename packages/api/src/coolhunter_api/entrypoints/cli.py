@@ -216,7 +216,7 @@ async def _smoke_fragrance_calls() -> list[str]:
         if known is not None:
             await asyncio.sleep(_FRAGRANCE_PAUSE)
             called.append("get")
-            lookup = await discovery.get(FragranceRef(name="known", provider_id=known))
+            lookup = await discovery.get(FragranceRef(provider_id=known))
             lines.append(f"get {lookup.status}")
         await asyncio.sleep(_FRAGRANCE_PAUSE)
         called.append("get")

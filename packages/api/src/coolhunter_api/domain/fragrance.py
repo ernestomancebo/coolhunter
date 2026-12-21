@@ -5,9 +5,48 @@ import unicodedata
 from collections.abc import Mapping
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 _MODEL = ConfigDict(frozen=True, extra="forbid")
+
+# The provider's enum-valued inputs, as its tool schemas define them.
+FragranceGender = Literal["men", "women", "unisex"]
+FragranceSeason = Literal["spring", "summer", "autumn", "winter"]
+FragranceOccasion = Literal[
+    "daytime", "office", "casual", "evening", "date night", "special occasion"
+]
+FragranceStyle = Literal[
+    "aquatic",
+    "boozy",
+    "clean",
+    "creamy",
+    "dark",
+    "floral",
+    "fresh",
+    "citrusy",
+    "fruity",
+    "gourmand",
+    "green",
+    "leathery",
+    "musky",
+    "powdery",
+    "sensual",
+    "smoky",
+    "spicy",
+    "sweet",
+    "woody",
+]
+FragranceSteer = Literal[
+    "fresher", "sweeter", "darker", "lighter", "longer_lasting", "more_projection"
+]
+FragranceCloseness = Literal["very close", "similar vibe", "same spirit"]
+
+# A provider id: what the provider's own ids look like; anything else is not one.
+PROVIDER_ID = re.compile(r"^[a-zA-Z0-9_-]{1,120}$")
+
+
+def is_provider_id(text: str) -> bool:
+    return PROVIDER_ID.fullmatch(text) is not None
 
 
 class NotePyramid(BaseModel):
@@ -43,10 +82,16 @@ class FragranceRef(BaseModel):
     """What a person named: a fragrance as they said it, not a provider record."""
 
     model_config = _MODEL
-    name: str
+    name: str | None = None
     house: str | None = None
     concentration: str | None = None
     provider_id: str | None = None
+
+    @model_validator(mode="after")
+    def _names_something(self) -> FragranceRef:
+        if not (self.name and self.name.strip()) and not self.provider_id:
+            raise ValueError("a fragrance ref needs a name or a provider id")
+        return self
 
 
 class FragrancePage(BaseModel):
@@ -54,6 +99,13 @@ class FragrancePage(BaseModel):
     items: tuple[FragranceProfile, ...]
     next_cursor: str | None
     total: int | None
+    # what the provider recognised of the likes and avoided notes it was given
+    recognised_likes: tuple[str, ...] = ()
+    recognised_avoided_notes: tuple[str, ...] = ()
+    # the provider loosened the filters to find these
+    relaxed: bool = False
+    # the picks are generic, not personalised: nothing the person gave was recognised
+    generic: bool = False
 
 
 class FragranceLookup(BaseModel):
@@ -61,10 +113,13 @@ class FragranceLookup(BaseModel):
 
     "assumed_concentration" means the person named no concentration and the
     provider picked one, so the profile must not be presented as their choice.
+    "other_version" means the provider has the fragrance but not the
+    concentration asked for: the profile is a candidate to offer, never the
+    answer. "not_found" means the provider has no such fragrance.
     """
 
     model_config = _MODEL
-    status: Literal["found", "assumed_concentration", "not_found"]
+    status: Literal["found", "assumed_concentration", "other_version", "not_found"]
     profile: FragranceProfile | None
 
 
@@ -103,6 +158,7 @@ _NAME_PHRASES = (
     ("eau de parfum", "EDP"),
     ("eau de toilette", "EDT"),
     ("eau de cologne", "EDC"),
+    ("cologne", "EDC"),
     ("extrait", "EXTRAIT"),
     ("parfum", "PARFUM"),
     ("edp", "EDP"),
@@ -112,6 +168,8 @@ _NAME_PHRASES = (
 _CODE_BY_TEXT = {
     **{code.casefold(): code for code in CONCENTRATIONS},
     **{label.casefold(): code for code, label in CONCENTRATIONS.items()},
+    "extrait de parfum": "EXTRAIT",
+    "cologne": "EDC",
 }
 
 
@@ -139,6 +197,25 @@ def _split_name(name: str) -> tuple[str, str | None]:
     return folded, None
 
 
+def names_concentration(name: str) -> bool:
+    """Whether the name ends in a concentration phrase ("... Eau de Parfum", "... EDT")."""
+    return _split_name(name)[1] is not None
+
+
+def matches_fragrance(profile: FragranceProfile, ref: FragranceRef) -> bool:
+    """Whether the profile is the same fragrance as the ref, in any concentration.
+
+    The house (when the ref gives one) and the name must be equal once a
+    trailing concentration phrase is removed from each. A flanker is another name.
+    A ref with a provider id matches only that id.
+    """
+    if ref.provider_id is not None:
+        return ref.provider_id == profile.id
+    if ref.house is not None and _fold(ref.house) != _fold(profile.house):
+        return False
+    return _split_name(ref.name or "")[0] == _split_name(profile.name)[0]
+
+
 def matches_identity(profile: FragranceProfile, ref: FragranceRef) -> bool:
     """Whether the profile is the very fragrance the person named.
 
@@ -163,7 +240,7 @@ def matches_identity(profile: FragranceProfile, ref: FragranceRef) -> bool:
         return ref.provider_id == profile.id
     if ref.house is not None and _fold(ref.house) != _fold(profile.house):
         return False
-    ref_base, ref_phrase = _split_name(ref.name)
+    ref_base, ref_phrase = _split_name(ref.name or "")
     profile_base, profile_phrase = _split_name(profile.name)
     if ref_base != profile_base:
         return False

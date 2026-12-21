@@ -39,11 +39,17 @@ from coolhunter_api.domain.conversation import (
 )
 from coolhunter_api.domain.fragrance import (
     Alternative,
+    FragranceCloseness,
     FragranceComparison,
+    FragranceGender,
     FragranceLookup,
+    FragranceOccasion,
     FragrancePage,
     FragranceProfile,
     FragranceRef,
+    FragranceSeason,
+    FragranceSteer,
+    FragranceStyle,
 )
 from coolhunter_api.domain.garment import Garment, PersonGarment
 from coolhunter_api.domain.hunt import Hunt
@@ -202,7 +208,10 @@ class FragranceDiscovery(Protocol):
     """Provider-independent fragrance discovery.
 
     Every method raises FragranceNotInIndex when the provider does not cover
-    the fragrance or house, and FragranceCatalogUnavailable on an outage.
+    the fragrance or house, FragranceQueryRejected, before sending anything,
+    when an input exceeds what the provider accepts (too many items, text too
+    long, an id that is not a provider id), and FragranceCatalogUnavailable on
+    an outage.
     """
 
     async def recommend(
@@ -212,14 +221,22 @@ class FragranceDiscovery(Protocol):
         dislikes: Sequence[str] = (),
         liked_notes: Sequence[str] = (),
         avoided_notes: Sequence[str] = (),
-        gender: str | None = None,
-        season: str | None = None,
-        occasion: str | None = None,
-        style: str | None = None,
+        gender: FragranceGender | None = None,
+        season: FragranceSeason | None = None,
+        occasion: FragranceOccasion | None = None,
+        styles: Sequence[FragranceStyle] = (),
         family: str | None = None,
         limit: int = 6,
         cursor: str | None = None,
-    ) -> FragrancePage: ...
+    ) -> FragrancePage:
+        """Personalised picks.
+
+        `likes` and `dislikes` must be provider ids: a bare name is silently
+        resolved to one concentration. Saved favourites are therefore resolved
+        with `get()` first, costing one call each. Without anything recognised
+        the page is `generic`.
+        """
+        ...
 
     async def search(
         self,
@@ -230,10 +247,10 @@ class FragranceDiscovery(Protocol):
         notes_exclude: Sequence[str] = (),
         accords: Sequence[str] = (),
         family: str | None = None,
-        gender: str | None = None,
-        season: str | None = None,
-        occasion: str | None = None,
-        style: str | None = None,
+        gender: FragranceGender | None = None,
+        season: FragranceSeason | None = None,
+        occasion: FragranceOccasion | None = None,
+        style: FragranceStyle | None = None,
         limit: int = 6,
         cursor: str | None = None,
     ) -> FragrancePage: ...
@@ -242,8 +259,8 @@ class FragranceDiscovery(Protocol):
         self,
         provider_id: str,
         *,
-        steer: str | None = None,
-        gender: str | None = None,
+        steer: FragranceSteer | None = None,
+        gender: FragranceGender | None = None,
         other_houses_only: bool = False,
         limit: int = 6,
         cursor: str | None = None,
@@ -253,7 +270,7 @@ class FragranceDiscovery(Protocol):
         self,
         provider_id: str,
         *,
-        closeness: str | None = None,
+        closeness: FragranceCloseness | None = None,
         limit: int = 5,
     ) -> tuple[Alternative, ...]: ...
 

@@ -13,6 +13,7 @@ from coolhunter_api.infrastructure.tenml_mcp import DEFAULT_URL, TenMLDiscovery
 from coolhunter_api.platform.errors import (
     FragranceCatalogUnavailable,
     FragranceNotInIndex,
+    FragranceQueryRejected,
 )
 
 URL = "https://mcp.test/mcp"
@@ -120,7 +121,7 @@ def test_recommend_request_omits_empty_arguments_and_asks_for_detail():
             liked_notes=["vanilla", " ", "amber"],
             avoided_notes=["patchouli"],
             occasion="evening",
-            gender="",
+            gender=None,
             family=None,
             limit=5,
         ),
@@ -147,8 +148,16 @@ def test_recommend_with_no_input_sends_only_limit_and_format():
     assert len(page.items) == 2
 
 
-@pytest.mark.parametrize(("asked", "sent"), [(50, 15), (15, 15), (0, 1), (-3, 1)])
-def test_limit_is_clamped_on_every_tool_that_has_one(asked, sent):
+@pytest.mark.parametrize(
+    ("asked", "sent"),
+    [
+        (50, (15, 15, 15, 10)),
+        (15, (15, 15, 15, 10)),
+        (0, (1, 1, 1, 1)),
+        (-3, (1, 1, 1, 1)),
+    ],
+)
+def test_limit_is_clamped_to_each_tools_own_maximum(asked, sent):
     wire = Wire(
         reply("recommend_notes"),
         reply("search_described"),
@@ -163,7 +172,7 @@ def test_limit_is_clamped_on_every_tool_that_has_one(asked, sent):
         await a.alternatives("creed-aventus-edp", limit=asked)
 
     run(wire, call)
-    assert [wire.call(i)[1]["limit"] for i in range(4)] == [sent] * 4
+    assert tuple(wire.call(i)[1]["limit"] for i in range(4)) == sent
 
 
 def test_recommend_parses_picks_into_profiles_and_the_next_cursor():
@@ -364,7 +373,20 @@ def test_projection_and_longevity_are_kept_when_valid():
     [
         (
             [{"type": "try", "url": "https://10ml.com/search?q=A&utm_source=mcp#frag"}],
+            "https://10ml.com/search?q=A",
+        ),
+        (
+            [
+                {
+                    "type": "try",
+                    "url": "https://10ml.com/search?utm_source=mcp&utm_medium=x",
+                }
+            ],
             "https://10ml.com/search",
+        ),
+        (
+            [{"type": "try", "url": "https://www.10ml.com/search?q=A"}],
+            None,
         ),
         (
             [{"type": "guide", "url": "https://10ml.com/guides/x"}],
@@ -376,7 +398,7 @@ def test_projection_and_longevity_are_kept_when_valid():
         ("not a list", None),
     ],
 )
-def test_source_url_is_the_try_link_without_a_query(links, expected):
+def test_source_url_keeps_q_and_drops_utm_parameters(links, expected):
     body = {"results": [{"id": "x", "name": "X", "house": "H", "links": links}]}
     (item,) = run(Wire(reply(body)), lambda a: a.search()).items
     assert item.source_url == expected
@@ -442,7 +464,7 @@ def test_get_a_named_concentration_the_provider_matched_is_found():
     assert wire.call()[1]["perfume"] == "Sauvage Eau de parfum"
 
 
-def test_get_an_edt_asked_and_the_edp_answered_is_not_found():
+def test_get_an_edt_asked_and_the_edp_answered_is_another_version():
     wire = Wire(get_found())
     lookup = run(
         wire,
@@ -450,14 +472,16 @@ def test_get_an_edt_asked_and_the_edp_answered_is_not_found():
             FragranceRef(name="Sauvage", house="Dior", concentration="EDT")
         ),
     )
-    assert lookup.status == "not_found"
-    assert lookup.profile is None
+    # a candidate to offer, never the answer
+    assert lookup.status == "other_version"
+    assert lookup.profile.id == "dior-sauvage-edp"
 
 
 def test_get_a_concentration_in_the_name_is_checked_too():
     wire = Wire(get_found())
     lookup = run(wire, lambda a: a.get(FragranceRef(name="Sauvage Eau de Toilette")))
-    assert lookup.status == "not_found" and lookup.profile is None
+    assert lookup.status == "other_version"
+    assert lookup.profile.id == "dior-sauvage-edp"
     assert wire.call()[1]["perfume"] == "Sauvage Eau de Toilette"
 
 
@@ -508,7 +532,16 @@ def test_not_covered_sentence_is_not_in_index_not_an_outage():
     assert len(wire.requests) == 1
 
 
-@pytest.mark.parametrize("name", ["error_validation", "error_text"])
+def test_a_validation_sentence_is_a_rejected_query_not_an_outage():
+    wire = Wire(tool_error("error_validation"))
+    with pytest.raises(FragranceQueryRejected) as raised:
+        run(wire, lambda a: a.search(query="x"))
+    assert not isinstance(raised.value, FragranceCatalogUnavailable)
+    assert raised.value.detail == ""
+    assert len(wire.requests) == 1
+
+
+@pytest.mark.parametrize("name", ["error_text"])
 def test_any_other_tool_error_is_unavailable_and_is_not_retried(name):
     wire = Wire(tool_error(name))
     with pytest.raises(FragranceCatalogUnavailable) as raised:
@@ -821,7 +854,7 @@ def test_spans_carry_only_tool_count_and_status(spans, caplog):
         )
         with pytest.raises(FragranceNotInIndex):
             await a.similar(secret)
-        with pytest.raises(FragranceCatalogUnavailable):
+        with pytest.raises(FragranceQueryRejected):
             await a.alternatives(secret)
         with pytest.raises(FragranceCatalogUnavailable):
             await a.recommend(likes=[secret])
@@ -840,7 +873,7 @@ def test_spans_carry_only_tool_count_and_status(spans, caplog):
     assert attributes[0] == {"tool": "search_perfumes", "count": 2, "status": "ok"}
     assert attributes[1]["count"] == 1
     assert attributes[2]["status"] == "not_in_index"
-    assert attributes[3]["status"] == "unavailable"
+    assert attributes[3]["status"] == "rejected"
     assert attributes[4]["status"] == "unavailable"
     rendered = json.dumps(spans.exported_spans_as_dict()) + caplog.text
     for leaked in (
@@ -852,3 +885,147 @@ def test_spans_carry_only_tool_count_and_status(spans, caplog):
         "vanilla",
     ):
         assert leaked not in rendered
+
+
+# --- final-review guards -------------------------------------------------------
+
+
+def test_recommend_takes_a_list_of_styles_and_search_a_single_style():
+    wire = Wire(reply("recommend_notes"), reply("search_described"))
+
+    async def call(a):
+        await a.recommend(styles=["fresh", "clean"])
+        await a.search(style="fresh")
+
+    run(wire, call)
+    assert wire.call(0)[1]["style"] == ["fresh", "clean"]
+    assert wire.call(1)[1]["style"] == "fresh"
+
+
+def test_compare_must_return_exactly_the_requested_fragrances():
+    wire = Wire(reply("compare"))
+    with pytest.raises(FragranceNotInIndex):
+        run(wire, lambda a: a.compare(["dior-sauvage", "creed-aventus-edp"]))
+    assert len(wire.requests) == 1
+
+
+@pytest.mark.parametrize("bad", ["", "has space", "a/b", "x" * 121, "idé"])
+def test_an_invalid_provider_id_is_rejected_before_any_request(bad):
+    wire = Wire()
+
+    async def call(a):
+        for operation in (
+            lambda: a.similar(bad),
+            lambda: a.alternatives(bad),
+            lambda: a.compare([bad, "creed-aventus-edp"]),
+            lambda: a.get(FragranceRef(name="X", provider_id=bad)),
+        ):
+            with pytest.raises(FragranceQueryRejected):
+                await operation()
+
+    run(wire, call)
+    assert wire.requests == []
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda a: a.recommend(likes=["a"] * 7),
+        lambda a: a.recommend(dislikes=["a"] * 7),
+        lambda a: a.recommend(liked_notes=["a"] * 9),
+        lambda a: a.recommend(avoided_notes=[f"n{i}" for i in range(9)]),
+        lambda a: a.recommend(styles=["fresh", "clean", "dark", "green", "sweet"]),
+        lambda a: a.recommend(likes=["a" * 121]),
+        lambda a: a.recommend(cursor="c" * 65),
+        lambda a: a.recommend(gender="robot"),
+        lambda a: a.search(notes_exclude=["a"] * 9),
+        lambda a: a.search(notes_include=["a" * 61]),
+        lambda a: a.search(accords=["a"] * 7),
+        lambda a: a.search(query="q" * 201),
+        lambda a: a.search(house="h" * 81),
+        lambda a: a.search(style="loud"),
+        lambda a: a.similar("x", steer="louder"),
+        lambda a: a.alternatives("x", closeness="twin"),
+        lambda a: a.get(FragranceRef(name="n" * 121)),
+    ],
+)
+def test_an_input_over_the_providers_limits_is_rejected_not_trimmed(operation):
+    wire = Wire()
+    with pytest.raises(FragranceQueryRejected):
+        run(wire, operation)
+    assert wire.requests == []
+
+
+def test_inputs_at_the_providers_limits_are_sent_whole():
+    wire = Wire(reply("recommend_notes"))
+    run(
+        wire,
+        lambda a: a.recommend(
+            likes=["a"] * 6,
+            avoided_notes=[f"n{i}" for i in range(8)],
+            styles=["fresh", "clean", "dark", "green"],
+        ),
+    )
+    sent = wire.call()[1]
+    assert len(sent["likes"]) == 6
+    assert len(sent["avoided_notes"]) == 8
+    assert len(sent["style"]) == 4
+
+
+def test_recommend_reports_what_the_provider_recognised():
+    body = {
+        "picks": [],
+        "taste": {
+            "liked_perfumes": ["dior-sauvage-edp", {"id": "creed-aventus-edp"}],
+            "liked_notes": ["vanilla"],
+            "avoided_notes": ["patchouli"],
+        },
+    }
+    page = run(Wire(reply(body)), lambda a: a.recommend(likes=["dior-sauvage-edp"]))
+    assert page.recognised_likes == ("dior-sauvage-edp", "creed-aventus-edp")
+    assert page.recognised_avoided_notes == ("patchouli",)
+    assert page.generic is False and page.relaxed is False
+
+
+def test_a_recommend_reply_that_recognised_nothing_is_generic():
+    page = run(Wire(reply("recommend_empty")), lambda a: a.recommend())
+    assert page.generic is True
+    assert page.recognised_likes == () and page.recognised_avoided_notes == ()
+
+
+def test_a_recommend_reply_with_recognised_notes_is_not_generic():
+    page = run(Wire(reply("recommend_notes")), lambda a: a.recommend())
+    assert page.generic is False
+    assert page.recognised_avoided_notes == ("patchouli",)
+
+
+def test_search_reports_relaxed_filters():
+    body = fixture("search_described")
+    body["relaxed"] = True
+    relaxed = run(Wire(reply(body)), lambda a: a.search(query="x"))
+    plain = run(Wire(reply("search_structured")), lambda a: a.search(query="y"))
+    assert relaxed.relaxed is True
+    assert plain.relaxed is False and plain.generic is False
+
+
+def test_a_ref_needs_a_name_or_a_provider_id():
+    assert FragranceRef(provider_id="dior-sauvage-edp").name is None
+    with pytest.raises(ValueError):
+        FragranceRef()
+    with pytest.raises(ValueError):
+        FragranceRef(name="  ")
+
+
+def test_get_by_provider_id_alone():
+    wire = Wire(get_found())
+    lookup = run(wire, lambda a: a.get(FragranceRef(provider_id="dior-sauvage-edp")))
+    assert lookup.status == "found"
+    assert wire.call()[1]["perfume"] == "dior-sauvage-edp"
+
+
+def test_a_flanker_is_not_another_version():
+    wire = Wire(get_found(name="Sauvage Elixir", id="dior-sauvage-elixir"))
+    lookup = run(
+        wire, lambda a: a.get(FragranceRef(name="Sauvage", concentration="EDT"))
+    )
+    assert lookup.status == "not_found" and lookup.profile is None

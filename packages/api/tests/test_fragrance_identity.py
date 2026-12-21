@@ -195,3 +195,46 @@ def test_the_port_exposes_the_six_operations():
 
     for name in ("recommend", "search", "similar", "alternatives", "get", "compare"):
         assert callable(getattr(FragranceDiscovery, name))
+
+
+def test_cologne_and_extrait_de_parfum_name_their_concentrations():
+    from coolhunter_api.domain.fragrance import names_concentration
+
+    cologne = profile(name="Acqua Cologne", concentration="Cologne")
+    assert matches_identity(cologne, FragranceRef(name="Acqua", concentration="EDC"))
+    assert matches_identity(
+        profile(name="Terre", concentration="Extrait de parfum"),
+        FragranceRef(name="Terre", concentration="Extrait"),
+    )
+    assert names_concentration("Acqua Cologne")
+    assert names_concentration("Terre Extrait de Parfum")
+    assert names_concentration("Sauvage EDT")
+    assert not names_concentration("Sauvage Elixir")
+
+
+def test_the_concentration_map_matches_the_rest_adapters():
+    from coolhunter_api.domain.fragrance import CONCENTRATIONS
+    from coolhunter_api.infrastructure.tenml_catalog import _CONCENTRATIONS
+
+    assert CONCENTRATIONS == _CONCENTRATIONS
+
+
+def test_query_rejected_is_an_input_error_not_an_outage():
+    from coolhunter_api.platform.errors import (
+        FragranceCatalogUnavailable,
+        FragranceQueryRejected,
+    )
+
+    assert issubclass(FragranceQueryRejected, AppError)
+    assert not issubclass(FragranceQueryRejected, FragranceCatalogUnavailable)
+    assert FragranceQueryRejected.slug == "fragrance-query-rejected"
+    assert FragranceQueryRejected.status == 422
+
+
+def test_provider_id_pattern():
+    from coolhunter_api.domain.fragrance import is_provider_id
+
+    assert is_provider_id("dior-sauvage-edp")
+    assert not is_provider_id("")
+    assert not is_provider_id("a b")
+    assert not is_provider_id("x" * 121)
