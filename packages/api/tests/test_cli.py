@@ -4,6 +4,7 @@ import logging
 import httpx
 import pytest
 from coolhunter_api.entrypoints import cli
+from coolhunter_api.infrastructure.tenml_mcp import TenMLDiscovery
 
 PHOTO = b"\x89PNG-not-really-a-png\x00\x01\x02"
 
@@ -458,6 +459,9 @@ def _fragrance_wire(monkeypatch):
 
     monkeypatch.setattr(container, "_http_client", client)
     monkeypatch.setattr(cli, "_FRAGRANCE_PAUSE", 0)
+    # the smoke command quiets the httpx logger: restore its level afterwards
+    httpx_logger = logging.getLogger("httpx")
+    monkeypatch.setattr(httpx_logger, "level", httpx_logger.level)
     return seen, clients
 
 
@@ -495,7 +499,16 @@ def test_smoke_fragrance_reports_an_outage_by_slug_only(monkeypatch, clean_env, 
     def client(timeout, closers):
         return httpx.AsyncClient(transport=httpx.MockTransport(answer))
 
+    async def no_sleep(seconds):
+        return None
+
+    def discovery(http, url):
+        return TenMLDiscovery(http, url, sleep=no_sleep)
+
     monkeypatch.setattr(container, "_http_client", client)
+    monkeypatch.setattr(container, "TenMLDiscovery", discovery)
     monkeypatch.setattr(cli, "_FRAGRANCE_PAUSE", 0)
+    httpx_logger = logging.getLogger("httpx")
+    monkeypatch.setattr(httpx_logger, "level", httpx_logger.level)
     assert cli.main(["smoke-fragrance"]) == 1
     assert capsys.readouterr().err == "error: fragrance-catalog-unavailable\n"
