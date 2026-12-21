@@ -216,6 +216,16 @@ def test_a_refusal_never_carries_the_person_s_text():
         "vanilla and amber",
         "no 5",
         "no.5",
+        "vanilla—hate patchouli",
+        "hate-patchouli",
+        "not-vanilla",
+        "avoid-oud",
+        "no-oud",
+        "dont-like-musk",
+        "love/hate",
+        "vanilla\\hate",
+        "vanilla“and”amber",
+        "no\u200boud",
     ],
 )
 def test_a_phrase_is_not_a_note(note):
@@ -231,8 +241,10 @@ def test_a_phrase_is_not_a_note(note):
         "white floral",
         "vanilla",
         "forget-me-not",
-        "lily-like",
         "ylang-ylang",
+        "oud",
+        "pink pepper",
+        "rose de mai",
     ],
 )
 def test_real_notes_are_notes(note):
@@ -253,3 +265,19 @@ def test_a_phrase_is_refused_by_its_place_and_nothing_else():
 
 def test_a_bare_string_is_a_note():
     assert ScentInput.model_validate("vanilla") == ScentInput(note="vanilla")
+
+
+def test_every_quiz_class_term_is_a_note():
+    from coolhunter_api.domain.fragrance_quiz import _SCENTS
+
+    terms = [term for spec in _SCENTS.values() for term in spec[3]]
+    assert len(terms) == 72
+    assert [t for t in terms if not is_a_note(t)] == []
+
+
+def test_a_phrase_joined_by_a_mark_is_refused_by_its_place():
+    message = "I love vanilla—hate patchouli"
+    refused = check(
+        [scent("vanilla—hate patchouli")], evidence=message, message=message
+    )
+    assert refused == Refused("not_a_note", liked=(0,))

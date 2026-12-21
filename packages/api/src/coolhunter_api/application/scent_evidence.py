@@ -77,6 +77,11 @@ _PHRASE_WORDS = frozenset(
 )
 
 
+# real notes whose hyphens join them into one word; every other hyphen parts
+# words, so a phrase cannot pass as a note by being hyphenated
+_HYPHENATED_NOTES = frozenset({"forget-me-not", "ylang-ylang"})
+
+
 def is_a_note(text: str) -> bool:
     """Whether `text` is one note ("tonka bean", "lily of the valley"), not a
     phrase about notes: at most 4 words, no list mark (comma, semicolon) and no
@@ -84,13 +89,14 @@ def is_a_note(text: str) -> bool:
     plain = normalize(text.replace("’", "'"))
     if "," in plain or ";" in plain:
         return False
-    # whitespace and full stops part words; a hyphen does not, so
-    # "forget-me-not" is one word, and "no.5" is two
-    words = [
-        word.strip(_EDGE_PUNCTUATION)
-        for word in re.split(r"[\s.]+", plain)
-        if word.strip(_EDGE_PUNCTUATION)
-    ]
+    words: list[str] = []
+    for token in plain.split():
+        if token.strip(_EDGE_PUNCTUATION) in _HYPHENATED_NOTES:
+            words.append(token.strip(_EDGE_PUNCTUATION))
+        else:
+            # every mark but an apostrophe parts words: "hate-patchouli",
+            # "love/hate", "no.5" and "vanilla—hate patchouli" are phrases
+            words.extend(re.findall(r"[\w']+", token))
     return 0 < len(words) <= MAX_NOTE_WORDS and not _PHRASE_WORDS.intersection(words)
 
 

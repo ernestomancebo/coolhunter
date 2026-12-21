@@ -1865,7 +1865,13 @@ def test_the_find_stub_refuses_a_phrase_and_keeps_a_gift_s_scope():
         stub(row, state)["save_scents"],
         {"liked": ["vanilla"], "avoided": ["oud"], "evidence": "vanilla, no oud"},
     )
-    assert saved["saved"] is False and saved["error"] == "for_someone_else"
+    from coolhunter_api.infrastructure.shopper_agent import GIFT_SCOPE_SAY
+
+    assert saved == {
+        "saved": False,
+        "error": "for_someone_else",
+        "say": GIFT_SCOPE_SAY,
+    }
     assert "scents" not in state.profile
 
 

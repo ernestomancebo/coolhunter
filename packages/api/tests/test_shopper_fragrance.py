@@ -29,6 +29,7 @@ from coolhunter_api.domain.profile import (
     ScentsFact,
 )
 from coolhunter_api.infrastructure.shopper_agent import (
+    GIFT_SCOPE_SAY,
     TOOL_DESCRIPTIONS,
     LangGraphShopperAgent,
 )
@@ -1120,7 +1121,11 @@ def test_scents_said_the_turn_after_a_gift_question_are_not_saved(build, stores)
         text="vanilla, no oud",
     )
     [result] = results(second)
-    assert result["saved"] is False and result["error"] == "for_someone_else"
+    assert result == {
+        "saved": False,
+        "error": "for_someone_else",
+        "say": GIFT_SCOPE_SAY,
+    }
     assert stored(stores).scents is None
     assert stores.profiles.saves == []
 
