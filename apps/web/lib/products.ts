@@ -1,7 +1,33 @@
 /** The product cards of a catalog search: what the stored part holds, and what the API returns. */
 
+import { COUNTRIES } from "./countries";
+
 export type ProductRef = { product_id: string; variant_id: string | null };
-export type ProductsPartData = { country: string; items: ProductRef[] };
+
+/** The filters a search ran with, as the panel shows them. */
+export type SearchFiltersView = {
+  country: string;
+  maxPrice: string | null;
+  currency: string | null;
+  sizes: string[];
+  colours: string[];
+  gender: "Female" | "Male" | "Unisex" | null;
+};
+
+/** A data-products part: the durable reference to one catalog search. */
+export type ProductsPartData = {
+  /** The persisted search id; null for a part stored before searches had one. */
+  searchId: string | null;
+  title: string;
+  query: string;
+  country: string;
+  filters: SearchFiltersView;
+  /** The provider cursor after the part's own items; null when there is nothing further. */
+  cursor: string | null;
+  items: ProductRef[];
+  /** One per item, in the same order. */
+  matches: ProductMatch[];
+};
 
 export type ProductCard =
   | { kind: "gone" }
@@ -12,6 +38,8 @@ export type ProductCard =
       price: string | null;
       seller: string | null;
       size: string | null;
+      /** Whether the shop has it; null when the catalog does not say. */
+      available: boolean | null;
       /** The shop's own link, never altered: its query parameters carry the attribution. */
       url: string;
     };
@@ -35,31 +63,88 @@ function parseRefs(entries: unknown[]): ProductRef[] | null {
   return items;
 }
 
-/** The part's items and country, or null when it is malformed or has nothing to show. */
+const GENDERS = ["Female", "Male", "Unisex"] as const;
+const GENDER_WORDS: Record<(typeof GENDERS)[number], string> = {
+  Female: "Women",
+  Male: "Men",
+  Unisex: "Unisex",
+};
+
+const texts = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v !== "") : [];
+
+const optionalText = (value: unknown, max = 200): string | null =>
+  typeof value === "string" && value.trim() !== "" && value.length <= max ? value : null;
+
+/** The filters a search ran with, read leniently: an unreadable optional filter is left out. */
+function parseFilters(filters: Record<string, unknown>, country: string): SearchFiltersView {
+  const gender = GENDERS.find((g) => g === filters.gender) ?? null;
+  return {
+    country,
+    maxPrice: optionalText(filters.max_price, 32),
+    currency: optionalText(filters.currency, 8),
+    sizes: texts(filters.sizes),
+    colours: texts(filters.colours),
+    gender,
+  };
+}
+
+/** One match per ref, or empty reasons for every ref when the part's matches do not line up. */
+function parseMatches(value: unknown, count: number): ProductMatch[] {
+  const empty = () => Array.from({ length: count }, () => ({ reasons: [], unverified: [] }));
+  if (!Array.isArray(value) || value.length < count) return empty();
+  const matches: ProductMatch[] = [];
+  for (const match of value.slice(0, count)) {
+    if (!isRecord(match) || !isTexts(match.reasons) || !isTexts(match.unverified)) return empty();
+    matches.push({ reasons: match.reasons, unverified: match.unverified });
+  }
+  return matches;
+}
+
+/**
+ * The part as the results workspace reads it, or null when it is malformed. An empty search
+ * is kept: the chat points at its empty state. A part stored before searches had an identity
+ * reads with defaults: no search id (so no further batches), its query as the title, no cursor
+ * and no match reasons.
+ */
 export function parseProductsPart(data: unknown): ProductsPartData | null {
   if (!isRecord(data) || !Array.isArray(data.items) || !isRecord(data.filters)) return null;
   const country = data.filters.country;
   if (typeof country !== "string" || !/^[A-Za-z]{2}$/.test(country)) return null;
-  const items = parseRefs(data.items);
-  if (!items || items.length === 0) return null;
-  return { country: country.toUpperCase(), items: items.slice(0, MAX_IDS) };
+  const parsed = parseRefs(data.items);
+  if (!parsed) return null;
+  const items = parsed.slice(0, MAX_IDS);
+  const code = country.toUpperCase();
+  const query = optionalText(data.query) ?? "";
+  const cursor = data.cursor;
+  return {
+    searchId: optionalText(data.search_id, 128),
+    title: optionalText(data.search_title) ?? (query || "Search results"),
+    query,
+    country: code,
+    filters: parseFilters(data.filters, code),
+    cursor:
+      typeof cursor === "string" && cursor !== "" && cursor.length <= MAX_CURSOR ? cursor : null,
+    items,
+    matches: parseMatches(data.matches, items.length),
+  };
 }
 
-/**
- * The most cards one search renders in the chat. The part keeps every ranked ref
- * (up to 24); until the results workspace pages through them, the chat shows the
- * first six. The results workspace task removes this cap.
- */
-export const CHAT_CARDS = 6;
-
-/** The part as the chat renders it: its first CHAT_CARDS refs. */
-export function chatCards(part: ProductsPartData): ProductsPartData {
-  if (part.items.length <= CHAT_CARDS) return part;
-  return { ...part, items: part.items.slice(0, CHAT_CARDS) };
+/** The applied filters in words, country first, for the panel's criteria line. */
+export function filterSummary(filters: SearchFiltersView): string[] {
+  const country = COUNTRIES.find((c) => c.code === filters.country)?.name ?? filters.country;
+  const words = [country];
+  if (filters.maxPrice) {
+    words.push(`Up to ${filters.maxPrice}${filters.currency ? ` ${filters.currency}` : ""}`);
+  }
+  if (filters.sizes.length > 0) words.push(`Sizes ${filters.sizes.join(", ")}`);
+  if (filters.colours.length > 0) words.push(`Colours ${filters.colours.join(", ")}`);
+  if (filters.gender) words.push(GENDER_WORDS[filters.gender]);
+  return words;
 }
 
-/** The `/api/products` request for a part. */
-export function productsUrl(part: ProductsPartData): string {
+/** The `/api/products` request for some refs of a search in a country. */
+export function productsUrl(part: Pick<ProductsPartData, "country" | "items">): string {
   const ids = part.items.map((i) =>
     i.variant_id ? `${i.product_id}:${i.variant_id}` : i.product_id,
   );
@@ -110,6 +195,7 @@ export function toCards(items: ProductRef[], response: unknown): ProductCard[] |
       price: price ? formatPrice(price, currency) : null,
       seller: text(entry.seller),
       size: text(entry.size),
+      available: typeof entry.available === "boolean" ? entry.available : null,
       url,
     };
   });

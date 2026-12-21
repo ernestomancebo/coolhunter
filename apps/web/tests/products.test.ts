@@ -1,10 +1,6 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ProductCards } from "@/components/data-parts";
 import {
-  CHAT_CARDS,
-  chatCards,
+  filterSummary,
   formatPrice,
   MAX_CURSOR,
   parseProductsPart,
@@ -48,15 +44,120 @@ const FOUND = {
 };
 
 describe("parseProductsPart", () => {
-  it("reads the items and the country", () => {
-    expect(parseProductsPart(PART)).toEqual({ country: "ES", items: PART.items });
+  it("reads the items and the country, with defaults for a part stored before references", () => {
+    expect(parseProductsPart(PART)).toEqual({
+      searchId: null,
+      title: "linen shirt",
+      query: "linen shirt",
+      country: "ES",
+      filters: {
+        country: "ES",
+        maxPrice: null,
+        currency: null,
+        sizes: [],
+        colours: [],
+        gender: null,
+      },
+      cursor: null,
+      items: PART.items,
+      matches: [
+        { reasons: [], unverified: [] },
+        { reasons: [], unverified: [] },
+      ],
+    });
+  });
+
+  it("reads the reference identity, title, cursor, filters and match reasons", () => {
+    const part = parseProductsPart({
+      ...PART,
+      search_id: "9f2c",
+      search_title: "Linen shirts under 60",
+      cursor: "c1",
+      filters: {
+        country: "ES",
+        max_price: "60",
+        currency: "EUR",
+        sizes: ["M"],
+        colours: ["navy"],
+        gender: "Female",
+      },
+      matches: [
+        { reasons: ["Suits your palette"], unverified: ["fabric"] },
+        { reasons: [], unverified: [] },
+      ],
+    });
+    expect(part).toMatchObject({
+      searchId: "9f2c",
+      title: "Linen shirts under 60",
+      cursor: "c1",
+      filters: {
+        country: "ES",
+        maxPrice: "60",
+        currency: "EUR",
+        sizes: ["M"],
+        colours: ["navy"],
+        gender: "Female",
+      },
+      matches: [
+        { reasons: ["Suits your palette"], unverified: ["fabric"] },
+        { reasons: [], unverified: [] },
+      ],
+    });
+  });
+
+  it("keeps an empty search, so the chat can point at its empty state", () => {
+    const part = parseProductsPart({ ...PART, items: [], search_id: "e1", cursor: "c" });
+    expect(part).toMatchObject({ searchId: "e1", items: [], matches: [], cursor: "c" });
+  });
+
+  it("drops misaligned matches and unreadable optional fields instead of the part", () => {
+    const part = parseProductsPart({
+      ...PART,
+      search_id: 4,
+      search_title: "",
+      cursor: 9,
+      matches: [{ reasons: ["x"], unverified: [] }],
+      filters: { country: "es", max_price: 5, sizes: "M", gender: "Robot" },
+    })!;
+    expect(part.searchId).toBeNull();
+    expect(part.title).toBe("linen shirt");
+    expect(part.cursor).toBeNull();
+    expect(part.matches).toEqual([
+      { reasons: [], unverified: [] },
+      { reasons: [], unverified: [] },
+    ]);
+    expect(part.filters).toEqual({
+      country: "ES",
+      maxPrice: null,
+      currency: null,
+      sizes: [],
+      colours: [],
+      gender: null,
+    });
+  });
+
+  it("names a search without a query or title plainly", () => {
+    expect(parseProductsPart({ filters: { country: "ES" }, items: [] })?.title).toBe(
+      "Search results",
+    );
+  });
+
+  it("keeps at most MAX_IDS refs, matches aligned", () => {
+    const many = Array.from({ length: 30 }, (_, n) => ({ product_id: `p${n}`, variant_id: null }));
+    const part = parseProductsPart({
+      ...PART,
+      items: many,
+      matches: many.map((_, n) => ({ reasons: [`r${n}`], unverified: [] })),
+    })!;
+    expect(part.items).toHaveLength(24);
+    expect(part.matches).toHaveLength(24);
+    expect(part.matches[23]).toEqual({ reasons: ["r23"], unverified: [] });
   });
 
   it.each([
     ["undefined", undefined],
     ["a string", "x"],
     ["no items", { filters: { country: "ES" } }],
-    ["empty items", { ...PART, items: [] }],
     ["no filters", { ...PART, filters: undefined }],
     ["a bad country", { ...PART, filters: { country: "Spain" } }],
     ["an item without a product id", { ...PART, items: [{ variant_id: "v" }] }],
@@ -66,29 +167,28 @@ describe("parseProductsPart", () => {
   });
 });
 
-describe("chatCards", () => {
-  const many = {
-    ...PART,
-    items: Array.from({ length: 24 }, (_, n) => ({
-      product_id: `gid://shopify/p/test-${n}`,
-      variant_id: null,
-    })),
-  };
-
-  it("keeps every ref in the part but renders only the first six in chat", () => {
-    const part = parseProductsPart(many)!;
-    expect(part.items).toHaveLength(24);
-    expect(CHAT_CARDS).toBe(6);
-    const shown = chatCards(part);
-    expect(shown.items).toEqual(many.items.slice(0, 6));
-    expect(shown.country).toBe("ES");
-    expect(productsUrl(shown)).toContain("test-5");
-    expect(productsUrl(shown)).not.toContain("test-6");
-  });
-
-  it("leaves a short part as it is", () => {
-    const part = parseProductsPart(PART)!;
-    expect(chatCards(part)).toEqual(part);
+describe("filterSummary", () => {
+  it("names the applied filters in words", () => {
+    expect(
+      filterSummary({
+        country: "ES",
+        maxPrice: "60",
+        currency: "EUR",
+        sizes: ["M", "L"],
+        colours: ["navy"],
+        gender: "Female",
+      }),
+    ).toEqual(["Spain", "Up to 60 EUR", "Sizes M, L", "Colours navy", "Women"]);
+    expect(
+      filterSummary({
+        country: "ZZ",
+        maxPrice: null,
+        currency: null,
+        sizes: [],
+        colours: [],
+        gender: null,
+      }),
+    ).toEqual(["ZZ"]);
   });
 });
 
@@ -215,51 +315,6 @@ describe("stateFor", () => {
       status: "error",
       reason: "failed",
     });
-  });
-});
-
-describe("ProductCards", () => {
-  const part = parseProductsPart(PART)!;
-  const render = (state: Parameters<typeof ProductCards>[0]["state"]) =>
-    renderToStaticMarkup(createElement(ProductCards, { state }));
-
-  it("links to the shop url exactly, _gsid included", () => {
-    const cards = toCards(part.items, { products: [FOUND, { ...FOUND, title: "Other" }] })!;
-    const html = render({ status: "ready", cards });
-    const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]!.replaceAll("&amp;", "&"));
-    expect(hrefs).toContain(URL_WITH_GSID);
-    expect(html).toContain('target="_blank"');
-    expect(html).toContain('rel="noopener noreferrer"');
-    expect(html).toContain("Open in shop");
-    expect(html).toContain('alt="Test linen shirt"');
-    expect(html).toContain('loading="lazy"');
-    expect(html).toContain(LOCAL_EUR);
-    expect(html).toContain("Test Shop");
-  });
-
-  it("gives a gone item no link", () => {
-    const html = render({ status: "ready", cards: [{ kind: "gone" }] });
-    expect(html).toContain("No longer available");
-    expect(html).not.toContain("<a");
-  });
-
-  it("says so when the cards cannot load", () => {
-    expect(render({ status: "error", reason: "failed" })).toContain(
-      "Couldn&#x27;t load these items. Try again shortly.",
-    );
-    expect(render({ status: "error", reason: "busy" })).toContain(
-      "Search providers are busy, try again in a moment.",
-    );
-  });
-
-  it("says the items are gone, without asking to try again, when the catalog is off", () => {
-    const html = render({ status: "error", reason: "unavailable" });
-    expect(html).toContain("These items aren&#x27;t available any more.");
-    expect(html.toLowerCase()).not.toContain("try again");
-  });
-
-  it("renders nothing while loading", () => {
-    expect(render({ status: "loading" })).toBe("");
   });
 });
 

@@ -9,6 +9,8 @@ import {
   ThreadPrimitive,
 } from "@assistant-ui/react";
 import { DATA_PARTS } from "./data-parts";
+import { SearchResultsProvider } from "./search-results-context";
+import { SearchResultsPanel } from "./search-results-panel";
 
 function Text() {
   return (
@@ -94,9 +96,24 @@ function Composer() {
   );
 }
 
+/**
+ * The chat and, beside it on desktop (over it on mobile), the results workspace. The chat keeps
+ * its own scroll and the composer while the panel is open.
+ */
 export function Conversation() {
   return (
-    <ThreadPrimitive.Root className="flex h-full flex-col">
+    <SearchResultsProvider>
+      <div className="flex h-full min-h-0">
+        <Thread />
+        <SearchResultsPanel />
+      </div>
+    </SearchResultsProvider>
+  );
+}
+
+function Thread() {
+  return (
+    <ThreadPrimitive.Root className="flex h-full min-w-0 flex-1 flex-col">
       <ThreadPrimitive.Viewport
         className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-6"
         aria-live="polite"
