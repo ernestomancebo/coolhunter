@@ -230,8 +230,10 @@ describe("My Fragrance row", () => {
       expect(html).not.toContain("Still exploring");
     });
 
-    it("tells an empty row to use the chat or the quiz", () => {
-      expect(render()).toContain("Tell the shopper which scents you like, or take the quiz");
+    it("keeps the neutral empty copy, since the shopper cannot save scents yet", () => {
+      const html = render();
+      expect(html).toContain("Discover the scent families and notes you gravitate towards.");
+      expect(html).not.toContain("Tell the shopper");
     });
   });
 

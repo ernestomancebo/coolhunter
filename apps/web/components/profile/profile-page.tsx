@@ -227,7 +227,7 @@ export function ProfileBody({
               <StatedScents scents={profile.scents} refresh={refresh} />
             ) : (
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                Tell the shopper which scents you like, or take the quiz.
+                Discover the scent families and notes you gravitate towards.
               </p>
             )}
             <div>{fragranceActions}</div>
