@@ -27,9 +27,21 @@ The migration subprocess runs before Uvicorn. Reuse the same lightweight Logfire
 | Request, graph-node and model-call spans, with model, latency and cost | Existing FastAPI and LangSmith/OpenTelemetry instrumentation, decision spans and turn/model attribution remain in place. Verify correlation and cost in the representative trace after enabling the bridge. Per-chat-model-call cost is currently accumulated at turn level; verify model-call usage and attribution separately before declaring the broader requirement complete. |
 | Bridge existing structlog output | The selected processor covers both shopper container processes. Preserve event names, severity, correlation ID and safe structured fields, recording one exported log per emitted event. |
 | No user text | Mandatory for all newly exported structlog events in any environment. Existing tracing includes a developer-local content capture policy and environment overrides; its broader privacy compliance needs its own review if local or overridden tracing sends telemetry to the project. Check representative deployed traces for the absence of user message or profile content during staging verification. |
-| Metrics, dashboards and alerts for errors, latency and Gateway spend | Existing span attributes and structured log fields provide telemetry for these views. Verify the configured dashboard and alert coverage separately; no custom dashboard/alert definitions in the repository establish that requirement. Issue #6 stays open until the wider coverage is verified. |
+| Metrics, dashboards and alerts for errors, latency and Gateway spend | Existing span attributes and structured log fields provide telemetry for the deployed dashboard and active alert rules below. Verify bridged log ingestion in staging and select a delivery channel for external notifications if desired. Issue #6 stays open until the wider coverage is verified. |
 
-The active Logfire MCP connection is scoped to an unrelated project, so the configured Coolhunter dashboard/alert coverage and live ingest could not be verified during design review.
+## Dashboard and alerts
+
+Provisioned directly in the confirmed [Coolhunter Logfire project (US)](https://logfire-us.pydantic.dev/mancebo/coolhunter) after the user requested dashboard and alert coverage. The initial project inventory had zero dashboards, alert rules and notification channels.
+
+**Dashboard:** Coolhunter Shopper Observability (`shopper-observability`), default seven-day window, seven panels: API health by environment, request and HTTP 5xx trends, API p50/p95 latency, agent-turn p95 latency, hourly Gateway spend, Gateway spend and cost per turn by environment, and a table of structlog warning/error event names. Request and agent latency panels show deployed environments; the Gateway panels include all shopper API environments and exclude the separate eval service. Spend uses only completed `invoke_agent` spans' `operation.cost` values to prevent double-counting decision/model events.
+
+| Active alert | Trigger | Evaluation |
+| --- | --- | --- |
+| Coolhunter \| Production errors | At least one distinct production trace containing HTTP 5xx, a bridged error-level log, or a bridged shopper_turn_failed event within the previous 15 minutes | Every 10 minutes |
+| Coolhunter \| Slow production requests or turns | At least one production request or agent turn taking 10 seconds or longer within the previous 30 minutes | Every 10 minutes |
+| Coolhunter \| Gateway spend reaches 1 USD per day | Summed shopper agent-turn Gateway spend of USD 1 or more across all shopper API environments within a rolling 24 hours | Every six hours |
+
+Thresholds are initial operational settings. Frequencies respect the project's Logfire plan (10-minute minimum and maximum 4:1 time-window-to-frequency ratio). Alert rules notify when starting to match; they are active with no notification channel because the project has none configured. External notification delivery requires a channel to be selected. All seven panel queries and all three alert queries were exercised against the Coolhunter project. The three alert rules were confirmed active and evaluated successfully with no matches at setup time. The structured-warning panel will populate when the bridge is deployed. Keep bridge staging verification as an acceptance condition.
 
 ## Acceptance
 
