@@ -20,6 +20,8 @@ from coolhunter_api.domain.profile import (
     PendingBudget,
     PersonalStyleFact,
     Profile,
+    ScentNote,
+    ScentsFact,
     Season,
     SizeFact,
     classify_size,
@@ -72,6 +74,14 @@ def _fragrance(at=THEN):
     )
 
 
+def _scents(at=THEN):
+    return ScentsFact(
+        liked=(ScentNote(note="bergamot", scent_class="citrus"),),
+        avoided=(ScentNote(note="oud"),),
+        confirmed_at=at,
+    )
+
+
 def _full(at=THEN):
     return (
         Profile()
@@ -91,6 +101,7 @@ def _full(at=THEN):
         .set(CurrencyFact(code="GBP", confirmed_at=at), at)
         .set(_style(at), at)
         .set(_fragrance(at), at)
+        .set(_scents(at), at)
     )
 
 
@@ -464,6 +475,7 @@ def test_default_windows():
         "currency": None,
         "personal_style": None,
         "fragrance": None,
+        "scents": None,
     }
 
 
@@ -792,4 +804,125 @@ def test_the_profile_ignores_unknown_top_level_keys_but_nested_models_do_not():
     with pytest.raises(ValidationError):
         Profile.model_validate(
             {"country": {"code": "CA", "confirmed_at": NOW.isoformat(), "extra": 1}}
+        )
+
+
+# --- stated scents
+
+
+def _note(text, scent_class=None, guessed=False):
+    return ScentNote(note=text, scent_class=scent_class, guessed=guessed)
+
+
+def test_a_scent_note_is_normalised_and_bounded():
+    assert _note("  Vétiver   ROOT ").note == "vetiver root"
+    for bad in ("", "   ", "x" * 61):
+        with pytest.raises(ValidationError):
+            _note(bad)
+    assert _note("x" * 60).note == "x" * 60
+
+
+def test_a_scent_class_is_one_of_the_quiz_classes_and_a_guess_needs_one():
+    assert _note("oud", "woods", guessed=True).guessed is True
+    with pytest.raises(ValidationError):
+        _note("oud", "perfumey")
+    with pytest.raises(ValidationError):
+        _note("oud", None, guessed=True)
+    with pytest.raises(ValidationError):
+        ScentNote(note="oud", surprise=1)
+
+
+def test_scent_lists_refuse_repeats_overlap_and_more_than_eight():
+    ok = ScentsFact(liked=(_note("rose"),), avoided=(_note("oud"),), confirmed_at=THEN)
+    assert ok.liked[0].note == "rose"
+    with pytest.raises(ValidationError):
+        ScentsFact(liked=(_note("rose"), _note("Rose")), confirmed_at=THEN)
+    with pytest.raises(ValidationError):
+        ScentsFact(avoided=(_note("oud"), _note("oud", "woods")), confirmed_at=THEN)
+    with pytest.raises(ValidationError):
+        ScentsFact(liked=(_note("oud"),), avoided=(_note("OUD"),), confirmed_at=THEN)
+    eight = tuple(_note(f"note {i}") for i in range(8))
+    assert len(ScentsFact(liked=eight, confirmed_at=THEN).liked) == 8
+    with pytest.raises(ValidationError):
+        ScentsFact(liked=(*eight, _note("one more")), confirmed_at=THEN)
+    with pytest.raises(ValidationError):
+        ScentsFact(avoided=(*eight, _note("one more")), confirmed_at=THEN)
+
+
+def test_scents_are_a_kind_that_never_goes_stale_and_counts_as_data():
+    assert "scents" in FACT_KINDS
+    profile = Profile().set(_scents(), THEN)
+    assert not profile.is_empty
+    assert not profile.stale(NOW)
+    assert profile.forget("scents") == Profile()
+    assert Profile.model_validate_json(profile.model_dump_json()) == profile
+
+
+def test_a_stored_profile_loads_with_or_without_scents():
+    assert Profile.model_validate({"sizes": []}).scents is None
+    stored = {
+        "scents": {
+            "liked": [{"note": "rose"}],
+            "avoided": [],
+            "confirmed_at": THEN.isoformat(),
+        }
+    }
+    assert Profile.model_validate(stored).scents.liked == (_note("rose"),)
+
+
+def test_with_scents_adds_and_the_latest_statement_wins():
+    p = Profile().with_scents(liked_add=(_note("rose"), _note("oud")), now=THEN)
+    assert [n.note for n in p.scents.liked] == ["rose", "oud"]
+    assert p.scents.confirmed_at == THEN
+    p = p.with_scents(avoided_add=(_note("OUD"),), now=NOW)
+    assert [n.note for n in p.scents.liked] == ["rose"]
+    assert [n.note for n in p.scents.avoided] == ["oud"]
+    p = p.with_scents(liked_add=(_note("oud"),), now=NOW)
+    assert [n.note for n in p.scents.liked] == ["rose", "oud"]
+    assert p.scents.avoided == ()
+
+
+def test_with_scents_refuses_one_note_added_to_both_lists():
+    with pytest.raises(ValueError):
+        Profile().with_scents(
+            liked_add=(_note("oud"),), avoided_add=(_note("oud"),), now=THEN
+        )
+
+
+def test_with_scents_removes_and_drops_an_emptied_fact():
+    p = Profile().with_scents(
+        liked_add=(_note("rose"),), avoided_add=(_note("oud"),), now=THEN
+    )
+    p = p.with_scents(remove=("ROSE",), now=NOW)
+    assert p.scents.liked == () and [n.note for n in p.scents.avoided] == ["oud"]
+    assert p.with_scents(remove=("oud",), now=NOW).scents is None
+
+
+def test_with_scents_caps_each_list_by_dropping_the_oldest():
+    p = Profile().with_scents(
+        liked_add=tuple(_note(f"n{i}") for i in range(8)), now=THEN
+    )
+    p = p.with_scents(liked_add=(_note("n8"), _note("n9")), now=NOW)
+    assert [n.note for n in p.scents.liked] == [f"n{i}" for i in range(2, 10)]
+
+
+def test_with_scents_returns_the_same_profile_when_nothing_changes():
+    p = Profile().with_scents(liked_add=(_note("rose", "floral"),), now=THEN)
+    assert p.with_scents(liked_add=(_note("rose", "floral"),), now=NOW) is p
+    assert p.with_scents(remove=("never held",), now=NOW) is p
+    empty = Profile()
+    assert empty.with_scents(now=NOW) is empty
+    assert empty.with_scents(remove=("rose",), now=NOW) is empty
+
+
+def test_with_scents_updates_the_class_of_a_note_already_held():
+    p = Profile().with_scents(liked_add=(_note("oud"),), now=THEN)
+    p = p.with_scents(liked_add=(_note("oud", "woods", guessed=True),), now=NOW)
+    assert p.scents.liked == (_note("oud", "woods", guessed=True),)
+
+
+def test_with_scents_raises_while_the_quiz_fact_is_saved():
+    with pytest.raises(ValueError):
+        Profile().set(_fragrance(), THEN).with_scents(
+            liked_add=(_note("rose"),), now=NOW
         )

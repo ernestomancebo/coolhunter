@@ -303,6 +303,16 @@ def normalize(value: str) -> str:
     )
 
 
+# the 11 scent class ids, as the quiz knows them
+SCENT_CLASSES: tuple[str, ...] = tuple(_SCENTS)
+
+
+def scent_class_for(note: str) -> str | None:
+    """The quiz class whose term list holds the normalised note exactly; None if none."""
+    normalized = normalize(note)
+    return next((tag for tag, spec in _SCENTS.items() if normalized in spec[3]), None)
+
+
 def profile_tags(profile: FragranceProfile) -> frozenset[str]:
     terms = list(profile.accords or ()) + list(profile.key_notes or ())
     if profile.pyramid:

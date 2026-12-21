@@ -5,6 +5,7 @@ from coolhunter_api.domain.fragrance_quiz import (
     Favorite,
     FragranceAnswers,
     derive_affinities,
+    scent_class_for,
     validate_answers,
 )
 from coolhunter_api.platform.errors import InvalidFragranceQuiz
@@ -150,3 +151,19 @@ def test_avoidance_overrides_a_favourite_accord():
     )
     assert result.title == "Woody"
     assert result.affinities[0].percent == 100
+
+
+@pytest.mark.parametrize(
+    ("note", "expected"),
+    [
+        ("bergamot", "citrus"),
+        ("Jasmine", "floral"),
+        ("  Sea   Salt ", "water"),
+        ("Vétiver", "moss"),
+        ("oud", "woods"),
+        ("ambroxan", None),
+        ("", None),
+    ],
+)
+def test_scent_class_for_looks_a_note_up_exactly(note, expected):
+    assert scent_class_for(note) == expected
