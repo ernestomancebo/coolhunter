@@ -6,11 +6,11 @@ The shopper now tailors a garment search to the person. It keeps what they say a
 
 **Department is not gender.** The shopping department (mens, womens, unisex or any) filters a search to Male, Female, Unisex or nothing. It wins over the gender fact, which still filters as ADR 0018 says when no department is saved. Saving one never sets the other: a man may shop the women's department, and a department says nothing about who the person is.
 
-**How results rank.** Each candidate gets a score from the person's taste: ±8 for each direct like or avoid it shows, ±4 for each quiz like or avoid, and 0 to 3 for the quiz's archetypes it shows (3 times their summed share, capped at 3). Each characteristic counts once. The sort key is the requested colour, then the size, then palette fit, then the score. The sort is stable, so the provider's order breaks ties. An exclusion removes a candidate whose evidence shows the excluded thing. When the evidence cannot tell, the candidate stays and the card says "Not verified". Reasons name only matched likes, archetypes and a palette shade.
+**How results rank.** Each candidate gets a score from the person's taste: ±8 for each direct like or avoid it shows, ±4 for each quiz like or avoid, and 0 to 3 for the quiz's archetypes it shows (3 times their summed share, capped at 3). Each characteristic counts once. The sort key is the requested colour, then the size, then palette fit, then the score. The sort is stable, so the provider's order breaks ties. Reasons name only matched likes, archetypes and a palette shade.
 
 The evidence is the product title and the chosen variant's options (Color, Size, Fit and so on). A structured option overrides the title for its category. The live catalog has no brand, vendor or material field: the 2026-12 probe found none, and Shopify's documentation lists none. The documentation also marks description and metadata as inferred, so we do not use them as evidence. A brand preference is therefore kept and shown to the model, but it never scores.
 
-An exact-match search keeps the provider's order and ignores the style score. This is deliberate: nothing verifies that a candidate is the exact item, and the provider's relevance is the better guess. Exclusions and reasons still apply.
+An exact-match search keeps the provider's order and ignores the style score. This is deliberate: nothing verifies that a candidate is the exact item, and the provider's relevance is the better guess. Reasons still apply.
 
 **One writer at a time per profile.** Every profile write goes through `ProfileStore.mutate(user_key, transform)`. It reads the latest profile and applies the change on one connection, under a transaction-scoped Postgres advisory lock on a hash of `coolhunter.profile:` plus the user key, so the lock holds across every container. A quiz confirmation, a My Profile edit and a chat save made at the same moment all survive. Forget-me takes the same lock. A model call never runs inside the lock.
 
@@ -25,14 +25,14 @@ An exact-match search keeps the provider's order and ignores the style score. Th
 - a generated id and a title;
 - the query and filters;
 - the provider's cursor;
-- the product ids with one match (reasons, unverified) for each;
+- the product ids with one match (its reasons) for each;
 - the typed request and the rank criteria it ran with.
 
 It never holds a title, price, shop or URL. `POST /v1/conversations/{id}/searches/{search_id}/pages` takes only `{cursor}` and returns the next batch.
 
 There is no signed token. Ownership comes from loading the signed-in user's own conversation, so another user's, a deleted or a purged conversation is a 404. The cursor is the provider's own: opaque, at most 2048 characters, with no control characters. A tampered cursor can only page the caller's own recorded query and filters.
 
-A page never calls the model, never writes to the conversation, and never touches the agent's pending search. It makes one provider call: a batch whose every product was excluded comes back empty with its cursor, and the client pages on. A cursor the provider no longer takes is a 409 `stale-page` that carries the search's first batch fetched again; the client replaces its pages with it. A stale page is never more than two provider calls, and the restarted batch is never read past.
+A page never calls the model, never writes to the conversation, and never touches the agent's pending search. It makes one provider call, and a batch that comes back empty still carries its cursor, so the client pages on. A cursor the provider no longer takes is a 409 `stale-page` that carries the search's first batch fetched again; the client replaces its pages with it. A stale page is never more than two provider calls, and the restarted batch is never read past.
 
 Without a Shopify token, the catalog caps a batch at 10 products whatever limit is asked (the docs allow 50), so the workspace assumes no batch size.
 
@@ -70,6 +70,6 @@ Why: a search does not need them. It runs from the request, the country, the cur
 
 What stays from this ADR: the quiz result still ranks (±4 for a like or avoid, 0 to 3 for archetypes), exact searches keep the provider's order, the search references and their direct paging, the single writer per profile, the evidence rule for chat saves, and the gender fact as the only profile filter by department. A message may still state a catalog gender for one search.
 
-Rollback and old rows: `Profile` still ignores unknown top-level keys when it reads, so a row saved while these existed loads, and its `clothing_preferences` and department are never read. A write that changes the profile leaves them out of the stored row; a write that changes nothing leaves the row as it was. Forget-me still empties the profile. A search recorded earlier with `source: "direct"` in its rank criteria no longer validates, and one with a `department` in its request loses the request: the part still loads (an invalid piece is dropped on its own), but a part without readable rank criteria is not found when the workspace asks for its next batch (404), because it cannot be paged the way it was ranked. Search references were introduced in this unreleased milestone, so no released record lacks them.
+Rollback and old rows: `Profile` still ignores unknown top-level keys when it reads, so a row saved while these existed loads, and its `clothing_preferences` and department are never read. A write that changes the profile leaves them out of the stored row; a write that changes nothing leaves the row as it was. Forget-me still empties the profile. A search recorded earlier with `source: "direct"` in its rank criteria no longer validates, and one with a `department` in its request loses the request: the part still loads (an invalid piece is dropped on its own), but a part without readable rank criteria is not found when the workspace asks for its next batch (404), because it cannot be paged the way it was ranked. Parts stored by the released app, with no search id or rank criteria, are served as stored: the workspace shows their first page and offers no Next, and a guessed id is a 404.
 
-The exclusion machinery went with the "never" choice, since nothing else set it: request exclusions, the "Not verified" note on a card (`unverified` in a match), reading past an all-excluded batch, the `none_matched_exclusions` reason and its reply. A batch that comes back empty still carries its cursor, and the client pages on. The earlier sentences of this ADR that mention exclusions, `unverified` or "Not verified" no longer describe the code.
+The exclusion machinery went with the "never" choice, since nothing else set it: request exclusions, the "Not verified" note on a card (`unverified` in a match), reading past an all-excluded batch, the `none_matched_exclusions` reason and its reply. A batch that comes back empty still carries its cursor, and the client pages on.

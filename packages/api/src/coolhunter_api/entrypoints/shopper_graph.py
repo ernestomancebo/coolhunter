@@ -37,8 +37,9 @@ part, {"type": "data-<name>", "data": {...}}:
   adds "forgotten": true: the web app clears its results workspace on it, not
   on an empty summary (forgetting the last fact also empties the Profile).
 - data-products {"search_id", "search_title", "query", "filters", "cursor",
-  "items": [{"product_id", "variant_id"}], "matches": [{"reasons"}], "request", "rank_context"}: after a catalog search (items
-  empty when nothing matched), from the routed finder and the agent alike. Only
+  "items": [{"product_id", "variant_id"}], "matches": [{"reasons"}], "request",
+  "rank_context"}: after a catalog search (items empty when nothing matched),
+  from the routed finder and the agent alike. Only
   our references to the catalog: no title, price, shop or URL is stored. It is
   the search's durable reference: the results workspace pages it through
   product_search_pages without a turn. last_search() reads the newest one back

@@ -3,8 +3,8 @@
 The profile's sizes and the season's palette only rank; the shopper's own words
 (colour, gender, budget, a size for the garment) filter. Within the requested
 colour, size and palette order, confirmed style evidence ranks comparable
-candidates (domain/garment_style_match). Every ranked unique ref of the page is kept, up to the provider page size.
-Nothing here logs a title, query or price.
+candidates (domain/garment_style_match). Every ranked unique ref of the page is kept,
+up to the provider page size. Nothing here logs a title, query or price.
 """
 
 import re
@@ -239,9 +239,9 @@ class FindProducts:
     async def page(self, search: LastSearch, cursor: str | None) -> Found:
         """Another page of a recorded search, ranked by its recorded criteria.
 
-        One provider call. When the cursor has expired, the restarted first page is returned as it is
-        (fresh_restart): its caller shows it as the search's new start, so at
-        most two provider calls answer a stale cursor.
+        One provider call. When the cursor has expired, the restarted first page is
+        returned as it is (fresh_restart): its caller shows it as the search's new
+        start, so at most two provider calls answer a stale cursor.
         """
         if search.rank_context is None:
             raise ValueError("a recorded search to page carries its rank criteria")

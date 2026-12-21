@@ -125,8 +125,7 @@ def garment_rank_context(
     request: GarmentRequest, profile: Profile
 ) -> GarmentRankContext:
     """What this search ranks by: the shopper's confirmed taste for their own
-    search; for someone else, nothing personal (the request's own exclusions
-    still apply when scoring)."""
+    search; for someone else, nothing personal."""
     if request.mode is not None:
         mode = request.mode
     elif request.scope == "self" and profile.match is not None:

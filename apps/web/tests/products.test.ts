@@ -96,10 +96,11 @@ describe("parseProductsPart", () => {
     });
   });
 
-  it("keeps the longest search id the API takes, a legacy `<message id>.<n>` included", () => {
-    const legacy = `${"m".repeat(200)}.123`;
-    expect(parseProductsPart({ ...PART, search_id: legacy })!.searchId).toBe(legacy);
+  it("keeps the longest search id the API takes", () => {
+    const longest = "m".repeat(200);
+    expect(parseProductsPart({ ...PART, search_id: longest })!.searchId).toBe(longest);
     expect(parseProductsPart({ ...PART, search_id: `${"m".repeat(201)}` })!.searchId).toBeNull();
+    expect(parseProductsPart({ ...PART, search_id: "msg-1.1" })!.searchId).toBeNull();
     expect(parseProductsPart({ ...PART, search_id: "a/b" })!.searchId).toBeNull();
   });
 

@@ -47,14 +47,15 @@ describe("routes", () => {
 
   it("builds search page paths only from usable ids, each segment encoded", () => {
     expect(searchPagesPath("chat-1", "0f0f")).toBe("/v1/conversations/chat-1/searches/0f0f/pages");
-    expect(searchPagesPath("chat-1", "msg_1.2")).toBe(
-      "/v1/conversations/chat-1/searches/msg_1.2/pages",
+    expect(searchPagesPath("chat-1", "msg_1-2")).toBe(
+      "/v1/conversations/chat-1/searches/msg_1-2/pages",
     );
     const unusable: [string, string][] = [
       ["../internal", "s1"],
       ["chat-1", "../../purge"],
       ["chat-1", "a/b"],
       ["chat-1", "a.b"],
+      ["chat-1", "msg_1.2"],
       ["chat-1", ""],
       ["chat-1", "x".repeat(201)],
     ];

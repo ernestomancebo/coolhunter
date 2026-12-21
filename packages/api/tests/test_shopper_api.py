@@ -1299,17 +1299,15 @@ def test_the_end_of_a_search_is_an_empty_page(clean_env):
     assert response.json() == {"items": [], "matches": [], "next_cursor": None}
 
 
-def test_history_keeps_the_reference_and_names_legacy_parts(clean_env):
+def test_history_serves_a_part_stored_without_a_search_id_as_stored(clean_env):
     rig, data = _searched()
-    legacy = {
+    old = {
         "type": "data-products",
         "data": {
             "query": "old coat",
             "filters": {"country": "US"},
             "cursor": "old-2",
             "items": [],
-            "request": {"description": "old coat"},
-            "rank_context": {"mode": "style"},
         },
     }
     asyncio.run(
@@ -1320,7 +1318,7 @@ def test_history_keeps_the_reference_and_names_legacy_parts(clean_env):
                 id="old-1",
                 role="assistant",
                 text="Earlier results.",
-                parts=(legacy,),
+                parts=(old,),
                 created_at=NOW,
             ),
         )
@@ -1330,15 +1328,13 @@ def test_history_keeps_the_reference_and_names_legacy_parts(clean_env):
         "GET", "/v1/conversations/chat-1/messages", headers=bearer()
     ).json()["messages"]
 
-    reloaded = messages[1]["parts"][1]["data"]
-    assert reloaded == data
-    old = messages[2]["parts"][1]
-    assert old["data"]["search_id"] == "old-1.1"
-    # the stored part is untouched
-    assert "search_id" not in rig.messages()[-1].parts[0]["data"]
+    assert messages[1]["parts"][1]["data"] == data
+    # served exactly as stored: no invented search id, so nothing pages it
+    assert messages[2]["parts"][1] == old
+    assert rig.messages()[-1].parts[0] == old
     response = _page(rig, "old-1.1", {"cursor": "old-2"})
-    assert response.status_code == 200
-    assert rig.catalog.searches[-1][:1] == ("old coat",)
+    assert response.status_code == 404
+    assert rig.catalog.searches[-1:] != [("old coat",)]
 
 
 # --- /v1/profile

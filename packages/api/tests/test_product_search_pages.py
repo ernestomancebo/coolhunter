@@ -21,7 +21,6 @@ from coolhunter_api.application.product_search_pages import (
     StaleSearchPage,
     is_cursor,
     is_search_id,
-    legacy_search_id,
 )
 from coolhunter_api.domain.catalog import (
     CatalogFilters,
@@ -318,43 +317,29 @@ def test_an_old_search_keeps_its_criteria_after_a_newer_search_changed_them():
     assert rig.catalog.searches == [("black jacket", JACKET_FILTERS, "next-jackets")]
 
 
-def test_a_legacy_part_is_addressed_by_message_and_part_index():
+def test_a_part_stored_without_a_search_id_cannot_be_paged():
     rig = Rig([CatalogPage(products=(_product("old-1"),), cursor="old-3")])
-    legacy = {
+    old = {
         "type": "data-products",
         "data": {
             "query": "old coat",
             "filters": JACKET_FILTERS.model_dump(mode="json"),
             "cursor": "old-2",
             "items": [],
-            "request": {"description": "old coat"},
-            "rank_context": {"mode": "style"},
         },
     }
-    profile = {"type": "data-profile", "data": {"summary": ""}}
-    rig.append("legacy-1", (profile, legacy))
-    message = rig.messages()[-1]
-    # the index is the part's place in the message as the history serves it
-    search_id = legacy_search_id(message, 1)
-    assert search_id == "legacy-1.2"
-    assert is_search_id(search_id)
+    rig.append("old-1", (old,))
 
-    page = rig.page(search_id, "old-2")
-
-    assert rig.catalog.searches == [("old coat", JACKET_FILTERS, "old-2")]
-    assert page.items == (_ref("old-1"),)
-    assert page.next_cursor == "old-3"
-    # the profile part is not a search, and a part with its own id is not legacy
-    with pytest.raises(SearchNotFound):
-        rig.page(legacy_search_id(message, 0), "old-2")
-    with pytest.raises(SearchNotFound):
-        rig.page(legacy_search_id(rig.messages()[0], 0), "next-jackets")
+    for guess in ("old-1.0", "old-1.1", "old-1", "None"):
+        with pytest.raises(SearchNotFound):
+            rig.page(guess, "old-2")
+    assert rig.catalog.searches == []
 
 
 def test_is_search_id():
-    for good in ("0f" * 16, "msg_1-a.0", "m.12"):
+    for good in ("0f" * 16, "msg_1-a", "m-12"):
         assert is_search_id(good)
-    for bad in ("", "a/b", "../x", "a.b", "a.", ".1", "x" * 201, "a.12345"):
+    for bad in ("", "a/b", "../x", "a.b", "a.", ".1", "x" * 201, "a.12345", "msg.1"):
         assert not is_search_id(bad)
 
 

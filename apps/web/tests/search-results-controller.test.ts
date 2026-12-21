@@ -10,6 +10,7 @@ import {
   type ResultsDeps,
   type SearchReference,
   SearchResultsController,
+  toReference,
 } from "@/lib/search-results-controller";
 
 const refs = (prefix: string, count: number, from = 0): ProductRef[] =>
@@ -76,6 +77,38 @@ function setup(overrides: Partial<ResultsDeps> = {}, desktop = true) {
 
 const ref24 = reference("s24", refs("a", 24), "c1");
 const olderRef = reference("old", refs("o", 3));
+
+describe("toReference", () => {
+  const part = {
+    searchId: null,
+    title: "old coat",
+    query: "old coat",
+    country: "US",
+    filters: {
+      country: "US",
+      maxPrice: null,
+      currency: null,
+      sizes: [],
+      colours: [],
+      gender: null,
+    },
+    items: refs("p", 2),
+    matches: noMatch(refs("p", 2)),
+    cursor: "old-2",
+  };
+
+  it("keeps a part stored without a search id to its stored page, with no way to page on", () => {
+    const ref = toReference(part, "conv-1", "msg-9");
+    expect(ref.searchId).toBe("message:msg-9");
+    expect(ref.cursor).toBeNull();
+    expect(ref.items).toEqual(part.items);
+  });
+
+  it("keeps the cursor of a part with a search id in a conversation with a server id", () => {
+    expect(toReference({ ...part, searchId: "s1" }, "conv-1", "msg-9").cursor).toBe("old-2");
+    expect(toReference({ ...part, searchId: "s1" }, null, "msg-9").cursor).toBeNull();
+  });
+});
 
 describe("SearchResultsController paging", () => {
   it("browses the loaded refs six at a time and fetches the next batch only when they run out", async () => {

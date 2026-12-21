@@ -58,13 +58,12 @@ __all__ = [
     "StaleSearchPage",
     "is_cursor",
     "is_search_id",
-    "legacy_search_id",
 ]
 
 # the longest provider cursor taken back
 MAX_CURSOR = 2048
-# a generated id, or a legacy part's `<message id>.<n>`
-_SEARCH_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}(?:\.[0-9]{1,3})?$")
+# a generated id
+_SEARCH_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -79,12 +78,6 @@ def is_cursor(value: object) -> bool:
         and 0 < len(value) <= MAX_CURSOR
         and _CONTROL.search(value) is None
     )
-
-
-def legacy_search_id(message: ConversationMessage, index: int) -> str:
-    """The reference of `message.parts[index]`, a part stored without a search id:
-    its place in the message as the history serves it, after the message's text."""
-    return f"{message.id}.{index + (1 if message.text else 0)}"
 
 
 @dataclass(frozen=True)
@@ -114,17 +107,13 @@ def _recorded(
     messages: tuple[ConversationMessage, ...], search_id: str
 ) -> LastSearch | None:
     for message in messages:
-        for index, part in enumerate(message.parts):
+        for part in message.parts:
             if part.get("type") != "data-products":
                 continue
             data = part.get("data")
             if not isinstance(data, dict):
                 continue
-            stored = data.get("search_id")
-            if stored == search_id or (
-                not isinstance(stored, str)
-                and legacy_search_id(message, index) == search_id
-            ):
+            if data.get("search_id") == search_id:
                 return read_search(data)
     return None
 

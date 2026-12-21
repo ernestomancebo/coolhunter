@@ -73,8 +73,8 @@ const GENDER_WORDS: Record<(typeof GENDERS)[number], string> = {
 const texts = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v !== "") : [];
 
-/** A search reference as the API accepts it: a generated id, or a legacy part's `<message id>.<n>`. */
-const SEARCH_ID = /^[A-Za-z0-9_-]{1,200}(\.[0-9]{1,3})?$/;
+/** A search reference as the API accepts it: a generated id. */
+const SEARCH_ID = /^[A-Za-z0-9_-]{1,200}$/;
 
 export const isSearchId = (value: unknown): value is string =>
   typeof value === "string" && SEARCH_ID.test(value);

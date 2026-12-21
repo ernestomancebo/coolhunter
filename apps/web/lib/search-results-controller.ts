@@ -14,9 +14,9 @@
  * Bounds, for one browser session: at most MAX_REFERENCES searches keep their loaded refs and
  * last viewed page (the least recently selected is forgotten first, and reopens at page one);
  * each keeps at most MAX_PAGES pages (MAX_PAGES * PAGE_SIZE refs); one Next asks for at most
- * MAX_BATCHES_PER_STEP provider batches. A batch is one provider call (an all-excluded one comes
- * back empty with its cursor, and the step asks for the next); a stale one is at most two and ends
- * the step.
+ * MAX_BATCHES_PER_STEP provider batches. A batch is one provider call (an empty one comes back
+ * with its cursor, and the step asks for the next); a stale one is at most two and ends the
+ * step.
  */
 import {
   type ProductMatch,
