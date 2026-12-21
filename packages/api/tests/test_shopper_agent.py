@@ -270,6 +270,31 @@ def test_the_contextual_search_inputs_reach_the_search(build):
     assert request.scope == "other"
 
 
+def test_a_lowercase_country_is_normalised_at_the_tool_boundary(build):
+    finder = Finder(NeedCountry())
+    model = asked(("search_garment", {"description": "coat", "country": " gb "}), "Ok.")
+    turn(build(model, find_products=finder), "a coat")
+    assert finder.asked[0].country == "GB"
+
+
+def test_an_invalid_country_is_asked_for_again(build):
+    finder = Finder(NeedCountry())
+    model = asked(
+        ("search_garment", {"description": "coat", "country": "Britain"}), "Ok."
+    )
+    turn(build(model, find_products=finder), "a coat")
+    assert tool_results(model) == [{"found": False, "reason": "needs_country"}]
+    assert finder.asked == []
+
+
+def test_an_invalid_currency_is_asked_for_again(build):
+    finder = Finder(NeedCountry())
+    model = asked(("search_garment", {"description": "coat", "currency": "$"}), "Ok.")
+    turn(build(model, find_products=finder), "a coat")
+    assert tool_results(model) == [{"found": False, "reason": "needs_currency"}]
+    assert finder.asked == []
+
+
 def test_an_unknown_currency_for_a_price_cap_is_asked(build):
     model = asked(("search_garment", {"description": "coat"}), "Which currency?")
     finder = Finder(NeedCurrency())

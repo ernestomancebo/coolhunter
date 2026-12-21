@@ -168,6 +168,20 @@ async def test_palette_ranks_but_does_not_filter():
 
 
 @sync
+async def test_a_gift_search_does_not_rank_by_the_shoppers_palette():
+    plain = _product(1, colour="Grey")
+    coral = _product(2, colour="Coral")
+    catalog = FakeCatalog(pages=[_page(plain, coral)])
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="coat", scope="other"),
+        _profile(season=Season.WARM_SPRING),
+        None,
+    )
+    assert isinstance(found, Results)
+    assert [p.id for p in found.shown] == [plain.id, coral.id]
+
+
+@sync
 async def test_in_size_variant_ranked_first():
     out = _product(1, sizes=("S",), colour="Coral")
     inside = _product(2, sizes=("S", "M"), colour="Grey")

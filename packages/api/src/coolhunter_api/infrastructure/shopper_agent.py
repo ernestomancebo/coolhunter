@@ -267,13 +267,21 @@ class ShopperTools:
                     colour=colour,
                     department=department,
                     sizes=() if size is None else (size,),
-                    country=country,
+                    country=None if country is None else country.strip().upper(),
                     currency=None if currency is None else currency.strip().upper(),
                     max_price=None if max_price is None else Decimal(str(max_price)),
                     scope="other" if for_someone_else else "self",
                     more=more,
                 )
-            except ValidationError:
+            except ValidationError as invalid:
+                # the reason names the field that failed, so the model re-asks that
+                fields = {str(e["loc"][0]) for e in invalid.errors() if e["loc"]}
+                for name, reason in (
+                    ("country", "needs_country"),
+                    ("currency", "needs_currency"),
+                ):
+                    if name in fields:
+                        return {"found": False, "reason": reason}
                 return {"found": False, "reason": "needs_description"}
             try:
                 found = await self._find(request, profile, ctx.last_search)
