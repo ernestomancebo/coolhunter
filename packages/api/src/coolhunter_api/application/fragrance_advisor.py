@@ -102,6 +102,8 @@ class FragranceAnswer(BaseModel):
     generic: bool = False
     relaxed: bool = False
     question: Question | None = None
+    # the taste had notes, occasions or favourites and no pick shows any of them
+    nothing_matched: bool = False
 
 
 class InspectedFragrance(BaseModel):
@@ -125,6 +127,8 @@ class InspectedFragrance(BaseModel):
     projection_label: str | None = None
     # where it clashes with the saved taste, in words
     conflicts: tuple[str, ...] = ()
+    # part of the comparison (an assumed concentration is compared, and flagged)
+    in_comparison: bool = False
 
 
 class FragranceInspection(BaseModel):
@@ -165,6 +169,11 @@ def _ranked(matches: Sequence[FragranceMatch]) -> tuple[RankedFragrance, ...]:
         )
         for m in matches
     )
+
+
+def _nothing_matched(taste: FragranceTaste, matches: Sequence[FragranceMatch]) -> bool:
+    wanted = taste.liked_notes or taste.occasions or taste.favourites
+    return bool(matches) and bool(wanted) and all(m.score == 0 for m in matches)
 
 
 def _notes(values: Sequence[str]) -> list[str]:
@@ -237,10 +246,16 @@ class FragranceAdvisor:
         likes: list[str] = [seed_id] if seed_id and request.mode == "recommend" else []
         favourites: tuple[FragranceProfile, ...] = ()
         skip_ids: set[str] = set()
+        skip_names: list[FragranceRef] = []
         if own and profile.fragrance is not None:
             answers = profile.fragrance.preferences.answers
             # favourites are never offered back, resolved or not
             skip_ids = {f.provider_id for f in answers.favourites if f.provider_id}
+            skip_names = [
+                FragranceRef(name=f.label)
+                for f in answers.favourites
+                if f.provider_id is None
+            ]
             if request.mode in ("recommend", "search"):
                 favourites, favourite_likes = await self._favourites(
                     answers.favourites,
@@ -263,6 +278,8 @@ class FragranceAdvisor:
 
         def allowed(candidate: FragranceProfile) -> bool:
             if candidate.id in skip_ids or candidate.id == seed_id:
+                return False
+            if any(matches_fragrance(candidate, ref) for ref in skip_names):
                 return False
             return seed is None or not matches_fragrance(
                 candidate, FragranceRef(name=seed.name, house=seed.house)
@@ -292,12 +309,14 @@ class FragranceAdvisor:
                     limit=_CANDIDATES,
                 )
             candidates = tuple(p for p in page.items if allowed(p))
+            matches = rank_discovery(taste, candidates, limit=_SHOWN)
             return FragranceAnswer(
                 status="results",
-                items=_ranked(rank_discovery(taste, candidates, limit=_SHOWN)),
+                items=_ranked(matches),
                 taste_used=tuple(used),
                 generic=page.generic,
                 relaxed=page.relaxed,
+                nothing_matched=_nothing_matched(taste, matches),
             )
 
         if seed_id is None:
@@ -311,14 +330,14 @@ class FragranceAdvisor:
                 limit=_CANDIDATES,
             )
             candidates = tuple(p for p in page.items if allowed(p))
+            matches = follow_provider(taste, candidates, seed=seed, limit=_SHOWN)
             return FragranceAnswer(
                 status="results",
-                items=_ranked(
-                    follow_provider(taste, candidates, seed=seed, limit=_SHOWN)
-                ),
+                items=_ranked(matches),
                 taste_used=tuple(used),
                 generic=page.generic,
                 relaxed=page.relaxed,
+                nothing_matched=_nothing_matched(taste, matches),
             )
 
         calls.spend()
@@ -329,11 +348,16 @@ class FragranceAdvisor:
         profiles: dict[str, FragranceProfile] = {}
         if picked:
             # the alternatives carry no notes: compare fetches what they verifiably hold
+            # a failed compare leaves the bare alternatives, still filtered below
             calls.spend()
-            comparison = await self._discovery.compare(
-                [seed_id, *(a.profile_id for a in picked)]
-            )
-            profiles = {p.id: p for p in comparison.perfumes}
+            try:
+                comparison = await self._discovery.compare(
+                    [seed_id, *(a.profile_id for a in picked)]
+                )
+            except FragranceNotInIndex, FragranceCatalogUnavailable:
+                comparison = None
+            if comparison is not None:
+                profiles = {p.id: p for p in comparison.perfumes}
             if seed is None:
                 seed = profiles.get(seed_id)
         candidates = tuple(
@@ -345,10 +369,12 @@ class FragranceAdvisor:
             )
             if allowed(p)
         )
+        matches = follow_provider(taste, candidates, seed=seed, limit=_SHOWN)
         return FragranceAnswer(
             status="results",
-            items=_ranked(follow_provider(taste, candidates, seed=seed, limit=_SHOWN)),
+            items=_ranked(matches),
             taste_used=tuple(used),
+            nothing_matched=_nothing_matched(taste, matches),
         )
 
     @staticmethod
@@ -426,22 +452,26 @@ class FragranceAdvisor:
     ) -> tuple[tuple[FragranceProfile, ...], list[str]]:
         """The quiz favourites that fit the call budget: profiles to rank with, ids as likes.
 
-        A favourite with a provider id is a like without a call; its profile,
-        for ranking, costs one. A favourite saved by name only is looked up and
-        used only when the index has exactly that fragrance: never guessed.
+        A favourite with a provider id is looked up when the budget allows (its
+        profile ranks), and dropped from the likes when the index does not have
+        it; past the budget it is a like without a call. A favourite saved by
+        name only is used only when the index has exactly that fragrance: never
+        guessed.
         Lookups come in quiz order, those saved by name first when they are
         needed as likes.
         """
         saved = list(favourites)
         if as_likes:
             saved.sort(key=lambda f: f.provider_id is not None)
-        likes = [f.provider_id for f in saved if f.provider_id] if as_likes else []
+        likes: list[str] = []
         resolved: list[FragranceProfile] = []
         used_count = left_out = unmatched = 0
         for favourite in saved:
             free = as_likes and favourite.provider_id is not None
             if calls.left <= main_calls:
-                if free:
+                # an id saved by the quiz is a like without a call; a name is not
+                if free and favourite.provider_id:
+                    likes.append(favourite.provider_id)
                     used_count += 1
                 else:
                     left_out += 1
@@ -454,16 +484,23 @@ class FragranceAdvisor:
             )
             try:
                 lookup: FragranceLookup | None = await self._discovery.get(ref)
-            except FragranceNotInIndex, FragranceCatalogUnavailable:
+            except FragranceNotInIndex, FragranceQueryRejected:
                 lookup = None
+            except FragranceCatalogUnavailable:
+                # unverified, not refuted: a saved id still goes as a like
+                if free and favourite.provider_id:
+                    likes.append(favourite.provider_id)
+                    used_count += 1
+                else:
+                    unmatched += 1
+                continue
             if lookup is not None and lookup.status == "found" and lookup.profile:
                 resolved.append(lookup.profile)
                 used_count += 1
-                if as_likes and not favourite.provider_id:
+                if as_likes:
                     likes.append(lookup.profile.id)
-            elif free:
-                used_count += 1
             else:
+                # not found, or not exactly this fragrance: never a like
                 unmatched += 1
         if used_count:
             used.append(f"{used_count} of your favourites")
@@ -481,8 +518,9 @@ class FragranceAdvisor:
         """Look named fragrances up, and compare them when asked.
 
         Always allowed, fragrance-free or not. A name is resolved to a provider
-        id first; only exact matches (and refs given by id) are compared, never
-        an assumed or substituted concentration.
+        id first. Compared: exact matches, refs given by id, and a bare name's
+        concentration as the provider assumed it (flagged as such); never
+        another version than the one asked for. Each compared item says so.
         """
         try:
             return await self._inspect(refs, compare, profile)
@@ -495,33 +533,40 @@ class FragranceAdvisor:
         taste = FragranceTaste.from_profile(profile, ())
         calls = _Calls()
         reserve = 1 if compare and len(refs) >= 2 else 0
-        items: list[InspectedFragrance] = []
-        for ref in refs:
-            if compare and ref.provider_id is not None:
-                # filled from the comparison: no lookup needed
-                items.append(InspectedFragrance(status="not_looked_up"))
-                continue
-            if calls.left <= reserve:
-                items.append(InspectedFragrance(status="not_looked_up"))
-                continue
+        items: list[InspectedFragrance] = [
+            InspectedFragrance(status="not_looked_up") for _ in refs
+        ]
+
+        async def look_up(index: int) -> None:
             calls.spend()
             try:
-                lookup = await self._discovery.get(ref)
+                lookup = await self._discovery.get(refs[index])
             except FragranceNotInIndex:
-                items.append(InspectedFragrance(status="not_in_index"))
-                continue
+                items[index] = InspectedFragrance(status="not_in_index")
+                return
             if lookup.profile is None or lookup.status == "not_found":
-                items.append(InspectedFragrance(status="not_in_index"))
+                items[index] = InspectedFragrance(status="not_in_index")
+                return
+            items[index] = self._inspected(lookup.status, lookup.profile, taste)
+
+        for index, ref in enumerate(refs):
+            # with compare, a ref by id is filled from the comparison when it runs
+            if compare and ref.provider_id is not None:
                 continue
-            items.append(self._inspected(lookup.status, lookup.profile, taste))
+            if calls.left > reserve:
+                await look_up(index)
 
         comparison = None
+        ids: list[str] = []
         if compare:
-            ids: list[str] = []
             for ref, item in zip(refs, items, strict=True):
                 if ref.provider_id is not None:
                     ids.append(ref.provider_id)
-                elif item.status == "found" and item.profile is not None:
+                elif (
+                    item.status in ("found", "assumed_concentration")
+                    and item.profile is not None
+                ):
+                    # the provider's own concentration is compared, and flagged
                     ids.append(item.profile.id)
             ids = list(dict.fromkeys(ids))[:4]
             if len(ids) >= 2 and calls.left > 0:
@@ -530,15 +575,22 @@ class FragranceAdvisor:
                     comparison = await self._discovery.compare(ids)
                 except FragranceNotInIndex:
                     comparison = None
-            compared = {p.id: p for p in comparison.perfumes} if comparison else {}
-            for index, ref in enumerate(refs):
-                if ref.provider_id is None:
-                    continue
+        compared = {p.id: p for p in comparison.perfumes} if comparison else {}
+        for index, ref in enumerate(refs):
+            item = items[index]
+            if ref.provider_id is not None and compare:
                 found_profile = compared.get(ref.provider_id)
                 if found_profile is not None:
-                    items[index] = self._inspected("found", found_profile, taste)
+                    item = self._inspected("found", found_profile, taste)
                 elif comparison is not None and ref.provider_id in ids:
-                    items[index] = InspectedFragrance(status="not_in_index")
+                    item = InspectedFragrance(status="not_in_index")
+                elif calls.left > 0:
+                    # no comparison covered it: look it up instead
+                    await look_up(index)
+                    continue
+            if item.profile is not None and item.profile.id in compared:
+                item = item.model_copy(update={"in_comparison": True})
+            items[index] = item
         return FragranceInspection(
             status="results", items=tuple(items), comparison=comparison
         )

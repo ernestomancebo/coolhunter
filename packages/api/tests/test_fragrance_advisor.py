@@ -13,6 +13,7 @@ from coolhunter_api.domain.fragrance import (
     FragrancePage,
     FragranceProfile,
     FragranceRef,
+    is_provider_id,
 )
 from coolhunter_api.domain.fragrance_quiz import (
     Favorite,
@@ -71,12 +72,24 @@ class FakeDiscovery:
         if method in self.fail:
             raise self.fail[method]
 
+    @staticmethod
+    def _limit(values, most, longest=120):
+        # the real adapter rejects, never trims
+        if len(values) > most or any(len(v) > longest for v in values):
+            raise FragranceQueryRejected()
+
     async def recommend(self, **kwargs):
         self._record("recommend", kwargs)
+        self._limit(kwargs.get("likes", ()), 6)
+        self._limit(kwargs.get("dislikes", ()), 6)
+        self._limit(kwargs.get("liked_notes", ()), 8, 60)
+        self._limit(kwargs.get("avoided_notes", ()), 8, 60)
         return self.pages.get("recommend", page())
 
     async def search(self, **kwargs):
         self._record("search", kwargs)
+        self._limit(kwargs.get("notes_include", ()), 8, 60)
+        self._limit(kwargs.get("notes_exclude", ()), 8, 60)
         return self.pages.get("search", page())
 
     async def similar(self, provider_id, **kwargs):
@@ -96,8 +109,13 @@ class FakeDiscovery:
         return answer or FragranceLookup(status="not_found", profile=None)
 
     async def compare(self, provider_ids):
-        self._record("compare", tuple(provider_ids))
+        self.calls.append(("compare", tuple(provider_ids)))
+        if "compare" in self.fail:
+            raise self.fail["compare"]
         perfumes = tuple(p for p in self.compared if p.id in provider_ids)
+        if sorted(p.id for p in perfumes) != sorted(provider_ids):
+            # as the real adapter: the provider resolved something else
+            raise FragranceNotInIndex()
         return FragranceComparison(
             perfumes=perfumes,
             shared_notes=(),
@@ -640,3 +658,178 @@ def test_inspect_outage_is_unavailable():
     fake = FakeDiscovery(lookups={"A": FragranceCatalogUnavailable()})
     inspection = inspect(fake, [FragranceRef(name="A")])
     assert inspection.status == "unavailable"
+
+
+# --- review fixes -------------------------------------------------------------------
+
+
+def _alternatives(*ids):
+    return tuple(
+        Alternative(
+            profile_id=id, name=id, house="House", closeness="very close", why="x"
+        )
+        for id in ids
+    )
+
+
+@pytest.mark.parametrize(
+    "error", [FragranceNotInIndex(), FragranceCatalogUnavailable()]
+)
+def test_a_failed_compare_falls_back_to_the_bare_alternatives(error):
+    fake = FakeDiscovery(alternatives=_alternatives("a", "b"))
+    fake.fail["compare"] = error
+    answer = advise(
+        fake,
+        FragranceRequest(mode="alternatives", like=FragranceRef(provider_id="seed")),
+    )
+    assert fake.methods() == ["alternatives", "compare"]
+    assert answer.status == "results"
+    assert [i.profile.id for i in answer.items] == ["a", "b"]
+    assert all(i.reasons == () for i in answer.items)
+
+
+def test_bare_alternatives_are_dropped_when_avoided_notes_are_set():
+    # the fake's compare returns fewer ids than asked: the real adapter's not-in-index
+    fake = FakeDiscovery(
+        alternatives=_alternatives("a", "b"), compared=(perfume("a", ("cedar",)),)
+    )
+    answer = advise(
+        fake,
+        FragranceRequest(mode="alternatives", like=FragranceRef(provider_id="seed")),
+        scents_profile(avoided=("oud",)),
+    )
+    assert answer.status == "results"
+    assert answer.items == ()
+
+
+def test_compare_runs_on_bare_names_and_flags_the_assumed_concentration():
+    fake = FakeDiscovery(
+        lookups={
+            "A": found(perfume("a", name="A EDP"), status="assumed_concentration"),
+            "B": found(perfume("b", name="B EDT"), status="assumed_concentration"),
+        },
+        compared=(perfume("a", name="A EDP"), perfume("b", name="B EDT")),
+    )
+    inspection = inspect(
+        fake, [FragranceRef(name="A"), FragranceRef(name="B")], compare=True
+    )
+    assert fake.methods() == ["get", "get", "compare"]
+    assert inspection.comparison is not None
+    assert [i.status for i in inspection.items] == [
+        "assumed_concentration",
+        "assumed_concentration",
+    ]
+    assert all(i.in_comparison for i in inspection.items)
+
+
+def test_another_version_is_never_compared_and_says_so():
+    fake = FakeDiscovery(
+        lookups={
+            "A": found(perfume("a", name="A")),
+            "B": found(perfume("b-edt", name="B EDT"), status="other_version"),
+            "C": found(perfume("c", name="C"), status="assumed_concentration"),
+        },
+        compared=(perfume("a"), perfume("c")),
+    )
+    fake_refs = [FragranceRef(name="A"), FragranceRef(name="B", concentration="EDP")]
+    inspection = inspect(fake, [*fake_refs, FragranceRef(provider_id="c")], True)
+    assert fake.calls[-1] == ("compare", ("a", "c"))
+    statuses = [(i.status, i.in_comparison) for i in inspection.items]
+    assert statuses == [("found", True), ("other_version", False), ("found", True)]
+
+
+def test_a_ref_by_id_is_looked_up_when_no_comparison_runs():
+    fake = FakeDiscovery(lookups={"p1": found(perfume("p1"))})
+    inspection = inspect(
+        fake,
+        [FragranceRef(provider_id="p1"), FragranceRef(name="Missing")],
+        compare=True,
+    )
+    assert fake.methods() == ["get", "get"]
+    assert [i.status for i in inspection.items] == ["found", "not_in_index"]
+    assert inspection.comparison is None
+
+
+@pytest.mark.parametrize(
+    "lookup",
+    [None, FragranceNotInIndex(), FragranceQueryRejected()],
+)
+def test_a_stale_favourite_id_is_dropped_from_the_likes(lookup):
+    fake = FakeDiscovery(
+        pages={"recommend": page(perfume("pick"))},
+        lookups={} if lookup is None else {"stale": lookup},
+    )
+    profile = quiz_profile(favourites=(Favorite(provider_id="stale", label="Gone"),))
+    answer = advise(fake, FragranceRequest(mode="recommend"), profile)
+    assert answer.status == "results"
+    assert fake.calls[-1][1]["likes"] == []
+    assert "1 favourite not matched" in answer.taste_used
+    assert not any("of your favourites" in u for u in answer.taste_used)
+
+
+def test_quiz_favourite_ids_follow_the_provider_id_format():
+    # the quiz's own pattern and the port's agree, so a saved id is never refused as one
+    assert is_provider_id("abc_DEF-123")
+    assert not is_provider_id("has space")
+    with pytest.raises(ValueError):
+        Favorite(provider_id="has space", label="x")
+
+
+def test_a_favourite_saved_by_name_and_skipped_for_budget_is_never_offered_back():
+    favourites = tuple(
+        Favorite(provider_id=None, label=label) for label in ("One", "Two", "Three")
+    )
+    fake = FakeDiscovery(
+        pages={
+            "recommend": page(
+                perfume("three-edp", name="Three Eau de Parfum"), perfume("x")
+            )
+        },
+        lookups={n: found(perfume(n.casefold(), name=n)) for n in ("One", "Two")},
+    )
+    answer = advise(
+        fake, FragranceRequest(mode="recommend"), quiz_profile(favourites=favourites)
+    )
+    assert [i.profile.id for i in answer.items] == ["x"]
+
+
+def test_a_gift_search_still_sends_and_enforces_its_own_avoids():
+    fake = FakeDiscovery(
+        pages={"search": page(perfume("oudy", ("oud",)), perfume("b", ("rose",)))}
+    )
+    answer = advise(
+        fake,
+        FragranceRequest(
+            mode="search", liked_notes=("rose",), avoided_notes=("oud",), scope="other"
+        ),
+        scents_profile(avoided=("vanilla",)),
+    )
+    assert fake.calls[0][1]["notes_exclude"] == ["oud"]
+    assert [i.profile.id for i in answer.items] == ["b"]
+
+
+def test_nothing_matched_flags_picks_without_evidence_for_the_taste():
+    fake = FakeDiscovery(pages={"recommend": page(perfume("a", ("citrus",)))})
+    answer = advise(
+        fake, FragranceRequest(mode="recommend"), scents_profile(liked=("vanilla",))
+    )
+    assert answer.nothing_matched is True
+
+    fake = FakeDiscovery(pages={"recommend": page(perfume("a", ("vanilla",)))})
+    answer = advise(
+        fake, FragranceRequest(mode="recommend"), scents_profile(liked=("vanilla",))
+    )
+    assert answer.nothing_matched is False
+
+
+def test_nothing_matched_needs_a_taste_and_some_picks():
+    fake = FakeDiscovery(pages={"recommend": page(perfume("a"))})
+    answer = advise(
+        fake,
+        FragranceRequest(mode="recommend", asked=("scents", "occasion")),
+    )
+    assert answer.nothing_matched is False
+    empty = advise(
+        FakeDiscovery(), FragranceRequest(mode="recommend", liked_notes=("rose",))
+    )
+    assert empty.nothing_matched is False

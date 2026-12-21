@@ -11,6 +11,7 @@ from coolhunter_api.domain.fragrance_quiz import (
 from coolhunter_api.domain.fragrance_taste import (
     FragranceTaste,
     carries,
+    clashes,
     follow_provider,
     projection_label,
     rank_discovery,
@@ -324,3 +325,39 @@ def test_follow_provider_keeps_the_order_and_names_notes_shared_with_the_seed():
     assert [m.fragrance.id for m in kept] == ["z", "a"]
     assert kept[0].reasons == ("Shares cedar with seed.",)
     assert follow_provider(taste(fragrance_free=True), (perfume("z"),)) == ()
+
+
+@pytest.mark.parametrize(
+    ("term", "note"),
+    [
+        ("Tonka", "tonka bean"),
+        ("Roses", "rose"),
+        ("Oud Wood", "oud"),
+        ("rose", "roses"),
+        ("Berries", "berry"),
+        ("White Musk", "musk"),
+    ],
+)
+def test_an_avoided_note_clashes_both_ways_on_whole_words(term, note):
+    assert clashes((term,), note)
+
+
+@pytest.mark.parametrize(
+    ("term", "note"),
+    [("Primrose", "rose"), ("Season", "sea"), ("ambergris", "amber"), ("x", "")],
+)
+def test_an_avoided_note_never_clashes_inside_another_word(term, note):
+    assert not clashes((term,), note)
+
+
+def test_a_short_provider_term_carrying_an_avoided_phrase_is_dropped():
+    ranked = rank_discovery(
+        taste(avoided_notes=("tonka bean",)),
+        (perfume("tonka", ("Tonka",)), perfume("roses", ("Roses",))),
+    )
+    assert [m.fragrance.id for m in ranked] == ["roses"]
+    ranked = rank_discovery(
+        taste(avoided_notes=("rose",)),
+        (perfume("roses", ("Roses",)), perfume("prim", ("Primrose",))),
+    )
+    assert [m.fragrance.id for m in ranked] == ["prim"]

@@ -191,27 +191,59 @@ def scent_terms(profile: FragranceProfile) -> tuple[str, ...]:
     return _dedupe(t for t in (normalize(term) for term in terms) if t)
 
 
+def _same_word(a: str, b: str) -> bool:
+    """Equal, or one the simple plural of the other ("rose"/"roses", "berry"/"berries")."""
+    if a == b:
+        return True
+    short, long_ = sorted((a, b), key=len)
+    return long_ in (short + "s", short + "es") or (
+        short.endswith("y") and long_ == short[:-1] + "ies"
+    )
+
+
 def _contains(term: tuple[str, ...], note: tuple[str, ...]) -> bool:
     width = len(note)
     return width > 0 and any(
-        term[i : i + width] == note for i in range(len(term) - width + 1)
+        all(_same_word(a, b) for a, b in zip(term[i : i + width], note, strict=True))
+        for i in range(len(term) - width + 1)
     )
 
 
 def carries(profile_terms: Sequence[str], note: str) -> bool:
     """Whether a note appears, as whole words, in one of the profile's terms.
 
-    "oud" is carried by "oud wood" and "rose" by "turkish rose"; "amber" is not
-    carried by "ambergris".
+    "oud" is carried by "oud wood", "rose" by "turkish roses"; "amber" is not
+    carried by "ambergris". One way only: this is evidence for a liked note.
     """
     words = _words(note)
     return any(_contains(_words(term), words) for term in profile_terms)
 
 
+def clashes(profile_terms: Sequence[str], note: str) -> bool:
+    """Whether an avoided note and one of the profile's terms overlap, either way.
+
+    On the safe side: the note within a term ("oud" in "oud wood") or a term
+    that begins the note ("tonka" for "tonka bean"), as whole words with
+    simple plurals; never a piece of another word ("rose" in "primrose").
+    """
+    words = _words(note)
+    if not words:
+        return False
+    for term in profile_terms:
+        term_words = _words(term)
+        if _contains(term_words, words) or (
+            # a shorter term that begins the note: "tonka" for "tonka bean"
+            0 < len(term_words) < len(words)
+            and _contains(words[: len(term_words)], term_words)
+        ):
+            return True
+    return False
+
+
 def avoided_in(profile: FragranceProfile, avoided: Sequence[str]) -> tuple[str, ...]:
     """The avoided notes the profile carries."""
     terms = scent_terms(profile)
-    return tuple(note for note in avoided if carries(terms, note))
+    return tuple(note for note in avoided if clashes(terms, note))
 
 
 # --- ranking ----------------------------------------------------------------------
@@ -257,7 +289,7 @@ class _Scorer:
             return None
         terms = scent_terms(profile)
         if taste.avoided_notes and (
-            not terms or any(carries(terms, n) for n in taste.avoided_notes)
+            not terms or any(clashes(terms, n) for n in taste.avoided_notes)
         ):
             return None
         tags = profile_tags(profile)
