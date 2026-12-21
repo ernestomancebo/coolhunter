@@ -83,17 +83,17 @@ export default function Privacy() {
             Your messages are answered by AI models reached through Vercel&rsquo;s AI Gateway with
             zero data retention: the model providers keep nothing once they have answered. To
             answer, they see the conversation, the searches you asked Coolhunter to keep watching
-            for, and your profile: gender, sizes, measurements, budget, currency, the country you
-            ship to, whether you want exact or style matches, and when you joined.
+            for, and your profile: gender, sizes, measurements, budget (or one still waiting for its
+            currency), currency, the country you ship to, whether you want exact or style matches,
+            when you joined, whether you finished or skipped the first-run setup, and when
+            Coolhunter last asked for your country or whether to forget you.
           </p>
           <p>
-            They also see a short style summary: your colour season, whether you shop men&rsquo;s,
-            women&rsquo;s, unisex or across departments, the colours, materials, silhouettes,
-            aesthetics and brands you confirmed you like, avoid or never want, the preferences your
-            style quiz found, and the quiz&rsquo;s main style types. They never see your style quiz
-            answers or scores, or your fragrance quiz results. While a clothing search is in
-            progress they also see what you asked for and the one detail Coolhunter wants to ask you
-            next.
+            They also see a short style summary: your colour season, the colours, materials,
+            silhouettes and aesthetics your style quiz found you like or avoid, and the quiz&rsquo;s
+            main style types. They never see your style quiz answers or scores, or your fragrance
+            quiz results. While a clothing search is in progress they also see what you asked for
+            and the one detail Coolhunter wants to ask you next.
           </p>
           <p>
             Requests to the models carry no account identifier: not your name, email or account id,
@@ -106,9 +106,8 @@ export default function Privacy() {
             <li>
               Your profile: until you change or delete it. It holds your gender, sizes,
               measurements, budget, the country you ship to, the currency for prices, your colour
-              season, the department you shop and the clothing preferences you confirm in the chat
-              or in My Profile, the date you joined, and whether you finished or skipped the
-              first-run setup, with the time.
+              season, the date you joined, and whether you finished or skipped the first-run setup,
+              with the time.
             </li>
             <li>
               Your style quiz answers and the style results they produce: until you redo the quiz,
@@ -118,12 +117,20 @@ export default function Privacy() {
               Your confirmed fragrance quiz answers and scent preferences: until you redo the quiz,
               clear them or delete your profile.
             </li>
-            <li>Your chats: deleted after 30 days without activity, with any photos in them.</li>
+            <li>
+              Your chats, with the searches in them (product references, the words and filters
+              searched with, the reasons each product matched, and the colour season, style likes
+              and dislikes, and style quiz results each search was ranked by, so you can page
+              through the results later): deleted after 30 days without activity, with any photos in
+              them. These search copies stay with the chat until it is deleted, even if you later
+              redo or clear the style quiz.
+            </li>
             <li>A colour study you leave unfinished: deleted after 30 days.</li>
             <li>
-              A clothing search in progress in a chat (what you asked for, its filters and the
-              country it ships to) and the question waiting for your answer: deleted after 30 days
-              without a change, or sooner when you say &ldquo;forget me&rdquo;.
+              A clothing search in progress in a chat (what you asked for, its filters, the country
+              it ships to, and the colour season and style likes and dislikes it was ranked by) and
+              the question waiting for your answer: deleted after 30 days without a change, or
+              sooner when you say &ldquo;forget me&rdquo;.
             </li>
             <li>
               Searches you ask Coolhunter to keep watching for, and its working notes on your

@@ -1,8 +1,8 @@
 """What the model may know about a search without seeing a listing (ADR 0017).
 
-Two facts, computed in code from the profile: how many of the shown results cost
-more than the person's budget, and whether the colour they asked for is outside
-their season's palette. The model words the check-in; it never sees a price,
+Two facts, computed in code from the profile: how many of the search's ranked
+results cost more than the person's budget, and whether the colour they asked
+for is outside their season's palette. The model words the check-in; it never sees a price,
 title or shop.
 """
 

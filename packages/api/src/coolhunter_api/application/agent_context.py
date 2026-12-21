@@ -5,9 +5,9 @@ can reuse the front of the request:
 
 1. the system prompt, rules only;
 2. the profile, as a labelled memory section (it changes only when a fact is saved):
-   the facts, with the style quiz and the directly stated clothing preferences
-   reduced to a compact style context (the effective choices, the confirmed season
-   and the quiz's headline archetypes; never the quiz answers or scores);
+   the facts, with the style quiz reduced to a compact style context (the liked
+   and avoided choices, the confirmed season and the quiz's headline archetypes;
+   never the quiz answers or scores);
 3. the history: the person's and the shopper's real messages, never notes;
 4. the state note: hunts (with their acks), the colour study step and the garment
    search in progress with the one question the app chose, rebuilt before every
@@ -37,8 +37,8 @@ from coolhunter_api.application.profile_enrichment import (
     PendingGarmentSearch,
     ProfileGap,
 )
-from coolhunter_api.domain.clothing_preferences import normalize_value
 from coolhunter_api.domain.garment_style_match import quiz_preference
+from coolhunter_api.domain.garment_vocabulary import normalize_value
 from coolhunter_api.domain.profile import Profile
 
 OPENING = (
@@ -70,18 +70,11 @@ def memory_section(profile: Mapping[str, Any]) -> str:
     return f"<memory>\n{MEMORY_NOTE}\n{safe(body)}\n</memory>"
 
 
-_POLARITY_KEY = {"like": "like", "avoid": "avoid", "exclude": "never"}
-
-
 def style_context(profile: Profile) -> dict[str, Any]:
-    """The compact style the model may know: the shopping department, the effective
-    clothing choices by polarity and category (a directly stated choice wins over
-    the quiz's for the same characteristic), the confirmed colour season and the
-    quiz's primary archetypes. Empty when none is known."""
-    prefs = profile.clothing_preferences
+    """The compact style the model may know: the quiz's liked and avoided choices
+    by polarity and category, the confirmed colour season and the quiz's primary
+    archetypes. Empty when none is known."""
     chosen: dict[tuple[str, str], tuple[str, str, str]] = {}
-    for choice in prefs.choices:
-        chosen[choice.identity] = (choice.polarity, choice.category, choice.value)
     style = profile.personal_style
     if style is not None:
         for option_ids, polarity in (
@@ -97,10 +90,8 @@ def style_context(profile: Profile) -> dict[str, Any]:
                     (key[0], key[1].casefold()), (polarity, pref.category, pref.value)
                 )
     context: dict[str, Any] = {}
-    if prefs.department is not None:
-        context["department"] = prefs.department
     for polarity, category, value in chosen.values():
-        bucket = context.setdefault(_POLARITY_KEY[polarity], {})
+        bucket = context.setdefault(polarity, {})
         bucket.setdefault(category, []).append(value)
     if profile.colour is not None:
         context["season"] = profile.colour.season.value
@@ -112,7 +103,6 @@ def style_context(profile: Profile) -> dict[str, Any]:
 _ASKS: dict[str, str] = {
     "country": "which country the order should ship to",
     "currency": "which currency the price cap is in",
-    "department": "whether they shop men's, women's, unisex or across departments",
     "colour": "which colours they like to wear",
     "style": "which style they like (for example tailored, relaxed or minimal)",
     "budget": "their usual budget, with its currency",

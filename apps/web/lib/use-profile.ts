@@ -6,10 +6,7 @@ import { ProfileController, type ProfileState } from "./profile-controller";
 
 export type ProfileEditing = {
   state: ProfileState;
-  actions: Pick<
-    ProfileController,
-    "pickGender" | "setSizes" | "setLocation" | "changeClothingPreferences"
-  >;
+  actions: Pick<ProfileController, "pickGender" | "setSizes" | "setLocation">;
   refresh(): Promise<void>;
 };
 
@@ -38,7 +35,6 @@ export function useProfile(initial: ProfileView): ProfileEditing {
       pickGender: controller.pickGender,
       setSizes: controller.setSizes,
       setLocation: controller.setLocation,
-      changeClothingPreferences: controller.changeClothingPreferences,
     }),
     [controller],
   );

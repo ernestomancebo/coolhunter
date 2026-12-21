@@ -3,13 +3,15 @@
 The profile's sizes and the season's palette only rank; the shopper's own words
 (colour, gender, budget, a size for the garment) filter. Within the requested
 colour, size and palette order, confirmed style evidence ranks comparable
-candidates (domain/garment_style_match); a verified absolute exclusion removes
-one. Every ranked unique ref of the page is kept, up to the provider page size.
-Nothing here logs a title, query or price.
+candidates (domain/garment_style_match). Every ranked unique ref of the page is kept,
+up to the provider page size. Nothing here logs a title, query or price.
 """
 
 import re
 from dataclasses import dataclass
+from typing import Any
+
+from pydantic import JsonValue, ValidationError
 
 from coolhunter_api.application.garment_search_context import (
     LastSearch,
@@ -17,7 +19,6 @@ from coolhunter_api.application.garment_search_context import (
     NeedCurrency,
     NeedQuery,
     ResolvedGarmentSearch,
-    department_for_gender,
     garment_rank_context,
     profile_gender_filter,
     resolve_garment_search,
@@ -49,7 +50,6 @@ from coolhunter_api.platform.errors import CatalogBusy, UpstreamError
 
 __all__ = [
     "MAX_CANDIDATES",
-    "SHOWN",
     "Busy",
     "Exhausted",
     "FindProducts",
@@ -62,14 +62,12 @@ __all__ = [
     "Results",
     "garment_words",
     "profile_gender_filter",
+    "read_search",
+    "search_record",
 ]
 
-# the products the model's reply is about; the workspace pages through all items
-SHOWN = 6
 # the most refs one page keeps: the catalog adapter's page size
 MAX_CANDIDATES = 24
-# further pages read when every candidate on a page was excluded
-EXCLUDED_PAGE_RETRIES = 2
 
 
 @dataclass(frozen=True)
@@ -77,6 +75,7 @@ class Results:
     search: LastSearch
     # every ranked unique candidate, best first
     items: tuple[ProductRef, ...]
+    # the product of each item, in the same order: what the budget check counts
     shown: tuple[CatalogProduct, ...]
     fresh_restart: bool
     # one per item, in the same order
@@ -86,9 +85,8 @@ class Results:
 @dataclass(frozen=True)
 class NoResults:
     search: LastSearch
-    # every candidate read conflicted with an exclusion and the catalog has more:
-    # "none of these matched", not "nothing exists"
-    excluded_only: bool = False
+    # the cursor given had expired: this is the first page again
+    fresh_restart: bool = False
 
 
 @dataclass(frozen=True)
@@ -187,7 +185,7 @@ def _request(intent: Intent, query: str, revising: bool) -> GarmentRequest:
         description=query,
         garment_class=ask.garment_class,
         colour=ask.colour,
-        department=department_for_gender(ask.gender),
+        gender=ask.gender,
         sizes=sizes,
         country=facts.country,
         currency=(budget.currency if budget is not None else None) or facts.currency,
@@ -230,7 +228,7 @@ class FindProducts:
             context = garment_rank_context(resolved.request, profile)
         query = resolved.query
         if not continuing:
-            terms = query_terms(query, context, resolved.request)
+            terms = query_terms(query, context)
             if terms:
                 query = " ".join((*terms, query))
         cursor = last.cursor if continuing and last is not None else None
@@ -239,12 +237,18 @@ class FindProducts:
         )
 
     async def page(self, search: LastSearch, cursor: str | None) -> Found:
-        """Another page of a recorded search, ranked by its recorded criteria."""
+        """Another page of a recorded search, ranked by its recorded criteria.
+
+        One provider call. When the cursor has expired, the restarted first page is
+        returned as it is (fresh_restart): its caller shows it as the search's new
+        start, so at most two provider calls answer a stale cursor.
+        """
+        if search.rank_context is None:
+            raise ValueError("a recorded search to page carries its rank criteria")
         request = search.request or GarmentRequest(description=search.query)
-        context = search.rank_context or GarmentRankContext(
-            mode=request.mode or "style"
+        return await self._run(
+            search.query, search.filters, cursor, request, search.rank_context
         )
-        return await self._run(search.query, search.filters, cursor, request, context)
 
     async def _run(
         self,
@@ -269,27 +273,7 @@ class FindProducts:
         size_set = {s.casefold() for s in filters.sizes}
         # the context of a search for someone else carries no season
         season = context.season
-        candidates, excluded = _candidates(
-            page, size_set, season, filters, request, context
-        )
-        retries = 0
-        # a page whose every candidate was ruled out says nothing about the next:
-        # read on, a bounded number of times
-        while (
-            not candidates
-            and excluded
-            and page.cursor
-            and retries < (EXCLUDED_PAGE_RETRIES)
-        ):
-            retries += 1
-            try:
-                following = await self._catalog.search(query, filters, page.cursor)
-            except CatalogBusy, UpstreamError:
-                break
-            page = following
-            candidates, excluded = _candidates(
-                page, size_set, season, filters, request, context
-            )
+        candidates = _candidates(page, size_set, season, filters, context)
 
         search = LastSearch(
             query=query,
@@ -299,9 +283,7 @@ class FindProducts:
             rank_context=context,
         )
         if not candidates:
-            return NoResults(
-                search=search, excluded_only=excluded and page.cursor is not None
-            )
+            return NoResults(search=search, fresh_restart=fresh_restart)
 
         def product_rank(
             entry: tuple[CatalogProduct, CatalogVariant | None, StyleMatch],
@@ -326,7 +308,7 @@ class FindProducts:
                 ProductRef(product_id=product.id, variant_id=best.id if best else None)
                 for product, best, _ in ranked
             ),
-            shown=tuple(product for product, _, _ in ranked[:SHOWN]),
+            shown=tuple(product for product, _, _ in ranked),
             fresh_restart=fresh_restart,
             reasons=reasons,
         )
@@ -340,14 +322,11 @@ def _candidates(
     sizes: set[str],
     season: Season | None,
     filters: CatalogFilters,
-    request: GarmentRequest,
     context: GarmentRankContext,
-) -> tuple[list[Candidate], bool]:
-    """The page's unique products, each with its best acceptable variant, and
-    whether any product was dropped because every variant conflicts."""
+) -> list[Candidate]:
+    """The page's unique products, each with its best-ranked variant."""
     seen: set[str] = set()
     kept: list[Candidate] = []
-    excluded = False
     for product in page.products:
         if product.id in seen:
             continue
@@ -355,21 +334,16 @@ def _candidates(
         options: list[tuple[CatalogVariant | None, StyleMatch]] = [
             (
                 variant,
-                score_garment(garment_evidence(product, variant), context, request),
+                score_garment(garment_evidence(product, variant), context),
             )
             for variant in (product.variants or (None,))
         ]
-        acceptable = [(v, m) for v, m in options if not m.excluded]
-        if not acceptable:
-            excluded = True
-            continue
-        # the best variant among those no exclusion rules out
         best, match = min(
-            acceptable,
+            options,
             key=lambda pair: _rank(product, pair[0], sizes, season, filters.colours),
         )
         kept.append((product, best, match))
-    return kept, excluded
+    return kept
 
 
 def _with_palette(
@@ -388,6 +362,69 @@ def _with_palette(
     return StyleMatch(
         score=match.score,
         reasons=(PALETTE_REASON, *match.reasons),
-        unverified=match.unverified,
-        excluded=match.excluded,
     )
+
+
+def _match_record(match: StyleMatch) -> dict[str, JsonValue]:
+    """A candidate's reason labels: no score."""
+    return {"reasons": list(match.reasons)}
+
+
+def search_record(
+    found: Results | NoResults, search_id: str, title: str
+) -> dict[str, JsonValue]:
+    """A search as its data-products part holds it: the durable reference to it.
+
+    Only our references to the catalog (ids, never a title, price, shop or URL),
+    one match per item, the query and filters it ran with, the provider's cursor,
+    the typed request and the normalized rank criteria (never the profile itself).
+    """
+    search = found.search
+    items = found.items if isinstance(found, Results) else ()
+    reasons = found.reasons if isinstance(found, Results) else ()
+    if len(reasons) != len(items):
+        reasons = tuple(StyleMatch(0.0, ()) for _ in items)
+    return {
+        "search_id": search_id,
+        "search_title": title,
+        "query": search.query,
+        "filters": search.filters.model_dump(mode="json"),
+        "cursor": search.cursor,
+        "items": [
+            {"product_id": ref.product_id, "variant_id": ref.variant_id}
+            for ref in items
+        ],
+        "matches": [_match_record(match) for match in reasons],
+        "request": (
+            None if search.request is None else search.request.model_dump(mode="json")
+        ),
+        "rank_context": (
+            None
+            if search.rank_context is None
+            else search.rank_context.model_dump(mode="json")
+        ),
+    }
+
+
+def read_search(data: Any) -> LastSearch | None:
+    """The search a data-products part's data records; None when it does not read.
+
+    The request and rank context are read when the part holds them, each on its
+    own: one that no longer reads drops alone. A part stored before they were
+    kept still loads, without them.
+    """
+    if not isinstance(data, dict):
+        return None
+    fields = {k: data.get(k) for k in ("query", "filters", "cursor")}
+    try:
+        search = LastSearch.model_validate(fields)
+    except ValidationError:
+        return None
+    for key in ("request", "rank_context"):
+        if data.get(key) is None:
+            continue
+        try:
+            search = LastSearch.model_validate({**search.model_dump(), key: data[key]})
+        except ValidationError:
+            pass
+    return search

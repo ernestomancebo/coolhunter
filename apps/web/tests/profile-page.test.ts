@@ -14,7 +14,6 @@ const actions = {
   pickGender: noop,
   setSizes: noop,
   setLocation: noop,
-  changeClothingPreferences: noop,
 };
 
 function render(view: ProfileView = profile(), error: string | null = null) {
@@ -33,27 +32,6 @@ function render(view: ProfileView = profile(), error: string | null = null) {
     }),
   );
 }
-
-const prefs = {
-  department: "womens" as const,
-  department_confirmed_at: "2026-12-20T00:00:00Z",
-  choices: [
-    { category: "colour" as const, value: "black", polarity: "like" as const, confirmed_at: "t" },
-    {
-      category: "material" as const,
-      value: "silk-satin",
-      polarity: "like" as const,
-      confirmed_at: "t",
-    },
-    {
-      category: "material" as const,
-      value: "leather",
-      polarity: "avoid" as const,
-      confirmed_at: "t",
-    },
-    { category: "brand" as const, value: "Zara", polarity: "exclude" as const, confirmed_at: "t" },
-  ],
-};
 
 const filled = profile({
   gender: "female",
@@ -77,14 +55,13 @@ const filled = profile({
 });
 
 describe("My Profile page body", () => {
-  it("has the seven rows in order, all open, and never says My Measures", () => {
+  it("has the six rows in order, all open, and never says My Measures", () => {
     const html = render();
     const titles = [
       "Gender",
       "Sizes",
       "Colour palette",
       "My Style",
-      "Clothing preferences",
       "My Fragrance",
       "Country and currency",
     ];
@@ -92,20 +69,20 @@ describe("My Profile page body", () => {
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     const toggles = html.match(/<button[^>]*data-row-toggle[^>]*>/g)!;
-    expect(toggles).toHaveLength(7);
+    expect(toggles).toHaveLength(6);
     expect(toggles.every((t) => t.includes('aria-expanded="true"'))).toBe(true);
     expect(html).not.toContain("My Measures");
   });
 
   it("shows None and an Add tag on every empty row", () => {
     const html = render();
-    expect(html.match(/data-add-tag/g)).toHaveLength(7);
-    expect(html.match(/>None</g)!.length).toBeGreaterThanOrEqual(6);
+    expect(html.match(/data-add-tag/g)).toHaveLength(6);
+    expect(html.match(/>None</g)!.length).toBeGreaterThanOrEqual(5);
     expect(html).toContain(">Add<");
   });
 
   it("shows no Add tag and the values on filled rows", () => {
-    const html = render({ ...filled, clothing_preferences: prefs });
+    const html = render(filled);
     expect(html).not.toContain("data-add-tag");
     expect(html).toContain(">Female<");
     expect(html).toContain("M, 18");
@@ -126,7 +103,7 @@ describe("My Profile page body", () => {
 
   it("marks only the missing rows with Add", () => {
     const html = render(profile({ gender: "male", country: "ES", currency: "EUR" }));
-    expect(html.match(/data-add-tag/g)).toHaveLength(5);
+    expect(html.match(/data-add-tag/g)).toHaveLength(4);
   });
 
   it("has the slots for the colour action and the danger zone", () => {
@@ -157,21 +134,13 @@ describe("My Profile page body", () => {
     ).toContain("Fragrance-free");
   });
 
-  it("shows clothing preferences as grouped tags with friendly labels and a clear control", () => {
-    const html = render({ ...filled, clothing_preferences: prefs });
-    expect(html).toContain("Womenswear");
-    expect(html).toContain("Black");
-    expect(html).toContain("Silk &amp; satin");
-    expect(html).toContain("Leather");
-    expect(html).toContain("Zara");
-    expect(html).toContain(">You like<");
-    expect(html).toContain(">Never shown<");
-    expect(html).toContain("Clear preferences");
-    expect(html).toContain("Remove colour Black");
-    // the My Style quiz summary and its own controls stay separate
+  it("has no clothing preferences row any more", () => {
+    const html = render(filled);
+    expect(html).not.toContain("Clothing preferences");
+    expect(html).not.toContain("Clear preferences");
+    // the My Style quiz summary and its own controls stay
     expect(html).toContain("Classic · Elegant");
     expect(html).toContain("style action slot");
-    expect(render()).not.toContain("Clear preferences");
   });
 
   it("shows a save error as an alert", () => {

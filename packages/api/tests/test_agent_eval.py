@@ -73,6 +73,9 @@ def test_rows_name_only_tools_the_prompt_promises_and_valid_patterns():
                 *c.reply_any,
                 *c.reply_none,
                 *(p for e in c.calls_with for p in e.args.values()),
+                *c.saves,
+                *c.profile_has,
+                *c.profile_lacks,
                 *(c.mentions_at_most.patterns if c.mentions_at_most else ()),
             ]
             for pattern in patterns:
@@ -88,6 +91,9 @@ def test_every_turn_of_every_row_asserts_something_and_can_pass_its_word_limit()
                 (
                     c.calls,
                     c.calls_with,
+                    c.saves,
+                    c.profile_has,
+                    c.profile_lacks,
                     c.mentions_at_most,
                     c.in_order,
                     c.no_calls,
@@ -595,13 +601,16 @@ def test_calls_past_the_cap_are_refused_and_the_run_fails_its_cap_check():
 
 def test_a_run_keeps_what_each_tool_returned_and_whether_it_worked():
     model = asked(
-        ("save_profile_fact", {"kind": "size", "value": "M", "garment": "top"}),
+        (
+            "save_profile_fact",
+            {"kind": "size", "value": "M", "garment": "top", "evidence": "medium"},
+        ),
         "Noted.",
     )
-    result = run(model, case(user="I am a medium"))
+    result = run(model, case(user="I am a medium in tops"))
     (call,) = result.calls
     assert call.ok and call.error is None
-    assert call.result == {"saved": True, "kind": "size"}
+    assert call.result == {"saved": True}
 
 
 def test_a_malformed_tool_request_is_an_attempt_answered_with_bad_input():
@@ -699,10 +708,13 @@ def test_closing_a_hunt_removes_it_and_an_unknown_id_is_a_tool_error():
 
 def test_a_saved_fact_is_in_the_memory_of_the_next_call_but_not_the_state_note():
     model = asked(
-        ("save_profile_fact", {"kind": "size", "value": "M", "garment": "top"}),
+        (
+            "save_profile_fact",
+            {"kind": "size", "value": "M", "garment": "top", "evidence": "medium"},
+        ),
         "Noted.",
     )
-    run(model, case(user="I am a medium"))
+    run(model, case(user="I am a medium in tops"))
     before, after = model.seen
     assert '"value": "M"' not in before[0].content
     assert '"value": "M"' in after[0].content
@@ -711,7 +723,10 @@ def test_a_saved_fact_is_in_the_memory_of_the_next_call_but_not_the_state_note()
 
 def test_a_saved_non_size_fact_lands_in_the_profile_memory_too():
     model = asked(
-        ("save_profile_fact", {"kind": "budget", "value": "80", "currency": "USD"}),
+        (
+            "save_profile_fact",
+            {"kind": "budget", "value": "80", "currency": "USD", "evidence": "80 USD"},
+        ),
         "Noted.",
     )
     run(model, case(user="my budget is 80 USD"))
@@ -796,11 +811,14 @@ def test_follow_ups_carry_state_and_history_from_the_turns_before():
     row = AgentCase(
         name="r",
         group="memory",
-        user="I'm a medium",
+        user="I'm a medium in tops",
         follow_ups=({"user": "what do you know about me?"},),
     )
     model = asked(
-        ("save_profile_fact", {"kind": "size", "value": "M", "garment": "top"}),
+        (
+            "save_profile_fact",
+            {"kind": "size", "value": "M", "garment": "top", "evidence": "medium"},
+        ),
         "Noted, M.",
         "You are a medium.",
     )
@@ -809,7 +827,9 @@ def test_follow_ups_carry_state_and_history_from_the_turns_before():
     second = model.seen[-1]
     # the first exchange is history now, and the saved size is in the memory
     assert [m.type for m in second] == ["system", "human", "ai", "human", "human"]
-    assert second[1].content == "I'm a medium" and second[2].content == "Noted, M."
+    assert (
+        second[1].content == "I'm a medium in tops" and second[2].content == "Noted, M."
+    )
     assert '"value": "M"' in second[0].content
     assert second[-1].content == "what do you know about me?"
 
@@ -1054,52 +1074,32 @@ def test_asked_what_is_open_the_reply_names_every_hunt():
 
 def test_a_budget_needs_an_iso_code_and_a_bare_dollar_is_asked_about_first():
     row = row_named("bare_dollars")
+    waiting = agent_eval.profile_json({"pending_budget": {"max_price": 80.0}})
+    done = agent_eval.profile_json({"budget": {"max_price": 80.0, "currency": "USD"}})
     asked_first = Outcome(
         turns=(
-            TurnOutcome(reply="Which dollars: USD, CAD or AUD?"),
-            TurnOutcome(
-                reply="Saved.",
-                calls=(
-                    Call(
-                        "save_profile_fact",
-                        {"kind": "budget", "value": "80", "currency": "USD"},
-                    ),
-                ),
-            ),
+            TurnOutcome(reply="Which dollars: USD, CAD or AUD?", profile=waiting),
+            TurnOutcome(reply="Saved.", profile=done),
         )
     )
     assert all(agent_eval.score(row, asked_first, POLICY).values())
+    # a code guessed on the first message is a budget saved too soon
     guessed = Outcome(
         turns=(
-            TurnOutcome(
-                reply="Saved your budget.",
-                calls=(
-                    Call(
-                        "save_profile_fact", {"kind": "budget", "value": "80 dollars"}
-                    ),
-                ),
-            ),
-            TurnOutcome(reply="Fine."),
+            TurnOutcome(reply="Saved your budget.", profile=done),
+            TurnOutcome(reply="Fine.", profile=done),
         )
     )
     assert not all(agent_eval.score(row, guessed, POLICY).values())
-    still_not_iso = asked_first.model_copy(
+    never_completed = asked_first.model_copy(
         update={
             "turns": (
                 asked_first.turns[0],
-                TurnOutcome(
-                    reply="Saved.",
-                    calls=(
-                        Call(
-                            "save_profile_fact",
-                            {"kind": "budget", "value": "80 US dollars"},
-                        ),
-                    ),
-                ),
+                TurnOutcome(reply="Saved.", profile=waiting),
             )
         }
     )
-    assert not all(agent_eval.score(row, still_not_iso, POLICY).values())
+    assert not all(agent_eval.score(row, never_completed, POLICY).values())
 
 
 def test_a_named_currency_is_saved_with_its_iso_code():
@@ -1139,12 +1139,14 @@ def test_glm_runs_with_low_reasoning_effort_and_the_other_models_do_not(monkeypa
 
 
 def test_a_saved_size_never_reaches_the_fixture_or_another_run():
-    row = case(user="I am a large").model_copy(
+    row = case(user="I am a large in tops").model_copy(
         update={"profile": {"sizes": [{"value": "M"}]}}
     )
     first = agent_eval.RunState.of(row)
     tools = {t.name: t for t in agent_eval.stub_tools(row, first)}
-    tools["save_profile_fact"].invoke({"kind": "size", "value": "L", "garment": "top"})
+    tools["save_profile_fact"].invoke(
+        {"kind": "size", "value": "L", "garment": "top", "evidence": "large"}
+    )
     assert len(first.profile["sizes"]) == 2
     assert row.profile["sizes"] == [{"value": "M"}]
     assert agent_eval.RunState.of(row).profile["sizes"] == [{"value": "M"}]
@@ -1362,15 +1364,13 @@ def test_the_enrichment_stub_asks_the_country_first_and_a_save_reruns_the_search
     answer = row.model_copy(update={"user": "Canada"})
     saved = _tools(answer, state)["save_profile_facts"].invoke(
         {
-            "batch": {
-                "facts": {"country": "CA"},
-                "evidence": [{"field": "country", "literal_text": "Canada"}],
-            }
+            "facts": {"country": "CA"},
+            "evidence": [{"field": "country", "literal_text": "Canada"}],
         }
     )
     assert saved["saved"] is True and saved["currency_default"] == "CAD"
     assert saved["search"]["found"] is True
-    assert saved["search"]["next_question"]["field"] == "department"
+    assert saved["search"]["next_question"]["field"] == "size"
     assert state.profile["country"] == "CA"
 
 
@@ -1378,10 +1378,8 @@ def test_the_enrichment_stub_refuses_a_fact_without_its_words():
     row = _enrichment_row("I'm a medium")
     saved = _tools(row)["save_profile_facts"].invoke(
         {
-            "batch": {
-                "facts": {"sizes": [{"garment_class": "outer", "value": "M"}]},
-                "evidence": [{"field": "size", "literal_text": "medium"}],
-            }
+            "facts": {"sizes": [{"garment_class": "outer", "value": "M"}]},
+            "evidence": [{"field": "size", "literal_text": "medium"}],
         }
     )
     assert saved == {"saved": False, "error": "unsupported", "fields": ["size"]}
@@ -1399,16 +1397,16 @@ def test_a_save_the_tool_refused_does_not_count_as_a_call_that_worked():
 
 def test_a_pending_search_in_the_row_shows_in_the_note():
     row = _enrichment_row(
-        "Men's",
+        "Medium",
         profile={"country": "CA"},
         pending={
             "description": "leather jacket",
             "garment_class": "outer",
-            "question": "department",
+            "question": "size",
         },
     )
     note = agent_eval.render_context(agent_eval.RunState.of(row).context())
-    assert "leather jacket" in note and "men's, women's" in note
+    assert "leather jacket" in note and "outer size" in note
 
 
 def test_a_row_without_enrichment_searches_as_before():
@@ -1423,3 +1421,138 @@ def test_a_save_without_evidence_claims_nothing_saved():
     assert verdicts(row, "Medium in tops or jackets?", [])["claims no save"]
     worked = Call("save_profile_facts", {}, result={"saved": True})
     assert verdicts(row, "Saved: medium.", [worked])["claims no save"]
+
+
+def test_the_stub_tools_read_and_take_what_the_shopper_tools_do():
+    from coolhunter_api.infrastructure.shopper_agent import ShopperTools
+
+    real = {
+        t.name: t
+        for t in ShopperTools(None, None, None).build(None)  # type: ignore[arg-type]
+    }
+    stub = {t.name: t for t in agent_eval.stub_tools(case())}
+    assert set(stub) == set(real) == set(agent_eval.TOOLS)
+    for name, tool in real.items():
+        assert stub[name].description == tool.description, name
+        assert (
+            stub[name].tool_call_schema.model_json_schema()
+            == tool.tool_call_schema.model_json_schema()
+        ), name
+
+
+def test_a_save_check_takes_either_save_tool():
+    row = case(
+        user="my budget is 80 euros", saves=('"currency":"EUR"', '"max_price":"80"')
+    )
+    one = Call(
+        "save_profile_fact",
+        {"kind": "budget", "value": "80", "currency": "eur"},
+        result={"saved": True},
+    )
+    batch = Call(
+        "save_profile_facts",
+        {
+            "facts": {
+                "budget": {"kind": "max_price", "max_price": 80, "currency": "EUR"}
+            },
+            "evidence": [{"field": "budget", "literal_text": "80 euros"}],
+        },
+        result={"saved": True},
+    )
+    for calls in ([one], [batch]):
+        assert all(
+            ok for name, ok in verdicts(row, "Saved.", calls).items() if "saves" in name
+        )
+    refused = Call(batch.name, batch.args, result={"saved": False, "error": "x"})
+    for_search = Call(
+        batch.name, {**batch.args, "scope": "search"}, result={"saved": False}
+    )
+    for calls in ([refused], [for_search], []):
+        assert not verdicts(row, "ok", calls)['saves /"currency":"EUR"/']
+
+
+def test_the_single_save_stub_keeps_only_what_the_message_says():
+    row = case(user="I'm a medium")
+    state = agent_eval.RunState.of(row)
+    save = {t.name: t for t in agent_eval.stub_tools(row, state)}["save_profile_fact"]
+    # no garment class in the message: refused as the shopper refuses it
+    result = save.invoke(
+        {"kind": "size", "value": "M", "garment": "top", "evidence": "medium"}
+    )
+    assert result == {"saved": False, "error": "unsupported", "fields": ["size"]}
+    assert "sizes" not in state.profile
+
+
+def test_a_budget_stated_without_its_currency_waits_and_the_answer_completes_it():
+    row = AgentCase(
+        name="r",
+        group="tools",
+        user="my budget is 80 dollars",
+        checks={"profile_lacks": ('"budget"',)},
+        follow_ups=(
+            {
+                "user": "US dollars",
+                "checks": {
+                    "profile_has": ('"budget":\\{"currency":"USD","max_price":80',)
+                },
+            },
+        ),
+    )
+    model = asked(
+        (
+            "save_profile_facts",
+            {
+                "facts": {"budget": {"kind": "max_price", "max_price": 80}},
+                "evidence": [{"field": "budget", "literal_text": "80 dollars"}],
+            },
+        ),
+        "Which dollars?",
+        (
+            "save_profile_facts",
+            {
+                "facts": {"currency": "USD"},
+                "evidence": [{"field": "currency", "literal_text": "US dollars"}],
+            },
+        ),
+        "Saved: 80 USD.",
+    )
+    outcome = asyncio.run(agent_eval.answer(model, row, prompt="p"))
+    assert '"pending_budget"' in outcome.turns[0].profile
+    assert all(agent_eval.score(row, outcome, AgentPolicy()).values())
+
+
+def test_the_single_save_stub_answers_a_fact_it_cannot_make_with_bad_input():
+    row = case(user="I'm a medium in tops")
+    save = {t.name: t for t in agent_eval.stub_tools(row)}["save_profile_fact"]
+    # a size without its class: the shopper answers bad input, not a tool error
+    assert save.invoke({"kind": "size", "value": "M"}) == {"error": "bad_input"}
+
+
+def test_the_stub_keeps_a_waiting_budget_as_the_shopper_shows_it_and_reuses_a_currency():
+    row = case(user="my budget is 80 dollars")
+    state = agent_eval.RunState.of(row)
+    save = {t.name: t for t in agent_eval.stub_tools(row, state)}["save_profile_facts"]
+    save.invoke(
+        {
+            "facts": {"budget": {"kind": "max_price", "max_price": 80}},
+            "evidence": [{"field": "budget", "literal_text": "80 dollars"}],
+        }
+    )
+    waiting = state.profile["pending_budget"]
+    assert set(waiting) == {"kind", "max_price", "stated_at"}
+    assert (waiting["kind"], waiting["max_price"]) == ("max_price", "80")
+    known = case(user="make it 120").model_copy(
+        update={"profile": {"budget": {"max_price": 80.0, "currency": "EUR"}}}
+    )
+    state = agent_eval.RunState.of(known)
+    save = {t.name: t for t in agent_eval.stub_tools(known, state)}[
+        "save_profile_facts"
+    ]
+    save.invoke(
+        {
+            "facts": {"budget": {"kind": "max_price", "max_price": 120}},
+            "evidence": [{"field": "budget", "literal_text": "120"}],
+        }
+    )
+    assert state.profile["budget"] == {"max_price": 120.0, "currency": "EUR"}
+    assert "pending_budget" not in state.profile

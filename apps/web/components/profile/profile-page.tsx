@@ -11,7 +11,6 @@ import { incompleteFor } from "@/lib/dashboard";
 import type { ProfileView } from "@/lib/profile";
 import type { ProfileController, ProfileState } from "@/lib/profile-controller";
 import {
-  clothingSummary,
   fragranceLabels,
   genderLabel,
   locationSummary,
@@ -20,7 +19,6 @@ import {
   styleSummary,
 } from "@/lib/profile-summary";
 import { useProfile } from "@/lib/use-profile";
-import { ClothingPreferencesEditor } from "./clothing-preferences";
 import { CountryCurrency } from "./country-currency";
 import { DangerZone } from "./danger-zone";
 import { FragranceRowActions } from "./fragrance-row-actions";
@@ -32,10 +30,7 @@ import { SizeCards } from "./size-cards";
 import { Swatches } from "./study-result";
 import { StyleRowActions } from "./style-row-actions";
 
-type Actions = Pick<
-  ProfileController,
-  "pickGender" | "setSizes" | "setLocation" | "changeClothingPreferences"
->;
+type Actions = Pick<ProfileController, "pickGender" | "setSizes" | "setLocation">;
 
 function LocationSummary({ country, currency }: ReturnType<typeof locationSummary> & object) {
   return (
@@ -111,7 +106,6 @@ export function ProfileBody({
   const place = locationSummary(profile.country, profile.currency);
   const styleLine = styleSummary(profile.personal_style);
   const style = profile.personal_style ? styleLabels(profile.personal_style) : null;
-  const clothingLine = clothingSummary(profile.clothing_preferences);
   const fragrance = profile.fragrance ? fragranceLabels(profile.fragrance) : null;
   return (
     <div className="flex flex-col gap-6">
@@ -184,17 +178,6 @@ export function ProfileBody({
             )}
             <div>{styleActions}</div>
           </div>
-        </ProfileRow>
-        <ProfileRow
-          title="Clothing preferences"
-          Icon={CoatHanger}
-          summary={<span className="truncate">{clothingLine}</span>}
-          empty={clothingLine === null}
-        >
-          <ClothingPreferencesEditor
-            value={profile.clothing_preferences}
-            onChange={actions.changeClothingPreferences}
-          />
         </ProfileRow>
         <ProfileRow
           title="My Fragrance"

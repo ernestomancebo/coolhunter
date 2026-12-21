@@ -1,4 +1,6 @@
 import asyncio
+import json
+import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -41,10 +43,6 @@ from coolhunter_api.domain.catalog import (
     CatalogVariant,
     GarmentRequest,
 )
-from coolhunter_api.domain.clothing_preferences import (
-    ClothingPreference,
-    ClothingPreferences,
-)
 from coolhunter_api.domain.garment_style_match import (
     GarmentRankContext,
     RankPreference,
@@ -67,10 +65,10 @@ from coolhunter_api.entrypoints.shopper_graph import (
     HELP,
     HELP_BEFORE_SEARCH,
     NONE_FOUND_PLAIN,
-    NONE_MATCHED_EXCLUSIONS,
     NOT_UNDERSTOOD,
     OUTFIT_PHOTO_SOON,
     SEARCH_SOON,
+    SEARCH_WORDS,
     ShopperDeps,
     TurnResult,
     build_shopper_graph,
@@ -783,6 +781,22 @@ def test_forget_naming_some_kinds_still_forgets_just_those():
     assert len(rig.profile().sizes) == 1
 
 
+def test_forgetting_the_last_fact_empties_the_profile_without_the_forgotten_flag():
+    rig = Rig(
+        [
+            Intent(kind="profile", facts=MIXED_FACTS),
+            Intent(kind="forget", facts=StatedFacts(forget=("sizes", "budget"))),
+        ]
+    )
+    rig.turn(MIXED)
+
+    result = rig.turn("forget my size and budget")
+
+    assert rig.profile() == Profile()
+    parts = _parts(result, "data-profile")
+    assert parts == [{"type": "data-profile", "data": {"summary": ""}}]
+
+
 def test_forget_with_nothing_named_asks_to_confirm_and_deletes_nothing():
     rig = Rig([Intent(kind="profile", facts=MIXED_FACTS), Intent(kind="forget")])
     rig.turn(MIXED)
@@ -824,7 +838,7 @@ def test_yes_to_the_confirmation_deletes_everything():
     assert rig.blobs.deleted_users == [USER]
     assert rig.inbox.deleted_owners == [OWNER]
     assert _parts(result, "data-profile") == [
-        {"type": "data-profile", "data": {"summary": ""}}
+        {"type": "data-profile", "data": {"summary": "", "forgotten": True}}
     ]
 
 
@@ -840,6 +854,9 @@ def test_with_the_agent_a_yes_to_its_forget_question_still_deletes_everything():
     assert result.text == FORGOTTEN
     assert rig.profile() == Profile()
     assert rig.router.calls == []
+    assert _parts(result, "data-profile") == [
+        {"type": "data-profile", "data": {"summary": "", "forgotten": True}}
+    ]
 
 
 def test_no_to_the_confirmation_keeps_everything():
@@ -1278,7 +1295,20 @@ def test_finder_reply_names_the_max_price_and_currency():
     assert "1 " in result.text
 
 
-def test_products_part_holds_only_ids_query_filters_cursor():
+PART_KEYS = {
+    "search_id",
+    "search_title",
+    "query",
+    "filters",
+    "cursor",
+    "items",
+    "matches",
+    "request",
+    "rank_context",
+}
+
+
+def test_products_part_holds_only_refs_reasons_and_the_recorded_search():
     catalog = FakeCatalog([_page(1, 2)])
     rig = Rig([LINEN], catalog=catalog)
     _with_country(rig)
@@ -1287,8 +1317,22 @@ def test_products_part_holds_only_ids_query_filters_cursor():
 
     [part] = _products(result)
     data = part["data"]
-    assert set(data) == {"query", "filters", "cursor", "items"}
+    assert set(data) == PART_KEYS
+    assert re.fullmatch(r"[0-9a-f]{32}", data["search_id"])
+    assert data["search_title"] == "white linen shirt"
     assert data["query"] == "white linen shirt"
+    # one match per item, reason labels and unknowns only
+    assert len(data["matches"]) == len(data["items"])
+    assert all(set(m) == {"reasons"} for m in data["matches"])
+    assert GarmentRequest.model_validate(data["request"]).description == (
+        "white linen shirt"
+    )
+    assert GarmentRankContext.model_validate(data["rank_context"]).mode == "style"
+    assert last_search(rig.messages()) == LastSearch.model_validate(
+        {k: data[k] for k in ("query", "filters", "cursor", "request", "rank_context")}
+    )
+    for word in ("Test shirt", "Shop X", "123", "example.test"):
+        assert word not in str(data)
     assert data["cursor"] == "c2"
     assert CatalogFilters.model_validate(data["filters"]).country == "US"
     assert data["items"] == [
@@ -1319,6 +1363,32 @@ def test_show_more_reads_last_products_part():
     assert catalog.searches[1][1] == catalog.searches[0][1]
     assert _products(second)[0]["data"]["cursor"] == "c3"
     assert _products(first)[0]["data"]["cursor"] == "c2"
+    # each search is its own reference
+    assert (
+        _products(first)[0]["data"]["search_id"]
+        != _products(second)[0]["data"]["search_id"]
+    )
+
+
+def test_a_title_that_matches_a_typed_message_is_not_echoed():
+    catalog = FakeCatalog([_page(1)])
+    rig = Rig([Intent(kind="find", search=SearchAsk(colour="red"))], catalog=catalog)
+    _with_country(rig)
+
+    result = rig.turn("red")
+
+    assert _products(result)[0]["data"]["search_title"] == SEARCH_WORDS
+
+
+def test_a_part_with_24_candidates_keeps_every_ref_and_reason():
+    catalog = FakeCatalog([_page(*range(1, 25))])
+    rig = Rig([LINEN], catalog=catalog)
+    _with_country(rig)
+
+    data = _products(rig.turn("find me a white linen shirt"))[0]["data"]
+
+    assert len(data["items"]) == len(data["matches"]) == 24
+    assert len(json.dumps(data)) < 16 * 1024
 
 
 def test_last_search_reads_the_newest_products_part():
@@ -1359,7 +1429,7 @@ def test_last_search_reads_the_newest_products_part():
     context = GarmentRankContext(
         preferences=(
             RankPreference(
-                category="material", value="wool", polarity="like", source="direct"
+                category="material", value="wool", polarity="like", source="quiz"
             ),
         ),
         mode="style",
@@ -1616,28 +1686,6 @@ def test_named_fragrance_forget_preserves_other_profile_facts():
     assert rig.profile().forget_asked_at is None
 
 
-def test_pages_that_only_hold_excluded_items_say_more_are_available():
-    catalog = FakeCatalog([_page(1, cursor="a"), _page(2, cursor="b"), _page(3)])
-    rig = Rig([LINEN], catalog=catalog)
-    no_white = ClothingPreferences(
-        choices=(
-            ClothingPreference(
-                category="colour", value="white", polarity="exclude", confirmed_at=NOW
-            ),
-        )
-    )
-    _with_country(rig, clothing_preferences=no_white)
-
-    result = rig.turn("find me a white linen shirt")
-
-    assert result.text == NONE_MATCHED_EXCLUSIONS.format(
-        what="white linen shirt", country="US", applied=""
-    )
-    [part] = _products(result)
-    # the part keeps the cursor, so "show me more" carries on from it
-    assert part["data"]["items"] == [] and part["data"]["cursor"] == "c2"
-
-
 # --- the model-led shopper's progressive enrichment through the entry point
 
 
@@ -1693,10 +1741,8 @@ def test_a_country_answer_saves_the_profile_and_shows_the_resumed_results():
             (
                 "save_profile_facts",
                 {
-                    "batch": {
-                        "facts": {"country": "CA"},
-                        "evidence": [{"field": "country", "literal_text": "Canada"}],
-                    }
+                    "facts": {"country": "CA"},
+                    "evidence": [{"field": "country", "literal_text": "Canada"}],
                 },
             ),
             "Here are some that ship to Canada. Men's or women's?",
@@ -1709,7 +1755,29 @@ def test_a_country_answer_saves_the_profile_and_shows_the_resumed_results():
     second = rig.turn("Canada")
     kinds = [p["type"] for p in second.parts]
     assert "data-products" in kinds and "data-profile" in kinds
+    # the agent's search part has the same shape as the routed graph's
+    [products] = [p for p in second.parts if p["type"] == "data-products"]
+    assert set(products["data"]) == PART_KEYS
+    assert products["data"]["search_title"] == "leather jacket"
     assert rig.profile().country.code == "CA"
     assert rig.profile().currency.code == "CAD"
     # the resumed search shipped to the saved country
     assert catalog.searches[-1][1].country == "CA"
+
+
+@pytest.mark.parametrize(
+    ("later", "checked"),
+    [(timedelta(hours=24), True), (timedelta(hours=24, seconds=1), False)],
+    ids=["at-24h", "past-24h"],
+)
+def test_a_budget_waits_a_day_for_its_currency_answer(later, checked):
+    rig = Rig(
+        [Intent(kind="profile", facts=UNDER_80), Intent(kind="help")],
+        classifier=ScriptedClassifier(confirms=[True]),
+    )
+    rig.turn("keep it under 80")
+
+    rig.turn("cad", now=NOW + later)
+
+    # past a day the router no longer reads the reply as the currency answer
+    assert bool(rig.classifier.calls) is checked

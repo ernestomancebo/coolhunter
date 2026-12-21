@@ -19,8 +19,7 @@ function setup(initial: ProfileView = profile(), over: Partial<FlowDeps> = {}) {
   const deps: FlowDeps = {
     patch: vi.fn(async (change: ProfileChange) => {
       changes.push(change);
-      const { onboarded, sizes, clear_sizes, clothing_preferences, ...facts } = change;
-      void clothing_preferences;
+      const { onboarded, sizes, clear_sizes, ...facts } = change;
       server = {
         ...server,
         ...facts,
