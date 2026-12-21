@@ -128,3 +128,17 @@ export async function fetchFragranceDetails(
     return null;
   }
 }
+
+/** The notes a card shows: the key notes, else the pyramid top to base, without repeats. */
+export function mergedNotes(
+  keyNotes: string[] | null,
+  pyramid: { top: string[] | null; heart: string[] | null; base: string[] | null } | null,
+): string[] {
+  const notes = keyNotes?.length
+    ? keyNotes
+    : [...(pyramid?.top ?? []), ...(pyramid?.heart ?? []), ...(pyramid?.base ?? [])];
+  return [...new Set(notes)];
+}
+
+/** Notes as one line. */
+export const noteLine = (notes: string[]): string => [...new Set(notes)].join(" · ");
