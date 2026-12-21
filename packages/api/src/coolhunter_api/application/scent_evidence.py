@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from coolhunter_api.application.profile_enrichment import (
     _RELATIONS,
@@ -46,6 +46,50 @@ ScentClass = Literal[
 
 # the longest note the profile keeps
 MAX_NOTE_CHARS = 60
+# the most words a note has ("lily of the valley")
+MAX_NOTE_WORDS = 4
+# words that make a phrase of what should be a note: a liking or avoiding, a
+# negation or a conjunction ("really hate patchouli", "vanilla and amber")
+_PHRASE_WORDS = frozenset(
+    {
+        "love",
+        "loves",
+        "like",
+        "likes",
+        "hate",
+        "hates",
+        "avoid",
+        "avoids",
+        "can't",
+        "cant",
+        "cannot",
+        "don't",
+        "dont",
+        "not",
+        "no",
+        "nor",
+        "and",
+        "but",
+        "or",
+        "also",
+    }
+)
+
+
+def is_a_note(text: str) -> bool:
+    """Whether `text` is one note ("tonka bean", "lily of the valley"), not a
+    phrase about notes: at most 4 words, no list mark (comma, semicolon) and no
+    word of liking, avoiding, negation or joining."""
+    plain = normalize(text.replace("’", "'"))
+    if "," in plain or ";" in plain:
+        return False
+    words = re.findall(r"[\w']+", plain)
+    return 0 < len(words) <= MAX_NOTE_WORDS and not _PHRASE_WORDS.intersection(words)
+
+
+def not_notes(values: list[str]) -> tuple[int, ...]:
+    """The places of the values that are phrases, not notes."""
+    return tuple(i for i, value in enumerate(values) if not is_a_note(value))
 
 
 class ScentInput(BaseModel):
@@ -55,6 +99,12 @@ class ScentInput(BaseModel):
 
     note: str = Field(min_length=1, max_length=MAX_NOTE_CHARS)
     scent_class: ScentClass | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _bare(cls, value: object) -> object:
+        # a model may send a bare note for the object
+        return {"note": value} if isinstance(value, str) else value
 
     @field_validator("note", mode="before")
     @classmethod
@@ -77,6 +127,7 @@ ScentRefusal = Literal[
     "quiz_on_file",
     "nothing_to_save",
     "too_many",
+    "not_a_note",
     "conflict",
     "unsupported",
 ]
@@ -164,6 +215,10 @@ def check_stated_scents(
         return Refused("nothing_to_save")
     if len(liked) > MAX_SCENTS or len(avoided) > MAX_SCENTS:
         return Refused("too_many")
+    phrases_liked = not_notes([n.note for n in liked])
+    phrases_avoided = not_notes([n.note for n in avoided])
+    if phrases_liked or phrases_avoided:
+        return Refused("not_a_note", liked=phrases_liked, avoided=phrases_avoided)
     liked_kept, avoided_kept = _unique(liked), _unique(avoided)
     both = {normalize(n.note) for _, n in liked_kept} & {
         normalize(n.note) for _, n in avoided_kept

@@ -9,6 +9,7 @@ from coolhunter_api.application.scent_evidence import (
     ScentInput,
     StatedScents,
     check_stated_scents,
+    is_a_note,
     speaks_of_someone_else,
 )
 from coolhunter_api.domain.fragrance_quiz import SCENT_CLASSES
@@ -195,3 +196,47 @@ def test_a_note_must_be_1_to_60_characters(note):
 def test_a_refusal_never_carries_the_person_s_text():
     refused = check([scent("secretnote")], evidence="secretnote")
     assert "secretnote" not in repr(refused)
+
+
+# --- a note is a note, not a phrase
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "really hate patchouli",
+        "vanilla and hate patchouli",
+        "no oud",
+        "vanilla, amber",
+        "rose; iris",
+        "a very long note name here",
+        "can't stand oud",
+        "don’t like musk",
+    ],
+)
+def test_a_phrase_is_not_a_note(note):
+    assert not is_a_note(note)
+
+
+@pytest.mark.parametrize(
+    "note",
+    ["lily of the valley", "tonka bean", "sea salt", "white floral", "vanilla"],
+)
+def test_real_notes_are_notes(note):
+    assert is_a_note(note)
+
+
+def test_a_phrase_is_refused_by_its_place_and_nothing_else():
+    message = "I love vanilla and really hate patchouli"
+    refused = check(
+        [scent("vanilla and hate patchouli")],
+        [scent("patchouli"), scent("really hate patchouli")],
+        evidence=message,
+        message=message,
+    )
+    assert refused == Refused("not_a_note", liked=(0,), avoided=(1,))
+    assert "patchouli" not in repr(refused)
+
+
+def test_a_bare_string_is_a_note():
+    assert ScentInput.model_validate("vanilla") == ScentInput(note="vanilla")

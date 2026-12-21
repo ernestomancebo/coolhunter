@@ -111,6 +111,7 @@ from coolhunter_api.application.scent_evidence import (
     ScentInput,
     StatedScents,
     check_stated_scents,
+    not_notes,
 )
 from coolhunter_api.application.search_checks import colour_clash, over_budget_count
 from coolhunter_api.domain.catalog import GarmentRequest
@@ -196,6 +197,9 @@ class TurnContext:
     # second question before the person could answer the first) and now
     fragrance_asked_before: tuple[Question, ...] = ()
     fragrance_asked: tuple[Question, ...] = ()
+    # whom this conversation's fragrance task is for: a gift's lasts across
+    # turns, so a scent said the turn after a gift question is not saved
+    fragrance_scope: Literal["self", "other"] = "self"
     fragrance_changed: bool = False
 
 
@@ -205,8 +209,9 @@ class AgentState(TypedDict, total=False):
     summary: str | None
     # conversation id -> {"at": ISO time, "search": PendingGarmentSearch as JSON}
     pending: dict[str, dict[str, Any]]
-    # conversation id -> {"at": ISO time, "asked": the fragrance questions asked};
-    # absent from a thread written before it, and only fragrance calls touch it
+    # conversation id -> {"at": ISO time, "asked": the fragrance questions asked,
+    # "scope": self or other (missing reads as self)}; absent from a thread
+    # written before it, and only fragrance calls touch it
     fragrance_pending: dict[str, dict[str, Any]]
     # this turn's
     text: str
@@ -338,8 +343,9 @@ TOOL_DESCRIPTIONS: Mapping[str, str] = {
         "whose_unclear (their message speaks of someone else: ask whether these are "
         "their own), unsupported (the notes at those places of liked and avoided "
         "were not in the evidence: send their own words once more, else say it was "
-        "not saved), too_many, conflict (a note both liked and avoided: ask which), "
-        "nothing_to_save."
+        "not saved), too_many, not_a_note (the values at those places are phrases, "
+        "not notes: send each note on its own, such as tonka bean), conflict (a note "
+        "both liked and avoided: ask which), nothing_to_save."
     ),
     "inspect_fragrances": (
         "Look up fragrances the person names, at most four, and compare them with "
@@ -529,6 +535,16 @@ class ShopperTools:
         ) -> dict[str, Any]:
             if for_someone_else:
                 ctx.for_someone_else = True
+            phrases = notes_refused(liked_notes, avoided_notes)
+            if phrases is not None:
+                return phrases
+            scope: Literal["self", "other"] = "other" if for_someone_else else "self"
+            if scope != ctx.fragrance_scope:
+                # a request for someone else is another task than one's own:
+                # the questions asked for the other do not count
+                ctx.fragrance_scope = scope
+                ctx.fragrance_asked = ctx.fragrance_asked_before = ()
+                ctx.fragrance_changed = True
             try:
                 request = fragrance_request(
                     mode=mode,
@@ -587,7 +603,8 @@ class ShopperTools:
                 list(avoided or ()),
                 evidence,
                 ctx.text,
-                for_someone_else=ctx.for_someone_else,
+                # this turn's gift, or this conversation's fragrance task's
+                for_someone_else=ctx.for_someone_else or ctx.fragrance_scope == "other",
                 quiz_on_file=current.fragrance is not None,
             )
             if isinstance(checked, Refused):
@@ -923,6 +940,10 @@ _SCENTS_SAY: Mapping[str, str] = {
     "too_many": (
         "At most 8 notes in each list: nothing is saved. Ask which matter most."
     ),
+    "not_a_note": (
+        "The values at the places listed are phrases, not notes: nothing is saved. "
+        "Send each note on its own (vanilla, tonka bean), liked and avoided apart."
+    ),
     "conflict": (
         "A note was both liked and avoided (the places listed): nothing is saved. "
         "Ask which it is."
@@ -943,7 +964,7 @@ def scents_refused(refused: Refused) -> dict[str, Any]:
     """What a refused `save_scents` answers: the reason and the places of the
     notes it concerns, never the person's words."""
     result: dict[str, Any] = {"saved": False, "error": refused.reason}
-    if refused.reason in ("unsupported", "conflict"):
+    if refused.reason in ("unsupported", "conflict", "not_a_note"):
         result["liked"] = list(refused.liked)
         result["avoided"] = list(refused.avoided)
     if refused.reason == "unsupported":
@@ -967,6 +988,25 @@ def scents_saved(stated: StatedScents, *, changed: bool) -> dict[str, Any]:
             "they can change them in My Fragrance."
         ),
     }
+
+
+def notes_refused(
+    liked_notes: Sequence[str] | None, avoided_notes: Sequence[str] | None
+) -> dict[str, Any] | None:
+    """`find_fragrances`' bad input when a liked or avoided value is a phrase
+    rather than a note ("really hate patchouli"): its place, never its words, and
+    nothing is sent to 10ML. None when every value is a note."""
+    problems = [
+        f"{name}.{index}: not a note"
+        for name, values in (
+            ("liked_notes", liked_notes),
+            ("avoided_notes", avoided_notes),
+        )
+        for index in not_notes(list(values or ()))
+    ]
+    if not problems:
+        return None
+    return {"error": "bad_input", "problems": problems[:_BAD_INPUT_PROBLEMS]}
 
 
 def fragrance_request(
@@ -1309,11 +1349,13 @@ class LangGraphShopperAgent:
             else:
                 ctx.asked = ctx.pending.question
         if self._tools.has_fragrance:
-            ctx.fragrance_asked_before = ctx.fragrance_asked = _asked_in(
+            asked, scope = _fragrance_task(
                 state.get("fragrance_pending"),
                 ctx.conversation_id,
                 ctx.now - self._pending_retention,
             )
+            ctx.fragrance_asked_before = ctx.fragrance_asked = asked
+            ctx.fragrance_scope = scope
         return {
             "turns": [{"role": t.role, "text": t.text} for t in folded.turns],
             "summary": folded.summary,
@@ -1497,10 +1539,12 @@ class LangGraphShopperAgent:
                 ctx.now - self._pending_retention,
             )
             asked.pop(ctx.conversation_id, None)
-            if ctx.fragrance_asked:
+            # a gift's entry stays after its results, so its scope lasts
+            if ctx.fragrance_asked or ctx.fragrance_scope == "other":
                 asked[ctx.conversation_id] = {
                     "at": ctx.now.isoformat(),
                     "asked": list(ctx.fragrance_asked),
+                    "scope": ctx.fragrance_scope,
                 }
             done["fragrance_pending"] = asked
         return done
@@ -1650,13 +1694,15 @@ def _fresh(
 _QUESTIONS: tuple[Question, ...] = ("scents", "occasion")
 
 
-def _asked_in(
+def _fragrance_task(
     stored: dict[str, dict[str, Any]] | None, conversation: str, older_than: datetime
-) -> tuple[Question, ...]:
-    """The fragrance questions this conversation's task has asked, from the
-    checkpoint; none when there is no entry, it is stale or it is unreadable."""
+) -> tuple[tuple[Question, ...], Literal["self", "other"]]:
+    """The fragrance questions this conversation's task has asked, and whom it
+    is for, from the checkpoint: none and self when there is no entry, it is
+    stale or it is unreadable; an entry from before the scope reads as self."""
     entry = _fresh(stored or {}, older_than).get(conversation)
-    said = entry.get("asked") if entry is not None else None
-    if not isinstance(said, list):
-        return ()
-    return tuple(q for q in _QUESTIONS if q in said)
+    if entry is None:
+        return (), "self"
+    said = entry.get("asked")
+    asked = tuple(q for q in _QUESTIONS if isinstance(said, list) and q in said)
+    return asked, "other" if entry.get("scope") == "other" else "self"

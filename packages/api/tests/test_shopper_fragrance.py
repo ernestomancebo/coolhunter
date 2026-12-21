@@ -1099,3 +1099,148 @@ def test_a_gift_cold_start_asks_about_the_person_it_is_for(build, stores):
     [found] = results(model)
     assert found["question"] == "scents"
     assert "the person it is for" in found["say"]
+
+
+# --- final review: a gift's scope lasts across turns, notes are notes
+
+
+GIFT_RECOMMEND = ("find_fragrances", {"mode": "recommend", "for_someone_else": True})
+
+
+def test_scents_said_the_turn_after_a_gift_question_are_not_saved(build, stores):
+    built = build(asked("unused"))
+    first = next_turn(
+        built, GIFT_RECOMMEND, "Which scents?", text="a perfume for my sister"
+    )
+    assert results(first)[0]["question"] == "scents"
+    second = next_turn(
+        built,
+        save_call(["vanilla"], ["oud"], evidence="vanilla, no oud"),
+        "Ok.",
+        text="vanilla, no oud",
+    )
+    [result] = results(second)
+    assert result == {"saved": False, "error": "for_someone_else"}
+    assert stored(stores).scents is None
+    assert stores.profiles.saves == []
+
+
+def test_a_gift_request_after_a_declined_own_question_asks_scents_again(build, stores):
+    built = build(asked("unused"))
+    next_turn(built, RECOMMEND, "Which scents?")
+    gift = next_turn(built, GIFT_RECOMMEND, "Which scents?", text="it's for my sister")
+    assert results(gift)[0]["question"] == "scents"
+    assert fragrance_state(built)["conv-1"] == {
+        "at": NOW.isoformat(),
+        "asked": ["scents"],
+        "scope": "other",
+    }
+    # and back to their own: the gift's questions are not theirs
+    own = next_turn(built, RECOMMEND, "Which scents?", text="and one for me")
+    assert results(own)[0]["question"] == "scents"
+
+
+def test_a_gift_s_scope_outlasts_its_results(build, stores):
+    stores.discovery.pages["search"] = page(perfume("p1"))
+    built = build(asked("unused"))
+    next_turn(
+        built,
+        (
+            "find_fragrances",
+            {"mode": "search", "liked_notes": ["rose"], "for_someone_else": True},
+        ),
+        "Here.",
+        text="something with rose for my mum",
+    )
+    later = next_turn(
+        built, save_call(["vanilla"], evidence="vanilla"), "Ok.", text="vanilla too"
+    )
+    assert results(later)[0]["error"] == "for_someone_else"
+
+
+def test_an_entry_without_a_scope_reads_as_their_own(build, stores):
+    saver = InMemorySaver()
+    built = build(asked("unused"), saver=saver)
+    config = {"configurable": {"thread_id": USER}}
+    asyncio.run(
+        built._graph.aupdate_state(
+            config,
+            {
+                "fragrance_pending": {
+                    "conv-1": {"at": NOW.isoformat(), "asked": ["scents"]}
+                }
+            },
+            as_node="finish",
+        )
+    )
+    model = next_turn(
+        built,
+        [RECOMMEND, save_call(["vanilla"], evidence="I love vanilla")],
+        "Ok.",
+        text="I love vanilla",
+    )
+    found, saved = results(model)
+    assert found["question"] == "occasion"
+    assert saved["saved"] is True
+
+
+def test_a_phrase_is_never_saved_or_sent(build, stores):
+    message = "I love vanilla and really hate patchouli"
+    model = asked(
+        [
+            save_call(
+                ["vanilla and hate patchouli"],
+                ["really hate patchouli"],
+                evidence=message,
+            ),
+            (
+                "find_fragrances",
+                {"mode": "search", "avoided_notes": ["really hate patchouli"]},
+            ),
+        ],
+        "Ok.",
+    )
+    turn(build(model), message)
+    saved, found = results(model)
+    assert saved["error"] == "not_a_note"
+    assert saved["liked"] == [0] and saved["avoided"] == [0]
+    assert saved["say"]
+    assert found["error"] == "bad_input"
+    assert found["problems"] == ["avoided_notes.0: not a note"]
+    assert "patchouli" not in json.dumps([saved, found])
+    assert stored(stores).scents is None
+    assert stores.discovery.calls == []
+
+
+def test_notes_of_several_words_still_save_and_search(build, stores):
+    stores.discovery.pages["search"] = page(perfume("p1"))
+    message = "I love lily of the valley and tonka bean, not sea salt"
+    model = asked(
+        [
+            save_call(
+                ["lily of the valley", "tonka bean"], ["sea salt"], evidence=message
+            ),
+            (
+                "find_fragrances",
+                {"mode": "search", "liked_notes": ["white floral", "tonka bean"]},
+            ),
+        ],
+        "Ok.",
+    )
+    turn(build(model), message)
+    saved, found = results(model)
+    assert saved["saved"] is True
+    assert found["status"] == "results"
+
+
+def test_bare_strings_are_notes(build, stores):
+    model = asked(
+        ("save_scents", {"liked": ["vanilla"], "evidence": "I love vanilla"}), "Ok."
+    )
+    turn(build(model), "I love vanilla")
+    assert results(model)[0]["saved"] is True
+    assert [n.note for n in stored(stores).scents.liked] == ["vanilla"]
+
+
+def test_the_save_description_names_a_phrase_refusal():
+    assert "not_a_note" in TOOL_DESCRIPTIONS["save_scents"]
