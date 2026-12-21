@@ -4,10 +4,14 @@ One model call is built from the most stable part to the least, so the provider
 can reuse the front of the request:
 
 1. the system prompt, rules only;
-2. the profile, as a labelled memory section (it changes only when a fact is saved);
+2. the profile, as a labelled memory section (it changes only when a fact is saved):
+   the facts, with the style quiz and the directly stated clothing preferences
+   reduced to a compact style context (the effective choices, the confirmed season
+   and the quiz's headline archetypes; never the quiz answers or scores);
 3. the history: the person's and the shopper's real messages, never notes;
-4. the state note: hunts (with their acks) and the colour study step, rebuilt
-   before every model call and never kept in the history;
+4. the state note: hunts (with their acks), the colour study step and the garment
+   search in progress with the one question the app chose, rebuilt before every
+   model call and never kept in the history;
 5. the person's message.
 
 Stored text (profile values, hunt text, listing titles) is escaped and labelled as
@@ -29,6 +33,13 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from coolhunter_api.application.ports import Summariser
+from coolhunter_api.application.profile_enrichment import (
+    PendingGarmentSearch,
+    ProfileGap,
+)
+from coolhunter_api.domain.clothing_preferences import normalize_value
+from coolhunter_api.domain.garment_style_match import quiz_preference
+from coolhunter_api.domain.profile import Profile
 
 OPENING = (
     "The person has just opened the app and has not written anything yet. "
@@ -57,6 +68,85 @@ def memory_section(profile: Mapping[str, Any]) -> str:
     """The profile as memory: stable between saves, so it sits with the prompt."""
     body = json.dumps(profile, sort_keys=True) if profile else "empty"
     return f"<memory>\n{MEMORY_NOTE}\n{safe(body)}\n</memory>"
+
+
+_POLARITY_KEY = {"like": "like", "avoid": "avoid", "exclude": "never"}
+
+
+def style_context(profile: Profile) -> dict[str, Any]:
+    """The compact style the model may know: the shopping department, the effective
+    clothing choices by polarity and category (a directly stated choice wins over
+    the quiz's for the same characteristic), the confirmed colour season and the
+    quiz's primary archetypes. Empty when none is known."""
+    prefs = profile.clothing_preferences
+    chosen: dict[tuple[str, str], tuple[str, str, str]] = {}
+    for choice in prefs.choices:
+        chosen[choice.identity] = (choice.polarity, choice.category, choice.value)
+    style = profile.personal_style
+    if style is not None:
+        for option_ids, polarity in (
+            (style.result.liked, "like"),
+            (style.result.avoided, "avoid"),
+        ):
+            for option_id in option_ids:
+                pref = quiz_preference(option_id, polarity)  # type: ignore[arg-type]
+                if pref is None:
+                    continue
+                key = (pref.category, normalize_value(pref.category, pref.value))
+                chosen.setdefault(
+                    (key[0], key[1].casefold()), (polarity, pref.category, pref.value)
+                )
+    context: dict[str, Any] = {}
+    if prefs.department is not None:
+        context["department"] = prefs.department
+    for polarity, category, value in chosen.values():
+        bucket = context.setdefault(_POLARITY_KEY[polarity], {})
+        bucket.setdefault(category, []).append(value)
+    if profile.colour is not None:
+        context["season"] = profile.colour.season.value
+    if style is not None and style.result.primary:
+        context["archetypes"] = list(style.result.primary)
+    return context
+
+
+_ASKS: dict[str, str] = {
+    "country": "which country the order should ship to",
+    "currency": "which currency the price cap is in",
+    "department": "whether they shop men's, women's, unisex or across departments",
+    "colour": "which colours they like to wear",
+    "style": "which style they like (for example tailored, relaxed or minimal)",
+    "budget": "their usual budget, with its currency",
+}
+
+
+def question_words(gap: ProfileGap) -> str:
+    """What the chosen question asks, for the model to word in its own voice."""
+    if gap.field == "size":
+        return f"their {gap.garment_class or 'garment'} size"
+    return _ASKS[gap.field]
+
+
+def pending_note(pending: PendingGarmentSearch) -> str:
+    """The garment search in progress and the one question the app chose for it."""
+    request = pending.request
+    said = [f'"{request.description}"']
+    if request.colour:
+        said.append(f"colour {request.colour}")
+    if request.garment_class:
+        said.append(f"class {request.garment_class}")
+    if request.scope == "other":
+        said.append("for someone else")
+    lines = [f"Garment search in progress: {', '.join(said)}."]
+    question = pending.question
+    if question is None:
+        lines.append("No question is waiting: ask nothing about the profile.")
+    else:
+        kind = "required before searching" if question.required else "optional"
+        lines.append(
+            f"The app's one question ({kind}): ask {question_words(question)}. "
+            "If their message answers it, save the answer with save_profile_facts."
+        )
+    return "\n".join(lines)
 
 
 def render_context(context: Mapping[str, str]) -> str:

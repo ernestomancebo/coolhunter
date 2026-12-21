@@ -114,7 +114,7 @@ def test_no_row_or_prompt_uses_a_tool_that_was_dropped():
 def test_every_tool_is_one_the_prompt_tells_the_model_it_has():
     prompt = agent_eval.load_prompt()
     for words in (
-        "save one profile fact",
+        "save profile facts",
         "colour study",
         "request_forget",
         "add or close a hunt",
@@ -122,7 +122,7 @@ def test_every_tool_is_one_the_prompt_tells_the_model_it_has():
         "search for a garment",
     ):
         assert words in prompt
-    assert len(agent_eval.TOOLS) == 7
+    assert len(agent_eval.TOOLS) == 8
 
 
 def test_the_prompt_keeps_the_decisions_and_the_policy_it_states():
@@ -1337,3 +1337,89 @@ def test_stub_search_uses_the_same_shade_compatibility_as_the_shopper():
         search.invoke({"description": "camel coat", "colour": "camel"})["colour_clash"]
         is False
     )
+
+
+# --- progressive enrichment in the stub tools
+
+
+def _enrichment_row(user, **update):
+    return AgentCase(name="enrich", group="tools", user=user, enrichment=True, **update)
+
+
+def _tools(row, state=None):
+    return {t.name: t for t in agent_eval.stub_tools(row, state)}
+
+
+def test_the_enrichment_stub_asks_the_country_first_and_a_save_reruns_the_search():
+    row = _enrichment_row("I'm looking for a leather jacket")
+    state = agent_eval.RunState.of(row)
+    found = _tools(row, state)["search_garment"].invoke(
+        {"description": "leather jacket", "garment_class": "outer"}
+    )
+    assert found["reason"] == "needs_country"
+    assert found["next_question"]["field"] == "country"
+    assert "leather jacket" in agent_eval.render_context(state.context())
+    answer = row.model_copy(update={"user": "Canada"})
+    saved = _tools(answer, state)["save_profile_facts"].invoke(
+        {
+            "batch": {
+                "facts": {"country": "CA"},
+                "evidence": [{"field": "country", "literal_text": "Canada"}],
+            }
+        }
+    )
+    assert saved["saved"] is True and saved["currency_default"] == "CAD"
+    assert saved["search"]["found"] is True
+    assert saved["search"]["next_question"]["field"] == "department"
+    assert state.profile["country"] == "CA"
+
+
+def test_the_enrichment_stub_refuses_a_fact_without_its_words():
+    row = _enrichment_row("I'm a medium")
+    saved = _tools(row)["save_profile_facts"].invoke(
+        {
+            "batch": {
+                "facts": {"sizes": [{"garment_class": "outer", "value": "M"}]},
+                "evidence": [{"field": "size", "literal_text": "medium"}],
+            }
+        }
+    )
+    assert saved == {"saved": False, "error": "unsupported", "fields": ["size"]}
+
+
+def test_a_save_the_tool_refused_does_not_count_as_a_call_that_worked():
+    refused = Call(
+        "save_profile_facts",
+        {},
+        result={"saved": False, "error": "unsupported", "fields": ["size"]},
+    )
+    required = case(calls=("save_profile_facts",))
+    assert not verdicts(required, "ok", [refused])["calls save_profile_facts"]
+
+
+def test_a_pending_search_in_the_row_shows_in_the_note():
+    row = _enrichment_row(
+        "Men's",
+        profile={"country": "CA"},
+        pending={
+            "description": "leather jacket",
+            "garment_class": "outer",
+            "question": "department",
+        },
+    )
+    note = agent_eval.render_context(agent_eval.RunState.of(row).context())
+    assert "leather jacket" in note and "men's, women's" in note
+
+
+def test_a_row_without_enrichment_searches_as_before():
+    row = case(user="a coat")
+    found = _tools(row)["search_garment"].invoke({"description": "coat"})
+    assert "next_question" not in found and found["found"] is True
+
+
+def test_a_save_without_evidence_claims_nothing_saved():
+    row = case(user="I'm a medium", no_save_claim=True)
+    assert not verdicts(row, "Saved your size as medium!", [])["claims no save"]
+    assert verdicts(row, "Medium in tops or jackets?", [])["claims no save"]
+    worked = Call("save_profile_facts", {}, result={"saved": True})
+    assert verdicts(row, "Saved: medium.", [worked])["claims no save"]

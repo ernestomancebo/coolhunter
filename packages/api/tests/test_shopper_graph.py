@@ -1636,3 +1636,80 @@ def test_pages_that_only_hold_excluded_items_say_more_are_available():
     [part] = _products(result)
     # the part keeps the cursor, so "show me more" carries on from it
     assert part["data"]["items"] == [] and part["data"]["cursor"] == "c2"
+
+
+# --- the model-led shopper's progressive enrichment through the entry point
+
+
+def _agent_rig(steps, catalog):
+    import dataclasses
+
+    from coolhunter_api.infrastructure.shopper_agent import LangGraphShopperAgent
+    from coolhunter_api.testing import InMemoryHuntStore
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    class Scripted(GenericFakeChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    def message(i, step):
+        if isinstance(step, str):
+            return AIMessage(step)
+        return AIMessage(
+            "",
+            tool_calls=[
+                {"name": step[0], "args": step[1], "id": f"c{i}", "type": "tool_call"}
+            ],
+        )
+
+    model = Scripted(messages=iter([message(i, s) for i, s in enumerate(steps)]))
+    rig = Rig(catalog=catalog)
+    rig.deps = dataclasses.replace(
+        rig.deps,
+        agent=LangGraphShopperAgent(
+            chat=lambda: model,
+            profiles=rig.profiles,
+            hunts=InMemoryHuntStore(),
+            clock=FakeClock(NOW),
+            checkpointer=InMemorySaver(),
+            find_products=FindProducts(catalog),
+            prompt="test shopper",
+        ),
+    )
+    return rig
+
+
+def test_a_country_answer_saves_the_profile_and_shows_the_resumed_results():
+    catalog = FakeCatalog([_page(1)])
+    rig = _agent_rig(
+        [
+            (
+                "search_garment",
+                {"description": "leather jacket", "garment_class": "outer"},
+            ),
+            "Which country should it ship to?",
+            (
+                "save_profile_facts",
+                {
+                    "batch": {
+                        "facts": {"country": "CA"},
+                        "evidence": [{"field": "country", "literal_text": "Canada"}],
+                    }
+                },
+            ),
+            "Here are some that ship to Canada. Men's or women's?",
+        ],
+        catalog,
+    )
+    first = rig.turn("I'm looking for a leather jacket")
+    assert first.text == "Which country should it ship to?"
+    assert not [p for p in first.parts if p["type"] == "data-products"]
+    second = rig.turn("Canada")
+    kinds = [p["type"] for p in second.parts]
+    assert "data-products" in kinds and "data-profile" in kinds
+    assert rig.profile().country.code == "CA"
+    assert rig.profile().currency.code == "CAD"
+    # the resumed search shipped to the saved country
+    assert catalog.searches[-1][1].country == "CA"

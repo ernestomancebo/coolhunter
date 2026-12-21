@@ -300,7 +300,7 @@ def test_an_unknown_currency_for_a_price_cap_is_asked(build):
     model = asked(("search_garment", {"description": "coat"}), "Which currency?")
     finder = Finder(NeedCurrency())
     turn(build(model, find_products=finder), "a coat under 80")
-    assert tool_results(model) == [{"found": False, "reason": "needs_currency"}]
+    assert tool_results(model)[0]["reason"] == "needs_currency"
 
 
 def test_a_search_gives_the_model_a_state_never_a_listing(build):
@@ -308,7 +308,18 @@ def test_a_search_gives_the_model_a_state_never_a_listing(build):
     model = asked(("search_garment", {"description": "blue polo"}), "Which country?")
     reply = turn(build(model, find_products=finder), "a blue polo")
     assert finder.asked[0].description == "blue polo"
-    assert tool_results(model) == [{"found": False, "reason": "needs_country"}]
+    assert tool_results(model) == [
+        {
+            "found": False,
+            "reason": "needs_country",
+            "next_question": {
+                "field": "country",
+                "garment_class": None,
+                "required": True,
+                "ask": "which country the order should ship to",
+            },
+        }
+    ]
     assert reply.text == "Which country?"
 
 
@@ -356,13 +367,26 @@ def test_a_search_tells_the_model_the_budget_and_colour_facts_never_a_listing(
     model = asked(("search_garment", {"description": "coat", "colour": "grey"}), "Ok.")
     reply = turn(build(model, find_products=Finder(found)), "a grey coat")
     assert tool_results(model) == [
-        {"found": True, "count": 2, "over_budget_count": 1, "colour_clash": None}
+        {
+            "found": True,
+            "count": 2,
+            "over_budget_count": 1,
+            "colour_clash": None,
+            "evidence": {},
+            # the budget's currency places the search: the department comes next
+            "next_question": {
+                "field": "department",
+                "garment_class": None,
+                "required": False,
+                "ask": "whether they shop men's, women's, unisex or across departments",
+            },
+        }
     ]
     assert "Secret" not in json.dumps(tool_results(model))
     assert len(reply.searches) == 1
 
 
-def test_the_personal_style_never_reaches_the_prompt_but_other_facts_do(build, stores):
+def test_only_the_compact_style_reaches_the_prompt_never_quiz_answers(build, stores):
     budget = BudgetPreference(
         kind="max_price", max_price=Decimal(80), currency="USD", confirmed_at=NOW
     )
@@ -383,7 +407,9 @@ def test_the_personal_style_never_reaches_the_prompt_but_other_facts_do(build, s
     turn(build(model), "hello")
     system = next(m.content for m in model.seen[0] if m.type == "system")
     assert "max_price" in system
-    assert "magnetic" not in system and "personal_style" not in system
+    # the headline archetype is shown; the quiz answers and scores are not
+    assert '"archetypes": ["magnetic"]' in system
+    assert "personal_style" not in system and "percent" not in system
 
 
 def test_the_save_tool_can_state_gender_and_currency():
@@ -435,6 +461,481 @@ def test_pages_of_only_excluded_items_tell_the_model_more_remain(build):
     model = asked(("search_garment", {"description": "coat"}), "Ok.")
     reply = turn(build(model, find_products=Finder(found)), "a coat")
     assert tool_results(model) == [
-        {"found": False, "reason": "none_matched_exclusions"}
+        {
+            "found": False,
+            "reason": "none_matched_exclusions",
+            "next_question": {
+                "field": "country",
+                "garment_class": None,
+                "required": True,
+                "ask": "which country the order should ship to",
+            },
+        }
     ]
     assert len(reply.searches) == 1
+
+
+# --- progressive enrichment through the loop
+
+
+class ProfileFinder:
+    """A catalog search that needs a country, then finds one coat; it records what
+    it was asked and the profile it was asked with."""
+
+    def __init__(self, make_product, on_call=None):
+        self.asked, self.profiles = [], []
+        self.on_call = on_call
+        self.product = make_product("60")
+
+    async def __call__(self, request, profile, last):
+        self.asked.append(request)
+        self.profiles.append(profile)
+        if self.on_call is not None:
+            await self.on_call()
+        if request.country is None and profile.country is None:
+            return NeedCountry()
+        return Results(
+            search=LastSearch(
+                query=request.description,
+                filters=CatalogFilters(country=request.country or profile.country.code),
+                cursor=None,
+                request=request,
+            ),
+            items=(ProductRef(product_id=self.product.id, variant_id="v"),),
+            shown=(self.product,),
+            fresh_restart=False,
+        )
+
+
+JACKET_SEARCH = (
+    "search_garment",
+    {"description": "leather jacket", "garment_class": "outer"},
+)
+
+
+def facts(evidence, scope="self", clothing=None, **stated):
+    batch = {
+        "facts": stated,
+        "scope": scope,
+        "evidence": [{"field": f, "literal_text": t} for f, t in evidence],
+    }
+    if clothing is not None:
+        batch["clothing"] = clothing
+    return ("save_profile_facts", {"batch": batch})
+
+
+def say(built, text, conversation="conv-1", user=USER):
+    return asyncio.run(built.turn(user, text, NOW, None, conversation))
+
+
+def last_note(model, call=-1):
+    return next(
+        str(m.content)
+        for m in reversed(model.seen[call])
+        if isinstance(m, HumanMessage) and "State note" in str(m.content)
+    )
+
+
+def test_an_empty_profile_asks_the_country_first_then_resumes_the_search(
+    build, stores, make_product
+):
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    first = asked(JACKET_SEARCH, "Which country should it ship to?")
+    say(
+        build(first, saver=saver, find_products=finder),
+        "I'm looking for a leather jacket",
+    )
+    result = tool_results(first)[0]
+    assert result["reason"] == "needs_country"
+    assert result["next_question"]["field"] == "country"
+    assert result["next_question"]["required"] is True
+
+    second = asked(facts([("country", "Canada")], country="CA"), "Here are some.")
+    reply = say(build(second, saver=saver, find_products=finder), "Canada")
+    saved = tool_results(second)[0]
+    assert saved["saved"] is True
+    assert saved["currency_default"] == "CAD"
+    # the pending search ran again in the same tool call, from the first page
+    assert saved["search"]["found"] is True and saved["search"]["count"] == 1
+    assert saved["search"]["next_question"]["field"] == "department"
+    assert finder.asked[-1].description == "leather jacket"
+    assert finder.asked[-1].more is False
+    profile = asyncio.run(stores.profiles.load(USER))
+    assert profile.country.code == "CA" and profile.currency.code == "CAD"
+    assert len(reply.searches) == 1 and reply.profile == profile
+
+
+def test_department_then_size_and_a_colour_are_saved_and_narrow_the_search(
+    build, stores, make_product
+):
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    agent = lambda model: build(model, saver=saver, find_products=finder)
+    say(agent(asked(JACKET_SEARCH, "Ship where?")), "a leather jacket")
+    say(agent(asked(facts([("country", "Canada")], country="CA"), "Ok.")), "Canada")
+    men = asked(
+        facts(
+            [("department", "Men's")],
+            clothing={"set_department": "mens"},
+        ),
+        "Tailored options. Jacket size?",
+    )
+    say(agent(men), "Men's")
+    assert tool_results(men)[0]["search"]["next_question"] == {
+        "field": "size",
+        "garment_class": "outer",
+        "required": False,
+        "ask": "their outer size",
+    }
+    both = asked(
+        facts(
+            [("size", "Medium"), ("colour", "I prefer black")],
+            sizes=[{"garment_class": "outer", "value": "M"}],
+            clothing={
+                "upsert": [{"category": "colour", "value": "black", "polarity": "like"}]
+            },
+        ),
+        "Black leather jackets in medium.",
+    )
+    reply = say(agent(both), "Medium. I prefer black")
+    result = tool_results(both)[0]
+    assert result["saved"] is True
+    assert result["search"]["next_question"]["field"] != "size"
+    assert finder.asked[-1].colour == "black"
+    assert finder.profiles[-1].size_for("outer").value == "M"
+    profile = asyncio.run(stores.profiles.load(USER))
+    assert profile.clothing_preferences.department == "mens"
+    assert [c.value for c in profile.clothing_preferences.choices] == ["black"]
+    assert len(reply.searches) == 1
+    # one tool call: the save and its search together
+    assert len(both.seen) == 2
+
+
+def test_a_fresh_agent_resumes_the_pending_question_after_compaction(
+    build, make_product
+):
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    say(
+        build(asked(JACKET_SEARCH, "Ship where?"), saver=saver, find_products=finder),
+        "a leather jacket",
+    )
+    chatter = asked(*[f"line {i} " + "x" * 400 for i in range(40)])
+    small = build(chatter, saver=saver, find_products=finder, window_tokens=2_000)
+    for i in range(10):
+        say(small, f"question {i} " + "y" * 400)
+    fresh = asked(facts([("country", "Canada")], country="CA"), "Found some.")
+    say(build(fresh, saver=saver, find_products=finder), "Canada")
+    assert any(
+        isinstance(m, HumanMessage) and str(m.content).startswith("<summary>")
+        for m in fresh.seen[0]
+    )
+    assert "leather jacket" in last_note(fresh, 0)
+    assert "which country" in last_note(fresh, 0)
+    assert tool_results(fresh)[0]["search"]["found"] is True
+
+
+def test_the_pending_search_belongs_to_its_conversation(build, make_product):
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    say(
+        build(asked(JACKET_SEARCH, "Where?"), saver=saver, find_products=finder),
+        "a leather jacket",
+    )
+    other = asked("Hi.")
+    say(build(other, saver=saver, find_products=finder), "hello", conversation="conv-2")
+    assert "leather jacket" not in last_note(other, 0)
+
+
+def test_no_size_is_saved_for_medium_without_its_class(build, stores):
+    model = asked(
+        facts([("size", "medium")], sizes=[{"garment_class": "outer", "value": "M"}]),
+        "Medium in which?",
+    )
+    reply = say(build(model), "I'm a medium")
+    assert tool_results(model)[0] == {
+        "saved": False,
+        "error": "unsupported",
+        "fields": ["size"],
+    }
+    assert asyncio.run(stores.profiles.load(USER)) == Profile()
+    assert reply.profile is None
+
+
+def test_a_gift_search_never_changes_the_persons_own_facts(build, stores, make_product):
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    gift = (
+        "search_garment",
+        {"description": "scarf", "for_someone_else": True, "country": "GB"},
+    )
+    say(
+        build(asked(gift, "Found some."), saver=saver, find_products=finder),
+        "a scarf for my dad, ship to the UK",
+    )
+    model = asked(
+        facts(
+            [("size", "large scarf")],
+            sizes=[{"garment_class": "scarf/tie", "value": "L"}],
+        ),
+        "Noted for this search.",
+    )
+    say(build(model, saver=saver, find_products=finder), "he wears a large scarf")
+    assert tool_results(model)[0]["error"] == "for_someone_else"
+    assert asyncio.run(stores.profiles.load(USER)) == Profile()
+
+
+def test_a_search_scoped_fact_reruns_the_search_and_saves_nothing(
+    build, stores, make_product
+):
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    say(
+        build(asked(JACKET_SEARCH, "Where?"), saver=saver, find_products=finder),
+        "a leather jacket",
+    )
+    model = asked(facts([], scope="search", country="FR"), "In France then.")
+    say(build(model, saver=saver, find_products=finder), "ship it to France this time")
+    result = tool_results(model)[0]
+    assert result["saved"] is False and result["search"]["found"] is True
+    assert finder.asked[-1].country == "FR"
+    assert asyncio.run(stores.profiles.load(USER)) == Profile()
+
+
+def test_an_ignored_question_is_not_asked_again_for_the_same_search(
+    build, stores, make_product
+):
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    from coolhunter_api.domain.profile import CountryFact
+
+    canada = Profile().set(CountryFact(code="CA", confirmed_at=NOW), NOW)
+    asyncio.run(stores.profiles.save(USER, canada))
+    agent = lambda model: build(model, saver=saver, find_products=finder)
+    first = asked(JACKET_SEARCH, "Here. Men's or women's?")
+    say(agent(first), "a leather jacket")
+    assert tool_results(first)[0]["next_question"]["field"] == "department"
+    say(agent(asked("No worries.")), "I'd rather not say")
+    again = asked(("search_garment", {**JACKET_SEARCH[1], "more": True}), "More.")
+    say(agent(again), "show me more")
+    assert tool_results(again)[0]["next_question"]["field"] == "size"
+    # a new task may ask it again
+    redirect = asked(
+        (
+            "search_garment",
+            {"description": "white sneakers", "garment_class": "footwear"},
+        ),
+        "Sneakers!",
+    )
+    say(agent(redirect), "actually, white sneakers")
+    assert tool_results(redirect)[0]["next_question"]["field"] == "department"
+
+
+def test_a_redirect_replaces_the_pending_search(build, make_product):
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    agent = lambda model: build(model, saver=saver, find_products=finder)
+    say(agent(asked(JACKET_SEARCH, "Where?")), "a leather jacket")
+    say(
+        agent(asked(("search_garment", {"description": "white sneakers"}), "Where?")),
+        "actually, white sneakers",
+    )
+    later = asked("Ok.")
+    say(agent(later), "hmm")
+    note = last_note(later, 0)
+    assert "white sneakers" in note and "leather jacket" not in note
+
+
+def test_a_duplicate_save_reports_no_change(build, stores):
+    model = asked(
+        facts([("country", "Canada")], country="CA"),
+        facts([("country", "Canada")], country="CA"),
+        "Saved.",
+    )
+    say(build(model), "Canada")
+    assert tool_results(model, 1)[0]["changed"] is True
+    assert tool_results(model, 2)[1]["changed"] is False
+
+
+def test_a_profile_edit_made_during_the_turn_is_kept(build, stores, make_product):
+    from coolhunter_api.domain.clothing_preferences import ClothingPreferences
+
+    async def my_profile_edit():
+        await stores.profiles.mutate(
+            USER,
+            lambda p: p.model_copy(
+                update={
+                    "clothing_preferences": ClothingPreferences(
+                        department="womens", department_confirmed_at=NOW
+                    )
+                }
+            ),
+        )
+
+    finder = ProfileFinder(make_product, on_call=my_profile_edit)
+    model = asked(JACKET_SEARCH, facts([("country", "Canada")], country="CA"), "Ok.")
+    say(build(model, find_products=finder), "a leather jacket to Canada")
+    profile = asyncio.run(stores.profiles.load(USER))
+    assert profile.country.code == "CA"
+    assert profile.clothing_preferences.department == "womens"
+
+
+def test_a_failed_save_is_never_reported_as_saved(build, stores):
+    from coolhunter_api.platform.errors import UpstreamError
+
+    async def down(user_key, change):
+        raise UpstreamError("db down")
+
+    stores.profiles.mutate = down
+    model = asked(facts([("country", "Canada")], country="CA"), "I couldn't save it.")
+    reply = say(build(model), "Canada")
+    assert tool_results(model)[0] == {"error": "store_unavailable"}
+    assert reply.profile is None
+
+
+def test_a_known_profile_searches_at_once_and_asks_nothing(build, stores, make_product):
+    from coolhunter_api.domain.clothing_preferences import (
+        ClothingChoice,
+        ClothingPreferenceChange,
+        apply_clothing_change,
+    )
+    from coolhunter_api.domain.profile import CountryFact, SizeFact
+
+    budget = BudgetPreference(
+        kind="max_price", max_price=Decimal(300), currency="CAD", confirmed_at=NOW
+    )
+    known = (
+        Profile()
+        .set(CountryFact(code="CA", confirmed_at=NOW), NOW)
+        .set(budget, NOW)
+        .set(
+            SizeFact(
+                garment_class="outer", value="M", notation="letter", confirmed_at=NOW
+            ),
+            NOW,
+        )
+    )
+    known = known.model_copy(
+        update={
+            "clothing_preferences": apply_clothing_change(
+                known.clothing_preferences,
+                ClothingPreferenceChange(
+                    set_department="mens",
+                    upsert=(
+                        ClothingChoice(
+                            category="colour", value="black", polarity="like"
+                        ),
+                    ),
+                ),
+                NOW,
+            )
+        }
+    )
+    asyncio.run(stores.profiles.save(USER, known))
+    model = asked(JACKET_SEARCH, "Here you go.")
+    say(build(model, find_products=ProfileFinder(make_product)), "a leather jacket")
+    assert tool_results(model)[0]["next_question"] is None
+
+
+def test_the_search_result_carries_an_evidence_summary_never_a_title(
+    build, make_product
+):
+    from coolhunter_api.domain.garment_style_match import StyleMatch
+
+    shown = (make_product("60", title="Secret Title", seller="Secret Shop"),)
+    found = Results(
+        search=LastSearch(
+            query="coat", filters=CatalogFilters(country="US"), cursor=None
+        ),
+        items=(ProductRef(product_id=shown[0].id, variant_id="v"),),
+        shown=shown,
+        fresh_restart=False,
+        reasons=(
+            StyleMatch(score=1, reasons=("Leather",), unverified=(), excluded=False),
+        ),
+    )
+    model = asked(("search_garment", {"description": "coat", "country": "US"}), "Ok.")
+    say(build(model, find_products=Finder(found)), "a coat")
+    result = tool_results(model)[0]
+    assert result["evidence"] == {"Leather": 1}
+    assert "Secret" not in json.dumps(result)
+
+
+def test_the_single_fact_tool_is_a_checked_wrapper(build, stores):
+    model = asked(
+        ("save_profile_fact", {"kind": "country", "value": "CA"}),
+        (
+            "save_profile_fact",
+            {"kind": "country", "value": "CA", "evidence": "Canada"},
+        ),
+        "Saved.",
+    )
+    say(build(model), "I live in Canada")
+    assert tool_results(model, 1)[0]["error"] == "unsupported"
+    assert tool_results(model, 2)[1]["saved"] is True
+    assert asyncio.run(stores.profiles.load(USER)).country.code == "CA"
+
+
+def test_a_save_shows_the_latest_profile_to_the_next_model_call(build):
+    model = asked(facts([("country", "Canada")], country="CA"), "Saved.")
+    say(build(model), "Canada")
+    first = next(m.content for m in model.seen[0] if m.type == "system")
+    second = next(m.content for m in model.seen[1] if m.type == "system")
+    assert '"CA"' not in first and '"CA"' in second
+
+
+def test_stale_pending_state_is_dropped_at_the_next_turn(build, make_product):
+    from datetime import timedelta
+
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    say(
+        build(asked(JACKET_SEARCH, "Where?"), saver=saver, find_products=finder),
+        "a leather jacket",
+    )
+    later = asked("Hi again.")
+    built = build(later, saver=saver, find_products=finder)
+    asyncio.run(built.turn(USER, "hi", NOW + timedelta(days=31), None, "conv-1"))
+    assert "leather jacket" not in last_note(later, 0)
+
+
+def test_expire_pending_drops_old_searches_from_every_thread(build, make_product):
+    from datetime import timedelta
+
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    say(
+        build(asked(JACKET_SEARCH, "Where?"), saver=saver, find_products=finder),
+        "a leather jacket",
+    )
+    say(
+        build(asked(JACKET_SEARCH, "Where?"), saver=saver, find_products=finder),
+        "a leather jacket",
+        user=OTHER_USER,
+    )
+    built = build(asked("unused"), saver=saver, find_products=finder)
+    assert asyncio.run(built.expire_pending(NOW - timedelta(days=30))) == 0
+    assert asyncio.run(built.expire_pending(NOW + timedelta(seconds=1))) == 2
+    later = asked("Hi.")
+    say(build(later, saver=saver, find_products=finder), "hi")
+    assert "leather jacket" not in last_note(later, 0)
+    # the turns are kept
+    assert any("a leather jacket" == str(m.content) for m in later.seen[0])
+
+
+def test_forgetting_the_thread_removes_the_pending_search(build, make_product):
+    from coolhunter_api.infrastructure.agent_memory import AgentMemory
+    from langgraph.store.memory import InMemoryStore
+
+    finder = ProfileFinder(make_product)
+    saver = InMemorySaver()
+    say(
+        build(asked(JACKET_SEARCH, "Where?"), saver=saver, find_products=finder),
+        "a leather jacket",
+    )
+    memory = AgentMemory(pool=None, checkpointer=saver, store=InMemoryStore())
+    asyncio.run(memory.forget(USER))
+    later = asked("Hi.")
+    say(build(later, saver=saver, find_products=finder), "hi")
+    assert "leather jacket" not in last_note(later, 0)

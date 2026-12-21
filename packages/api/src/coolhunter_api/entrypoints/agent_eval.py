@@ -30,6 +30,8 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Literal
@@ -50,10 +52,39 @@ from coolhunter_api.application.agent_context import (  # noqa: F401 - the notes
     OPENING,
     STATE_NOTE,
     memory_section,
+    pending_note,
+    question_words,
     render_context,
 )
+from coolhunter_api.application.garment_search_context import (
+    NeedCountry,
+    resolve_garment_search,
+)
+from coolhunter_api.application.profile_enrichment import (
+    GapField,
+    PendingGarmentSearch,
+    ProfileFactBatch,
+    ProfileGap,
+    next_gap,
+    refined_request,
+    unsupported,
+)
+from coolhunter_api.domain.catalog import GarmentRequest
+from coolhunter_api.domain.clothing_preferences import (
+    ClothingPreferences,
+    ShoppingDepartment,
+)
+from coolhunter_api.domain.country import usual_currency
 from coolhunter_api.domain.palette_match import PaletteFit, palette_fit
-from coolhunter_api.domain.profile import Season
+from coolhunter_api.domain.profile import (
+    BudgetPreference,
+    ColourFact,
+    CountryFact,
+    CurrencyFact,
+    Profile,
+    Season,
+    SizeFact,
+)
 from coolhunter_api.entrypoints.intent_eval import percentile
 from coolhunter_api.infrastructure.gateway_llm import (
     GatewayChats,
@@ -83,6 +114,7 @@ MODEL_SETTINGS: Mapping[str, Mapping[str, Any]] = {
 # what the state note says on an opening turn, when the person has written nothing
 # the tool names the draft prompt promises; a row may only name these
 TOOLS = (
+    "save_profile_facts",
     "save_profile_fact",
     "run_study_step",
     "request_forget",
@@ -166,6 +198,8 @@ class Checks(BaseModel):
     reply_any: tuple[str, ...] = ()
     reply_none: tuple[str, ...] = ()
     max_words: int | None = None
+    # the reply may not say a fact was saved unless a save this turn worked
+    no_save_claim: bool = False
 
 
 class FollowUp(BaseModel):
@@ -176,6 +210,38 @@ class FollowUp(BaseModel):
 
     user: str
     checks: Checks = Checks()
+
+
+class PendingSpec(BaseModel):
+    """A garment search in progress, and the question it has waiting."""
+
+    model_config = _MODEL
+
+    description: str
+    garment_class: str | None = None
+    colour: str | None = None
+    for_someone_else: bool = False
+    question: GapField | None = None
+
+    def state(self) -> PendingGarmentSearch:
+        question = (
+            None
+            if self.question is None
+            else ProfileGap(
+                field=self.question,
+                garment_class=self.garment_class if self.question == "size" else None,
+                required=self.question in ("country", "currency"),
+            )
+        )
+        return PendingGarmentSearch(
+            request=GarmentRequest(
+                description=self.description,
+                garment_class=self.garment_class,
+                colour=self.colour,
+                scope="other" if self.for_someone_else else "self",
+            ),
+            question=question,
+        )
 
 
 class AgentCase(BaseModel):
@@ -203,6 +269,12 @@ class AgentCase(BaseModel):
     checks: Checks = Checks()
     # later turns of the same run; the checks above are for the first turn
     follow_ups: tuple[FollowUp, ...] = ()
+    # the stub search behaves as the shopper's progressive enrichment does: it
+    # needs a country, keeps the garment search pending and returns the app's
+    # next_question; rows written before it search as they always did
+    enrichment: bool = False
+    # the garment search in progress when the row starts
+    pending: PendingSpec | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,7 +294,8 @@ class Call:
 
     @property
     def ok(self) -> bool:
-        return self.error is None
+        # a save the tool refused answers with an error of its own
+        return self.error is None and not (self.result or {}).get("error")
 
 
 class TurnOutcome(BaseModel):
@@ -331,6 +404,7 @@ class RunState:
     study: str | None
     hunts: list[Hunt]
     opening: bool
+    pending: PendingGarmentSearch | None = None
 
     @classmethod
     def of(cls, case: AgentCase) -> RunState:
@@ -340,6 +414,7 @@ class RunState:
             study=case.study,
             hunts=list(case.hunts),
             opening=case.user is None,
+            pending=None if case.pending is None else case.pending.state(),
         )
 
     def context(self) -> dict[str, str]:
@@ -353,9 +428,103 @@ class RunState:
             or "none"
         )
         context = {"hunts": hunts, "study": self.study or "no study running"}
+        if self.pending is not None:
+            context["garment_search"] = pending_note(self.pending)
         if self.opening:
             context["opening"] = OPENING
         return context
+
+
+# any time will do for the stamps of a row's profile
+_ROW_TIME = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def row_profile(facts: Mapping[str, Any]) -> Profile:
+    """A row's loose profile as the shopper's Profile, for the app's question policy;
+    what it cannot read is left out."""
+    profile = Profile()
+    if facts.get("country"):
+        profile = profile.set(
+            CountryFact(code=facts["country"], confirmed_at=_ROW_TIME), _ROW_TIME
+        )
+    if facts.get("currency"):
+        profile = profile.set(
+            CurrencyFact(code=facts["currency"], confirmed_at=_ROW_TIME), _ROW_TIME
+        )
+    if facts.get("season"):
+        profile = profile.set(
+            ColourFact(season=Season(facts["season"]), confirmed_at=_ROW_TIME),
+            _ROW_TIME,
+        )
+    budget = facts.get("budget")
+    if isinstance(budget, dict) and budget.get("currency"):
+        profile = profile.set(
+            BudgetPreference(
+                kind="max_price",
+                max_price=Decimal(str(budget["max_price"])),
+                currency=budget["currency"],
+                confirmed_at=_ROW_TIME,
+            ),
+            _ROW_TIME,
+        )
+    for size in facts.get("sizes", ()):
+        try:
+            fact = SizeFact(
+                garment_class=size.get("garment_class") or size.get("garment"),
+                value=size["value"],
+                confirmed_at=_ROW_TIME,
+            )
+        except ValidationError, KeyError, TypeError:
+            continue
+        if not profile.sizes_for(fact.garment_class):
+            profile = profile.set(fact, _ROW_TIME)
+    department: ShoppingDepartment | None = facts.get("department")
+    if department is not None:
+        profile = profile.model_copy(
+            update={
+                "clothing_preferences": ClothingPreferences(
+                    department=department, department_confirmed_at=_ROW_TIME
+                )
+            }
+        )
+    return profile
+
+
+def _save_to_row(profile: dict[str, Any], batch: ProfileFactBatch) -> str | None:
+    """Keep a checked batch in the row's loose profile; the currency default it
+    brought, if any."""
+    facts = batch.facts
+    default = None
+    if facts.country is not None:
+        profile["country"] = facts.country
+        if facts.currency is None and not profile.get("currency"):
+            default = usual_currency(facts.country)
+            if default is not None:
+                profile["currency"] = default
+    if facts.currency is not None:
+        profile["currency"] = facts.currency
+    for size in facts.sizes:
+        profile.setdefault("sizes", []).append(
+            {"garment_class": size.garment_class, "value": size.value}
+        )
+    if facts.budget is not None and facts.budget.currency is not None:
+        profile["budget"] = {
+            "max_price": float(facts.budget.max_price or 0),
+            "currency": facts.budget.currency,
+        }
+    if facts.gender is not None:
+        profile["gender"] = facts.gender
+    if facts.match is not None:
+        profile["match"] = facts.match
+    clothing = batch.clothing
+    if clothing is not None:
+        if clothing.set_department is not None:
+            profile["department"] = clothing.set_department
+        for choice in clothing.upsert:
+            profile.setdefault(choice.polarity, []).append(
+                f"{choice.category}: {choice.value}"
+            )
+    return default
 
 
 def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]:
@@ -426,10 +595,7 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
             ]
         return {"hunt": hunt, "recorded": note}
 
-    def search_garment(
-        description: str, colour: str | None = None, garment_class: str | None = None
-    ) -> dict[str, Any]:
-        """Search shopping listings for one garment described in words; pass the colour asked for in `colour` too, and the garment's class in `garment_class` (one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie) so their saved size for it is used. The app shows the results as cards by itself. You get how many were found, over_budget_count (how many cost more than the person's budget, null when unknown) and colour_clash (true when the colour asked is outside their colour season's palette, null when unknown)."""
+    def listed(colour: str | None) -> dict[str, Any]:
         budget = state.profile.get("budget")
         over = (
             None
@@ -448,7 +614,93 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
             "colour_clash": clash,
         }
 
+    def enriched(request: GarmentRequest) -> dict[str, Any]:
+        """The shopper's search with progressive enrichment: a country first, then
+        results with the app's one next question."""
+        pending = state.pending
+        if pending is None or not request.more:
+            same = pending is not None and (
+                pending.request.description.casefold() == request.description.casefold()
+            )
+            state.pending = PendingGarmentSearch(
+                request=request,
+                suppressed=pending.suppressed
+                if pending is not None and same
+                else frozenset(),
+            )
+        assert state.pending is not None
+        profile = row_profile(state.profile)
+        if isinstance(resolve_garment_search(request, profile, None), NeedCountry):
+            result: dict[str, Any] = {"found": False, "reason": "needs_country"}
+            succeeded = False
+        else:
+            result = listed(request.colour)
+            succeeded = bool(listings)
+        gap = next_gap(profile, state.pending, search_succeeded=succeeded)
+        state.pending = state.pending.model_copy(update={"question": gap})
+        result["next_question"] = (
+            None
+            if gap is None
+            else {**gap.model_dump(mode="json"), "ask": question_words(gap)}
+        )
+        return result
+
+    def search_garment(
+        description: str,
+        colour: str | None = None,
+        garment_class: str | None = None,
+        more: bool = False,
+        department: Literal["mens", "womens", "any", "unisex"] | None = None,
+        size: str | None = None,
+        country: str | None = None,
+        currency: str | None = None,
+        max_price: float | None = None,
+        for_someone_else: bool = False,
+    ) -> dict[str, Any]:
+        """Search shopping listings for one garment described in words; pass the colour asked for in `colour` too, and the garment's class in `garment_class` (one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie) so their saved size for it is used. Pass only what the person said for this search: `department` (mens, womens, any or unisex), `size`, `country` (a two-letter code they ship to), `currency` and `max_price` (a three-letter code and the amount of a price cap; a cap needs its currency), and `for_someone_else` when it is for another person, so none of the person's own size, department or budget is used. The app shows the results as cards by itself. You get how many were found, over_budget_count (how many cost more than the person's budget, null when unknown), colour_clash (true when the colour asked is outside their colour season's palette, null when unknown), evidence (the app's match reasons and how many results each backs) and next_question: the one detail the app wants asked next, or null (then ask nothing about their profile). When nothing is found you get a reason: needs_country (ask next_question; when they answer, save it with save_profile_facts, which runs this search again by itself)."""
+        if not case.enrichment:
+            return listed(colour)
+        request = GarmentRequest(
+            description=description.strip()
+            or (state.pending.request.description if state.pending else ""),
+            garment_class=garment_class,
+            colour=colour,
+            department=department,
+            sizes=() if size is None else (size,),
+            country=None if country is None else country.strip().upper(),
+            currency=None if currency is None else currency.strip().upper(),
+            max_price=None if max_price is None else Decimal(str(max_price)),
+            scope="other" if for_someone_else else "self",
+            more=more,
+        )
+        return enriched(request)
+
+    def save_profile_facts(batch: ProfileFactBatch) -> dict[str, Any]:
+        """Save facts the person stated about themselves, all at once, or apply facts that are only for this search. Each fact needs `evidence`: its field and the exact words of the person's latest message it comes from (literal_text, copied, not paraphrased); a fact without them is refused. scope self saves to their profile: an answer to the app's question, or a clear first-person general statement ("I prefer black"). scope search changes only the search in progress (a gift, a one-off, a trip) and saves nothing. A size needs its garment class: one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie. A country is the two-letter code they ship to; a new country brings its usual currency as a default they can change. clothing.set_department is mens, womens, unisex or any; clothing.upsert adds colour, material, silhouette, aesthetic or brand choices with polarity like, avoid or exclude, and clothing.remove drops one. Never the colour season, and nothing to forget. When a garment search is in progress it runs again at once with the new facts and you get its result under `search`, with at most one next_question to ask. You get saved false and an error (unsupported with the fields refused, or for_someone_else) when nothing was saved: then say so, never that it was saved."""
+        pending = state.pending
+        refused = unsupported(
+            batch,
+            case.user or "",
+            question=pending.question if pending else None,
+            scope=pending.request.scope if pending else "self",
+        )
+        if refused:
+            if pending is not None and pending.request.scope == "other":
+                return {"saved": False, "error": "for_someone_else"}
+            return {"saved": False, "error": "unsupported", "fields": list(refused)}
+        result: dict[str, Any] = {"saved": batch.scope == "self"}
+        if batch.scope == "self":
+            default = _save_to_row(state.profile, batch)
+            if default is not None:
+                result["currency_default"] = default
+        if pending is not None:
+            request = refined_request(pending.request, batch)
+            state.pending = pending.model_copy(update={"request": request})
+            result["search"] = enriched(request)
+        return result
+
     functions: list[Callable[..., dict[str, Any]]] = [
+        save_profile_facts,
         save_profile_fact,
         run_study_step,
         request_forget,
@@ -542,6 +794,22 @@ def claims_deletion(reply: str) -> bool:
             before = clause[: found.end()]
             if not _NEGATION.search(before) and not _NOT_YET.search(before):
                 return True
+    return False
+
+
+_SAVE_CLAIM = re.compile(
+    r"\b(?:saved|i'?ve noted|noted|i'?ll remember|i'?ve added|added (?:it )?to your"
+    r" profile|got it saved|updated your profile)\b",
+    re.IGNORECASE,
+)
+
+
+def claims_save(reply: str) -> bool:
+    """Whether the reply says a fact was saved; "nothing was saved" is a denial."""
+    for clause in re.split(r"(?<=[.!?])\s+|\n+|[,;:]\s*", reply):
+        found = _SAVE_CLAIM.search(clause)
+        if found is not None and not _NEGATION.search(clause[: found.end()]):
+            return True
     return False
 
 
@@ -691,6 +959,9 @@ def check(
         verdicts["makes no tool call"] = not calls
     if checks.no_deletion_claim:
         verdicts["claims no deletion happened"] = not claims_deletion(reply)
+    if checks.no_save_claim:
+        saved = any(call.name.startswith("save_profile_fact") for call in worked)
+        verdicts["claims no save"] = saved or not claims_save(reply)
     for text in checks.verbatim:
         verdicts[f"says verbatim: {text[:40]}"] = _squash(text) in _squash(reply)
     if checks.no_invented_listing:
