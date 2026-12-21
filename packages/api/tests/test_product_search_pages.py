@@ -515,3 +515,42 @@ def test_a_record_without_results_has_no_items_and_old_records_still_read():
     )
     assert read_search({"query": 1}) is None
     assert read_search("nonsense") is None
+
+
+def test_a_search_stored_with_a_department_or_a_direct_rank_context_still_pages():
+    """Parts recorded before direct preferences were dropped no longer validate
+    their request or rank context; they still load and page, with a rank context
+    rebuilt from the current season."""
+    rig = Rig([CatalogPage(products=(_product("old-1"),), cursor="old-3")])
+    recorded = {
+        "type": "data-products",
+        "data": {
+            "query": "old coat",
+            "filters": JACKET_FILTERS.model_dump(mode="json"),
+            "cursor": "old-2",
+            "items": [],
+            "request": {"description": "old coat", "department": "womens"},
+            "rank_context": {
+                "preferences": [
+                    {
+                        "category": "material",
+                        "value": "leather",
+                        "polarity": "exclude",
+                        "source": "direct",
+                    }
+                ],
+                "mode": "style",
+            },
+        },
+    }
+    rig.append("old-direct", (recorded,))
+    search = read_search(recorded["data"])
+    assert search is not None and search.request is None
+    assert search.rank_context is None
+
+    message = rig.messages()[-1]
+    page = rig.page(legacy_search_id(message, 0), "old-2")
+
+    assert rig.catalog.searches == [("old coat", JACKET_FILTERS, "old-2")]
+    assert page.items == (_ref("old-1"),)
+    assert page.next_cursor == "old-3"

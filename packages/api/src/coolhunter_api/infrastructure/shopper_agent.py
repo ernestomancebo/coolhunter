@@ -202,8 +202,8 @@ TOOL_DESCRIPTIONS: Mapping[str, str] = {
         "scope search."
     ),
     "save_profile_fact": (
-        "Save one profile fact the person stated; save_profile_facts does the same for "
-        "one or several, and also takes several at once. kind size:"
+        "Save one profile fact the person stated; save_profile_facts saves one or "
+        "several at once. kind size:"
         " value is the size, garment its class, exactly one of bag, belt, footwear, "
         "outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie. "
         "kind budget: value is the maximum amount, currency its ISO 4217 code, and "
