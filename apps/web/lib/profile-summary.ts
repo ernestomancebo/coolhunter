@@ -1,13 +1,7 @@
 /** The one-line summaries on My Profile's rows; null means the row is empty ("None"). */
 import { COUNTRIES, type Country } from "./countries";
 import type { FragranceView } from "./fragrance-quiz";
-import type {
-  ClothingCategory,
-  ClothingPreferences,
-  Gender,
-  PersonalStyleView,
-  ShoppingDepartment,
-} from "./profile";
+import type { Gender, PersonalStyleView } from "./profile";
 import { summary, UI_CLASSES, type UiClass, type UiSizes } from "./sizes";
 import type { Archetype } from "./style-quiz";
 
@@ -139,80 +133,4 @@ export function fragranceLabels(fragrance: FragranceView) {
     avoids: label(answers.avoids),
     favourites: answers.favourites,
   };
-}
-
-export const DEPARTMENT_LABELS: Record<ShoppingDepartment, string> = {
-  mens: "Menswear",
-  womens: "Womenswear",
-  any: "Any department",
-  unisex: "Unisex",
-};
-
-export const CATEGORY_LABELS: Record<ClothingCategory, string> = {
-  colour: "Colour",
-  material: "Material",
-  silhouette: "Silhouette",
-  aesthetic: "Aesthetic",
-  brand: "Brand",
-};
-
-/** Stored quiz slugs whose label is not just the slug spelled out. */
-const SILHOUETTE_LABELS: Record<string, string> = {
-  sporty: "Loose and comfortable",
-  classic: "Tailored",
-  elegant: "Refined and clean",
-  romantic: "Flowing",
-  creative: "Unconventional",
-  dramatic: "Sculptural",
-  magnetic: "Fitted",
-};
-const QUESTION_OF: Partial<Record<ClothingCategory, string>> = {
-  colour: "colours",
-  material: "materials",
-  aesthetic: "aesthetics",
-};
-const SLUG_LABELS: Record<string, string> = { "aesthetics.quiet-luxury": "Quiet luxury" };
-
-/**
- * A friendly label for a stored value: the style quiz's label for its slug, else the value itself
- * (free text the shopper typed or said), with the first letter capitalised. Brands keep their case.
- */
-export function clothingValueLabel(category: ClothingCategory, value: string): string {
-  if (category === "silhouette" && SILHOUETTE_LABELS[value]) return SILHOUETTE_LABELS[value];
-  const question = QUESTION_OF[category];
-  if (question) {
-    const id = `${question}.${value}`;
-    const known = OPTION_LABELS[id] ?? SLUG_LABELS[id];
-    if (known) return known;
-  }
-  return category === "brand" ? value : value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-export type ClothingTag = { category: ClothingCategory; value: string; label: string };
-
-/** The choices grouped for display: liked, avoided and never shown, in the order they were stated. */
-export function clothingGroups(preferences: ClothingPreferences): {
-  liked: ClothingTag[];
-  avoided: ClothingTag[];
-  excluded: ClothingTag[];
-} {
-  const tag = (c: ClothingPreferences["choices"][number]): ClothingTag => ({
-    category: c.category,
-    value: c.value,
-    label: clothingValueLabel(c.category, c.value),
-  });
-  const of = (polarity: string) =>
-    preferences.choices.filter((c) => c.polarity === polarity).map(tag);
-  return { liked: of("like"), avoided: of("avoid"), excluded: of("exclude") };
-}
-
-/** The row's one-line summary, or null when nothing was stated. */
-export function clothingSummary(preferences: ClothingPreferences): string | null {
-  const parts = [
-    preferences.department ? DEPARTMENT_LABELS[preferences.department] : null,
-    preferences.choices.length > 0
-      ? `${preferences.choices.length} ${preferences.choices.length === 1 ? "preference" : "preferences"}`
-      : null,
-  ].filter((p) => p !== null);
-  return parts.length > 0 ? parts.join(" · ") : null;
 }

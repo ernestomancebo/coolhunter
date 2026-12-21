@@ -89,13 +89,11 @@ export default function Privacy() {
             Coolhunter last asked for your country or whether to forget you.
           </p>
           <p>
-            They also see a short style summary: your colour season, whether you shop men&rsquo;s,
-            women&rsquo;s, unisex or across departments, the colours, materials, silhouettes,
-            aesthetics and brands you confirmed you like, avoid or never want, the preferences your
-            style quiz found, and the quiz&rsquo;s main style types. They never see your style quiz
-            answers or scores, or your fragrance quiz results. While a clothing search is in
-            progress they also see what you asked for and the one detail Coolhunter wants to ask you
-            next.
+            They also see a short style summary: your colour season, the colours, materials,
+            silhouettes and aesthetics your style quiz found you like or avoid, and the quiz&rsquo;s
+            main style types. They never see your style quiz answers or scores, or your fragrance
+            quiz results. While a clothing search is in progress they also see what you asked for
+            and the one detail Coolhunter wants to ask you next.
           </p>
           <p>
             Requests to the models carry no account identifier: not your name, email or account id,
@@ -108,9 +106,8 @@ export default function Privacy() {
             <li>
               Your profile: until you change or delete it. It holds your gender, sizes,
               measurements, budget, the country you ship to, the currency for prices, your colour
-              season, the department you shop and the clothing preferences you confirm in the chat
-              or in My Profile, the date you joined, and whether you finished or skipped the
-              first-run setup, with the time.
+              season, the date you joined, and whether you finished or skipped the first-run setup,
+              with the time.
             </li>
             <li>
               Your style quiz answers and the style results they produce: until you redo the quiz,
