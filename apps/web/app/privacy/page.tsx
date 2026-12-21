@@ -22,7 +22,7 @@ const PROCESSORS = [
   ["Neon", "The database that holds your profile and chats."],
   [
     "10ML Fragrance Index",
-    "Fragrance search terms, scent and occasion tags and fragrance references for discovery. In the chat, the search terms taken from what you say (notes, occasion, season, audience and the words you describe it with), the notes you like or avoid, the names and houses of fragrances you mention or saved as favourites, and fragrance ids. No account or complete profile is sent.",
+    "Fragrance search terms, scent and occasion tags and fragrance references for discovery. In the chat, the search terms taken from what you say (notes, occasion, season, audience and the words you describe it with), the notes you like or avoid, the names and houses of fragrances you mention or saved as favourites, and fragrance ids. No account or complete profile is sent. The notes and the link on a fragrance you open come from 10ML when you open it, are held for up to 5 minutes and are not kept in your chat. 10ML is credited wherever they appear.",
   ],
   [
     "Shopify",
@@ -123,9 +123,10 @@ export default function Privacy() {
               Your chats, with the searches in them (product references, the words and filters
               searched with, the reasons each product matched, and the colour season, style likes
               and dislikes, and style quiz results each search was ranked by, so you can page
-              through the results later): deleted after 30 days without activity, with any photos in
-              them. These search copies stay with the chat until it is deleted, even if you later
-              redo or clear the style quiz.
+              through the results later) and the fragrances shown in them (the name, house and
+              concentration of each, and why it was picked, but never its notes or links): deleted
+              after 30 days without activity, with any photos in them. These search copies stay with
+              the chat until it is deleted, even if you later redo or clear the style quiz.
             </li>
             <li>A colour study you leave unfinished: deleted after 30 days.</li>
             <li>

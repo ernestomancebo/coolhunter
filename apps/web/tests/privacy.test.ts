@@ -22,6 +22,20 @@ describe("privacy page", () => {
     );
   });
 
+  it("says chats keep the fragrances they showed, not their notes", () => {
+    const page = text();
+    expect(page).toContain(
+      "the fragrances shown in them (the name, house and concentration of each, and why it was picked, but never its notes or links)",
+    );
+    expect(page).not.toMatch(/(?:keep|keeps|store|stores|stored)[^.]*\bnotes\b[^.]*fragrance/i);
+  });
+
+  it("says the fragrance details shown come from 10ML, with credit", () => {
+    expect(text()).toContain(
+      "The notes and the link on a fragrance you open come from 10ML when you open it, are held for up to 5 minutes and are not kept in your chat. 10ML is credited wherever they appear.",
+    );
+  });
+
   it("says the model providers see the scents, never the quiz answers or scores", () => {
     expect(text()).toContain(
       "They see the scents you told Coolhunter you like or avoid or, once you complete the " +

@@ -173,6 +173,10 @@ _Avoid_: Onboarding (that is the first-run flow), interview, quiz
 What a search leaves in its conversation: an id, a title, the query and filters, the catalog's cursor, the catalog product ids with the reasons each matched, and what the search was ranked by. Never a title, price or shop. The chat shows it as a button; the results panel opens it and pages through it without asking the model. It is deleted with its conversation.
 _Avoid_: Saved search (that is a hunt), result card, cache
 
+**Fragrance reference**:
+What a fragrance search or compare leaves in its conversation: an id, a title, and for each fragrance its 10ML id, name, house, concentration and the app's own reasons. Never notes, links or any 10ML text. The results panel looks the notes and the link up when it opens, and shows the 10ML credit. It has no cursor and is deleted with its conversation.
+_Avoid_: Result reference (that is for clothes), saved fragrance, favourite
+
 **Onboarding**:
 The first-run flow of four steps (gender, sizes, colour, shopping) that a new user sees before the chat. It records `completed` or `skipped` with a time, and the first record wins. A user's `joined_at` is the time the profile was first read or written. Neither is a fact.
 _Avoid_: Setup, tour, wizard
