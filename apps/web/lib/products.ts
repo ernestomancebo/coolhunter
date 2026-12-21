@@ -22,20 +22,26 @@ export const MAX_IDS = 24;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** The part's items and country, or null when it is malformed or has nothing to show. */
-export function parseProductsPart(data: unknown): ProductsPartData | null {
-  if (!isRecord(data) || !Array.isArray(data.items) || !isRecord(data.filters)) return null;
-  const country = data.filters.country;
-  if (typeof country !== "string" || !/^[A-Za-z]{2}$/.test(country)) return null;
+/** The refs of a list, or null when any entry is not a ref. */
+function parseRefs(entries: unknown[]): ProductRef[] | null {
   const items: ProductRef[] = [];
-  for (const item of data.items) {
+  for (const item of entries) {
     if (!isRecord(item)) return null;
     const { product_id: productId, variant_id: variantId } = item;
     if (typeof productId !== "string" || productId === "") return null;
     if (variantId !== undefined && variantId !== null && typeof variantId !== "string") return null;
     items.push({ product_id: productId, variant_id: variantId ?? null });
   }
-  if (items.length === 0) return null;
+  return items;
+}
+
+/** The part's items and country, or null when it is malformed or has nothing to show. */
+export function parseProductsPart(data: unknown): ProductsPartData | null {
+  if (!isRecord(data) || !Array.isArray(data.items) || !isRecord(data.filters)) return null;
+  const country = data.filters.country;
+  if (typeof country !== "string" || !/^[A-Za-z]{2}$/.test(country)) return null;
+  const items = parseRefs(data.items);
+  if (!items || items.length === 0) return null;
   return { country: country.toUpperCase(), items: items.slice(0, MAX_IDS) };
 }
 
@@ -123,4 +129,69 @@ export function stateFor(status: number, body: unknown, items: ProductRef[]): Pr
   if (status === 404) return { status: "error", reason: "unavailable" };
   const cards = status === 200 ? toCards(items, body) : null;
   return cards ? { status: "ready", cards } : { status: "error", reason: "failed" };
+}
+
+/** The longest provider cursor the API takes back. */
+export const MAX_CURSOR = 2048;
+
+/** Why a candidate ranked where it did: evidence-backed reasons, and what is not known. */
+export type ProductMatch = { reasons: string[]; unverified: string[] };
+
+/** A further catalog batch of a recorded search; the first batch is the part's own items. */
+export type SearchPage = {
+  items: ProductRef[];
+  matches: ProductMatch[];
+  nextCursor: string | null;
+};
+
+/** The signed-in route that pages a conversation's recorded search. */
+export function searchPagesUrl(conversationId: string, searchId: string): string {
+  return `/api/conversations/${encodeURIComponent(conversationId)}/searches/${encodeURIComponent(searchId)}/pages`;
+}
+
+/**
+ * The request body: the cursor alone. The part's cursor for the first further batch, then
+ * the `nextCursor` the last page returned; the query and filters are the recorded search's.
+ */
+export function searchPageBody(cursor: string): string {
+  return JSON.stringify({ cursor });
+}
+
+const isTexts = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((v) => typeof v === "string");
+
+/** A page answer, or null when it does not hold one match per ref, at most MAX_IDS refs. */
+export function parseSearchPage(body: unknown): SearchPage | null {
+  if (!isRecord(body) || !Array.isArray(body.items) || !Array.isArray(body.matches)) return null;
+  if (body.items.length > MAX_IDS || body.matches.length !== body.items.length) return null;
+  const items = parseRefs(body.items);
+  if (!items) return null;
+  const matches: ProductMatch[] = [];
+  for (const match of body.matches) {
+    if (!isRecord(match) || !isTexts(match.reasons) || !isTexts(match.unverified)) return null;
+    matches.push({ reasons: match.reasons, unverified: match.unverified });
+  }
+  const next = body.next_cursor;
+  if (next !== null && (typeof next !== "string" || next === "" || next.length > MAX_CURSOR)) {
+    return null;
+  }
+  return { items, matches, nextCursor: next };
+}
+
+export type SearchPageState =
+  | { status: "ready"; page: SearchPage }
+  /** The cursor expired: start the search's pages again from the part's own batch. */
+  | { status: "stale" }
+  | { status: "error"; reason: "busy" | "unavailable" | "failed" };
+
+/**
+ * What a page response means. 409 stale-page asks for a restart; 503 is the catalog busy;
+ * 404 is the catalog off, or the conversation or search gone.
+ */
+export function searchPageStateFor(status: number, body: unknown): SearchPageState {
+  if (status === 409 && isRecord(body) && body.type === "stale-page") return { status: "stale" };
+  if (status === 503) return { status: "error", reason: "busy" };
+  if (status === 404) return { status: "error", reason: "unavailable" };
+  const page = status === 200 ? parseSearchPage(body) : null;
+  return page ? { status: "ready", page } : { status: "error", reason: "failed" };
 }

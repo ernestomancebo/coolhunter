@@ -10,6 +10,9 @@ Nothing here logs a title, query or price.
 
 import re
 from dataclasses import dataclass
+from typing import Any
+
+from pydantic import JsonValue, ValidationError
 
 from coolhunter_api.application.garment_search_context import (
     LastSearch,
@@ -62,6 +65,8 @@ __all__ = [
     "Results",
     "garment_words",
     "profile_gender_filter",
+    "read_search",
+    "search_record",
 ]
 
 # the products the model's reply is about; the workspace pages through all items
@@ -89,6 +94,8 @@ class NoResults:
     # every candidate read conflicted with an exclusion and the catalog has more:
     # "none of these matched", not "nothing exists"
     excluded_only: bool = False
+    # the cursor given had expired: this is the first page again
+    fresh_restart: bool = False
 
 
 @dataclass(frozen=True)
@@ -300,7 +307,9 @@ class FindProducts:
         )
         if not candidates:
             return NoResults(
-                search=search, excluded_only=excluded and page.cursor is not None
+                search=search,
+                excluded_only=excluded and page.cursor is not None,
+                fresh_restart=fresh_restart,
             )
 
         def product_rank(
@@ -391,3 +400,68 @@ def _with_palette(
         unverified=match.unverified,
         excluded=match.excluded,
     )
+
+
+def _match_record(match: StyleMatch) -> dict[str, JsonValue]:
+    """A candidate's reason labels and its unverified characteristics: no score."""
+    return {"reasons": list(match.reasons), "unverified": list(match.unverified)}
+
+
+def search_record(
+    found: Results | NoResults, search_id: str, title: str
+) -> dict[str, JsonValue]:
+    """A search as its data-products part holds it: the durable reference to it.
+
+    Only our references to the catalog (ids, never a title, price, shop or URL),
+    one match per item, the query and filters it ran with, the provider's cursor,
+    the typed request and the normalized rank criteria (never the profile itself).
+    """
+    search = found.search
+    items = found.items if isinstance(found, Results) else ()
+    reasons = found.reasons if isinstance(found, Results) else ()
+    if len(reasons) != len(items):
+        reasons = tuple(StyleMatch(0.0, (), (), False) for _ in items)
+    return {
+        "search_id": search_id,
+        "search_title": title,
+        "query": search.query,
+        "filters": search.filters.model_dump(mode="json"),
+        "cursor": search.cursor,
+        "items": [
+            {"product_id": ref.product_id, "variant_id": ref.variant_id}
+            for ref in items
+        ],
+        "matches": [_match_record(match) for match in reasons],
+        "request": (
+            None if search.request is None else search.request.model_dump(mode="json")
+        ),
+        "rank_context": (
+            None
+            if search.rank_context is None
+            else search.rank_context.model_dump(mode="json")
+        ),
+    }
+
+
+def read_search(data: Any) -> LastSearch | None:
+    """The search a data-products part's data records; None when it does not read.
+
+    The request and rank context are read when the part holds them, each on its
+    own: one that no longer reads drops alone. A part stored before they were
+    kept still loads, without them.
+    """
+    if not isinstance(data, dict):
+        return None
+    fields = {k: data.get(k) for k in ("query", "filters", "cursor")}
+    try:
+        search = LastSearch.model_validate(fields)
+    except ValidationError:
+        return None
+    for key in ("request", "rank_context"):
+        if data.get(key) is None:
+            continue
+        try:
+            search = LastSearch.model_validate({**search.model_dump(), key: data[key]})
+        except ValidationError:
+            pass
+    return search

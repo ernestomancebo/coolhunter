@@ -118,7 +118,12 @@ export default function Privacy() {
               Your confirmed fragrance quiz answers and scent preferences: until you redo the quiz,
               clear them or delete your profile.
             </li>
-            <li>Your chats: deleted after 30 days without activity, with any photos in them.</li>
+            <li>
+              Your chats, with the searches in them (product references, the words and filters
+              searched with, the reasons each product matched, and the colour season and style likes
+              it was ranked by, so you can page through the results later): deleted after 30 days
+              without activity, with any photos in them.
+            </li>
             <li>A colour study you leave unfinished: deleted after 30 days.</li>
             <li>
               A clothing search in progress in a chat (what you asked for, its filters and the

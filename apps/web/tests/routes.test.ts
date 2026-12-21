@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { conversationPath } from "@/lib/api-route";
+import { conversationPath, searchPagesPath } from "@/lib/api-route";
 import { isApiPath, isPublicPath } from "@/lib/routes";
 
 vi.mock("@/lib/session", () => ({
@@ -43,6 +43,69 @@ describe("routes", () => {
     expect(conversationPath("abc_1-2", "/messages")).toBe("/v1/conversations/abc_1-2/messages");
     expect(conversationPath("../internal/purge")).toBeNull();
     expect(conversationPath("a/b")).toBeNull();
+  });
+
+  it("builds search page paths only from usable ids, each segment encoded", () => {
+    expect(searchPagesPath("chat-1", "0f0f")).toBe("/v1/conversations/chat-1/searches/0f0f/pages");
+    expect(searchPagesPath("chat-1", "msg_1.2")).toBe(
+      "/v1/conversations/chat-1/searches/msg_1.2/pages",
+    );
+    const unusable: [string, string][] = [
+      ["../internal", "s1"],
+      ["chat-1", "../../purge"],
+      ["chat-1", "a/b"],
+      ["chat-1", "a.b"],
+      ["chat-1", ""],
+      ["chat-1", "x".repeat(201)],
+    ];
+    for (const [id, searchId] of unusable) {
+      expect(searchPagesPath(id, searchId)).toBeNull();
+    }
+  });
+
+  describe("/api/conversations/[id]/searches/[searchId]/pages", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    const call = async (id: string, searchId: string, body: unknown, status = 200) => {
+      const upstream = vi.fn(async () =>
+        Response.json({ items: [], matches: [], next_cursor: null }, { status }),
+      );
+      vi.stubGlobal("fetch", upstream);
+      const { POST } = await import("@/app/api/conversations/[id]/searches/[searchId]/pages/route");
+      const response = await POST(
+        new Request("http://app/api/x", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+        { params: Promise.resolve({ id, searchId }) },
+      );
+      return { response, upstream };
+    };
+
+    it("forwards the cursor to the conversation's search", async () => {
+      const { response, upstream } = await call("chat-1", "0f0f", { cursor: "c2" });
+      expect(response.status).toBe(200);
+      const [url, init] = upstream.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url.endsWith("/v1/conversations/chat-1/searches/0f0f/pages")).toBe(true);
+      expect(init.method).toBe("POST");
+      expect(init.headers instanceof Headers && init.headers.get("authorization")).toBe(
+        "Bearer tok",
+      );
+    });
+
+    it("answers 404 for an unusable id without calling the API", async () => {
+      const { response, upstream } = await call("chat-1", "../../internal/purge", {
+        cursor: "c2",
+      });
+      expect(response.status).toBe(404);
+      expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it.each([409, 503, 404, 422])("passes %s through", async (status) => {
+      const { response } = await call("chat-1", "0f0f", { cursor: "c2" }, status);
+      expect(response.status).toBe(status);
+    });
   });
 
   describe("/api/products", () => {

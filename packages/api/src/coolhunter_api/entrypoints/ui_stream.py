@@ -29,6 +29,7 @@ from urllib.parse import unquote, urlsplit
 from pydantic import JsonValue
 
 from coolhunter_api.application.ports import ConversationMessage, is_selfie_of
+from coolhunter_api.application.product_search_pages import legacy_search_id
 from coolhunter_api.entrypoints.shopper_graph import TurnResult
 from coolhunter_api.platform.errors import AppError, InvalidPhoto
 
@@ -99,12 +100,28 @@ def error_chunks(error_text: str) -> tuple[bytes, ...]:
     return (encode({"type": "error", "errorText": error_text}), DONE)
 
 
+def _served_part(
+    message: ConversationMessage, index: int, part: Mapping[str, JsonValue]
+) -> dict[str, JsonValue]:
+    """A stored part as served; a search part stored before searches had ids gets
+    its legacy reference, so every served search can be paged. The store keeps
+    the part as it was."""
+    data = part.get("data")
+    if (
+        part.get("type") == "data-products"
+        and isinstance(data, dict)
+        and not isinstance(data.get("search_id"), str)
+    ):
+        return {**part, "data": {**data, "search_id": legacy_search_id(message, index)}}
+    return dict(part)
+
+
 def ui_message(message: ConversationMessage) -> dict[str, JsonValue]:
     """A stored message as an AI SDK UIMessage: {id, role, parts}."""
     parts: list[JsonValue] = []
     if message.text:
         parts.append({"type": "text", "text": message.text})
-    parts += [dict(part) for part in message.parts]
+    parts += [_served_part(message, i, part) for i, part in enumerate(message.parts)]
     return {"id": message.id, "role": message.role, "parts": parts}
 
 

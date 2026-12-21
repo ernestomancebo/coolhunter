@@ -1,4 +1,6 @@
 import asyncio
+import json
+import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -71,6 +73,7 @@ from coolhunter_api.entrypoints.shopper_graph import (
     NOT_UNDERSTOOD,
     OUTFIT_PHOTO_SOON,
     SEARCH_SOON,
+    SEARCH_WORDS,
     ShopperDeps,
     TurnResult,
     build_shopper_graph,
@@ -1278,7 +1281,20 @@ def test_finder_reply_names_the_max_price_and_currency():
     assert "1 " in result.text
 
 
-def test_products_part_holds_only_ids_query_filters_cursor():
+PART_KEYS = {
+    "search_id",
+    "search_title",
+    "query",
+    "filters",
+    "cursor",
+    "items",
+    "matches",
+    "request",
+    "rank_context",
+}
+
+
+def test_products_part_holds_only_refs_reasons_and_the_recorded_search():
     catalog = FakeCatalog([_page(1, 2)])
     rig = Rig([LINEN], catalog=catalog)
     _with_country(rig)
@@ -1287,8 +1303,22 @@ def test_products_part_holds_only_ids_query_filters_cursor():
 
     [part] = _products(result)
     data = part["data"]
-    assert set(data) == {"query", "filters", "cursor", "items"}
+    assert set(data) == PART_KEYS
+    assert re.fullmatch(r"[0-9a-f]{32}", data["search_id"])
+    assert data["search_title"] == "white linen shirt"
     assert data["query"] == "white linen shirt"
+    # one match per item, reason labels and unknowns only
+    assert len(data["matches"]) == len(data["items"])
+    assert all(set(m) == {"reasons", "unverified"} for m in data["matches"])
+    assert GarmentRequest.model_validate(data["request"]).description == (
+        "white linen shirt"
+    )
+    assert GarmentRankContext.model_validate(data["rank_context"]).mode == "style"
+    assert last_search(rig.messages()) == LastSearch.model_validate(
+        {k: data[k] for k in ("query", "filters", "cursor", "request", "rank_context")}
+    )
+    for word in ("Test shirt", "Shop X", "123", "example.test"):
+        assert word not in str(data)
     assert data["cursor"] == "c2"
     assert CatalogFilters.model_validate(data["filters"]).country == "US"
     assert data["items"] == [
@@ -1319,6 +1349,32 @@ def test_show_more_reads_last_products_part():
     assert catalog.searches[1][1] == catalog.searches[0][1]
     assert _products(second)[0]["data"]["cursor"] == "c3"
     assert _products(first)[0]["data"]["cursor"] == "c2"
+    # each search is its own reference
+    assert (
+        _products(first)[0]["data"]["search_id"]
+        != _products(second)[0]["data"]["search_id"]
+    )
+
+
+def test_a_title_that_matches_a_typed_message_is_not_echoed():
+    catalog = FakeCatalog([_page(1)])
+    rig = Rig([Intent(kind="find", search=SearchAsk(colour="red"))], catalog=catalog)
+    _with_country(rig)
+
+    result = rig.turn("red")
+
+    assert _products(result)[0]["data"]["search_title"] == SEARCH_WORDS
+
+
+def test_a_part_with_24_candidates_keeps_every_ref_and_reason():
+    catalog = FakeCatalog([_page(*range(1, 25))])
+    rig = Rig([LINEN], catalog=catalog)
+    _with_country(rig)
+
+    data = _products(rig.turn("find me a white linen shirt"))[0]["data"]
+
+    assert len(data["items"]) == len(data["matches"]) == 24
+    assert len(json.dumps(data)) < 16 * 1024
 
 
 def test_last_search_reads_the_newest_products_part():
@@ -1709,6 +1765,10 @@ def test_a_country_answer_saves_the_profile_and_shows_the_resumed_results():
     second = rig.turn("Canada")
     kinds = [p["type"] for p in second.parts]
     assert "data-products" in kinds and "data-profile" in kinds
+    # the agent's search part has the same shape as the routed graph's
+    [products] = [p for p in second.parts if p["type"] == "data-products"]
+    assert set(products["data"]) == PART_KEYS
+    assert products["data"]["search_title"] == "leather jacket"
     assert rig.profile().country.code == "CA"
     assert rig.profile().currency.code == "CAD"
     # the resumed search shipped to the saved country

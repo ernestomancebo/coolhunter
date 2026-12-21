@@ -7,6 +7,9 @@
     PATCH  /v1/conversations/{id}            {title?, archived?}
     DELETE /v1/conversations/{id}            the conversation, its messages and Blob files
     GET    /v1/conversations/{id}/messages   the history as AI SDK UIMessages
+    POST   /v1/conversations/{id}/searches/{search_id}/pages
+                                             {cursor}: a recorded search's next
+                                             catalog batch (catalog_enabled only)
     GET    /v1/profile                       the profile, joined and onboarded records
     PATCH  /v1/profile                       change facts or record onboarding
     DELETE /v1/profile                       forget everything about the user (204)
@@ -40,6 +43,7 @@ the database, Clerk's JWKS and the MediaPipe models are reached on first use.
 
 import hmac
 import re
+import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
@@ -63,6 +67,13 @@ from coolhunter_api.application.ports import (
     Clock,
     Conversation,
     ConversationTitle,
+)
+from coolhunter_api.application.product_search_pages import (
+    MAX_CURSOR,
+    ProductSearchPage,
+    ProductSearchPages,
+    is_cursor,
+    is_search_id,
 )
 from coolhunter_api.application.profile_settings import ProfileSettings
 from coolhunter_api.application.purge import DeleteConversation, PurgeExpired
@@ -104,7 +115,13 @@ from coolhunter_api.infrastructure.vercel_oidc import (
     request_oidc_token,
     token_from_headers,
 )
-from coolhunter_api.platform.errors import ConversationNotFound, Unauthorized
+from coolhunter_api.platform.errors import (
+    AppError,
+    ConversationNotFound,
+    SearchNotFound,
+    StalePage,
+    Unauthorized,
+)
 from coolhunter_api.platform.logging import configure_logging
 from coolhunter_api.platform.settings import Settings
 
@@ -154,6 +171,8 @@ class Wiring:
     # the finder's cache (in-process or Redis), shared so a search warms the cards;
     # None while the catalog is off
     catalog: CatalogSearch | None = None
+    # a recorded search's further batches; None while the catalog is off
+    search_pages: ProductSearchPages | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +204,15 @@ class NewConversation(BaseModel):
 
     id: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{1,200}$")
     title: ConversationTitle | None = None
+
+
+class PageRequest(BaseModel):
+    """Only the cursor: the query and filters are the recorded search's, never
+    the caller's."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cursor: str = Field(min_length=1, max_length=MAX_CURSOR)
 
 
 class ConversationChange(BaseModel):
@@ -288,6 +316,9 @@ def _build(container: ShopperContainer) -> Wiring:
         fragrance_quiz=container.fragrance_quiz(),
         forget_me=container.forget_me(),
         catalog=container.cached_catalog() if settings.catalog_enabled else None,
+        search_pages=(
+            container.product_search_pages() if settings.catalog_enabled else None
+        ),
     )
 
 
@@ -347,6 +378,20 @@ def _card(ref: ProductRef, found: CatalogProduct | Gone) -> dict[str, Any]:
         "url": variant.url,
         "available": variant.available,
         "size": variant.options.get("Size"),
+    }
+
+
+def _page_json(page: ProductSearchPage) -> dict[str, Any]:
+    return {
+        "items": [
+            {"product_id": ref.product_id, "variant_id": ref.variant_id}
+            for ref in page.items
+        ],
+        "matches": [
+            {"reasons": list(m.reasons), "unverified": list(m.unverified)}
+            for m in page.matches
+        ],
+        "next_cursor": page.next_cursor,
     }
 
 
@@ -445,6 +490,40 @@ def v1_router() -> APIRouter:
             user.key, _conversation_id(conversation_id)
         )
         return {"messages": [ui_message(m) for m in messages]}
+
+    @router.post("/conversations/{conversation_id}/searches/{search_id}/pages")
+    async def search_page(
+        conversation_id: str, search_id: str, request: Request, user: CurrentUser
+    ):
+        pages = _wiring(request).search_pages
+        if pages is None:
+            raise HTTPException(404)
+        conversation_id = _conversation_id(conversation_id)
+        if not is_search_id(search_id):
+            raise SearchNotFound("no such search")
+        cursor = _parse(PageRequest, await _json(request)).cursor
+        if not is_cursor(cursor):
+            raise InvalidChatRequest("not a cursor")
+        started, outcome, count = time.perf_counter(), "failed", 0
+        try:
+            page = await pages(user.key, conversation_id, search_id, cursor)
+            outcome, count = ("page" if page.items else "end"), len(page.items)
+        except StalePage as stale:
+            outcome = "stale"
+            # the client starts the search's pages again from its recorded batch
+            return problem(stale.slug, stale.title, stale.status, action="restart")
+        except AppError as error:
+            outcome = error.slug
+            raise
+        finally:
+            # ops telemetry: how many, how long, how it ended; never what
+            _log.info(
+                "search_page",
+                outcome=outcome,
+                count=count,
+                duration_ms=round((time.perf_counter() - started) * 1000),
+            )
+        return _page_json(page)
 
     @router.get("/products")
     async def products(

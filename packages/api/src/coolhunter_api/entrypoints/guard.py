@@ -25,9 +25,14 @@ _log = structlog.get_logger()
 
 
 def problem(
-    slug: str, title: str, status: int, headers: Mapping[str, str] | None = None
+    slug: str,
+    title: str,
+    status: int,
+    headers: Mapping[str, str] | None = None,
+    **extensions: str,
 ) -> JSONResponse:
-    body = {"type": slug, "title": title, "status": status, "detail": ""}
+    # RFC 9457 extension members ride beside the standard ones
+    body = {"type": slug, "title": title, "status": status, "detail": ""} | extensions
     return JSONResponse(body, status_code=status, media_type=_PROBLEM, headers=headers)
 
 

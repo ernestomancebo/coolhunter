@@ -34,10 +34,14 @@ part, {"type": "data-<name>", "data": {...}}:
   and once the user confirms (confirmed true).
 - data-profile {"summary"}: after the Profile changed (Facts saved or forgotten,
   a season confirmed, "forget me"); "" for an empty Profile.
-- data-products {"query", "filters", "cursor", "items": [{"product_id",
-  "variant_id"}]}: after a catalog search (items empty when nothing matched).
-  Only our references to the catalog: no title, price, shop or URL is stored.
-  last_search() reads the newest one back for "show me more" and "under 50".
+- data-products {"search_id", "search_title", "query", "filters", "cursor",
+  "items": [{"product_id", "variant_id"}], "matches": [{"reasons",
+  "unverified"}], "request", "rank_context"}: after a catalog search (items
+  empty when nothing matched), from the routed finder and the agent alike. Only
+  our references to the catalog: no title, price, shop or URL is stored. It is
+  the search's durable reference: the results workspace pages it through
+  product_search_pages without a turn. last_search() reads the newest one back
+  for "show me more" and "under 50".
 
 `find` and `revise` reach the finder only while the catalog is on
 (ShopperDeps.catalog_enabled, with FindProducts wired); otherwise they are
@@ -63,7 +67,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from opentelemetry import trace
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, JsonValue
 
 from coolhunter_api.application.colour_study import ColourStudyFlow, StudyTurn
 from coolhunter_api.application.facts import (
@@ -82,6 +86,8 @@ from coolhunter_api.application.find_products import (
     NeedQuery,
     NoResults,
     Results,
+    read_search,
+    search_record,
 )
 from coolhunter_api.application.forget_me import (
     CONFIRM_FORGET,
@@ -380,53 +386,35 @@ def _profile_part(profile: Profile) -> DataPart:
 def last_search(messages: Sequence[ConversationMessage]) -> LastSearch | None:
     """The search the newest data-products part holds; None with no such part.
 
-    A part that no longer reads as a search is skipped for the one before it. The
-    request and rank context are read when the part holds them; a part stored
-    before they were kept still loads, without them.
+    A part that no longer reads as a search is skipped for the one before it.
     """
     for message in reversed(messages):
         for part in reversed(message.parts):
             if part.get("type") != "data-products":
                 continue
-            data = part.get("data")
-            if not isinstance(data, dict):
-                continue
-            fields = {k: data.get(k) for k in ("query", "filters", "cursor")}
-            try:
-                search = LastSearch.model_validate(fields)
-            except ValidationError:
-                continue
-            # each optional field on its own: one that no longer reads drops alone
-            for key in ("request", "rank_context"):
-                if data.get(key) is None:
-                    continue
-                try:
-                    search = LastSearch.model_validate(
-                        {**search.model_dump(), key: data[key]}
-                    )
-                except ValidationError:
-                    pass
-            return search
+            search = read_search(part.get("data"))
+            if search is not None:
+                return search
     return None
 
 
-def _products_part(found: Results | NoResults) -> DataPart:
-    search = found.search
-    items: list[JsonValue] = (
-        [
-            {"product_id": ref.product_id, "variant_id": ref.variant_id}
-            for ref in found.items
-        ]
-        if isinstance(found, Results)
-        else []
-    )
-    return _part(
-        "products",
-        query=search.query,
-        filters=search.filters.model_dump(mode="json"),
-        cursor=search.cursor,
-        items=items,
-    )
+# the longest title a search reference carries
+_TITLE_CHARS = 120
+
+
+def search_title(search: LastSearch, typed: set[str], said: str | None = None) -> str:
+    """What a search is called on its reference: the words searched for, before the
+    taste terms were added; `said` (the Router's own query) is always fine to show,
+    but words that match a message as the user typed it are never quoted back."""
+    request = search.request
+    words = (request.description if request is not None else "") or search.query
+    if words != said and words in typed:
+        return SEARCH_WORDS
+    return words[:_TITLE_CHARS]
+
+
+def _products_part(found: Results | NoResults, title: str) -> DataPart:
+    return _part("products", **search_record(found, uuid.uuid4().hex, title))
 
 
 def _applied(filters: CatalogFilters) -> str:
@@ -685,17 +673,25 @@ def build_shopper_graph() -> CompiledStateGraph[
                 line = say(EXHAUSTED)
                 return {"reply": _fill(line, found.search, what(found.search))}
             case NoResults():
+                title = search_title(found.search, typed, intent.query)
                 filtered = _applied(found.search.filters)
                 if found.excluded_only:
                     line = say(NONE_MATCHED_EXCLUSIONS)
                 else:
                     line = say(NONE_FOUND if filtered else NONE_FOUND_PLAIN)
                 reply = _fill(line, found.search, what(found.search))
-                return {"reply": offered(reply), "parts": [_products_part(found)]}
+                return {
+                    "reply": offered(reply),
+                    "parts": [_products_part(found, title)],
+                }
             case Results():
+                title = search_title(found.search, typed, intent.query)
                 line = say(FOUND_FRESH if found.fresh_restart else FOUND)
                 reply = _fill(line, found.search, what(found.search), len(found.items))
-                return {"reply": offered(reply), "parts": [_products_part(found)]}
+                return {
+                    "reply": offered(reply),
+                    "parts": [_products_part(found, title)],
+                }
 
     async def agent(state: TurnState, runtime: Ctx) -> TurnState:
         shopper = runtime.context.agent
@@ -710,7 +706,11 @@ def build_shopper_graph() -> CompiledStateGraph[
         parts: list[DataPart] = []
         if done.study is not None:
             parts.extend(_study_parts(done.study))
-        parts.extend(_products_part(found) for found in done.searches)
+        typed = {state["text"], *state.get("user_texts", ())}
+        parts.extend(
+            _products_part(found, search_title(found.search, typed))
+            for found in done.searches
+        )
         if done.profile is not None:
             parts.append(_profile_part(done.profile))
         return {"reply": done.text, "parts": parts}

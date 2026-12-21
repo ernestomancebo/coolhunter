@@ -6,8 +6,13 @@ import {
   CHAT_CARDS,
   chatCards,
   formatPrice,
+  MAX_CURSOR,
   parseProductsPart,
+  parseSearchPage,
   productsUrl,
+  searchPageBody,
+  searchPageStateFor,
+  searchPagesUrl,
   stateFor,
   toCards,
 } from "@/lib/products";
@@ -255,5 +260,83 @@ describe("ProductCards", () => {
 
   it("renders nothing while loading", () => {
     expect(render({ status: "loading" })).toBe("");
+  });
+});
+
+describe("a search's next batch", () => {
+  const PAGE = {
+    items: [
+      { product_id: "gid://shopify/p/test-3", variant_id: "gid://shopify/p/test-3/v1" },
+      { product_id: "gid://shopify/p/test-4", variant_id: null },
+    ],
+    matches: [
+      { reasons: ["Leather"], unverified: ["silhouette"] },
+      { reasons: [], unverified: [] },
+    ],
+    next_cursor: "c3",
+  };
+
+  it("is asked for at the conversation's search, segments encoded", () => {
+    expect(searchPagesUrl("chat-1", "msg_1.2")).toBe(
+      "/api/conversations/chat-1/searches/msg_1.2/pages",
+    );
+    expect(searchPagesUrl("a b", "c/d")).toBe("/api/conversations/a%20b/searches/c%2Fd/pages");
+    expect(JSON.parse(searchPageBody("c2"))).toEqual({ cursor: "c2" });
+  });
+
+  it("parses refs, matches and the next cursor", () => {
+    expect(parseSearchPage(PAGE)).toEqual({
+      items: [
+        { product_id: "gid://shopify/p/test-3", variant_id: "gid://shopify/p/test-3/v1" },
+        { product_id: "gid://shopify/p/test-4", variant_id: null },
+      ],
+      matches: [
+        { reasons: ["Leather"], unverified: ["silhouette"] },
+        { reasons: [], unverified: [] },
+      ],
+      nextCursor: "c3",
+    });
+    expect(parseSearchPage({ items: [], matches: [], next_cursor: null })).toEqual({
+      items: [],
+      matches: [],
+      nextCursor: null,
+    });
+  });
+
+  it.each([
+    null,
+    [],
+    { ...PAGE, items: "x" },
+    { ...PAGE, matches: PAGE.matches.slice(1) },
+    { ...PAGE, matches: [{ reasons: [1], unverified: [] }, PAGE.matches[1]] },
+    { ...PAGE, items: [{ product_id: "" }, PAGE.items[1]] },
+    { ...PAGE, next_cursor: 7 },
+    { ...PAGE, next_cursor: "" },
+    { ...PAGE, next_cursor: "x".repeat(MAX_CURSOR + 1) },
+    {
+      items: Array.from({ length: 25 }, (_, i) => ({ product_id: `p${i}`, variant_id: null })),
+      matches: Array.from({ length: 25 }, () => ({ reasons: [], unverified: [] })),
+      next_cursor: null,
+    },
+  ])("refuses a malformed answer %#", (body) => {
+    expect(parseSearchPage(body)).toBeNull();
+  });
+
+  it("reads each status as the panel's state", () => {
+    expect(searchPageStateFor(200, PAGE)).toEqual({
+      status: "ready",
+      page: parseSearchPage(PAGE),
+    });
+    expect(searchPageStateFor(200, { items: "x" })).toEqual({ status: "error", reason: "failed" });
+    expect(searchPageStateFor(409, { type: "stale-page", action: "restart" })).toEqual({
+      status: "stale",
+    });
+    expect(searchPageStateFor(409, { type: "other" })).toEqual({
+      status: "error",
+      reason: "failed",
+    });
+    expect(searchPageStateFor(503, {})).toEqual({ status: "error", reason: "busy" });
+    expect(searchPageStateFor(404, {})).toEqual({ status: "error", reason: "unavailable" });
+    expect(searchPageStateFor(502, {})).toEqual({ status: "error", reason: "failed" });
   });
 });
