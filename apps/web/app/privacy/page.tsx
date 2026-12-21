@@ -26,7 +26,7 @@ const PROCESSORS = [
   ],
   [
     "Shopify",
-    "When you search, your search words, the filters applied (size, budget, colours), the currency for prices and the country you ship to. Never your name, email or account.",
+    "When you search, your search words (for an open search, with up to two material, silhouette or style words you said you like), the filters applied (size, budget, colours, men's, women's or unisex), the currency for prices and the country you ship to. Never your name, email or account.",
   ],
   [
     CACHE_PROVIDER,
@@ -81,11 +81,23 @@ export default function Privacy() {
         <Section title="How your chat is answered">
           <p>
             Your messages are answered by AI models reached through Vercel&rsquo;s AI Gateway with
-            zero data retention: the model providers keep nothing once they have answered. They see
-            your profile (gender, sizes, measurements, budget, currency, colours, the country you
-            ship to, whether you want exact or style matches, and when you joined) only under an
-            anonymous key, never with your name, email or account id. Your style and fragrance quiz
-            results are not sent to them.
+            zero data retention: the model providers keep nothing once they have answered. To
+            answer, they see the conversation, the searches you asked Coolhunter to keep watching
+            for, and your profile: gender, sizes, measurements, budget, currency, the country you
+            ship to, whether you want exact or style matches, and when you joined.
+          </p>
+          <p>
+            They also see a short style summary: your colour season, whether you shop men&rsquo;s,
+            women&rsquo;s, unisex or across departments, the colours, materials, silhouettes,
+            aesthetics and brands you confirmed you like, avoid or never want, the preferences your
+            style quiz found, and the quiz&rsquo;s main style types. They never see your style quiz
+            answers or scores, or your fragrance quiz results. While a clothing search is in
+            progress they also see what you asked for and the one detail Coolhunter wants to ask you
+            next.
+          </p>
+          <p>
+            Requests to the models carry no account identifier: not your name, email or account id,
+            and not the anonymous key your data is stored under.
           </p>
         </Section>
 
@@ -94,8 +106,9 @@ export default function Privacy() {
             <li>
               Your profile: until you change or delete it. It holds your gender, sizes,
               measurements, budget, the country you ship to, the currency for prices, your colour
-              season, the date you joined, and whether you finished or skipped the first-run setup,
-              with the time.
+              season, the department you shop and the clothing preferences you confirm in the chat
+              or in My Profile, the date you joined, and whether you finished or skipped the
+              first-run setup, with the time.
             </li>
             <li>
               Your style quiz answers and the style results they produce: until you redo the quiz,
@@ -107,6 +120,11 @@ export default function Privacy() {
             </li>
             <li>Your chats: deleted after 30 days without activity, with any photos in them.</li>
             <li>A colour study you leave unfinished: deleted after 30 days.</li>
+            <li>
+              A clothing search in progress in a chat (what you asked for, its filters and the
+              country it ships to) and the question waiting for your answer: deleted after 30 days
+              without a change, or sooner when you say &ldquo;forget me&rdquo;.
+            </li>
             <li>
               Searches you ask Coolhunter to keep watching for, and its working notes on your
               conversation: until you say &ldquo;forget me&rdquo; or delete your profile.
@@ -122,11 +140,12 @@ export default function Privacy() {
         <Section title="Deleting everything">
           <p>
             Say &ldquo;forget me&rdquo; in the chat. After you confirm, we delete your profile, your
-            colour study, your chats and every photo you sent. You can do the same from My Profile
-            with &ldquo;Forget my profile&rdquo;. Deleting your profile removes everything in it,
-            including your style and fragrance quiz results, your join date, your setup record and
-            your saved searches, so the first-run setup starts again the next time you visit. You
-            can also delete one conversation, or ask Coolhunter to forget one detail.
+            colour study, your chats, any search in progress and every photo you sent. You can do
+            the same from My Profile with &ldquo;Forget my profile&rdquo;. Deleting your profile
+            removes everything in it, including your style and fragrance quiz results, your join
+            date, your setup record and your saved searches, so the first-run setup starts again the
+            next time you visit. You can also delete one conversation, or ask Coolhunter to forget
+            one detail.
           </p>
         </Section>
 
