@@ -13,6 +13,7 @@ from coolhunter_api.application.find_products import (
     LastSearch,
     NeedCountry,
     NeedCurrency,
+    NoResults,
     Results,
 )
 from coolhunter_api.application.ports import Intent
@@ -422,3 +423,18 @@ def test_fragrance_preferences_never_reach_the_model_prompt(build, stores):
     system = next(m.content for m in model.seen[0] if m.type == "system")
     assert "Unique private perfume" not in system
     assert '"fragrance":' not in system
+
+
+def test_pages_of_only_excluded_items_tell_the_model_more_remain(build):
+    found = NoResults(
+        search=LastSearch(
+            query="coat", filters=CatalogFilters(country="US"), cursor="c3"
+        ),
+        excluded_only=True,
+    )
+    model = asked(("search_garment", {"description": "coat"}), "Ok.")
+    reply = turn(build(model, find_products=Finder(found)), "a coat")
+    assert tool_results(model) == [
+        {"found": False, "reason": "none_matched_exclusions"}
+    ]
+    assert len(reply.searches) == 1

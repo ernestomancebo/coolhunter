@@ -275,3 +275,33 @@ def test_the_rank_context_round_trips_as_json():
         dramatic_leather_context.model_dump_json()
     )
     assert again == dramatic_leather_context
+
+
+def test_negated_materials_are_not_the_material():
+    liked = _context(_direct("material", "leather"))
+    for title in (
+        "Leather-free jacket",
+        "Non leather jacket",
+        "Non-leather jacket",
+        "No leather jacket",
+        "Jacket without leather",
+        "Jacket, not leather",
+    ):
+        evidence = evidence_for(title)
+        assert "leather" not in evidence.values.get("material", frozenset()), title
+        assert not score_garment(evidence, exclude_leather, request).excluded, title
+        match = score_garment(evidence, liked, request)
+        assert match.score == 0 and match.reasons == (), title
+    # the existing guards still hold, and genuine leather still counts
+    assert score_garment(evidence_for("Faux leather jacket"), liked, request).score == 0
+    assert score_garment(evidence_for("Leather jacket"), liked, request).score == 8
+
+
+def test_query_terms_never_blend_what_the_request_excludes():
+    liked = _context(_direct("material", "leather"), _quiz("aesthetic", "gothic"))
+    excluding = GarmentRequest(
+        description="jacket",
+        exclusions=(ClothingKey(category="material", value="Leather"),),
+    )
+    assert query_terms("jacket", liked, excluding) == ("gothic",)
+    assert query_terms("jacket", liked, request) == ("leather", "gothic")

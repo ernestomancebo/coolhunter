@@ -3,7 +3,13 @@
 import type { DataMessagePartProps } from "@assistant-ui/react";
 import { useEffect, useState } from "react";
 import { swatch } from "@/lib/colours";
-import { type ProductsState, parseProductsPart, productsUrl, stateFor } from "@/lib/products";
+import {
+  chatCards,
+  type ProductsState,
+  parseProductsPart,
+  productsUrl,
+  stateFor,
+} from "@/lib/products";
 import { isStudyStep, SELFIE_HINT, STEP_LABELS, STUDY_STEPS } from "@/lib/study";
 
 type StudyData = { step: unknown };
@@ -155,9 +161,13 @@ export function ProductCards({ state }: { state: ProductsState }) {
   );
 }
 
-/** data-products: the items a catalog search found, as cards loaded once per mount. */
+/**
+ * data-products: the items a catalog search found, as cards loaded once per mount.
+ * Only the first CHAT_CARDS refs render here; the part data keeps them all.
+ */
 export function ProductsPart({ data }: DataMessagePartProps<unknown>) {
-  const part = parseProductsPart(data);
+  const parsed = parseProductsPart(data);
+  const part = parsed ? chatCards(parsed) : null;
   const url = part ? productsUrl(part) : null;
   const [loaded, setLoaded] = useState<{ url: string; state: ProductsState } | null>(null);
   // Another url means another set of items: show loading until its answer arrives.

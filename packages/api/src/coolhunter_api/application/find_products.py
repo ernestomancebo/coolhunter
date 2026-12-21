@@ -25,6 +25,7 @@ from coolhunter_api.application.garment_search_context import (
 from coolhunter_api.application.ports import CatalogSearch, Intent
 from coolhunter_api.domain.catalog import (
     CatalogFilters,
+    CatalogPage,
     CatalogProduct,
     CatalogVariant,
     GarmentRequest,
@@ -67,6 +68,8 @@ __all__ = [
 SHOWN = 6
 # the most refs one page keeps: the catalog adapter's page size
 MAX_CANDIDATES = 24
+# further pages read when every candidate on a page was excluded
+EXCLUDED_PAGE_RETRIES = 2
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,9 @@ class Results:
 @dataclass(frozen=True)
 class NoResults:
     search: LastSearch
+    # every candidate read conflicted with an exclusion and the catalog has more:
+    # "none of these matched", not "nothing exists"
+    excluded_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -168,19 +174,6 @@ def _rank(
     )
 
 
-def _best_variant(
-    product: CatalogProduct,
-    sizes: set[str],
-    season: Season | None,
-    requested: tuple[str, ...],
-) -> CatalogVariant | None:
-    return min(
-        product.variants,
-        key=lambda variant: _rank(product, variant, sizes, season, requested),
-        default=None,
-    )
-
-
 def _request(intent: Intent, query: str, revising: bool) -> GarmentRequest:
     """The typed reading of an Intent's search: what the message itself states."""
     ask, facts = intent.search, intent.facts
@@ -237,7 +230,7 @@ class FindProducts:
             context = garment_rank_context(resolved.request, profile)
         query = resolved.query
         if not continuing:
-            terms = query_terms(query, context)
+            terms = query_terms(query, context, resolved.request)
             if terms:
                 query = " ".join((*terms, query))
         cursor = last.cursor if continuing and last is not None else None
@@ -273,6 +266,31 @@ class FindProducts:
         except CatalogBusy:
             return Busy()
 
+        size_set = {s.casefold() for s in filters.sizes}
+        # the context of a search for someone else carries no season
+        season = context.season
+        candidates, excluded = _candidates(
+            page, size_set, season, filters, request, context
+        )
+        retries = 0
+        # a page whose every candidate was ruled out says nothing about the next:
+        # read on, a bounded number of times
+        while (
+            not candidates
+            and excluded
+            and page.cursor
+            and retries < (EXCLUDED_PAGE_RETRIES)
+        ):
+            retries += 1
+            try:
+                following = await self._catalog.search(query, filters, page.cursor)
+            except CatalogBusy, UpstreamError:
+                break
+            page = following
+            candidates, excluded = _candidates(
+                page, size_set, season, filters, request, context
+            )
+
         search = LastSearch(
             query=query,
             filters=filters,
@@ -280,21 +298,10 @@ class FindProducts:
             request=request,
             rank_context=context,
         )
-        size_set = {s.casefold() for s in filters.sizes}
-        # the context of a search for someone else carries no season
-        season = context.season
-        seen: set[str] = set()
-        candidates: list[tuple[CatalogProduct, CatalogVariant | None, StyleMatch]] = []
-        for product in page.products:
-            if product.id in seen:
-                continue
-            seen.add(product.id)
-            best = _best_variant(product, size_set, season, filters.colours)
-            match = score_garment(garment_evidence(product, best), context, request)
-            if not match.excluded:
-                candidates.append((product, best, match))
         if not candidates:
-            return NoResults(search=search)
+            return NoResults(
+                search=search, excluded_only=excluded and page.cursor is not None
+            )
 
         def product_rank(
             entry: tuple[CatalogProduct, CatalogVariant | None, StyleMatch],
@@ -323,6 +330,46 @@ class FindProducts:
             fresh_restart=fresh_restart,
             reasons=reasons,
         )
+
+
+Candidate = tuple[CatalogProduct, CatalogVariant | None, StyleMatch]
+
+
+def _candidates(
+    page: CatalogPage,
+    sizes: set[str],
+    season: Season | None,
+    filters: CatalogFilters,
+    request: GarmentRequest,
+    context: GarmentRankContext,
+) -> tuple[list[Candidate], bool]:
+    """The page's unique products, each with its best acceptable variant, and
+    whether any product was dropped because every variant conflicts."""
+    seen: set[str] = set()
+    kept: list[Candidate] = []
+    excluded = False
+    for product in page.products:
+        if product.id in seen:
+            continue
+        seen.add(product.id)
+        options: list[tuple[CatalogVariant | None, StyleMatch]] = [
+            (
+                variant,
+                score_garment(garment_evidence(product, variant), context, request),
+            )
+            for variant in (product.variants or (None,))
+        ]
+        acceptable = [(v, m) for v, m in options if not m.excluded]
+        if not acceptable:
+            excluded = True
+            continue
+        # the best variant among those no exclusion rules out
+        best, match = min(
+            acceptable,
+            key=lambda pair: _rank(product, pair[0], sizes, season, filters.colours),
+        )
+        kept.append((product, best, match))
+    return kept, excluded
 
 
 def _with_palette(

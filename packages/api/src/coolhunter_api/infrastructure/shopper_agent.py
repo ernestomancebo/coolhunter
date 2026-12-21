@@ -249,7 +249,9 @@ class ShopperTools:
             which country they shop in, save it with save_profile_fact, then run
             the same search again at once), needs_description (ask what they
             want), no_results (say nothing matched and offer to change the
-            search), no_more (nothing further to show), busy (the shops did not
+            search), none_matched_exclusions (none of the results read so far
+            avoid what they ruled out but more exist: say so and offer to look
+            further with more), no_more (nothing further to show), busy (the shops did not
             answer: say so once and offer to try again), search_unavailable
             (search is switched off: say so plainly, do not retry), needs_currency
             (a price cap came without a currency: ask which one, then run the same
@@ -303,6 +305,8 @@ class ShopperTools:
                 case NoResults():
                     ctx.searches.append(found)
                     ctx.last_search = found.search
+                    if found.excluded_only:
+                        return {"found": False, "reason": "none_matched_exclusions"}
                     return {"found": False, "reason": "no_results"}
                 case NeedCountry():
                     return {"found": False, "reason": "needs_country"}

@@ -39,6 +39,19 @@ export function parseProductsPart(data: unknown): ProductsPartData | null {
   return { country: country.toUpperCase(), items: items.slice(0, MAX_IDS) };
 }
 
+/**
+ * The most cards one search renders in the chat. The part keeps every ranked ref
+ * (up to 24); until the results workspace pages through them, the chat shows the
+ * first six. The results workspace task removes this cap.
+ */
+export const CHAT_CARDS = 6;
+
+/** The part as the chat renders it: its first CHAT_CARDS refs. */
+export function chatCards(part: ProductsPartData): ProductsPartData {
+  if (part.items.length <= CHAT_CARDS) return part;
+  return { ...part, items: part.items.slice(0, CHAT_CARDS) };
+}
+
 /** The `/api/products` request for a part. */
 export function productsUrl(part: ProductsPartData): string {
   const ids = part.items.map((i) =>

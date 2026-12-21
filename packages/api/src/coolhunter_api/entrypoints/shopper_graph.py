@@ -164,6 +164,11 @@ NONE_FOUND_PLAIN = (
     "Nothing came up for {what} from shops that ship to {country}. Could you "
     "describe it in other words?"
 )
+NONE_MATCHED_EXCLUSIONS = (
+    "None of the first results for {what} from shops that ship to "
+    "{country}{applied} avoided what you've ruled out, but there are more. "
+    "Shall I look further?"
+)
 ASK_COUNTRY = (
     "Which country should I search shops that ship to? Tell me, then ask for it again."
 )
@@ -207,6 +212,10 @@ PHRASES: tuple[Phrase, ...] = (
     Phrase(FOUND_FRESH, (*_SLOTS, "moved on", "new")),
     Phrase(NONE_FOUND, ("{what}", "{country}", "{applied}", "drop")),
     Phrase(NONE_FOUND_PLAIN, ("{what}", "{country}", "other words")),
+    Phrase(
+        NONE_MATCHED_EXCLUSIONS,
+        ("{what}", "{country}", "{applied}", "ruled out", "more", "look further"),
+    ),
     Phrase(ASK_COUNTRY, ("Which country should I search shops that ship to?",)),
     Phrase(CATALOG_BUSY, ("try again shortly",)),
     Phrase(EXHAUSTED, ("{what}", "everything", "different words")),
@@ -383,20 +392,21 @@ def last_search(messages: Sequence[ConversationMessage]) -> LastSearch | None:
             if not isinstance(data, dict):
                 continue
             fields = {k: data.get(k) for k in ("query", "filters", "cursor")}
-            optional = {
-                k: data[k]
-                for k in ("request", "rank_context")
-                if data.get(k) is not None
-            }
             try:
-                return LastSearch.model_validate({**fields, **optional})
-            except ValidationError:
-                pass
-            try:
-                # an optional field that no longer reads drops, not the search
-                return LastSearch.model_validate(fields)
+                search = LastSearch.model_validate(fields)
             except ValidationError:
                 continue
+            # each optional field on its own: one that no longer reads drops alone
+            for key in ("request", "rank_context"):
+                if data.get(key) is None:
+                    continue
+                try:
+                    search = LastSearch.model_validate(
+                        {**search.model_dump(), key: data[key]}
+                    )
+                except ValidationError:
+                    pass
+            return search
     return None
 
 
@@ -676,7 +686,10 @@ def build_shopper_graph() -> CompiledStateGraph[
                 return {"reply": _fill(line, found.search, what(found.search))}
             case NoResults():
                 filtered = _applied(found.search.filters)
-                line = say(NONE_FOUND if filtered else NONE_FOUND_PLAIN)
+                if found.excluded_only:
+                    line = say(NONE_MATCHED_EXCLUSIONS)
+                else:
+                    line = say(NONE_FOUND if filtered else NONE_FOUND_PLAIN)
                 reply = _fill(line, found.search, what(found.search))
                 return {"reply": offered(reply), "parts": [_products_part(found)]}
             case Results():

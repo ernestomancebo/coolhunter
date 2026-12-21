@@ -2,7 +2,15 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ProductCards } from "@/components/data-parts";
-import { formatPrice, parseProductsPart, productsUrl, stateFor, toCards } from "@/lib/products";
+import {
+  CHAT_CARDS,
+  chatCards,
+  formatPrice,
+  parseProductsPart,
+  productsUrl,
+  stateFor,
+  toCards,
+} from "@/lib/products";
 
 const URL_WITH_GSID = "https://shop.example.com/products/tee?variant=2&_gsid=abc123&utm_source=x";
 
@@ -50,6 +58,32 @@ describe("parseProductsPart", () => {
     ["a non-string variant id", { ...PART, items: [{ product_id: "p", variant_id: 3 }] }],
   ])("is null for %s", (_name, data) => {
     expect(parseProductsPart(data)).toBeNull();
+  });
+});
+
+describe("chatCards", () => {
+  const many = {
+    ...PART,
+    items: Array.from({ length: 24 }, (_, n) => ({
+      product_id: `gid://shopify/p/test-${n}`,
+      variant_id: null,
+    })),
+  };
+
+  it("keeps every ref in the part but renders only the first six in chat", () => {
+    const part = parseProductsPart(many)!;
+    expect(part.items).toHaveLength(24);
+    expect(CHAT_CARDS).toBe(6);
+    const shown = chatCards(part);
+    expect(shown.items).toEqual(many.items.slice(0, 6));
+    expect(shown.country).toBe("ES");
+    expect(productsUrl(shown)).toContain("test-5");
+    expect(productsUrl(shown)).not.toContain("test-6");
+  });
+
+  it("leaves a short part as it is", () => {
+    const part = parseProductsPart(PART)!;
+    expect(chatCards(part)).toEqual(part);
   });
 });
 

@@ -966,3 +966,118 @@ async def test_more_keeps_the_last_rank_context():
     )
     assert isinstance(more, Results)
     assert more.search.rank_context == first.search.rank_context
+
+
+# --- exclusions stay consistent (review fix round 1) ---
+
+
+@sync
+async def test_a_blended_term_never_contradicts_the_requests_exclusion():
+    catalog = FakeCatalog(pages=[_page(_titled(1, "Jacket"))])
+    await FindProducts(catalog)(
+        GarmentRequest(
+            description="jacket",
+            exclusions=(ClothingKey(category="material", value="leather"),),
+        ),
+        _styled(("material", "leather", "like")),
+        None,
+    )
+    assert catalog.searches[0][0] == "jacket"
+
+
+def _two_colours(n: int, *colours: str, ok=(True, True)) -> CatalogProduct:
+    pid = f"gid://shopify/p/test-{n}"
+    return CatalogProduct(
+        id=pid,
+        title="Cotton jacket",
+        image_url=None,
+        variants=tuple(
+            CatalogVariant(
+                id=f"{pid}/v{i}",
+                title="M",
+                price=Decimal(40),
+                currency="GBP",
+                available=available,
+                seller="Test shop",
+                url="https://example.test/p",
+                options={"Size": "M", "Color": colour},
+            )
+            for i, (colour, available) in enumerate(zip(colours, ok, strict=True))
+        ),
+    )
+
+
+@sync
+async def test_an_acceptable_available_sibling_is_chosen_over_an_excluded_variant():
+    product = _two_colours(1, "Black", "Navy")
+    catalog = FakeCatalog(pages=[_page(product)])
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="jacket"),
+        _styled(("colour", "black", "exclude")),
+        None,
+    )
+    assert isinstance(found, Results)
+    assert found.items[0].variant_id == f"{product.id}/v1"
+    assert not found.reasons[0].excluded
+
+
+@sync
+async def test_a_product_whose_every_variant_conflicts_is_removed():
+    excluded = _two_colours(1, "Black", "Black")
+    kept = _two_colours(2, "Navy", "Navy")
+    catalog = FakeCatalog(pages=[_page(excluded, kept)])
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="jacket"),
+        _styled(("colour", "black", "exclude")),
+        None,
+    )
+    assert isinstance(found, Results)
+    assert [i.product_id for i in found.items] == [kept.id]
+
+
+@sync
+async def test_an_all_excluded_page_reads_the_next_page():
+    catalog = FakeCatalog(
+        pages=[
+            _page(_titled(1, "Leather jacket"), cursor="c1"),
+            _page(_titled(2, "Jacket"), cursor="c2"),
+        ]
+    )
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="jacket"),
+        _styled(("material", "leather", "exclude")),
+        None,
+    )
+    assert isinstance(found, Results)
+    assert [i.product_id for i in found.items] == ["gid://shopify/p/test-2"]
+    assert [cursor for _, _, cursor in catalog.searches] == [None, "c1"]
+    assert found.search.cursor == "c2"
+
+
+@sync
+async def test_excluded_pages_stop_after_two_extra_calls_and_say_more_remain():
+    catalog = FakeCatalog(
+        pages=[_page(_titled(n, "Leather jacket"), cursor=f"c{n}") for n in range(1, 5)]
+    )
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="jacket"),
+        _styled(("material", "leather", "exclude")),
+        None,
+    )
+    assert isinstance(found, NoResults)
+    assert found.excluded_only
+    assert found.search.cursor == "c3"
+    assert [cursor for _, _, cursor in catalog.searches] == [None, "c1", "c2"]
+
+
+@sync
+async def test_an_all_excluded_last_page_is_plain_no_results():
+    catalog = FakeCatalog(pages=[_page(_titled(1, "Leather jacket"))])
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="jacket"),
+        _styled(("material", "leather", "exclude")),
+        None,
+    )
+    assert isinstance(found, NoResults)
+    assert not found.excluded_only
+    assert len(catalog.searches) == 1

@@ -79,10 +79,26 @@ _MATERIALS: Mapping[str, tuple[tuple[str, ...], ...]] = MappingProxyType(
     }
 )
 # a material word next to these is an imitation or a look, not the material
+# ... and next to these it is negated: "no leather", "leather-free"
 _NOT_BEFORE = frozenset(
-    {"faux", "vegan", "pu", "fake", "imitation", "synthetic", "mock", "artificial"}
+    {
+        "faux",
+        "vegan",
+        "pu",
+        "fake",
+        "imitation",
+        "synthetic",
+        "mock",
+        "artificial",
+        "no",
+        "non",
+        "not",
+        "without",
+    }
 )
-_NOT_AFTER = frozenset({"look", "effect", "like", "style", "print", "finish", "up"})
+_NOT_AFTER = frozenset(
+    {"look", "effect", "like", "style", "print", "finish", "up", "free"}
+)
 
 # silhouette slugs are the archetypes the quiz's silhouette options stand for
 _SILHOUETTES: Mapping[Archetype, tuple[tuple[str, ...], ...]] = MappingProxyType(
@@ -559,14 +575,22 @@ _TABLES: Mapping[str, Mapping[str, tuple[tuple[str, ...], ...]]] = MappingProxyT
 MAX_QUERY_TERMS = 2
 
 
-def query_terms(query: str, context: GarmentRankContext) -> tuple[str, ...]:
+def query_terms(
+    query: str, context: GarmentRankContext, request: GarmentRequest | None = None
+) -> tuple[str, ...]:
     """Up to two liked material/silhouette/aesthetic words to add to an open search.
 
     An exact search keeps its own words. A category the query already names is
-    left to the query, so a liked term never contradicts what was asked for.
+    left to the query, and a characteristic the request excludes is never added,
+    so a liked term never contradicts what was asked for. (A profile avoid or
+    exclude for the same characteristic already outranks the like.)
     """
     if context.mode == "exact":
         return ()
+    excluded = {
+        _identity(k.category, k.value)
+        for k in (request.exclusions if request is not None else ())
+    }
     words = _words(query)
     named = {
         category
@@ -574,10 +598,12 @@ def query_terms(query: str, context: GarmentRankContext) -> tuple[str, ...]:
         if _matched(words, _TABLES[category], guarded=category == "material")
     }
     terms: list[str] = []
-    for pref in _decisions(context).values():
+    for key, pref in _decisions(context).items():
         if len(terms) == MAX_QUERY_TERMS:
             break
         if pref.polarity != "like" or pref.category not in _BLENDED:
+            continue
+        if key in excluded:
             continue
         if pref.category in named:
             continue
