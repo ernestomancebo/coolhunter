@@ -1,0 +1,61 @@
+{
+  "perfumes": [
+    {
+      "id": "dior-sauvage-edp",
+      "name": "Sauvage Eau de Parfum",
+      "house": "Dior",
+      "gender": "men",
+      "concentration": "EDP",
+      "key_notes": [
+        "lavender",
+        "vanilla"
+      ],
+      "accords": [
+        "fresh",
+        "spicy"
+      ],
+      "links": [
+        {
+          "type": "try",
+          "title": "Try it at 10ML",
+          "url": "https://10ml.com/search"
+        }
+      ]
+    },
+    {
+      "id": "armaf-club-de-nuit-untold",
+      "name": "Club de Nuit Untold",
+      "house": "Armaf",
+      "gender": "unisex",
+      "concentration": "EDP",
+      "key_notes": [
+        "saffron",
+        "vanilla"
+      ],
+      "accords": [
+        "amber",
+        "spicy"
+      ]
+    }
+  ],
+  "shared_notes": [
+    "vanilla"
+  ],
+  "unique_notes": {
+    "dior-sauvage-edp": [
+      "lavender"
+    ],
+    "armaf-club-de-nuit-untold": [
+      "saffron"
+    ]
+  },
+  "shared_accords": [
+    "spicy"
+  ],
+  "differences": [
+    "Sauvage is fresher and more aromatic",
+    "Untold is deeper and sweeter"
+  ],
+  "closeness": "same spirit",
+  "source": "10ML Fragrance Index"
+}

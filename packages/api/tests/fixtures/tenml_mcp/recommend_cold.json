@@ -1,0 +1,150 @@
+{
+  "total": 6018,
+  "picks": [
+    {
+      "perfume": {
+        "id": "diptyque-lombre-dans-leau-edt",
+        "name": "L'Ombre dans l'Eau EDT",
+        "house": "Diptyque",
+        "year": 1983,
+        "gender": "women",
+        "family": "Green floral",
+        "accords": [
+          "green",
+          "floral",
+          "rose",
+          "fresh"
+        ],
+        "key_notes": [
+          "rose",
+          "blackcurrant leaf"
+        ],
+        "character": "A dewy garden of blackcurrant leaf and Bulgarian rose, green, crisp and crystal-clear.",
+        "links": [
+          {
+            "type": "try",
+            "title": "Try it at 10ML",
+            "url": "https://10ml.com/search"
+          },
+          {
+            "type": "note",
+            "title": "Rose on 10ML",
+            "url": "https://10ml.com/notes/rose"
+          }
+        ],
+        "profile": "full",
+        "concentration": "EDT",
+        "pyramid": {
+          "top": [
+            "blackcurrant leaf"
+          ],
+          "heart": [
+            "rose"
+          ],
+          "base": []
+        },
+        "seasons": [
+          "spring",
+          "summer"
+        ],
+        "occasions": [
+          "daytime",
+          "casual"
+        ],
+        "styles": [
+          "green",
+          "floral",
+          "fresh"
+        ],
+        "longevity": 3,
+        "projection": 3,
+        "perfumers": [
+          "Serge Kalougine"
+        ],
+        "other_versions": [
+          "diptyque-lombre-dans-leau-edp"
+        ]
+      },
+      "why": "has rose"
+    },
+    {
+      "perfume": {
+        "id": "dior-miss-dior-blooming-bouquet",
+        "name": "Miss Dior Blooming Bouquet",
+        "house": "Dior",
+        "year": 2014,
+        "gender": "women",
+        "family": "Floral fresh",
+        "accords": [
+          "floral",
+          "fresh",
+          "rose",
+          "musky",
+          "powdery"
+        ],
+        "key_notes": [
+          "rose",
+          "musk",
+          "mandarin"
+        ],
+        "character": "A fresh peony-rose cloud with a clean musky finish, soft and spring-friendly.",
+        "links": [
+          {
+            "type": "try",
+            "title": "Try it at 10ML",
+            "url": "https://10ml.com/search"
+          },
+          {
+            "type": "note",
+            "title": "Mandarin on 10ML",
+            "url": "https://10ml.com/notes/mandarin-orange"
+          }
+        ],
+        "profile": "full",
+        "concentration": "EDT",
+        "pyramid": {
+          "top": [
+            "mandarin",
+            "peony"
+          ],
+          "heart": [
+            "rose"
+          ],
+          "base": [
+            "musk"
+          ]
+        },
+        "seasons": [
+          "spring",
+          "summer"
+        ],
+        "occasions": [
+          "daytime",
+          "office",
+          "casual"
+        ],
+        "styles": [
+          "floral",
+          "fresh",
+          "clean",
+          "powdery"
+        ],
+        "longevity": 3,
+        "projection": 3,
+        "perfumers": [
+          "François Demachy"
+        ]
+      },
+      "why": "has rose"
+    }
+  ],
+  "taste": {
+    "liked_perfumes": [],
+    "liked_notes": [
+      "rose"
+    ],
+    "avoided_notes": []
+  },
+  "next_cursor": "bzU",
+  "source": "10ML Fragrance Index"
+}

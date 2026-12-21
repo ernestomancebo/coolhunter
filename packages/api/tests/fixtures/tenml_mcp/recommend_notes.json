@@ -1,0 +1,161 @@
+{
+  "total": 4286,
+  "picks": [
+    {
+      "perfume": {
+        "id": "burberry-burberry-her-parfum-parfum",
+        "name": "Burberry Her Parfum",
+        "house": "Burberry",
+        "gender": "women",
+        "family": "Fruity gourmand",
+        "accords": [
+          "fruity",
+          "gourmand",
+          "amber",
+          "vanilla",
+          "sweet"
+        ],
+        "key_notes": [
+          "amber",
+          "vanilla",
+          "cherry"
+        ],
+        "character": "Delicate cherry warming through amber into an enveloping vanilla.",
+        "links": [
+          {
+            "type": "try",
+            "title": "Try it at 10ML",
+            "url": "https://10ml.com/search"
+          },
+          {
+            "type": "note",
+            "title": "Amber on 10ML",
+            "url": "https://10ml.com/notes/amber"
+          }
+        ],
+        "profile": "core",
+        "concentration": "Parfum",
+        "pyramid": {
+          "top": [
+            "cherry"
+          ],
+          "heart": [
+            "amber"
+          ],
+          "base": [
+            "vanilla"
+          ]
+        },
+        "seasons": [
+          "autumn",
+          "winter"
+        ],
+        "occasions": [
+          "evening",
+          "date night"
+        ],
+        "styles": [
+          "fruity",
+          "gourmand",
+          "sweet"
+        ],
+        "other_versions": [
+          "burberry-her",
+          "burberry-burberry-her-elixir-elixir",
+          "burberry-burberry-her-intense-edp",
+          "burberry-burberry-her-edt"
+        ]
+      },
+      "why": "has vanilla, amber; works for evening"
+    },
+    {
+      "perfume": {
+        "id": "maison-francis-kurkdjian-gentle-fluidity-gold-edp",
+        "name": "Gentle Fluidity Gold",
+        "house": "Maison Francis Kurkdjian",
+        "year": 2019,
+        "gender": "unisex",
+        "family": "Woody amber",
+        "accords": [
+          "woody",
+          "amber",
+          "spicy",
+          "vanilla",
+          "musky"
+        ],
+        "key_notes": [
+          "musk",
+          "vanilla",
+          "amber",
+          "juniper berry"
+        ],
+        "character": "A spiced, creamy woody amber that lets gin-like juniper melt into soft vanilla and warm musk.",
+        "links": [
+          {
+            "type": "try",
+            "title": "Try it at 10ML",
+            "url": "https://10ml.com/search"
+          },
+          {
+            "type": "guide",
+            "title": "Gentle Fluidity Gold Dupes 2026: 6 Picks Compared",
+            "url": "https://10ml.com/guides/gentle-fluidity-gold-dupes"
+          },
+          {
+            "type": "note",
+            "title": "Musk on 10ML",
+            "url": "https://10ml.com/notes/musk"
+          }
+        ],
+        "profile": "full",
+        "concentration": "EDP",
+        "pyramid": {
+          "top": [
+            "juniper berry",
+            "nutmeg",
+            "coriander"
+          ],
+          "heart": [
+            "musk"
+          ],
+          "base": [
+            "vanilla",
+            "amber"
+          ]
+        },
+        "seasons": [
+          "autumn",
+          "winter"
+        ],
+        "occasions": [
+          "daytime",
+          "evening",
+          "date night"
+        ],
+        "styles": [
+          "spicy",
+          "sensual",
+          "woody"
+        ],
+        "longevity": 4,
+        "projection": 3,
+        "perfumers": [
+          "Francis Kurkdjian"
+        ]
+      },
+      "why": "has vanilla, amber; works for evening"
+    }
+  ],
+  "taste": {
+    "liked_perfumes": [],
+    "liked_notes": [
+      "vanilla",
+      "amber"
+    ],
+    "avoided_notes": [
+      "patchouli"
+    ]
+  },
+  "next_cursor": "bzU",
+  "source": "10ML Fragrance Index"
+}

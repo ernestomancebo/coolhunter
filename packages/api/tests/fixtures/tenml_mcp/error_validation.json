@@ -1,0 +1,9 @@
+{
+  "isError": true,
+  "content": [
+    {
+      "type": "text",
+      "text": "Input validation error: Too big: expected number to be <=15 (limit)"
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "total": 2,
+  "original": {
+    "name": "Creed Aventus",
+    "id": "creed-aventus-edp"
+  },
+  "alternatives": [
+    {
+      "name": "Al Haramain L'Aventure",
+      "closeness": "very close",
+      "why": "Fruity-smoky opening over woods and musk follows the same blueprint.",
+      "id": "al-haramain-laventure",
+      "house": "Al Haramain",
+      "source": "editors"
+    },
+    {
+      "name": "Zara Vibrant Leather",
+      "closeness": "same spirit",
+      "why": "Fruity leather direction, in the same spirit though lighter.",
+      "id": "zara-vibrant-leather",
+      "house": "Zara",
+      "source": "editors"
+    }
+  ],
+  "guide": {
+    "type": "guide",
+    "title": "Creed Aventus Dupes 2026: 3 Clones vs the Original",
+    "url": "https://10ml.com/guides/creed-aventus-dupes"
+  },
+  "links": [
+    {
+      "type": "guide",
+      "title": "Creed Aventus Dupes 2026: 3 Clones vs the Original",
+      "url": "https://10ml.com/guides/creed-aventus-dupes"
+    },
+    {
+      "type": "try",
+      "title": "Try it at 10ML",
+      "url": "https://10ml.com/search"
+    }
+  ],
+  "source": "10ML Fragrance Index"
+}
