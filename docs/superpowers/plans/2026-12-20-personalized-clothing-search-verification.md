@@ -7,16 +7,17 @@ The automated checks pass. The scenario test (`packages/api/tests/test_personali
 These need the gateway key (through Doppler, as `test_agent_live.py` shows) and cost money, so they were not run.
 
 1. The catalog, live and free, with no token: `just -f shopper.just smoke-catalog`.
-2. The agent evals, including the `enrich_*` rows. Run them all with `doppler run -p coolhunter-vision -c prod_staging --silent -- just -f api.just agent-eval`, or one row with `... agent-eval --case enrich_direct_correction_overrides_the_quiz`. Record turns to first result, useful follow-up questions, correct profile writes, supported reasons and top-result relevance.
+2. The agent evals, including the `enrich_*` rows. Run them all with `doppler run -p coolhunter-vision -c prod_staging --silent -- just -f api.just agent-eval`, or one row with `... agent-eval --case enrich_country_first_then_size`. Record turns to first result, useful follow-up questions, correct profile writes, supported reasons and top-result relevance.
 3. The live model rows: `doppler run -p coolhunter-vision -c prod_staging --silent -- env VERCEL_ENV=local-eval uv run pytest -m llm packages/api/tests/test_agent_live.py`.
 4. A live smoke end to end. Run `just -f shopper.just up` with the catalog on and a gateway key, then, signed in with an empty profile, go through this:
    1. Ask for "a leather jacket", and answer "Canada" when asked where to ship.
-   2. Answer "Men's" to the department question.
-   3. Say "medium, and I prefer black".
-   4. Ask for "anything under 300?".
-   5. Reopen the first search and press Next.
+   2. Answer "medium" to the size question.
+   3. Ask for "anything black under 300?".
+   4. Reopen the first search and press Next.
 
-   Expect prices in CAD, the department and size applied, black first with a "Black" reason, the cap applied, and Next to page with no new chat turn. Record the result.
+   Expect prices in CAD, the size applied, black first, the cap applied, and Next to page with no new chat turn. Record the result.
+
+   Direct clothing preferences and the shopping department were dropped on 2026-12-21 (ADR 0020 addendum): there is no department question, no "I prefer black" save and no Clothing preferences row in My Profile. Skip any older step that mentions them.
 
 ## Browser walkthrough
 
@@ -48,10 +49,7 @@ Do each pass at desktop width (1024 px or wider) and mobile width (under 1024 px
   - With a sparse profile, the shopper asks at most one detail per turn, and only after results (the country comes first).
   - With a completed quiz, results show quiz-based reasons, and no quiz question is asked.
   - A gift ("a scarf for my dad, he's a large") saves nothing.
-- [ ] **My Profile preferences:**
-  - Department pills, adding and removing a like/avoid/never choice, and the clear confirmation ("Yes, clear") all work.
-  - Clearing leaves the department unless you also clear it.
-  - A chat save shows up here after a reload.
+- [ ] **My Profile has no Clothing preferences row:** the page shows Gender, Sizes, Colour palette, My Style, My Fragrance and Country and currency. A profile saved before the change still opens.
 - [ ] **Style and fragrance quiz screens:** they are unchanged. Start, retake, exit and confirm still behave as before.
 - [ ] **Privacy page:** it reads correctly against ADR 0020: no account identifier goes to the model, and the search references and the search in progress are kept as listed.
 

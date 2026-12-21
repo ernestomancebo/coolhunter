@@ -61,3 +61,13 @@ Without a Shopify token, the catalog caps a batch at 10 products whatever limit 
 - Taste copies kept in conversations for up to 30 days.
 - Brand preferences that cannot score until the catalog exposes a brand.
 - The cross-round evidence gap above.
+
+## Addendum, 2026-12-21: direct clothing preferences and the shopping department were dropped
+
+Two decisions above no longer stand. **Direct preferences sit apart from the quiz** and **Department is not gender** were removed from the product, and the code that carried them is gone: `Profile.clothing_preferences`, the shopping department, the "never" exclusion from a direct choice, the ±8 direct weight, the My Profile "Clothing preferences" card, the chat's saving of them (the `clothing` argument of `save_profile_facts`, its evidence rows) and the department question of profile enrichment.
+
+Why: a search does not need them. It runs from the request, the country, the currency, the size, the budget, the gender and the style quiz result, and nothing in the product asked for the extra input. The My Profile card was never designed as a screen, and the chat path to the same facts asked the person one more question on every new search.
+
+What stays from this ADR: the quiz result still ranks (±4 for a like or avoid, 0 to 3 for archetypes), exact searches keep the provider's order, the search references and their direct paging, the single writer per profile, the evidence rule for chat saves, and the gender fact as the only profile filter by department. A message may still state a catalog gender for one search.
+
+Rollback and old rows: `Profile` still ignores unknown top-level keys when it reads, so a row saved while these existed loads, and its `clothing_preferences` and department are never read. A write that changes the profile leaves them out of the stored row; a write that changes nothing leaves the row as it was. Forget-me still empties the profile. A search recorded earlier with `source: "direct"` in its rank criteria, or a `department` in its request, no longer validates when reopened; those records are copies that live with their conversation.
