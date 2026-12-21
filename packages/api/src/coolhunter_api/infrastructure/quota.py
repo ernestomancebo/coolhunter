@@ -1,8 +1,8 @@
 """The QuotaStore port on SQLite: one row of counts per period, nothing else."""
 
-import logging
 from pathlib import Path
 
+import structlog
 from sqlalchemy import Column, Integer, MetaData, String, Table, event, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import SQLAlchemyError
@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from coolhunter_api.infrastructure.errors import to_upstream
 from coolhunter_api.platform.errors import UpstreamError
 
-logger = logging.getLogger(__name__)
+_log = structlog.get_logger()
 
 _metadata = MetaData()
 _quota = Table(
@@ -78,5 +78,5 @@ class SqliteQuotaStore:
                 await connection.commit()
                 return granted
         except (SQLAlchemyError, OSError) as error:
-            logger.warning("quota reserve failed: %s", type(error).__name__)
+            _log.warning("quota_reserve_failed", error_type=type(error).__name__)
             raise to_upstream(error, UpstreamError) from None

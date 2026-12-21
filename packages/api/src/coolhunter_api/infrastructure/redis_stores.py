@@ -1,23 +1,23 @@
 """The Cache and CropStore ports on Redis. One client without decode_responses serves both."""
 
 import asyncio
-import logging
 from uuid import uuid4
 
 import redis
+import structlog
 from redis.asyncio import Redis
 
 from coolhunter_api.infrastructure.errors import to_upstream
 from coolhunter_api.platform.errors import UpstreamError
 
-logger = logging.getLogger(__name__)
+_log = structlog.get_logger()
 
 FAILURES = (redis.RedisError, OSError, asyncio.TimeoutError)
 
 
 def log_failure(operation: str, error: Exception) -> None:
     """Log only the exception type: never the key, the value or the message."""
-    logger.warning("redis %s failed: %s", operation, type(error).__name__)
+    _log.warning("redis_failed", operation=operation, error_type=type(error).__name__)
 
 
 class RedisCache:

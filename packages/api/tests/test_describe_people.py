@@ -4,6 +4,7 @@ import asyncio
 from datetime import UTC, datetime
 
 import pytest
+import structlog.testing
 from coolhunter_api.application.cache_keys import crop_hash, person_garments_key
 from coolhunter_api.application.describe_people import DescribePeople, attach
 from coolhunter_api.domain.description import Description
@@ -194,7 +195,7 @@ def test_unmatched_unclear_and_unassigned_fall_back_in_chosen_order(fake):
     assert [g.id for g in result.fallback] == ["bag", "shoes", "other"]
 
 
-def test_failed_person_call_falls_back_for_that_person_only(fake, caplog):
+def test_failed_person_call_falls_back_for_that_person_only(fake):
     photo = fake_photo(fake)
     p0, p1 = person(0), person(1)
     a, b = garment("a", "top", 0.9, 0), garment("b", "top", 0.8, 1)
@@ -203,13 +204,16 @@ def test_failed_person_call_falls_back_for_that_person_only(fake, caplog):
     )
     setup = Setup(describer)
     outfits = [Outfit(person=p0, garments=(a,)), Outfit(person=p1, garments=(b,))]
-    result = setup.run(photo, outfits, [a, b])
+    with structlog.testing.capture_logs() as logs:
+        result = setup.run(photo, outfits, [a, b])
     assert texts(result.descriptions) == {"b": "tee, white"}
     assert [g.id for g in result.fallback] == ["a"]
-    assert "DescriberFailed" in caplog.text
+    assert {"event": "person_not_described", "error_type": "DescriberFailed"} in [
+        {k: v for k, v in log.items() if k != "log_level"} for log in logs
+    ]
 
 
-def test_an_unexpected_error_falls_back_and_logs_the_type_only(fake, caplog):
+def test_an_unexpected_error_falls_back_and_logs_the_type_only(fake):
     class Broken:
         model_id = "broken"
 
@@ -219,11 +223,13 @@ def test_an_unexpected_error_falls_back_and_logs_the_type_only(fake, caplog):
     photo = fake_photo(fake)
     a = garment("a", "top", 0.9)
     setup = Setup(Broken())
-    result = setup.run(photo, [Outfit(person=person(0), garments=(a,))], [a])
+    with structlog.testing.capture_logs() as logs:
+        result = setup.run(photo, [Outfit(person=person(0), garments=(a,))], [a])
     assert result.descriptions == {}
     assert [g.id for g in result.fallback] == ["a"]
-    assert "RuntimeError" in caplog.text
-    assert "secret detail" not in caplog.text
+    assert [log["event"] for log in logs] == ["person_not_described"]
+    assert logs[0]["error_type"] == "RuntimeError"
+    assert "secret detail" not in repr(logs)
 
 
 def test_people_without_chosen_garments_are_not_described(fake):

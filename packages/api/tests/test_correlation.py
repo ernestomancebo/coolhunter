@@ -1,11 +1,13 @@
 import pytest
 import structlog
 from coolhunter_api.entrypoints.correlation import HEADER, CorrelationScope
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from starlette.applications import Starlette
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+from starlette.testclient import TestClient
 
 _exporter = InMemorySpanExporter()
 _provider = TracerProvider()
@@ -21,13 +23,14 @@ def spans():
 
 def _client() -> tuple[TestClient, list[str | None]]:
     seen: list[str | None] = []
-    app = FastAPI()
 
-    @app.get("/ping")
-    async def ping() -> dict[str, str]:
+    # Starlette, not FastAPI: once Logfire is configured (see test_logging_export) its
+    # FastAPI instrumentation wraps the app and the span this test reads is its own.
+    async def ping(request):
         seen.append(structlog.contextvars.get_contextvars().get("correlation_id"))
-        return {"ok": "yes"}
+        return JSONResponse({"ok": "yes"})
 
+    app = Starlette(routes=[Route("/ping", ping)])
     app.add_middleware(CorrelationScope)
 
     async def traced(scope, receive, send):

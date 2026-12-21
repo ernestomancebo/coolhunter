@@ -1,8 +1,8 @@
 import json
-import logging
 
 import httpx
 import pytest
+import structlog.testing
 from coolhunter_api.entrypoints import cli
 from coolhunter_api.infrastructure.tenml_mcp import TenMLDiscovery
 
@@ -184,9 +184,17 @@ def run(monkeypatch):
     return calls
 
 
-def test_serve_runs_uvicorn_on_the_configured_host_and_port(monkeypatch, run, caplog):
+@pytest.fixture
+def no_logging_setup(monkeypatch):
+    # serve configures the JSON stream; keep the captured processors in place here
+    monkeypatch.setattr(cli, "configure_logging", lambda *args, **kwargs: None)
+
+
+def test_serve_runs_uvicorn_on_the_configured_host_and_port(
+    monkeypatch, run, no_logging_setup
+):
     monkeypatch.setenv("COOLHUNTER_PORT", "9001")
-    with caplog.at_level(logging.WARNING):
+    with structlog.testing.capture_logs() as logs:
         assert cli.main(["serve"]) == 0
     assert run == [
         (
@@ -194,17 +202,18 @@ def test_serve_runs_uvicorn_on_the_configured_host_and_port(monkeypatch, run, ca
             {"host": "127.0.0.1", "port": 9001},
         )
     ]
-    assert caplog.records == []
+    assert logs == []
 
 
-def test_serve_warns_once_when_the_host_is_not_loopback(monkeypatch, run, caplog):
+def test_serve_warns_once_when_the_host_is_not_loopback(
+    monkeypatch, run, no_logging_setup
+):
     monkeypatch.setenv("COOLHUNTER_HOST", "0.0.0.0")
-    with caplog.at_level(logging.WARNING):
+    with structlog.testing.capture_logs() as logs:
         assert cli.main(["serve"]) == 0
     assert run[0][1]["host"] == "0.0.0.0"
-    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(warnings) == 1
-    assert "0.0.0.0" in warnings[0].getMessage()
+    warnings = [log for log in logs if log["log_level"] == "warning"]
+    assert [log["event"] for log in warnings] == ["serving_on_non_loopback_host"]
 
 
 def _problem(slug):

@@ -183,7 +183,12 @@ class GatewayIntentClassifier:
                         answer, cost = await self._post(model, text, ask)
                     result = parse(answer)
                 except Exception as failure:  # noqa: BLE001 - any failure moves to the next model
-                    _log.warning("decision_model_failed", model=model, **_why(failure))
+                    _log.warning(
+                        "decision_model_failed",
+                        model=model,
+                        error_type=type(failure).__name__,
+                        status=_http_status(failure),
+                    )
                     # the type only: an exception's message can carry a URL
                     span.set_status(Status(StatusCode.ERROR, type(failure).__name__))
                     continue
@@ -233,9 +238,8 @@ class GatewayIntentClassifier:
         return answer, cost
 
 
-def _why(failure: Exception) -> dict[str, Any]:
-    """What to log about a failed model: its kind and HTTP status, never its words."""
-    why: dict[str, Any] = {"error_type": type(failure).__name__, "status": None}
+def _http_status(failure: Exception) -> int | None:
+    """The HTTP status of a failed model call, never its words."""
     if isinstance(failure, httpx.HTTPStatusError):
-        why["status"] = failure.response.status_code
-    return why
+        return failure.response.status_code
+    return None

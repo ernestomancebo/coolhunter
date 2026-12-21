@@ -5,9 +5,9 @@ on this machine (ADR 0006); the entrypoint refuses to start otherwise.
 """
 
 import asyncio
-import logging
 from collections.abc import Sequence
 
+import structlog
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from coolhunter_api.application.cache_keys import (
@@ -20,7 +20,7 @@ from coolhunter_api.domain.description import Description, shorten
 from coolhunter_api.domain.garment import Garment, Outfit, PersonGarment
 from coolhunter_api.domain.photo import Person, Photo
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger()
 
 # A sweater or cardigan is a top to one model and an outer layer to another.
 INTERCHANGEABLE: dict[str, tuple[str, ...]] = {"top": ("outer",), "outer": ("top",)}
@@ -123,9 +123,7 @@ class DescribePeople:
                 listed = await self._listed(photo, person)
             except Exception as error:  # noqa: BLE001 - the garments fall back instead
                 # the message may carry a URL or model output: log the type only
-                logger.warning(
-                    "person %s not described: %s", person.index, type(error).__name__
-                )
+                logger.warning("person_not_described", error_type=type(error).__name__)
                 return {}
         return attach(garments, listed, self._max_chars)
 

@@ -1,9 +1,11 @@
 """The migrate entrypoint: Alembic upgrade head under a Postgres advisory lock."""
 
+import json
 from unittest.mock import MagicMock
 
 import pytest
 import structlog.testing
+from logfire.testing import capfire  # noqa: F401  (the fixture)
 
 
 def _sql(call):
@@ -104,7 +106,7 @@ def test_main_refuses_without_an_unpooled_url(clean_env, monkeypatch):
         assert migrate.main() == 2
     migrate.upgrade.assert_not_called()
     assert logs[0]["event"] == "migrate_missing_database_url"
-    assert "DATABASE_URL_UNPOOLED" in logs[0]["set_one_of"]
+    assert "set_one_of" not in logs[0]
 
 
 def test_the_migrations_have_one_head():
@@ -128,3 +130,136 @@ def test_the_first_migration_creates_the_store_tables():
             assert f'"{column.name}"' in source
     for index in {i for t in metadata.tables.values() for i in t.indexes}:
         assert f'"{index.name}"' in source
+
+
+SENTINEL = "SENTINEL-user-text-9d2f"
+MIGRATE_ENV = (
+    "COOLHUNTER_LOGFIRE_TOKEN",
+    "COOLHUNTER_LOGFIRE_EXPORT_LOGS",
+    "LOGFIRE_CREDENTIALS_DIR",
+)
+
+
+@pytest.fixture
+def migrate_run(clean_env, monkeypatch, tmp_path):
+    """migrate.main with the database and Logfire's configuration replaced."""
+    from coolhunter_api.entrypoints import migrate, telemetry
+
+    monkeypatch.chdir(tmp_path)
+    for name in MIGRATE_ENV:
+        clean_env.delenv(name, raising=False)
+    clean_env.setenv(
+        "COOLHUNTER_DATABASE_URL_UNPOOLED", "postgresql://u:p@direct.example/db"
+    )
+    state = {"configured": [], "flushes": [], "upgrade": None}
+    state["real_configure"] = telemetry.configure_logfire
+
+    def upgrade(url, script_location):
+        if state["upgrade"] is not None:
+            raise state["upgrade"]
+
+    monkeypatch.setattr(migrate, "upgrade", upgrade)
+    monkeypatch.setattr(
+        telemetry,
+        "configure_logfire",
+        lambda settings, environ: state["configured"].append(settings),
+    )
+    monkeypatch.setattr(
+        migrate,
+        "flush_logfire",
+        lambda timeout_s: state["flushes"].append(timeout_s),
+    )
+    yield clean_env, state, migrate
+    structlog.reset_defaults()
+    structlog.contextvars.clear_contextvars()
+
+
+def _exported(exporter):
+    spans = exporter.exported_spans_as_dict()
+    return [s for s in spans if s["attributes"].get("logfire.span_type") == "log"]
+
+
+def test_the_container_path_exports_one_sanitized_log_with_component_migration(
+    migrate_run,
+    capfire,  # noqa: F811
+    capsys,
+):
+    env, state, migrate = migrate_run
+    env.setenv("COOLHUNTER_BOOT_EPOCH", "1797804152.25")
+    env.setenv("COOLHUNTER_LOGFIRE_TOKEN", "pylf_v1_test_token")
+    env.setenv("COOLHUNTER_LOGFIRE_EXPORT_LOGS", "true")
+
+    assert migrate.main() == 0
+
+    assert len(state["configured"]) == 1
+    [record] = _exported(capfire.exporter)
+    attributes = record["attributes"]
+    assert attributes["logfire.msg_template"] == "database_schema_up_to_date"
+    assert attributes["component"] == "migration"
+    # the SDK's own logfire.* and code.* keys aside, the record is the allowlisted event
+    ours = {
+        k: v for k, v in attributes.items() if not k.startswith(("logfire.", "code."))
+    }
+    assert ours == {"component": "migration"}
+    [local] = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    assert local["component"] == "migration"
+    assert state["flushes"] == [5.0]
+
+
+def test_standalone_run_stays_local_and_exports_nothing(
+    migrate_run,
+    capfire,  # noqa: F811
+    capsys,
+):
+    env, state, migrate = migrate_run
+    env.setenv("COOLHUNTER_LOGFIRE_TOKEN", "pylf_v1_test_token")
+    env.setenv("COOLHUNTER_LOGFIRE_EXPORT_LOGS", "true")
+
+    assert migrate.main() == 0
+
+    assert state["configured"] == []
+    assert _exported(capfire.exporter) == []
+    [local] = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    assert local["event"] == "database_schema_up_to_date"
+    assert "component" not in local
+    assert state["flushes"] == []
+
+
+def test_absent_credentials_still_run_locally(migrate_run, capsys):
+    env, state, migrate = migrate_run
+    from coolhunter_api.entrypoints import telemetry
+
+    # the real Logfire configuration runs; with no token and no .logfire/ file
+    # nothing is sent, and the export switch is off
+    env.setattr(telemetry, "configure_logfire", state["real_configure"])
+    env.setenv("COOLHUNTER_BOOT_EPOCH", "1797804152.25")
+    env.setenv("COOLHUNTER_LOGFIRE_EXPORT_LOGS", "true")
+
+    assert migrate.main() == 0
+
+    [local] = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    assert local["event"] == "database_schema_up_to_date"
+    assert local["component"] == "migration"
+
+
+def test_a_failure_emits_the_exception_class_only_and_keeps_the_exit(
+    migrate_run,
+    capfire,  # noqa: F811
+    capsys,
+):
+    env, state, migrate = migrate_run
+    env.setenv("COOLHUNTER_BOOT_EPOCH", "1797804152.25")
+    env.setenv("COOLHUNTER_LOGFIRE_TOKEN", "pylf_v1_test_token")
+    env.setenv("COOLHUNTER_LOGFIRE_EXPORT_LOGS", "true")
+    state["upgrade"] = RuntimeError(SENTINEL)
+
+    with pytest.raises(RuntimeError):
+        migrate.main()
+
+    [record] = _exported(capfire.exporter)
+    assert record["attributes"]["logfire.msg_template"] == "migration_failed"
+    assert record["attributes"]["error_type"] == "RuntimeError"
+    assert record["attributes"]["component"] == "migration"
+    assert SENTINEL not in json.dumps(capfire.exporter.exported_spans_as_dict())
+    assert SENTINEL not in capsys.readouterr().err
+    assert state["flushes"] == [5.0]

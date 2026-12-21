@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import logging
 from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -10,6 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
+import structlog
 from sqlalchemy import (
     Column,
     Float,
@@ -39,7 +39,7 @@ from coolhunter_api.domain.conversation import (
 from coolhunter_api.infrastructure.errors import to_upstream
 from coolhunter_api.platform.errors import UpstreamError
 
-logger = logging.getLogger(__name__)
+_log = structlog.get_logger()
 
 _metadata = MetaData()
 _conversations = Table(
@@ -210,7 +210,11 @@ class SqliteConversationStore:
                 yield connection
                 await connection.commit()
         except (SQLAlchemyError, OSError) as error:
-            logger.warning("conversation %s failed: %s", what, type(error).__name__)
+            _log.warning(
+                "conversation_write_failed",
+                operation=what,
+                error_type=type(error).__name__,
+            )
             raise to_upstream(error, UpstreamError) from None
 
     async def _touch(
@@ -287,7 +291,7 @@ class SqliteConversationStore:
                     )
                 ).one_or_none()
         except (SQLAlchemyError, OSError) as error:
-            logger.warning("conversation load failed: %s", type(error).__name__)
+            _log.warning("conversation_load_failed", error_type=type(error).__name__)
             raise to_upstream(error, UpstreamError) from None
         return ConversationState(
             session=head.session,

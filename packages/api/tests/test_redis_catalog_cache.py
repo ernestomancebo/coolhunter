@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import fakeredis
 import fakeredis.aioredis
 import pytest
+import structlog
 from coolhunter_api.application.catalog_cache import CachedCatalog
 from coolhunter_api.application.ports import CatalogSearch
 from coolhunter_api.domain.catalog import (
@@ -199,15 +200,16 @@ async def test_redis_down_reads_as_miss():
 
 
 @sync
-async def test_failures_log_only_the_exception_type(caplog):
+async def test_failures_log_only_the_exception_type():
     server = fakeredis.FakeServer()
     server.connected = False
     p = catalog_product(1)
     inner = FakeCatalog(known={p.id: p})
     cache = _redis_cache(inner, fakeredis.aioredis.FakeRedis(server=server))
-    await cache.lookup([_ref(p)], "GB")
-    assert "ConnectionError" in caplog.text
-    assert p.id not in caplog.text
+    with structlog.testing.capture_logs() as logs:
+        await cache.lookup([_ref(p)], "GB")
+    assert "ConnectionError" in str(logs)
+    assert p.id not in str(logs)
 
 
 @sync

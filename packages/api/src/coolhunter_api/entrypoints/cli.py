@@ -4,7 +4,6 @@ check the Shopify catalog."""
 import argparse
 import asyncio
 import json
-import logging
 import os
 import re
 import sys
@@ -13,10 +12,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
+import structlog
 
+from coolhunter_api.platform.logging import configure_logging
 from coolhunter_api.platform.settings import Settings
 
-_LOG = logging.getLogger(__name__)
+_LOG = structlog.get_logger()
 _DEFAULT_URL = "http://127.0.0.1:8000"
 
 
@@ -28,8 +29,9 @@ def _serve() -> int:
     import uvicorn  # only `serve` needs the server
 
     settings = Settings()
+    configure_logging(settings.log_level, sys.stdout)
     if not settings.host.is_loopback:
-        _LOG.warning("serving on non-loopback host %s", settings.host)
+        _LOG.warning("serving_on_non_loopback_host")
     uvicorn.run(
         "coolhunter_api.entrypoints.main:app",
         host=str(settings.host),

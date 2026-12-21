@@ -23,7 +23,7 @@ _UNAUTHORIZED = ("unauthorized", "Unauthorized", 401)
 
 
 def _rejected(reason: str) -> None:
-    _log.info("keiki_turn", outcome="rejected", reason=reason)
+    _log.info("keiki_turn", outcome=f"rejected-{reason}")
 
 
 async def _read_capped(request: Request) -> bytes | None:

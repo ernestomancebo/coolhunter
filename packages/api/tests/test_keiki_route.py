@@ -343,8 +343,7 @@ def test_failures_log_one_slug_line_each(quiet_logging, fake):
         event = events[0]
         assert {k: v for k, v in event.items() if k != "log_level"} == {
             "event": "keiki_turn",
-            "outcome": "rejected",
-            "reason": reason,
+            "outcome": f"rejected-{reason}",
         }
 
 
@@ -445,9 +444,9 @@ def test_a_photo_turn_is_answered_end_to_end_once(quiet_logging, fake):
     assert "Person 1" in texts[1] or "Other" in texts[1]
     assert [json.loads(r.content) for r in completes] == [{"status": "completed"}]
     assert all(r.headers["authorization"] == f"Bearer {TOKEN}" for r in posts)
-    events = [(e["event"], e.get("outcome"), e.get("reason")) for e in logs]
-    assert ("keiki_turn", "completed", None) in events
-    assert ("keiki_turn", "ignored", "duplicate") in events
+    events = [(e["event"], e.get("outcome")) for e in logs]
+    assert ("keiki_turn", "completed") in events
+    assert ("keiki_turn", "ignored-duplicate") in events
     for secret in (TOKEN, SECRET, "c1", TURN_URL, ATTACHMENT_URL):
         assert secret not in str(logs)
 
@@ -459,8 +458,8 @@ def test_another_conversation_is_ignored_end_to_end(quiet_logging, fake):
 
     assert statuses == [202]
     assert seen == []
-    assert ("keiki_turn", "ignored", "conversation") in [
-        (e["event"], e.get("outcome"), e.get("reason")) for e in logs
+    assert ("keiki_turn", "ignored-conversation") in [
+        (e["event"], e.get("outcome")) for e in logs
     ]
     assert "someone-else" not in str(logs) and "c1" not in str(logs)
 

@@ -100,7 +100,7 @@ class _ColdStart:
         try:
             self._emit("cold start", **attributes)
         except Exception as error:  # noqa: BLE001 - telemetry never fails a request
-            _log.warning("cold_start_emit_failed", error=type(error).__name__)
+            _log.warning("cold_start_emit_failed", error_type=type(error).__name__)
 
 
 class _FirstRequest:

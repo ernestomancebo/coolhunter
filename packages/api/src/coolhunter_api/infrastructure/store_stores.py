@@ -41,7 +41,7 @@ async def _guard(what: str) -> AsyncIterator[None]:
         yield
     except (OSError, RuntimeError, ValueError) as error:
         _log.warning(
-            "agent_store_failed", store_call=what, error_type=type(error).__name__
+            "agent_store_failed", operation=what, error_type=type(error).__name__
         )
         raise to_upstream(error, UpstreamError) from None
 

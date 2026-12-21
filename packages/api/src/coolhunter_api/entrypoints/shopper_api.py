@@ -127,7 +127,7 @@ from coolhunter_api.platform.errors import (
     SearchNotFound,
     Unauthorized,
 )
-from coolhunter_api.platform.logging import configure_logging
+from coolhunter_api.platform.logging import configure_logging, should_export_logs
 from coolhunter_api.platform.settings import Settings
 
 # A chat body is JSON text: the whole conversation's messages, never image bytes.
@@ -585,14 +585,24 @@ def v1_router() -> APIRouter:
     return router
 
 
-def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
-    """Build the app. Without a container each lifespan builds a fresh one."""
+def create_shopper_app(
+    container: ShopperContainer | None = None, *, export_logs: bool = False
+) -> FastAPI:
+    """Build the app. Without a container each lifespan builds a fresh one.
+
+    `export_logs` is the real app's request to send structlog events to Logfire; the
+    lifespan still needs the settings flag and a write credential. Off by default, so
+    the tests' apps log locally only.
+    """
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         own = container if container is not None else ShopperContainer()
         settings = own.platform.settings()
-        configure_logging(settings.log_level)
+        configure_logging(
+            settings.log_level,
+            export=export_logs and should_export_logs(settings),
+        )
         check_shopper_settings(settings)
         closers = own.adapters.closers()
         try:
@@ -640,7 +650,7 @@ def create_shopper_app(container: ShopperContainer | None = None) -> FastAPI:
         if not hmac.compare_digest(given, expected):
             raise Unauthorized("not the cron secret")
         purged = await wiring.purge()
-        _log.info("purged", **purged.model_dump(by_alias=True))
+        _log.info("purged", removed=purged.conversations)
         return purged.model_dump(by_alias=True)
 
     return app

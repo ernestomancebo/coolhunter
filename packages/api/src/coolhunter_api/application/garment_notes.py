@@ -1,12 +1,13 @@
 """The per-garment notes of a match, shared by MatchOutfit and the graph adapter."""
 
-import logging
 from collections.abc import Sequence
+
+import structlog
 
 from coolhunter_api.domain.garment import Garment
 from coolhunter_api.platform.errors import AppError
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger()
 
 
 def skip_notes(skipped: Sequence[Garment], max_garments: int) -> dict[str, str]:
@@ -38,6 +39,6 @@ def failure_notes(owners: Sequence[Garment], error: Exception) -> dict[str, str]
         return {g.id: f"garment {g.id}: {error.slug}" for g in owners}
     notes: dict[str, str] = {}
     for garment in owners:
-        logger.warning("garment %s failed: %s", garment.id, type(error).__name__)
+        logger.warning("garment_failed", error_type=type(error).__name__)
         notes[garment.id] = f"garment {garment.id}: internal-error"
     return notes
