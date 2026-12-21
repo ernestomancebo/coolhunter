@@ -12,7 +12,9 @@ search it last ran, the one question the app chose and the questions declined),
 keyed by conversation id and stamped, so a reply such as "Canada" resumes it even
 after the history was summarised. It is dropped after the retention (at the next
 turn, and by the daily purge through `expire_pending`) and with the whole thread by
-"forget me".
+"forget me". With the fragrance tools on, the thread also keeps, under its own key
+and with the same retention, which fragrance cold-start questions each
+conversation's fragrance task has asked, so none is asked twice and at most two are.
 
 The tools wrap the app's use cases. The model sees counts and states, never a
 listing, price or shop: cards are built from the search's results by the entrypoint
@@ -49,6 +51,7 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel, ValidationError
 
 from coolhunter_api.application.agent_context import (
+    FRAGRANCE_QUESTIONS,
     OPENING,
     Turn,
     compact,
@@ -79,6 +82,7 @@ from coolhunter_api.application.fragrance_advisor import (
     FragranceInspection,
     FragranceRequest,
     NeedsAFragrance,
+    Question,
 )
 from coolhunter_api.application.ports import (
     Clock,
@@ -101,6 +105,12 @@ from coolhunter_api.application.profile_enrichment import (
     refined_request,
     unsupported,
     waiting_amount,
+)
+from coolhunter_api.application.scent_evidence import (
+    Refused,
+    ScentInput,
+    StatedScents,
+    check_stated_scents,
 )
 from coolhunter_api.application.search_checks import colour_clash, over_budget_count
 from coolhunter_api.domain.catalog import GarmentRequest
@@ -181,6 +191,12 @@ class TurnContext:
     for_someone_else: bool = False
     # the fragrance provider calls left this turn, shared by every fragrance tool
     fragrance_calls: CallBudget = field(default_factory=CallBudget)
+    # the cold-start questions this conversation's fragrance task has asked, as
+    # the turn began (what each find this turn passes on, so a turn never asks a
+    # second question before the person could answer the first) and now
+    fragrance_asked_before: tuple[Question, ...] = ()
+    fragrance_asked: tuple[Question, ...] = ()
+    fragrance_changed: bool = False
 
 
 class AgentState(TypedDict, total=False):
@@ -189,6 +205,9 @@ class AgentState(TypedDict, total=False):
     summary: str | None
     # conversation id -> {"at": ISO time, "search": PendingGarmentSearch as JSON}
     pending: dict[str, dict[str, Any]]
+    # conversation id -> {"at": ISO time, "asked": the fragrance questions asked};
+    # absent from a thread written before it, and only fragrance calls touch it
+    fragrance_pending: dict[str, dict[str, Any]]
     # this turn's
     text: str
     scratch: list[BaseMessage]
@@ -304,6 +323,23 @@ TOOL_DESCRIPTIONS: Mapping[str, str] = {
         "other_version, unavailable, too_many_terms (ask them to narrow it), "
         "needs_a_fragrance (ask which fragrance they mean), budget_spent (no more "
         "lookups this turn: say you will look again with their next message)."
+    ),
+    "save_scents": (
+        "Save scent notes the person states about their own taste, at once, to "
+        "their My Fragrance: `liked` and `avoided`, at most 8 each, one note each "
+        "(vanilla, oud), with scent_class one of the 11 classes when you can tell. "
+        "`evidence`: the exact words of their latest message that name every note, "
+        "copied in their own words, at most 200 characters. Never for someone else "
+        "or a gift (for_someone_else saves nothing), never a perfume's name, a mood "
+        "or an occasion. You get saved true with the notes saved in liked and "
+        "avoided: say what was saved. Or saved false and an error; Never say it was "
+        "saved then: quiz_on_file (their fragrance quiz is on file: use the notes "
+        "for this search only and point them to My Fragrance), for_someone_else, "
+        "whose_unclear (their message speaks of someone else: ask whether these are "
+        "their own), unsupported (the notes at those places of liked and avoided "
+        "were not in the evidence: send their own words once more, else say it was "
+        "not saved), too_many, conflict (a note both liked and avoided: ask which), "
+        "nothing_to_save."
     ),
     "inspect_fragrances": (
         "Look up fragrances the person names, at most four, and compare them with "
@@ -494,30 +530,34 @@ class ShopperTools:
             if for_someone_else:
                 ctx.for_someone_else = True
             try:
-                request = FragranceRequest(
+                request = fragrance_request(
                     mode=mode,
-                    description=_text_or_none(description),
-                    liked_notes=tuple(liked_notes or ()),
-                    avoided_notes=tuple(avoided_notes or ()),
+                    description=description,
+                    liked_notes=liked_notes,
+                    avoided_notes=avoided_notes,
                     occasion=occasion,
                     season=season,
                     audience=audience,
-                    like=_named(like_name, like_house),
+                    like_name=like_name,
+                    like_house=like_house,
                     steer=steer,
-                    scope="other" if for_someone_else else "self",
+                    for_someone_else=for_someone_else,
+                    # the questions asked before this turn, so a question asked
+                    # this turn is asked again rather than followed by the next
+                    asked=ctx.fragrance_asked_before,
                 )
             except ValidationError as invalid:
                 return bad_input(invalid)
             profile = await profiles.load(ctx.user_key)
-            try:
-                answer = await advisor.advise(request, profile, ctx.fragrance_calls)
-            except FragranceQueryRejected:
-                return fragrance_refusal("too_many_terms")
-            except NeedsAFragrance:
-                return fragrance_refusal("needs_a_fragrance")
-            except CallBudgetSpent:
-                return fragrance_refusal("budget_spent")
-            return found_fragrances(answer)
+            payload, answer = await advised(
+                advisor, request, profile, ctx.fragrance_calls
+            )
+            if answer is not None:
+                asked = asked_after(ctx.fragrance_asked, answer)
+                if asked != ctx.fragrance_asked:
+                    ctx.fragrance_asked = asked
+                    ctx.fragrance_changed = True
+            return payload
 
         async def inspect_fragrances(
             names: list[str] | None = None,
@@ -525,33 +565,55 @@ class ShopperTools:
             ids: list[str] | None = None,
             compare: bool = False,
         ) -> dict[str, Any]:
-            names = names or []
-            # a house belongs to the name at its place; a missing one is unknown
-            given = [*(houses or ()), *([None] * len(names))]
-            named = (_named(name, given[i]) for i, name in enumerate(names))
-            refs = [ref for ref in named if ref is not None]
-            # an id from an earlier result is looked up as itself, never by name
-            refs += [
-                FragranceRef(provider_id=pid.strip())
-                for pid in ids or ()
-                if pid.strip()
-            ]
+            refs = named_refs(names, houses, ids)
             if len(refs) > _MOST_INSPECTED:
                 return fragrance_refusal("too_many_terms")
             if not refs:
                 return fragrance_refusal("needs_a_fragrance")
             profile = await profiles.load(ctx.user_key)
-            try:
-                inspection = await advisor.inspect(
-                    refs, compare, profile, ctx.fragrance_calls
-                )
-            except FragranceQueryRejected:
-                return fragrance_refusal("too_many_terms")
-            except CallBudgetSpent:
-                return fragrance_refusal("budget_spent")
-            return inspected_fragrances(inspection)
+            return await inspected(advisor, refs, compare, profile, ctx.fragrance_calls)
 
-        return [find_fragrances, inspect_fragrances]
+        async def save_scents(
+            evidence: str,
+            liked: list[ScentInput] | None = None,
+            avoided: list[ScentInput] | None = None,
+            for_someone_else: bool = False,
+        ) -> dict[str, Any]:
+            if for_someone_else:
+                ctx.for_someone_else = True
+            current = await profiles.load(ctx.user_key)
+            checked = check_stated_scents(
+                list(liked or ()),
+                list(avoided or ()),
+                evidence,
+                ctx.text,
+                for_someone_else=ctx.for_someone_else,
+                quiz_on_file=current.fragrance is not None,
+            )
+            if isinstance(checked, Refused):
+                return scents_refused(checked)
+            outcome: dict[str, bool] = {}
+
+            def apply(latest: Profile) -> Profile:
+                # the latest stored profile: a quiz saved meanwhile still wins
+                if latest.fragrance is not None:
+                    outcome["quiz"] = True
+                    return latest
+                changed = latest.with_scents(
+                    liked_add=checked.liked,
+                    avoided_add=checked.avoided,
+                    now=ctx.now,
+                )
+                outcome["changed"] = changed is not latest
+                return changed
+
+            latest = await profiles.mutate(ctx.user_key, apply)
+            if outcome.get("quiz"):
+                return scents_refused(Refused("quiz_on_file"))
+            ctx.profile = latest
+            return scents_saved(checked, changed=outcome["changed"])
+
+        return [find_fragrances, inspect_fragrances, save_scents]
 
     # --- the garment task in progress
 
@@ -843,10 +905,166 @@ _FRAGRANCE_SAY: Mapping[str, str] = {
         "will look again with their next message."
     ),
 }
-_FRAGRANCE_QUESTIONS: Mapping[str, str] = {
-    "scents": "which scents or notes they like or would rather avoid",
-    "occasion": "what occasion the fragrance is for",
+_SCENTS_SAY: Mapping[str, str] = {
+    "for_someone_else": (
+        "This is for someone else: nothing is saved. Use the notes for this search "
+        "only, with for_someone_else."
+    ),
+    "whose_unclear": (
+        "Their message speaks of someone else: nothing is saved. Ask whether these "
+        "scents are their own, or use them for this search only."
+    ),
+    "quiz_on_file": (
+        "Their fragrance quiz is on file, so stated scents are not saved: use these "
+        "notes for this search only, and tell them they can change their taste in "
+        "My Fragrance."
+    ),
+    "nothing_to_save": "No note was given: nothing is saved.",
+    "too_many": (
+        "At most 8 notes in each list: nothing is saved. Ask which matter most."
+    ),
+    "conflict": (
+        "A note was both liked and avoided (the places listed): nothing is saved. "
+        "Ask which it is."
+    ),
+    "unsupported": (
+        "The notes at the places listed are not in the evidence: nothing is saved. "
+        "Never say it was."
+    ),
 }
+# what to resend when a note was not in the evidence
+SCENT_WORDS = (
+    "evidence copied in the person's own words from their latest message, at "
+    "most 200 characters, naming each note as they said it"
+)
+
+
+def scents_refused(refused: Refused) -> dict[str, Any]:
+    """What a refused `save_scents` answers: the reason and the places of the
+    notes it concerns, never the person's words."""
+    result: dict[str, Any] = {"saved": False, "error": refused.reason}
+    if refused.reason in ("unsupported", "conflict"):
+        result["liked"] = list(refused.liked)
+        result["avoided"] = list(refused.avoided)
+    if refused.reason == "unsupported":
+        result["resend"] = SCENT_WORDS
+    if refused.reason == "for_someone_else":
+        # as the profile facts' refusal answers it
+        return result
+    result["say"] = _SCENTS_SAY[refused.reason]
+    return result
+
+
+def scents_saved(stated: StatedScents, *, changed: bool) -> dict[str, Any]:
+    """What a saved `save_scents` answers: exactly the notes it kept."""
+    return {
+        "saved": True,
+        "changed": changed,
+        "liked": [n.note for n in stated.liked],
+        "avoided": [n.note for n in stated.avoided],
+        "say": (
+            "Saved now: tell them which notes you saved, liked and avoided, and that "
+            "they can change them in My Fragrance."
+        ),
+    }
+
+
+def fragrance_request(
+    *,
+    mode: Literal["recommend", "search", "similar", "alternatives"],
+    description: str | None,
+    liked_notes: Sequence[str] | None,
+    avoided_notes: Sequence[str] | None,
+    occasion: FragranceOccasion | None,
+    season: FragranceSeason | None,
+    audience: FragranceGender | None,
+    like_name: str | None,
+    like_house: str | None,
+    steer: FragranceSteer | None,
+    for_someone_else: bool,
+    asked: tuple[Question, ...],
+) -> FragranceRequest:
+    """`find_fragrances`' arguments as the advisor's request. Raises
+    ValidationError for arguments it cannot take."""
+    return FragranceRequest(
+        mode=mode,
+        description=_text_or_none(description),
+        liked_notes=tuple(liked_notes or ()),
+        avoided_notes=tuple(avoided_notes or ()),
+        occasion=occasion,
+        season=season,
+        audience=audience,
+        like=_named(like_name, like_house),
+        steer=steer,
+        scope="other" if for_someone_else else "self",
+        asked=asked,
+    )
+
+
+async def advised(
+    advisor: FragranceAdvisor,
+    request: FragranceRequest,
+    profile: Profile,
+    budget: CallBudget,
+) -> tuple[dict[str, Any], FragranceAnswer | None]:
+    """What `find_fragrances` answers the model, and the advisor's answer when
+    there was one."""
+    try:
+        answer = await advisor.advise(request, profile, budget)
+    except FragranceQueryRejected:
+        return fragrance_refusal("too_many_terms"), None
+    except NeedsAFragrance:
+        return fragrance_refusal("needs_a_fragrance"), None
+    except CallBudgetSpent:
+        return fragrance_refusal("budget_spent"), None
+    return found_fragrances(answer, for_someone_else=request.scope == "other"), answer
+
+
+def named_refs(
+    names: Sequence[str] | None,
+    houses: Sequence[str | None] | None,
+    ids: Sequence[str] | None,
+) -> list[FragranceRef]:
+    """The fragrances `inspect_fragrances` was given: each name with the house
+    at its place (a missing one is unknown), then each earlier result's id,
+    looked up as itself, never by name."""
+    names = list(names or ())
+    given = [*(houses or ()), *([None] * len(names))]
+    named = (_named(name, given[i]) for i, name in enumerate(names))
+    refs = [ref for ref in named if ref is not None]
+    refs += [FragranceRef(provider_id=pid.strip()) for pid in ids or () if pid.strip()]
+    return refs
+
+
+async def inspected(
+    advisor: FragranceAdvisor,
+    refs: list[FragranceRef],
+    compare: bool,
+    profile: Profile,
+    budget: CallBudget,
+) -> dict[str, Any]:
+    """What `inspect_fragrances` answers the model for these fragrances."""
+    try:
+        inspection = await advisor.inspect(refs, compare, profile, budget)
+    except FragranceQueryRejected:
+        return fragrance_refusal("too_many_terms")
+    except CallBudgetSpent:
+        return fragrance_refusal("budget_spent")
+    return inspected_fragrances(inspection)
+
+
+def asked_after(
+    asked: tuple[Question, ...], answer: FragranceAnswer
+) -> tuple[Question, ...]:
+    """The cold-start questions of the fragrance task after a find: a question
+    asked is added; results end the task, so none is kept."""
+    if answer.status == "needs_question" and answer.question is not None:
+        return tuple(dict.fromkeys((*asked, answer.question)))
+    if answer.status == "results":
+        return ()
+    return asked
+
+
 _INSPECTED_SAY: Mapping[str, str] = {
     "assumed_concentration": (
         "assumed_concentration: they named no version and 10ML chose this one: say "
@@ -913,7 +1131,9 @@ def fragrance_refusal(reason: str) -> dict[str, Any]:
     return {"status": reason, "say": _FRAGRANCE_SAY[reason], "fragrances": []}
 
 
-def found_fragrances(answer: FragranceAnswer) -> dict[str, Any]:
+def found_fragrances(
+    answer: FragranceAnswer, *, for_someone_else: bool = False
+) -> dict[str, Any]:
     """What `find_fragrances` tells the model about an advisor's answer."""
     lines = []
     for item in answer.items:
@@ -934,10 +1154,12 @@ def found_fragrances(answer: FragranceAnswer) -> dict[str, Any]:
         "fragrances": lines,
     }
     if answer.status == "needs_question" and answer.question is not None:
+        words = FRAGRANCE_QUESTIONS[answer.question]
+        about = " about the person it is for" if for_someone_else else ""
         payload["question"] = answer.question
+        payload["ask"] = words
         payload["say"] = (
-            "Ask exactly this one question, in your own words, and nothing else: "
-            f"{_FRAGRANCE_QUESTIONS[answer.question]}."
+            f'Ask exactly this one question{about}, and nothing else: "{words}"'
         )
         return payload
     if answer.status != "results":
@@ -1086,6 +1308,12 @@ class LangGraphShopperAgent:
                 kept = {k: v for k, v in kept.items() if k != ctx.conversation_id}
             else:
                 ctx.asked = ctx.pending.question
+        if self._tools.has_fragrance:
+            ctx.fragrance_asked_before = ctx.fragrance_asked = _asked_in(
+                state.get("fragrance_pending"),
+                ctx.conversation_id,
+                ctx.now - self._pending_retention,
+            )
         return {
             "turns": [{"role": t.role, "text": t.text} for t in folded.turns],
             "summary": folded.summary,
@@ -1206,7 +1434,7 @@ class LangGraphShopperAgent:
         used = state.get("calls", 0)
         results: list[BaseMessage] = []
         if any(
-            request["name"] in ("search_garment", "find_fragrances")
+            request["name"] in ("search_garment", "find_fragrances", "save_scents")
             and request["name"] in tools
             and (request.get("args") or {}).get("for_someone_else") is True
             for request in last.tool_calls
@@ -1256,12 +1484,26 @@ class LangGraphShopperAgent:
         if state.get("text"):
             turns.append({"role": "user", "text": state["text"]})
         turns.append({"role": "assistant", "text": reply})
-        return {
+        done: AgentState = {
             "turns": turns,
             "reply": reply,
             "scratch": [],
             "pending": self._kept_pending(state.get("pending") or {}, ctx),
         }
+        if ctx.fragrance_changed:
+            # only a fragrance call writes it; stale entries go with the write
+            asked = _fresh(
+                state.get("fragrance_pending") or {},
+                ctx.now - self._pending_retention,
+            )
+            asked.pop(ctx.conversation_id, None)
+            if ctx.fragrance_asked:
+                asked[ctx.conversation_id] = {
+                    "at": ctx.now.isoformat(),
+                    "asked": list(ctx.fragrance_asked),
+                }
+            done["fragrance_pending"] = asked
+        return done
 
     @staticmethod
     def _kept_pending(
@@ -1325,11 +1567,12 @@ class LangGraphShopperAgent:
     # --- retention
 
     async def expire_pending(self, older_than: datetime) -> int:
-        """Drop every pending garment search last touched before `older_than`, in
-        every person's thread, then keep only each thread's latest checkpoint, so no
-        earlier checkpoint still holds a search that was dropped (here, at a turn,
-        or replaced by a new one). Returns how many were dropped here; one thread's
-        failure is left for the next run."""
+        """Drop every pending garment search, and every conversation's fragrance
+        questions, last touched before `older_than`, in every person's thread, then
+        keep only each thread's latest checkpoint, so no earlier checkpoint still
+        holds what was dropped (here, at a turn, or replaced by a new one). A thread
+        written before the fragrance key existed is read as it is. Returns how many
+        were dropped here; one thread's failure is left for the next run."""
         dropped = 0
         for thread_id in await self._thread_ids():
             config: Any = {"configurable": {"thread_id": thread_id}}
@@ -1337,6 +1580,8 @@ class LangGraphShopperAgent:
                 snapshot = await self._graph.aget_state(config)
                 pending = snapshot.values.get("pending") or {}
                 kept = _fresh(pending, older_than)
+                asked = snapshot.values.get("fragrance_pending") or {}
+                asked_kept = _fresh(asked, older_than)
                 # Not atomic: a turn of this person that writes its checkpoint
                 # between the read above and this write has its pending change
                 # (a new or updated search for its conversation) overwritten by
@@ -1345,15 +1590,18 @@ class LangGraphShopperAgent:
                 # an expired entry in the same thread, a daily purge racing a
                 # turn, and costs only that chat context (the next search starts
                 # afresh); the results already shown stay in the conversation.
+                update: AgentState = {}
                 if len(kept) != len(pending):
-                    await self._graph.aupdate_state(
-                        config, {"pending": kept}, as_node="finish"
-                    )
+                    update["pending"] = kept
+                if len(asked_kept) != len(asked):
+                    update["fragrance_pending"] = asked_kept
+                if update:
+                    await self._graph.aupdate_state(config, update, as_node="finish")
                 await self._keep_latest(thread_id, config)
             except Exception:  # noqa: BLE001 - left for the next run
                 _log.warning("pending_expiry_failed")
                 continue
-            dropped += len(pending) - len(kept)
+            dropped += len(pending) - len(kept) + len(asked) - len(asked_kept)
         return dropped
 
     async def _keep_latest(self, thread_id: str, config: Any) -> None:
@@ -1378,12 +1626,37 @@ class LangGraphShopperAgent:
         return tuple(seen)
 
 
+def _touched(entry: Any) -> datetime | None:
+    """When a pending entry (a garment search or fragrance questions) was last
+    touched; None when it carries no readable time."""
+    try:
+        return datetime.fromisoformat(entry["at"])
+    except KeyError, TypeError, ValueError:
+        return None
+
+
 def _fresh(
     pending: dict[str, dict[str, Any]], older_than: datetime
 ) -> dict[str, dict[str, Any]]:
-    """The pending searches touched at or after `older_than`."""
+    """The pending entries touched at or after `older_than`; one without a
+    readable time is dropped."""
     return {
         conversation: entry
         for conversation, entry in pending.items()
-        if datetime.fromisoformat(entry["at"]) >= older_than
+        if (at := _touched(entry)) is not None and at >= older_than
     }
+
+
+_QUESTIONS: tuple[Question, ...] = ("scents", "occasion")
+
+
+def _asked_in(
+    stored: dict[str, dict[str, Any]] | None, conversation: str, older_than: datetime
+) -> tuple[Question, ...]:
+    """The fragrance questions this conversation's task has asked, from the
+    checkpoint; none when there is no entry, it is stale or it is unreadable."""
+    entry = _fresh(stored or {}, older_than).get(conversation)
+    said = entry.get("asked") if entry is not None else None
+    if not isinstance(said, list):
+        return ()
+    return tuple(q for q in _QUESTIONS if q in said)

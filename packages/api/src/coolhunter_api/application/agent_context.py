@@ -136,6 +136,13 @@ _ASKS: dict[str, str] = {
     "budget": "their usual budget, with its currency",
 }
 
+# the fragrance cold start's questions, word for word: scents first, then the
+# occasion, one at a time and each at most once per task
+FRAGRANCE_QUESTIONS: Mapping[str, str] = {
+    "scents": "Which scents do you tend to love or avoid?",
+    "occasion": "What is it for: everyday, work, an evening out?",
+}
+
 
 def question_words(gap: ProfileGap) -> str:
     """What the chosen question asks, for the model to word in its own voice."""
