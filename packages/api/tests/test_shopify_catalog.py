@@ -217,6 +217,30 @@ def test_search_maps_products_and_cursor():
     assert other.variants[0].available is False
 
 
+def test_structured_garment_options_reach_ranking_and_inferred_text_does_not():
+    # the probe found no brand, vendor or material field: only variant options
+    # (Color, Size, Fit, ...) are structured; description and metadata are
+    # provider-inferred text, never kept as evidence
+    item = variant(1)
+    item["options"] = [
+        {"name": "Color", "label": "Black"},
+        {"name": "Fit", "label": "Relaxed"},
+    ]
+    item["description"] = {"plain": "Invented leather-free text"}
+    wired = product(1, variants=[item])
+    wired["description"] = {"plain": "Invented text"}
+    wired["metadata"] = {"top_features": ["Invented"], "unique_selling_points": []}
+    wire = Wire(ok(result([wired])))
+    (found,) = run(wire, lambda c: c.search("jacket", US)).products
+
+    (only,) = found.variants
+    assert dict(only.options) == {"Color": "Black", "Fit": "Relaxed"}
+    # the seller is the retailer; nothing names a brand
+    assert only.seller == "Fake Shop"
+    assert "brand" not in CatalogProduct.model_fields
+    assert "description" not in CatalogProduct.model_fields
+
+
 def test_search_without_next_page_has_no_cursor():
     wire = Wire(ok(result([product(1)], has_next=False)))
     page = run(wire, lambda c: c.search("linen shirt", US))

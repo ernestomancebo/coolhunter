@@ -371,7 +371,9 @@ def _profile_part(profile: Profile) -> DataPart:
 def last_search(messages: Sequence[ConversationMessage]) -> LastSearch | None:
     """The search the newest data-products part holds; None with no such part.
 
-    A part that no longer reads as a search is skipped for the one before it.
+    A part that no longer reads as a search is skipped for the one before it. The
+    request and rank context are read when the part holds them; a part stored
+    before they were kept still loads, without them.
     """
     for message in reversed(messages):
         for part in reversed(message.parts):
@@ -380,10 +382,19 @@ def last_search(messages: Sequence[ConversationMessage]) -> LastSearch | None:
             data = part.get("data")
             if not isinstance(data, dict):
                 continue
+            fields = {k: data.get(k) for k in ("query", "filters", "cursor")}
+            optional = {
+                k: data[k]
+                for k in ("request", "rank_context")
+                if data.get(k) is not None
+            }
             try:
-                return LastSearch.model_validate(
-                    {k: data.get(k) for k in ("query", "filters", "cursor")}
-                )
+                return LastSearch.model_validate({**fields, **optional})
+            except ValidationError:
+                pass
+            try:
+                # an optional field that no longer reads drops, not the search
+                return LastSearch.model_validate(fields)
             except ValidationError:
                 continue
     return None

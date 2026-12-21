@@ -1,8 +1,11 @@
-"""Turn an intent and a profile into a ranked handful of catalog products.
+"""Turn an intent and a profile into ranked catalog products.
 
 The profile's sizes and the season's palette only rank; the shopper's own words
-(colour, gender, budget, a size for the garment) filter. Nothing here logs a
-title, query or price.
+(colour, gender, budget, a size for the garment) filter. Within the requested
+colour, size and palette order, confirmed style evidence ranks comparable
+candidates (domain/garment_style_match); a verified absolute exclusion removes
+one. Every ranked unique ref of the page is kept, up to the provider page size.
+Nothing here logs a title, query or price.
 """
 
 import re
@@ -15,6 +18,7 @@ from coolhunter_api.application.garment_search_context import (
     NeedQuery,
     ResolvedGarmentSearch,
     department_for_gender,
+    garment_rank_context,
     profile_gender_filter,
     resolve_garment_search,
 )
@@ -26,6 +30,14 @@ from coolhunter_api.domain.catalog import (
     GarmentRequest,
     ProductRef,
 )
+from coolhunter_api.domain.garment_style_match import (
+    PALETTE_REASON,
+    GarmentRankContext,
+    StyleMatch,
+    garment_evidence,
+    query_terms,
+    score_garment,
+)
 from coolhunter_api.domain.palette_match import (
     PaletteFit,
     matches_requested_colour,
@@ -35,6 +47,7 @@ from coolhunter_api.domain.profile import Profile, Season
 from coolhunter_api.platform.errors import CatalogBusy, UpstreamError
 
 __all__ = [
+    "MAX_CANDIDATES",
     "SHOWN",
     "Busy",
     "Exhausted",
@@ -50,15 +63,21 @@ __all__ = [
     "profile_gender_filter",
 ]
 
+# the products the model's reply is about; the workspace pages through all items
 SHOWN = 6
+# the most refs one page keeps: the catalog adapter's page size
+MAX_CANDIDATES = 24
 
 
 @dataclass(frozen=True)
 class Results:
     search: LastSearch
+    # every ranked unique candidate, best first
     items: tuple[ProductRef, ...]
     shown: tuple[CatalogProduct, ...]
     fresh_restart: bool
+    # one per item, in the same order
+    reasons: tuple[StyleMatch, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -211,20 +230,37 @@ class FindProducts:
         resolved = resolve_garment_search(request, profile, last)
         if not isinstance(resolved, ResolvedGarmentSearch):
             return resolved
-        cursor = last.cursor if last is not None and request.more else None
+        continuing = last is not None and request.more
+        if continuing and last is not None and last.rank_context is not None:
+            context = last.rank_context
+        else:
+            context = garment_rank_context(resolved.request, profile)
+        query = resolved.query
+        if not continuing:
+            terms = query_terms(query, context)
+            if terms:
+                query = " ".join((*terms, query))
+        cursor = last.cursor if continuing and last is not None else None
         return await self._run(
-            resolved.query, resolved.filters, cursor, profile, resolved.request
+            query, resolved.filters, cursor, resolved.request, context
         )
+
+    async def page(self, search: LastSearch, cursor: str | None) -> Found:
+        """Another page of a recorded search, ranked by its recorded criteria."""
+        request = search.request or GarmentRequest(description=search.query)
+        context = search.rank_context or GarmentRankContext(
+            mode=request.mode or "style"
+        )
+        return await self._run(search.query, search.filters, cursor, request, context)
 
     async def _run(
         self,
         query: str,
         filters: CatalogFilters,
         cursor: str | None,
-        profile: Profile,
         request: GarmentRequest,
+        context: GarmentRankContext,
     ) -> Found:
-        sizes = filters.sizes
         fresh_restart = False
         try:
             try:
@@ -238,35 +274,73 @@ class FindProducts:
             return Busy()
 
         search = LastSearch(
-            query=query, filters=filters, cursor=page.cursor, request=request
+            query=query,
+            filters=filters,
+            cursor=page.cursor,
+            request=request,
+            rank_context=context,
         )
-        if not page.products:
+        size_set = {s.casefold() for s in filters.sizes}
+        # the context of a search for someone else carries no season
+        season = context.season
+        seen: set[str] = set()
+        candidates: list[tuple[CatalogProduct, CatalogVariant | None, StyleMatch]] = []
+        for product in page.products:
+            if product.id in seen:
+                continue
+            seen.add(product.id)
+            best = _best_variant(product, size_set, season, filters.colours)
+            match = score_garment(garment_evidence(product, best), context, request)
+            if not match.excluded:
+                candidates.append((product, best, match))
+        if not candidates:
             return NoResults(search=search)
 
-        size_set = {s.casefold() for s in sizes}
-        # the shopper's own palette never ranks a search for someone else
-        own = request.scope == "self"
-        season = profile.colour.season if own and profile.colour else None
-        candidates = [
-            (product, _best_variant(product, size_set, season, filters.colours))
-            for product in page.products
-        ]
-
-        def product_rank(pair: tuple[CatalogProduct, CatalogVariant | None]):
+        def product_rank(
+            entry: tuple[CatalogProduct, CatalogVariant | None, StyleMatch],
+        ) -> tuple[bool, bool, PaletteFit, float]:
+            product, best, match = entry
             requested, size, _available, fit = _rank(
-                pair[0], pair[1], size_set, season, filters.colours
+                product, best, size_set, season, filters.colours
             )
-            return requested, size, fit
+            # an exact search keeps provider relevance among comparable candidates
+            style = 0.0 if context.mode == "exact" else -match.score
+            return requested, size, fit, style
 
-        ranked = sorted(candidates, key=product_rank)[:SHOWN]
-        shown = tuple(product for product, _ in ranked)
-        items = [
-            ProductRef(product_id=product.id, variant_id=best.id if best else None)
-            for product, best in ranked
-        ]
+        # sorted is stable: provider order breaks every tie
+        ranked = sorted(candidates, key=product_rank)[:MAX_CANDIDATES]
+        reasons = tuple(
+            _with_palette(match, product, best, season)
+            for product, best, match in ranked
+        )
         return Results(
             search=search,
-            items=tuple(items),
-            shown=shown,
+            items=tuple(
+                ProductRef(product_id=product.id, variant_id=best.id if best else None)
+                for product, best, _ in ranked
+            ),
+            shown=tuple(product for product, _, _ in ranked[:SHOWN]),
             fresh_restart=fresh_restart,
+            reasons=reasons,
         )
+
+
+def _with_palette(
+    match: StyleMatch,
+    product: CatalogProduct,
+    variant: CatalogVariant | None,
+    season: Season | None,
+) -> StyleMatch:
+    """The palette reason only when the shown shade verifiably suits the season."""
+    colour = _variant_colour(variant)
+    if (
+        palette_fit(colour or product.title, season, title=not colour)
+        != PaletteFit.MATCH
+    ):
+        return match
+    return StyleMatch(
+        score=match.score,
+        reasons=(PALETTE_REASON, *match.reasons),
+        unverified=match.unverified,
+        excluded=match.excluded,
+    )

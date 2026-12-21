@@ -16,6 +16,11 @@ from pydantic import BaseModel, ConfigDict
 from coolhunter_api.domain.catalog import CatalogFilters, GarmentRequest
 from coolhunter_api.domain.clothing_preferences import ShoppingDepartment
 from coolhunter_api.domain.country import country_for_currency, usual_currency
+from coolhunter_api.domain.garment_style_match import (
+    GarmentRankContext,
+    RankPreference,
+    quiz_preference,
+)
 from coolhunter_api.domain.profile import Profile
 
 Gender = Literal["Female", "Male", "Unisex"]
@@ -41,6 +46,8 @@ class LastSearch(BaseModel):
     cursor: str | None
     # what the search asked, so a continuation keeps its scope
     request: GarmentRequest | None = None
+    # the normalized criteria it was ranked by, so a later page ranks the same way
+    rank_context: GarmentRankContext | None = None
 
 
 @dataclass(frozen=True)
@@ -139,6 +146,47 @@ def _display_currency(
         or (profile.currency.code if profile.currency else None)
         or (profile.budget.currency if own and profile.budget else None)
         or usual_currency(country)
+    )
+
+
+def garment_rank_context(
+    request: GarmentRequest, profile: Profile
+) -> GarmentRankContext:
+    """What this search ranks by: the shopper's confirmed taste for their own
+    search; for someone else, nothing personal (the request's own exclusions
+    still apply when scoring)."""
+    if request.mode is not None:
+        mode = request.mode
+    elif request.scope == "self" and profile.match is not None:
+        mode = profile.match.value
+    else:
+        mode = "style"
+    if request.scope != "self":
+        return GarmentRankContext(mode=mode)
+    preferences = [
+        RankPreference(
+            category=choice.category,
+            value=choice.value,
+            polarity=choice.polarity,
+            source="direct",
+        )
+        for choice in profile.clothing_preferences.choices
+    ]
+    style = profile.personal_style
+    if style is not None:
+        for option_ids, polarity in (
+            (style.result.liked, "like"),
+            (style.result.avoided, "avoid"),
+        ):
+            for option_id in option_ids:
+                pref = quiz_preference(option_id, polarity)  # type: ignore[arg-type]
+                if pref is not None:
+                    preferences.append(pref)
+    return GarmentRankContext(
+        season=profile.colour.season if profile.colour else None,
+        preferences=tuple(preferences),
+        affinities=style.result.affinities if style is not None else (),
+        mode=mode,
     )
 
 

@@ -26,6 +26,11 @@ from coolhunter_api.domain.catalog import (
     CatalogVariant,
     GarmentRequest,
 )
+from coolhunter_api.domain.clothing_preferences import (
+    ClothingKey,
+    ClothingPreference,
+    ClothingPreferences,
+)
 from coolhunter_api.domain.palette_colours import SHADES
 from coolhunter_api.domain.profile import (
     NEUTRALS,
@@ -35,10 +40,12 @@ from coolhunter_api.domain.profile import (
     CountryFact,
     CurrencyFact,
     GenderFact,
+    PersonalStyleFact,
     Profile,
     Season,
     SizeFact,
 )
+from coolhunter_api.domain.style_quiz import StyleResult
 from coolhunter_api.platform.errors import CatalogBusy, UpstreamError
 from coolhunter_api.testing import FakeCatalog, sync
 
@@ -405,10 +412,12 @@ async def test_busy():
 
 
 @sync
-async def test_keeps_six():
+async def test_keeps_every_ranked_ref_and_shows_six():
     catalog = FakeCatalog(pages=[_page(*(_product(n) for n in range(10)))])
     found = await FindProducts(catalog)(_find(), _profile(), None)
-    assert len(found.items) == len(found.shown) == 6
+    # the product workspace pages through every ranked ref; the model sees six
+    assert len(found.items) == 10
+    assert len(found.shown) == 6
 
 
 def test_every_palette_colour_mapped():
@@ -675,3 +684,285 @@ async def test_the_typed_request_searches_and_a_gift_keeps_its_scope():
     assert isinstance(more, Results)
     assert catalog.searches[1][2] == "c2"
     assert more.search.request is not None and more.search.request.scope == "other"
+
+
+# --- personal style ranking (invented fixtures) ---
+
+
+def _titled(n: int, title: str, colour: str = "Grey", **extra: str) -> CatalogProduct:
+    pid = f"gid://shopify/p/test-{n}"
+    variant = CatalogVariant(
+        id=f"{pid}/v0",
+        title="M",
+        price=Decimal(40),
+        currency="GBP",
+        available=True,
+        seller="Test shop",
+        url="https://example.test/p",
+        options={"Size": "M", "Color": colour, **extra},
+    )
+    return CatalogProduct(id=pid, title=title, image_url=None, variants=(variant,))
+
+
+def _styled(*choices, season=None, liked=(), avoided=(), affinities=()):
+    base = _profile(season=season)
+    update: dict = {
+        "clothing_preferences": ClothingPreferences(
+            choices=tuple(
+                ClothingPreference(category=c, value=v, polarity=p, confirmed_at=NOW)
+                for c, v, p in choices
+            )
+        )
+    }
+    if liked or avoided or affinities:
+        update["personal_style"] = PersonalStyleFact(
+            version=1,
+            answers=(),
+            result=StyleResult(
+                affinities=affinities,
+                primary=(),
+                secondary=(),
+                liked=liked,
+                avoided=avoided,
+            ),
+            confirmed_at=NOW,
+        )
+    return base.model_copy(update=update)
+
+
+@sync
+async def test_results_carry_ranked_reasons_in_item_order():
+    cotton = _titled(1, "Cotton jacket")
+    leather = _titled(2, "Leather jacket")
+    catalog = FakeCatalog(pages=[_page(cotton, leather)])
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="jacket"),
+        _styled(("material", "leather", "like")),
+        None,
+    )
+    assert isinstance(found, Results)
+    assert [i.product_id for i in found.items] == [leather.id, cotton.id]
+    assert [r.reasons for r in found.reasons] == [("Leather",), ()]
+    assert len(found.reasons) == len(found.items)
+    assert found.search.rank_context is not None
+    assert found.search.rank_context.preferences[0].value == "leather"
+
+
+@sync
+async def test_a_verified_excluded_material_is_removed_and_unknown_kept_unverified():
+    leather = _titled(1, "Leather jacket")
+    plain = _titled(2, "Jacket")
+    catalog = FakeCatalog(pages=[_page(leather, plain)])
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="jacket"),
+        _styled(("material", "leather", "exclude")),
+        None,
+    )
+    assert isinstance(found, Results)
+    assert [i.product_id for i in found.items] == [plain.id]
+    assert found.reasons[0].unverified == ("Leather",)
+
+
+@sync
+async def test_ties_keep_provider_order_and_refs_are_unique():
+    products = [_titled(n, f"Jacket {n}") for n in range(5)]
+    catalog = FakeCatalog(pages=[_page(*products, products[1])])
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="jacket"),
+        _styled(("material", "leather", "like")),
+        None,
+    )
+    assert isinstance(found, Results)
+    assert [i.product_id for i in found.items] == [p.id for p in products]
+
+
+@sync
+async def test_every_ranked_candidate_is_kept_up_to_24_with_the_next_cursor():
+    catalog = FakeCatalog(
+        pages=[_page(*(_product(n) for n in range(30)), cursor="next")]
+    )
+    found = await FindProducts(catalog)(_find(), _profile(), None)
+    assert isinstance(found, Results)
+    assert [i.product_id for i in found.items] == [
+        f"gid://shopify/p/test-{n}" for n in range(24)
+    ]
+    assert len(found.reasons) == 24
+    # the model is still shown a handful
+    assert len(found.shown) == 6
+    assert found.search.cursor == "next"
+
+
+@sync
+async def test_requested_colour_and_palette_rank_ahead_of_style():
+    liked = _titled(1, "Leather jacket", colour="Grey")
+    red = _titled(2, "Cotton jacket", colour="Red")
+    catalog = FakeCatalog(pages=[_page(liked, red)])
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="jacket", colour="red"),
+        _styled(("material", "leather", "like"), season=Season.WARM_SPRING),
+        None,
+    )
+    assert isinstance(found, Results)
+    assert [i.product_id for i in found.items] == [red.id, liked.id]
+
+    coral = _titled(3, "Cotton jacket", colour="Coral")
+    clash = _titled(4, "Leather jacket", colour="Black")
+    catalog = FakeCatalog(pages=[_page(clash, coral)])
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="jacket"),
+        _styled(("material", "leather", "like"), season=Season.WARM_SPRING),
+        None,
+    )
+    assert isinstance(found, Results)
+    # palette ranks ahead of a liked material but never hides the clash
+    assert [i.product_id for i in found.items] == [coral.id, clash.id]
+    assert "Palette-compatible shade" in found.reasons[0].reasons
+
+
+@sync
+async def test_a_disliked_material_ranks_down_but_stays():
+    leather = _titled(1, "Leather jacket")
+    plain = _titled(2, "Jacket")
+    catalog = FakeCatalog(pages=[_page(leather, plain)])
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="jacket"),
+        _styled(avoided=("materials.leather",)),
+        None,
+    )
+    assert isinstance(found, Results)
+    assert [i.product_id for i in found.items] == [plain.id, leather.id]
+
+
+@sync
+async def test_an_exact_search_keeps_provider_relevance_and_its_words():
+    cotton = _titled(1, "Cotton jacket")
+    leather = _titled(2, "Leather jacket")
+    catalog = FakeCatalog(pages=[_page(cotton, leather)])
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="acme field jacket", mode="exact"),
+        _styled(("material", "leather", "like")),
+        None,
+    )
+    assert isinstance(found, Results)
+    assert [i.product_id for i in found.items] == [cotton.id, leather.id]
+    assert catalog.searches[0][0] == "acme field jacket"
+
+
+@sync
+async def test_an_open_search_blends_at_most_two_liked_terms():
+    catalog = FakeCatalog(pages=[_page(_titled(1, "Jacket"))])
+    await FindProducts(catalog)(
+        GarmentRequest(description="jacket"),
+        _styled(
+            ("material", "leather", "like"),
+            ("aesthetic", "minimalist", "like"),
+            ("silhouette", "classic", "like"),
+        ),
+        None,
+    )
+    assert catalog.searches[0][0] == "leather minimalist jacket"
+
+
+@sync
+async def test_a_search_for_someone_else_ignores_the_shoppers_taste():
+    leather = _titled(1, "Leather jacket")
+    plain = _titled(2, "Jacket")
+    catalog = FakeCatalog(pages=[_page(plain, leather)])
+    found = await FindProducts(catalog)(
+        GarmentRequest(
+            description="jacket",
+            scope="other",
+            exclusions=(ClothingKey(category="material", value="cotton"),),
+        ),
+        _styled(("material", "leather", "like"), ("material", "wool", "exclude")),
+        None,
+    )
+    assert isinstance(found, Results)
+    assert [i.product_id for i in found.items] == [plain.id, leather.id]
+    assert catalog.searches[0][0] == "jacket"
+    context = found.search.rank_context
+    assert context is not None and context.preferences == () and context.season is None
+
+
+@sync
+async def test_the_selected_variant_not_an_unavailable_sibling_gives_evidence():
+    pid = "gid://shopify/p/test-1"
+
+    def variant(n, material, ok):
+        return CatalogVariant(
+            id=f"{pid}/v{n}",
+            title="M",
+            price=Decimal(40),
+            currency="GBP",
+            available=ok,
+            seller="Test shop",
+            url="https://example.test/p",
+            options={"Size": "M", "Material": material},
+        )
+
+    product = CatalogProduct(
+        id=pid,
+        title="Jacket",
+        image_url=None,
+        variants=(variant(0, "Leather", False), variant(1, "Cotton", True)),
+    )
+    catalog = FakeCatalog(pages=[_page(product)])
+    found = await FindProducts(catalog)(
+        GarmentRequest(description="jacket"),
+        _styled(("material", "leather", "exclude")),
+        None,
+    )
+    assert isinstance(found, Results)
+    assert found.items[0].variant_id == f"{pid}/v1"
+    assert not found.reasons[0].excluded
+
+
+@sync
+async def test_page_runs_the_recorded_criteria_and_rank_context():
+    cotton = _titled(1, "Cotton jacket")
+    leather = _titled(2, "Leather jacket")
+    catalog = FakeCatalog(
+        pages=[_page(_titled(9, "Jacket"), cursor="c1"), _page(cotton, leather)]
+    )
+    finder = FindProducts(catalog)
+    first = await finder(
+        GarmentRequest(description="jacket"),
+        _styled(("material", "leather", "like")),
+        None,
+    )
+    assert isinstance(first, Results)
+    found = await finder.page(first.search, "c1")
+    assert isinstance(found, Results)
+    assert catalog.searches[1] == (first.search.query, first.search.filters, "c1")
+    assert [i.product_id for i in found.items] == [leather.id, cotton.id]
+
+
+@sync
+async def test_page_tolerates_a_search_recorded_before_rank_context():
+    old = LastSearch(query="coat", filters=CatalogFilters(country="GB"), cursor="c1")
+    catalog = FakeCatalog(pages=[_page(_product(1), _product(2))])
+    found = await FindProducts(catalog).page(old, "c1")
+    assert isinstance(found, Results)
+    assert [i.product_id for i in found.items] == [
+        "gid://shopify/p/test-1",
+        "gid://shopify/p/test-2",
+    ]
+
+
+@sync
+async def test_more_keeps_the_last_rank_context():
+    catalog = FakeCatalog(
+        pages=[_page(_titled(1, "Jacket"), cursor="c1"), _page(_titled(2, "Jacket"))]
+    )
+    finder = FindProducts(catalog)
+    first = await finder(
+        GarmentRequest(description="jacket"),
+        _styled(("material", "leather", "like")),
+        None,
+    )
+    assert isinstance(first, Results)
+    more = await finder(
+        GarmentRequest(description="", more=True), _profile(), first.search
+    )
+    assert isinstance(more, Results)
+    assert more.search.rank_context == first.search.rank_context

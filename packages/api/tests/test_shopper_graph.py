@@ -39,6 +39,11 @@ from coolhunter_api.domain.catalog import (
     CatalogPage,
     CatalogProduct,
     CatalogVariant,
+    GarmentRequest,
+)
+from coolhunter_api.domain.garment_style_match import (
+    GarmentRankContext,
+    RankPreference,
 )
 from coolhunter_api.domain.profile import (
     FACT_KINDS,
@@ -1343,6 +1348,33 @@ def test_last_search_reads_the_newest_products_part():
     assert last_search([]) is None
     broken = message(5, ({"type": "data-products", "data": {"query": 1}},))
     assert last_search([*messages, broken]) == last_search(messages)
+
+    # a part that also records its request and rank context reads them back
+    request = GarmentRequest(description="wool coat", scope="other")
+    context = GarmentRankContext(
+        preferences=(
+            RankPreference(
+                category="material", value="wool", polarity="like", source="direct"
+            ),
+        ),
+        mode="style",
+    )
+    full = part("wool coat", "c")
+    full["data"]["request"] = request.model_dump(mode="json")
+    full["data"]["rank_context"] = context.model_dump(mode="json")
+    assert last_search([message(6, (full,))]) == LastSearch(
+        query="wool coat",
+        filters=filters,
+        cursor="c",
+        request=request,
+        rank_context=context,
+    )
+    # an unreadable optional field drops; the search itself still loads
+    odd = part("wool coat", "d")
+    odd["data"]["rank_context"] = {"mode": "nonsense"}
+    assert last_search([message(7, (odd,))]) == LastSearch(
+        query="wool coat", filters=filters, cursor="d"
+    )
 
 
 def test_ask_country_sets_asked_at():
