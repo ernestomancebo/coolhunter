@@ -37,7 +37,14 @@ from coolhunter_api.domain.conversation import (
     StoredGarment,
     StoredListing,
 )
-from coolhunter_api.domain.fragrance import FragranceProfile
+from coolhunter_api.domain.fragrance import (
+    Alternative,
+    FragranceComparison,
+    FragranceLookup,
+    FragrancePage,
+    FragranceProfile,
+    FragranceRef,
+)
 from coolhunter_api.domain.garment import Garment, PersonGarment
 from coolhunter_api.domain.hunt import Hunt
 from coolhunter_api.domain.listing import Listing
@@ -187,6 +194,73 @@ class FragranceCatalog(Protocol):
         self, profile: FragranceProfile, *, limit: int = 10
     ) -> tuple[FragranceProfile, ...]:
         """Find fragrances similar to a resolved profile."""
+        ...
+
+
+@runtime_checkable
+class FragranceDiscovery(Protocol):
+    """Provider-independent fragrance discovery.
+
+    Every method raises FragranceNotInIndex when the provider does not cover
+    the fragrance or house, and FragranceCatalogUnavailable on an outage.
+    """
+
+    async def recommend(
+        self,
+        *,
+        likes: Sequence[str] = (),
+        dislikes: Sequence[str] = (),
+        liked_notes: Sequence[str] = (),
+        avoided_notes: Sequence[str] = (),
+        gender: str | None = None,
+        season: str | None = None,
+        occasion: str | None = None,
+        style: str | None = None,
+        family: str | None = None,
+        limit: int = 6,
+        cursor: str | None = None,
+    ) -> FragrancePage: ...
+
+    async def search(
+        self,
+        *,
+        query: str | None = None,
+        house: str | None = None,
+        notes_include: Sequence[str] = (),
+        notes_exclude: Sequence[str] = (),
+        accords: Sequence[str] = (),
+        family: str | None = None,
+        gender: str | None = None,
+        season: str | None = None,
+        occasion: str | None = None,
+        style: str | None = None,
+        limit: int = 6,
+        cursor: str | None = None,
+    ) -> FragrancePage: ...
+
+    async def similar(
+        self,
+        provider_id: str,
+        *,
+        steer: str | None = None,
+        gender: str | None = None,
+        other_houses_only: bool = False,
+        limit: int = 6,
+        cursor: str | None = None,
+    ) -> FragrancePage: ...
+
+    async def alternatives(
+        self,
+        provider_id: str,
+        *,
+        closeness: str | None = None,
+        limit: int = 5,
+    ) -> tuple[Alternative, ...]: ...
+
+    async def get(self, ref: FragranceRef) -> FragranceLookup: ...
+
+    async def compare(self, provider_ids: Sequence[str]) -> FragranceComparison:
+        """Compare 2 to 4 fragrances by provider id."""
         ...
 
 

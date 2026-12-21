@@ -97,6 +97,13 @@ class FragranceCatalogUnavailable(UpstreamError):
     slug = "fragrance-catalog-unavailable"
 
 
+class FragranceNotInIndex(AppError):
+    """The fragrance index does not cover this fragrance or house."""
+
+    status = 404
+    slug = "fragrance-not-in-index"
+
+
 class DescriberFailed(UpstreamError):
     """The description service failed."""
 
