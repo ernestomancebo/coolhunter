@@ -171,3 +171,72 @@ def test_connections_never_prepare_statements(run):
             return connection.prepare_threshold, connection.autocommit
 
     assert run(scenario) == (None, True)
+
+
+def test_the_thread_ids_are_every_person_with_a_checkpoint(run):
+    async def scenario(memory):
+        for user in (USER, "other-user"):
+            await _graph(memory.checkpointer).ainvoke(
+                {"notes": ["hello"]}, {"configurable": {"thread_id": user}}
+            )
+        return await memory.thread_ids()
+
+    assert run(scenario) == tuple(sorted((USER, "other-user")))
+
+
+def test_a_stale_pending_search_leaves_no_checkpoint_behind(run):
+    """The shopper's expiry rewrites the thread and prunes the older checkpoints,
+    so no earlier copy of the pending search stays on the database."""
+    from datetime import timedelta
+
+    from coolhunter_api.infrastructure.shopper_agent import LangGraphShopperAgent
+    from coolhunter_api.testing import (
+        NOW,
+        FakeClock,
+        InMemoryHuntStore,
+        InMemoryProfileStore,
+    )
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+
+    class Plain(GenericFakeChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    async def scenario(memory):
+        model = Plain(messages=iter([AIMessage("Hi."), AIMessage("Hi again.")]))
+        agent = LangGraphShopperAgent(
+            chat=lambda: model,
+            profiles=InMemoryProfileStore(),
+            hunts=InMemoryHuntStore(),
+            clock=FakeClock(NOW),
+            checkpointer=memory.checkpointer,
+            prompt="test",
+            threads=memory.thread_ids,
+        )
+        config = {"configurable": {"thread_id": USER}}
+        await agent.turn(USER, "hi", NOW, None, "conv-1")
+        # a pending search, as a search tool would have left it
+        await agent._graph.aupdate_state(
+            config,
+            {
+                "pending": {
+                    "conv-1": {
+                        "at": NOW.isoformat(),
+                        "search": {"request": {"description": "leather jacket"}},
+                    }
+                }
+            },
+            as_node="finish",
+        )
+        dropped = await agent.expire_pending(NOW + timedelta(seconds=1))
+        history = [c async for c in memory.checkpointer.alist(config)]
+        state = await agent._graph.aget_state(config)
+        return dropped, history, state.values
+
+    dropped, history, values = run(scenario)
+    assert dropped == 1
+    assert values["pending"] == {}
+    assert values["turns"][0]["text"] == "hi"
+    assert len(history) == 1
+    assert "leather jacket" not in str([c.checkpoint for c in history])

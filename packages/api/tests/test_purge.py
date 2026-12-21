@@ -200,3 +200,37 @@ def test_purge_removes_conversation_with_products_part():
     assert rig.ids(USER) == []
     assert asyncio.run(rig.conversations.get_conversation(USER, "old")) is None
     assert "old" not in rig.conversations._messages
+
+
+class PendingSearches:
+    """The agent's pending garment searches: drops those older than asked."""
+
+    def __init__(self, dropped=3, error=None):
+        self.asked, self.dropped, self.error = [], dropped, error
+
+    async def expire_pending(self, older_than):
+        self.asked.append(older_than)
+        if self.error is not None:
+            raise self.error
+        return self.dropped
+
+
+def test_the_sweep_drops_pending_searches_past_the_retention():
+    rig = Rig()
+    pending = PendingSearches()
+    rig.purge = PurgeExpired(
+        conversations=rig.conversations,
+        blobs=rig.blobs,
+        studies=rig.studies,
+        inbox=rig.inbox,
+        clock=FakeClock(NOW),
+        retention=RETENTION,
+        pending=pending,
+    )
+    purged = asyncio.run(rig.purge())
+    assert pending.asked == [NOW - RETENTION]
+    assert purged.pending_searches == 3
+
+
+def test_without_the_agent_no_pending_search_is_counted():
+    assert asyncio.run(Rig().purge()).pending_searches == 0

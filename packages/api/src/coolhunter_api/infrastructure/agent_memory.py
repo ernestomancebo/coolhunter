@@ -53,6 +53,16 @@ class AgentMemory:
                     for item in items:
                         await self.store.adelete(namespace, item.key)
 
+    async def thread_ids(self) -> tuple[str, ...]:
+        """Every person's thread that holds a checkpoint: the purge's list of whose
+        pending searches to check."""
+        async with self.pool.connection() as connection:
+            cursor = await connection.execute(
+                "SELECT DISTINCT thread_id FROM checkpoints ORDER BY thread_id"
+            )
+            rows = await cursor.fetchall()
+        return tuple(row["thread_id"] for row in rows)
+
     async def open(self) -> None:
         """Open the pool; the app's lifespan does this before the first request."""
         await self.pool.open(wait=True, timeout=_OPEN_TIMEOUT_SECONDS)

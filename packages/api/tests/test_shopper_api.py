@@ -701,6 +701,7 @@ def test_purge_drops_idle_conversations_their_files_old_studies_and_stale_selfie
         "files_failed": 0,
         "studies": 1,
         "selfies": 3,
+        "pending_searches": 0,
     }
     assert sorted(rig.blobs.deleted_conversations) == sorted(
         [(alice, "old-a"), (bob, "old-b")]
@@ -731,6 +732,7 @@ def test_purge_keeps_going_when_a_conversations_files_fail(clean_env):
         "files_failed": 1,
         "studies": 0,
         "selfies": 0,
+        "pending_searches": 0,
     }
     # the rows stay, so the next run deletes the files and then the rows
     assert [

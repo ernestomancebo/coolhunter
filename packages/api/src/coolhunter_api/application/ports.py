@@ -629,6 +629,17 @@ class WorkingMemory(Protocol):
         ...
 
 
+@runtime_checkable
+class PendingSearches(Protocol):
+    """The garment searches the model-led shopper keeps pending, per conversation,
+    in each person's thread."""
+
+    async def expire_pending(self, older_than: datetime) -> int:
+        """Drop every pending search last touched before older_than, and any
+        earlier copy of it; returns how many were dropped."""
+        ...
+
+
 class HuntNotFound(LookupError):
     """No open hunt has this id."""
 

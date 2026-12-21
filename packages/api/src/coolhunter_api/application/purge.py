@@ -17,6 +17,7 @@ from coolhunter_api.application.ports import (
     ColourStudyStore,
     ConversationBlobs,
     ConversationHistory,
+    PendingSearches,
     SelfieInbox,
 )
 
@@ -48,11 +49,13 @@ class Purged(BaseModel):
     files_failed: int
     studies: int
     selfies: int
+    # garment searches the model-led shopper held pending past the retention
+    pending_searches: int = 0
 
 
 class PurgeExpired:
-    """The daily sweep: conversations and Colour studies idle past the retention, and
-    stale uploads."""
+    """The daily sweep: conversations, Colour studies and the model-led shopper's
+    pending garment searches idle past the retention, and stale uploads."""
 
     def __init__(
         self,
@@ -63,6 +66,7 @@ class PurgeExpired:
         clock: Clock,
         retention: timedelta,
         selfie_max_age: timedelta = SELFIE_MAX_AGE,
+        pending: PendingSearches | None = None,
     ) -> None:
         self._conversations = conversations
         self._delete = DeleteConversation(conversations, blobs)
@@ -71,6 +75,7 @@ class PurgeExpired:
         self._clock = clock
         self._retention = retention
         self._selfie_max_age = selfie_max_age
+        self._pending = pending
 
     async def __call__(self) -> Purged:
         """One conversation's failure never stops the sweep; a listing failure
@@ -88,6 +93,13 @@ class PurgeExpired:
                 deleted += 1
         studies = await self._studies.purge(cutoff)
         selfies = await self._inbox.sweep(now, self._selfie_max_age)
+        pending = (
+            0 if self._pending is None else await self._pending.expire_pending(cutoff)
+        )
         return Purged(
-            conversations=deleted, files_failed=failed, studies=studies, selfies=selfies
+            conversations=deleted,
+            files_failed=failed,
+            studies=studies,
+            selfies=selfies,
+            pending_searches=pending,
         )

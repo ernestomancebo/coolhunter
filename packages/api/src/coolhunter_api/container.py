@@ -184,6 +184,8 @@ def _shopper_agent(
         study_begin=study.begin,
         window_tokens=settings.agent_window_tokens,
         max_tool_calls=settings.agent_max_tool_calls,
+        pending_retention=timedelta(days=settings.conversation_retention_days),
+        threads=memory.thread_ids,
     )
 
 
@@ -282,4 +284,5 @@ class ShopperContainer(containers.DeclarativeContainer):
         retention=providers.Callable(
             timedelta, days=platform.settings.provided.conversation_retention_days
         ),
+        pending=shopper_agent,
     )
