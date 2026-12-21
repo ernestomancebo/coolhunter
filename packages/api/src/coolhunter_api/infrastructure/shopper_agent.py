@@ -25,7 +25,7 @@ outside this graph.
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -46,7 +46,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from coolhunter_api.application.agent_context import (
     OPENING,
@@ -76,12 +76,10 @@ from coolhunter_api.application.ports import (
     HuntStore,
     ProfileStore,
     ShopperReply,
-    StatedBudget,
     StatedFacts,
-    StatedMeasurements,
-    StatedSize,
 )
 from coolhunter_api.application.profile_enrichment import (
+    FactKind,
     PendingGarmentSearch,
     ProfileFactBatch,
     ProfileGap,
@@ -89,11 +87,13 @@ from coolhunter_api.application.profile_enrichment import (
     apply_confirmed_batch,
     names_someone_else,
     next_gap,
+    one_fact_batch,
     refined_request,
     unsupported,
 )
 from coolhunter_api.application.search_checks import colour_clash, over_budget_count
 from coolhunter_api.domain.catalog import GarmentRequest
+from coolhunter_api.domain.clothing_preferences import ClothingPreferenceChange
 from coolhunter_api.domain.hunt import HuntRejected
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.infrastructure.llm_guard import content_text, invoke_retrying
@@ -174,6 +174,102 @@ class AgentState(TypedDict, total=False):
 Ctx = Runtime[TurnContext]
 
 
+# What the model reads about each tool. The evals' stub tools use the same words,
+# so a model is scored on the descriptions the shopper really sends.
+TOOL_DESCRIPTIONS: Mapping[str, str] = {
+    "save_profile_facts": (
+        "Save facts the person stated about themselves, all at once, or apply facts "
+        "that are only for this search. Each fact, and each removal, needs its "
+        "`evidence`: the field and the exact words of the person's latest message it "
+        "comes from (literal_text, copied, not paraphrased); a fact without them is "
+        "refused. `scope` self saves to their profile: an answer to the app's question,"
+        ' or a clear first-person general statement ("I prefer black"). scope search '
+        "changes only the search in progress (a gift, a one-off, a trip) and saves "
+        "nothing. In `facts`, a size needs its garment class: one of bag, belt, "
+        "footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or "
+        "scarf/tie; a country is the two-letter code they ship to, and a new country "
+        "brings its usual currency as a default they can change; a budget is a "
+        "max_price with its currency, or without one when they named none: it then "
+        "waits, and the currency they name next, saved as currency, completes it. In "
+        "`clothing` (beside `facts`, not inside it), set_department is mens, womens, "
+        "unisex or any; upsert adds colour, material, silhouette, aesthetic or brand "
+        "choices with polarity like, avoid or exclude (a choice already kept takes the "
+        "new polarity, so do not remove it too); remove drops one. Never the colour "
+        "season, and nothing to forget. When a garment search is in progress it runs "
+        "again at once with the new facts and you get its result under `search`, with "
+        "at most one next_question to ask. You get saved false and an error when "
+        "nothing was saved: unsupported with the fields whose words were missing or did"
+        " not state the value (when their message has those words, send them once "
+        "more; else say it was not saved), or for_someone_else. Never say it was saved"
+        " then. whose_unclear means "
+        "their message speaks of someone else: ask whether it is about them, or use "
+        "scope search."
+    ),
+    "save_profile_fact": (
+        "Save one profile fact the person stated; save_profile_facts does the same for "
+        "one or several, and also takes clothing choices and the department. kind size:"
+        " value is the size, garment its class, exactly one of bag, belt, footwear, "
+        "outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie. "
+        "kind budget: value is the maximum amount, currency its ISO 4217 code. kind "
+        "match: value is exact or style. kind country: value is the two-letter code. "
+        "kind measurement: garment is height, chest, waist, hips or inseam and value "
+        "the number in centimetres. kind gender: value is female, male or non-binary, "
+        "only the person's own, never for a gift or someone else. kind currency: value "
+        "is the ISO 4217 code they want prices in. evidence: the exact words of their "
+        "latest message the fact comes from, when the value itself is not among them "
+        '("Canada" for CA). A letter size (M) and a number size (42) of one class are '
+        "both kept. The result is save_profile_facts'."
+    ),
+    "run_study_step": (
+        "Start the colour study when the person asks for it; its questions and the "
+        "selfie are handled by the app itself."
+    ),
+    "request_forget": (
+        "Ask whether to delete everything about the person, when they ask to be "
+        "forgotten, deleted or wiped. This deletes nothing: reply with one short "
+        "question asking them to confirm, and stop. The app deletes only on their next "
+        "message, when it reads a clear yes."
+    ),
+    "add_hunt": ("Add a hunt to the person's list, after they asked or agreed."),
+    "close_hunt": ("Close a hunt."),
+    "record_yes": (
+        "Record that the person said yes to a colour or budget clash, for one piece or "
+        "search of a hunt."
+    ),
+    "search_garment": (
+        "Search shopping listings for one garment described in words; pass the colour "
+        "asked for in `colour` too, and the garment's class in `garment_class` (one of "
+        "bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, "
+        "headwear or scarf/tie) so their saved size for it is used. Pass only what the "
+        "person said for this search: `department` (mens, womens, any or unisex), "
+        "`size`, `country` (a two-letter code they ship to), `currency` and `max_price`"
+        " (a three-letter code and the amount of a price cap; a cap needs its "
+        "currency), and `for_someone_else` when it is for another person, so none of "
+        "the person's own size, department or budget is used. The app shows the results"
+        " as cards by itself. You get how many were found, over_budget_count (how many "
+        "cost more than the person's budget, null when unknown), colour_clash (true "
+        "when the colour asked is outside their colour season's palette, null when "
+        "unknown), evidence (the app's match reasons and how many results each backs) "
+        "and next_question: the one detail the app wants asked next, or null (then ask "
+        "nothing about their profile). When nothing is found you get a reason: "
+        "needs_country (ask next_question; when they answer, save it with "
+        "save_profile_facts, which runs this search again by itself), needs_description"
+        " (ask what they want), no_results (say nothing matched and offer to change the"
+        " search), none_matched_exclusions (none of the results read so far avoid what "
+        "they ruled out but more exist: say so and offer to look further with more), "
+        "no_more (nothing further to show), busy (the shops did not answer: say so once"
+        " and offer to try again), search_unavailable (search is switched off: say so "
+        "plainly, do not retry), needs_currency (a price cap came without a currency: "
+        "ask which one, then run the same search again)."
+    ),
+}
+
+
+# tools whose arguments are checked by a model of their own: an argument it does
+# not know is bad input, never silently dropped
+TOOL_ARGS: Mapping[str, type[BaseModel]] = {"save_profile_facts": ProfileFactBatch}
+
+
 class ShopperTools:
     """The tools of one turn, over the app's stores and use cases."""
 
@@ -196,75 +292,33 @@ class ShopperTools:
     def build(self, ctx: TurnContext) -> list[BaseTool]:
         profiles, hunts = self._profiles, self._hunts
 
-        async def save_profile_facts(batch: ProfileFactBatch) -> dict[str, Any]:
-            """Save facts the person stated about themselves, all at once, or apply
-            facts that are only for this search.
-
-            Each fact needs `evidence`: its field and the exact words of the
-            person's latest message it comes from (literal_text, copied, not
-            paraphrased); a fact without them is refused. scope self saves to their
-            profile: an answer to the app's question, or a clear first-person
-            general statement ("I prefer black"). scope search changes only the
-            search in progress (a gift, a one-off, a trip) and saves nothing. A size
-            needs its garment class: one of bag, belt, footwear, outer, dress,
-            sunglasses, pants, top, shorts, skirt, headwear or scarf/tie. A country
-            is the two-letter code they ship to; a new country brings its usual
-            currency as a default they can change. clothing.set_department is mens,
-            womens, unisex or any; clothing.upsert adds colour, material,
-            silhouette, aesthetic or brand choices with polarity like, avoid or
-            exclude, and clothing.remove drops one. Never the colour season, and
-            nothing to forget. When a garment search is in progress it runs again
-            at once with the new facts and you get its result under `search`, with
-            at most one next_question to ask. You get saved false and an error
-            (unsupported with the fields refused, or for_someone_else) when nothing
-            was saved: then say so, never that it was saved. whose_unclear means
-            their message speaks of someone else: ask whether it is about them, or
-            use scope search."""
+        async def save_profile_facts(
+            facts: StatedFacts | None = None,
+            clothing: ClothingPreferenceChange | None = None,
+            scope: Literal["self", "search"] = "self",
+            evidence: list[StatedEvidence] | None = None,
+        ) -> dict[str, Any]:
+            # flat, not one `batch` argument: models put scope and evidence beside
+            # a wrapper as often as inside it, and what sat beside it was dropped
+            batch = ProfileFactBatch(
+                facts=facts or StatedFacts(),
+                clothing=clothing,
+                scope=scope,
+                evidence=tuple(evidence or ()),
+            )
             return await self._save(ctx, batch)
 
         async def save_profile_fact(
-            kind: Literal[
-                "size",
-                "budget",
-                "match",
-                "country",
-                "measurement",
-                "gender",
-                "currency",
-            ],
+            kind: FactKind,
             value: str,
             garment: str | None = None,
             currency: str | None = None,
             evidence: str | None = None,
         ) -> dict[str, Any]:
-            """Save one profile fact the person stated; save_profile_facts does the
-            same for several at once.
-
-            kind size: value is the size, garment its class, exactly one of bag, belt, footwear, outer, dress, sunglasses, pants, top, shorts, skirt, headwear or scarf/tie.
-            kind budget: value is the maximum amount, currency its ISO 4217 code.
-            kind match: value is exact or style. kind country: value is the two-letter
-            code. kind measurement: garment is height, chest, waist, hips or inseam
-            and value the number in centimetres. kind gender: value is female, male or
-            non-binary, only the person's own, never for a gift or someone else. kind currency: value is the ISO 4217 code they want prices in.
-            evidence: the exact words of their latest message the fact comes from,
-            when the value itself is not among them ("Canada" for CA).
-            A letter size (M) and a number size (42) of one class are both kept.
-            """
-            stated = _stated(kind, value, garment, currency)
-            batch = ProfileFactBatch(
-                facts=stated,
-                evidence=(
-                    StatedEvidence(
-                        field=_KIND_FIELD[kind],  # type: ignore[arg-type]
-                        literal_text=evidence or value,
-                    ),
-                ),
-            )
+            batch = one_fact_batch(kind, value, garment, currency, evidence)
             return await self._save(ctx, batch)
 
         async def run_study_step(answer: str) -> dict[str, Any]:
-            """Start the colour study when the person asks for it; its questions and
-            the selfie are handled by the app itself."""
             if self._study_begin is None:
                 return {"started": False, "reason": "unavailable"}
             turn = await self._study_begin(ctx.user_key, answer)
@@ -272,10 +326,6 @@ class ShopperTools:
             return {"started": True, "next": turn.text}
 
         async def request_forget() -> dict[str, Any]:
-            """Ask whether to delete everything about the person, when they ask to be
-            forgotten, deleted or wiped. This deletes nothing: reply with one short
-            question asking them to confirm, and stop. The app deletes only on
-            their next message, when it reads a clear yes."""
             await profiles.mutate(
                 ctx.user_key,
                 lambda latest: latest.ask_to_forget(ctx.now, ctx.conversation_id),
@@ -283,20 +333,16 @@ class ShopperTools:
             return {"asked": True}
 
         async def add_hunt(text: str) -> dict[str, Any]:
-            """Add a hunt to the person's list, after they asked or agreed."""
             hunt = await hunts.add(ctx.user_key, text, ctx.now)
             return {"id": hunt.id, "text": hunt.text}
 
         async def close_hunt(id: int) -> dict[str, Any]:
-            """Close a hunt."""
             await hunts.close(ctx.user_key, id)
             return {"closed": id}
 
         async def record_yes(
             hunt: int, piece: str, what: Literal["colour", "budget"]
         ) -> dict[str, Any]:
-            """Record that the person said yes to a colour or budget clash, for one
-            piece or search of a hunt."""
             done = await hunts.acknowledge(ctx.user_key, hunt, piece, what)
             return {"hunt": hunt, "recorded": done.acks[-1] if done.acks else None}
 
@@ -312,33 +358,6 @@ class ShopperTools:
             max_price: float | None = None,
             for_someone_else: bool = False,
         ) -> dict[str, Any]:
-            """Search shopping listings for one garment described in words; pass the
-            colour asked for in `colour` too, and the garment's class in
-            `garment_class` (one of bag, belt, footwear, outer, dress, sunglasses,
-            pants, top, shorts, skirt, headwear or scarf/tie) so their saved size
-            for it is used. Pass only what the person said for this search: `department`
-            (mens, womens, any or unisex), `size`, `country` (a two-letter code they
-            ship to), `currency` and `max_price` (a three-letter code and the amount
-            of a price cap; a cap needs its currency), and `for_someone_else` when
-            it is for another person, so none of the person's own size, department
-            or budget is used. The app shows the results as cards by
-            itself. You get how many were found, over_budget_count (how many cost
-            more than the person's budget, null when unknown), colour_clash (true
-            when the colour asked is outside their colour season's palette, null when
-            unknown), evidence (the app's match reasons and how many results each
-            backs) and next_question: the one detail the app wants asked next, or
-            null (then ask nothing about their profile). When nothing is found you
-            get a reason: needs_country (ask next_question; when they answer, save
-            it with save_profile_facts, which runs this search again by itself),
-            needs_description (ask what they
-            want), no_results (say nothing matched and offer to change the
-            search), none_matched_exclusions (none of the results read so far
-            avoid what they ruled out but more exist: say so and offer to look
-            further with more), no_more (nothing further to show), busy (the shops did not
-            answer: say so once and offer to try again), search_unavailable
-            (search is switched off: say so plainly, do not retry), needs_currency
-            (a price cap came without a currency: ask which one, then run the same
-            search again)."""
             if self._find is None:
                 return {"found": False, "reason": "search_unavailable"}
             profile = await profiles.load(ctx.user_key)
@@ -385,7 +404,12 @@ class ShopperTools:
             search_garment,
         ]
         return [
-            StructuredTool.from_function(coroutine=function, name=function.__name__)
+            StructuredTool.from_function(
+                coroutine=function,
+                name=function.__name__,
+                description=TOOL_DESCRIPTIONS[function.__name__],
+                args_schema=TOOL_ARGS.get(function.__name__),
+            )
             for function in functions
         ]
 
@@ -521,7 +545,11 @@ class ShopperTools:
             # the message speaks of another person: ask whose it is, or keep it to
             # the search with scope search
             return {"saved": False, "error": "whose_unclear"}
-        refused = unsupported(batch, ctx.text, question=question)
+        waiting = None
+        if personal and batch.facts.budget is not None:
+            kept = (await self._profiles.load(ctx.user_key)).pending_budget
+            waiting = None if kept is None else kept.max_price
+        refused = unsupported(batch, ctx.text, question=question, waiting=waiting)
         if refused:
             return {"saved": False, "error": "unsupported", "fields": list(refused)}
         result: dict[str, Any] = {"saved": False}
@@ -606,62 +634,19 @@ def _evidence(reasons: Sequence[Any]) -> dict[str, int]:
     return dict(counted.most_common(_EVIDENCE_REASONS))
 
 
-_KIND_FIELD = {
-    "size": "size",
-    "budget": "budget",
-    "match": "match",
-    "country": "country",
-    "measurement": "measurement",
-    "gender": "gender",
-    "currency": "currency",
-}
+_BAD_INPUT_PROBLEMS = 3
 
 
-def _stated(
-    kind: str, value: str, garment: str | None, currency: str | None
-) -> StatedFacts:
-    """The StatedFacts for one tool call; a ValueError or ValidationError refuses it."""
-    match kind:
-        case "size":
-            if not garment:
-                raise ValueError("a size needs its garment class")
-            return StatedFacts(
-                sizes=(StatedSize(garment_class=garment.strip().lower(), value=value),)
-            )
-        case "budget":
-            if not currency:
-                raise ValueError("a budget needs its currency code")
-            return StatedFacts(
-                budget=StatedBudget(
-                    kind="max_price",
-                    max_price=Decimal(value),
-                    currency=currency.upper(),
-                )
-            )
-        case "match":
-            if value not in ("exact", "style"):
-                raise ValueError("match is exact or style")
-            return StatedFacts(match=value)  # type: ignore[arg-type]
-        case "country":
-            return StatedFacts(country=value.upper())
-        case "gender":
-            return StatedFacts(gender=value.strip().lower())  # type: ignore[arg-type]
-        case "currency":
-            return StatedFacts(currency=value.strip().upper())
-        case "measurement":
-            fields = {
-                "height": "height_cm",
-                "chest": "chest_cm",
-                "waist": "waist_cm",
-                "hips": "hips_cm",
-                "inseam": "inseam_cm",
-            }
-            if garment not in fields:
-                raise ValueError("name the measurement")
-            return StatedFacts(
-                measurements=StatedMeasurements(**{fields[garment]: Decimal(value)})
-            )
-    raise ValueError("unknown kind")
+def bad_input(invalid: ValidationError | None = None) -> dict[str, Any]:
+    """What a call with arguments its tool rejects gets back: where they went wrong,
+    the first few, so the model can send them right once (never the values)."""
+    if invalid is None:
+        return {"error": "bad_input"}
+    problems = [
+        f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+        for error in invalid.errors(include_url=False, include_input=False)
+    ]
+    return {"error": "bad_input", "problems": problems[:_BAD_INPUT_PROBLEMS]}
 
 
 def _tool_content(payload: dict[str, Any]) -> str:
@@ -884,8 +869,10 @@ class LangGraphShopperAgent:
             return {"error": "hunt_rejected", "reason": str(rejected)}
         except HuntNotFound:
             return {"error": "no_such_hunt"}
-        except ValidationError, ValueError, ArithmeticError:
-            return {"error": "bad_input"}
+        except ValidationError as invalid:
+            return bad_input(invalid)
+        except ValueError, ArithmeticError:
+            return bad_input()
         except UpstreamError:
             return {"error": "store_unavailable"}
         except Exception:  # noqa: BLE001 - a failing tool is a tool result, not a crash

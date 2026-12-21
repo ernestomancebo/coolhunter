@@ -428,14 +428,14 @@ def test_only_the_compact_style_reaches_the_prompt_never_quiz_answers(build, sto
 
 
 def test_the_save_tool_can_state_gender_and_currency():
-    from coolhunter_api.infrastructure.shopper_agent import _stated
+    from coolhunter_api.application.profile_enrichment import one_fact_batch
 
-    assert _stated("gender", "Non-Binary", None, None).gender == "non-binary"
-    assert _stated("currency", "eur", None, None).currency == "EUR"
+    assert one_fact_batch("gender", "Non-Binary").facts.gender == "non-binary"
+    assert one_fact_batch("currency", "eur").facts.currency == "EUR"
     with pytest.raises(ValueError):
-        _stated("gender", "other", None, None)
+        one_fact_batch("gender", "other")
     with pytest.raises(ValueError):
-        _stated("currency", "euro", None, None)
+        one_fact_batch("currency", "euro")
 
 
 def test_fragrance_preferences_never_reach_the_model_prompt(build, stores):
@@ -536,7 +536,7 @@ def facts(evidence, scope="self", clothing=None, **stated):
     }
     if clothing is not None:
         batch["clothing"] = clothing
-    return ("save_profile_facts", {"batch": batch})
+    return ("save_profile_facts", batch)
 
 
 def say(built, text, conversation="conv-1", user=USER):
@@ -661,6 +661,45 @@ def test_the_pending_search_belongs_to_its_conversation(build, make_product):
     other = asked("Hi.")
     say(build(other, saver=saver, find_products=finder), "hello", conversation="conv-2")
     assert "leather jacket" not in last_note(other, 0)
+
+
+def test_save_facts_takes_its_fields_flat_and_refuses_one_it_does_not_know(
+    build, stores
+):
+    # a model that wraps the facts, or puts scope and evidence beside a wrapper,
+    # gets bad input back, never a save that silently kept nothing
+    wrapped = (
+        "save_profile_facts",
+        {
+            "batch": {"facts": {"country": "CA"}},
+            "evidence": [{"field": "country", "literal_text": "Canada"}],
+        },
+    )
+    flat = facts([("country", "Canada")], country="CA")
+    model = asked(wrapped, flat, "Canada it is.")
+    say(build(model), "Canada")
+    refused, saved = tool_results(model, 2)
+    # it is told where, never the values it sent
+    assert refused == {
+        "error": "bad_input",
+        "problems": ["batch: Extra inputs are not permitted"],
+    }
+    assert saved["saved"] is True
+    assert asyncio.run(stores.profiles.load(USER)).country.code == "CA"
+
+
+def test_a_span_copied_with_a_full_stop_still_saves_the_colour(build, stores):
+    model = asked(
+        facts(
+            [("colour", "I prefer black.")],
+            clothing={
+                "upsert": [{"category": "colour", "value": "black", "polarity": "like"}]
+            },
+        ),
+        "Black, noted.",
+    )
+    say(build(model), "Medium. I prefer black")
+    assert tool_results(model)[0]["saved"] is True
 
 
 def test_no_size_is_saved_for_medium_without_its_class(build, stores):
@@ -1131,3 +1170,42 @@ def test_a_stored_search_that_no_longer_reads_is_dropped_not_fatal(build, make_p
     assert "garment_search" not in last_note(later, 0)
     values = asyncio.run(built._graph.aget_state(config)).values
     assert values["pending"] == {}
+
+
+def test_a_budget_in_bare_dollars_waits_and_the_currency_answer_completes_it(
+    build, stores
+):
+    amount = asked(
+        facts(
+            [("budget", "80 dollars")], budget={"kind": "max_price", "max_price": 80}
+        ),
+        "Which dollars?",
+    )
+    say(build(amount), "my budget is 80 dollars")
+    waiting = asyncio.run(stores.profiles.load(USER))
+    assert waiting.budget is None and waiting.pending_budget is not None
+    answer = asked(facts([("currency", "US dollars")], currency="USD"), "Saved.")
+    say(build(answer), "US dollars")
+    assert tool_results(answer)[0]["saved"] is True
+    budget = asyncio.run(stores.profiles.load(USER)).budget
+    assert (budget.max_price, budget.currency) == (Decimal(80), "USD")
+
+
+def test_the_waiting_amount_backs_a_budget_restated_with_its_currency(build, stores):
+    amount = asked(
+        facts(
+            [("budget", "80 dollars")], budget={"kind": "max_price", "max_price": 80}
+        ),
+        "Which dollars?",
+    )
+    say(build(amount), "my budget is 80 dollars")
+    restated = asked(
+        facts(
+            [("budget", "US dollars")],
+            budget={"kind": "max_price", "max_price": 80, "currency": "USD"},
+        ),
+        "Saved.",
+    )
+    say(build(restated), "US dollars")
+    assert tool_results(restated)[0]["saved"] is True
+    assert asyncio.run(stores.profiles.load(USER)).budget.currency == "USD"

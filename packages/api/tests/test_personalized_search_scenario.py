@@ -142,34 +142,28 @@ SCRIPT = [
     # turn 2: the answer is saved, and the search runs again by itself
     _tool(
         "save_profile_facts",
-        batch={
-            "facts": {"country": "CA"},
-            "evidence": [{"field": "country", "literal_text": "Canada"}],
-        },
+        facts={"country": "CA"},
+        evidence=[{"field": "country", "literal_text": "Canada"}],
     ),
     ASK_DEPARTMENT,
     # turn 3: the optional department
     _tool(
         "save_profile_facts",
-        batch={
-            "clothing": {"set_department": "mens"},
-            "evidence": [{"field": "department", "literal_text": "Men's"}],
-        },
+        clothing={"set_department": "mens"},
+        evidence=[{"field": "department", "literal_text": "Men's"}],
     ),
     ASK_SIZE,
     # turn 4: a size for the class asked about, and a first-person colour
     _tool(
         "save_profile_facts",
-        batch={
-            "facts": {"sizes": [{"garment_class": "outer", "value": "M"}]},
-            "clothing": {
-                "upsert": [{"category": "colour", "value": "black", "polarity": "like"}]
-            },
-            "evidence": [
-                {"field": "size", "literal_text": "medium"},
-                {"field": "colour", "literal_text": "black"},
-            ],
+        facts={"sizes": [{"garment_class": "outer", "value": "M"}]},
+        clothing={
+            "upsert": [{"category": "colour", "value": "black", "polarity": "like"}]
         },
+        evidence=[
+            {"field": "size", "literal_text": "medium"},
+            {"field": "colour", "literal_text": "black"},
+        ],
     ),
     TAILORED,
     # turn 5: a price cap refines the same garment search

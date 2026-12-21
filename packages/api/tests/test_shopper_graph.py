@@ -1768,10 +1768,8 @@ def test_a_country_answer_saves_the_profile_and_shows_the_resumed_results():
             (
                 "save_profile_facts",
                 {
-                    "batch": {
-                        "facts": {"country": "CA"},
-                        "evidence": [{"field": "country", "literal_text": "Canada"}],
-                    }
+                    "facts": {"country": "CA"},
+                    "evidence": [{"field": "country", "literal_text": "Canada"}],
                 },
             ),
             "Here are some that ship to Canada. Men's or women's?",
