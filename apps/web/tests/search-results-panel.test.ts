@@ -27,7 +27,6 @@ const PART = parseProductsPart({
   items,
   matches: items.map((_, i) => ({
     reasons: i === 0 ? ["Suits your palette"] : [],
-    unverified: i === 0 ? ["fabric"] : [],
   })),
 })!;
 const REF = toReference(PART, "conv-1", "msg-1");
@@ -134,10 +133,10 @@ describe("ResultsView", () => {
     expect(html).toContain("No longer available");
   });
 
-  it("shows the evidence behind a match and what is not verified", () => {
+  it("shows the evidence behind a match", () => {
     const html = view();
     expect(html).toContain("Suits your palette");
-    expect(html).toContain("Not verified: fabric");
+    expect(html).not.toContain("Not verified");
   });
 
   it("pages with real buttons, the current page and the products loaded, never a total", () => {

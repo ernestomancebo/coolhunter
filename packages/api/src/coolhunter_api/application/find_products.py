@@ -3,8 +3,7 @@
 The profile's sizes and the season's palette only rank; the shopper's own words
 (colour, gender, budget, a size for the garment) filter. Within the requested
 colour, size and palette order, confirmed style evidence ranks comparable
-candidates (domain/garment_style_match); a verified absolute exclusion removes
-one. Every ranked unique ref of the page is kept, up to the provider page size.
+candidates (domain/garment_style_match). Every ranked unique ref of the page is kept, up to the provider page size.
 Nothing here logs a title, query or price.
 """
 
@@ -69,8 +68,6 @@ __all__ = [
 
 # the most refs one page keeps: the catalog adapter's page size
 MAX_CANDIDATES = 24
-# further pages a chat search reads when every candidate on a page was excluded
-EXCLUDED_PAGE_RETRIES = 2
 
 
 @dataclass(frozen=True)
@@ -88,9 +85,6 @@ class Results:
 @dataclass(frozen=True)
 class NoResults:
     search: LastSearch
-    # every candidate read conflicted with an exclusion and the catalog has more:
-    # "none of these matched", not "nothing exists"
-    excluded_only: bool = False
     # the cursor given had expired: this is the first page again
     fresh_restart: bool = False
 
@@ -234,7 +228,7 @@ class FindProducts:
             context = garment_rank_context(resolved.request, profile)
         query = resolved.query
         if not continuing:
-            terms = query_terms(query, context, resolved.request)
+            terms = query_terms(query, context)
             if terms:
                 query = " ".join((*terms, query))
         cursor = last.cursor if continuing and last is not None else None
@@ -245,23 +239,15 @@ class FindProducts:
     async def page(self, search: LastSearch, cursor: str | None) -> Found:
         """Another page of a recorded search, ranked by its recorded criteria.
 
-        One provider call: a page whose every candidate was excluded is returned
-        empty with its cursor, never read past, and the caller pages on. When the
-        cursor has expired, the restarted first page is returned as it is
+        One provider call. When the cursor has expired, the restarted first page is returned as it is
         (fresh_restart): its caller shows it as the search's new start, so at
         most two provider calls answer a stale cursor.
         """
+        if search.rank_context is None:
+            raise ValueError("a recorded search to page carries its rank criteria")
         request = search.request or GarmentRequest(description=search.query)
-        context = search.rank_context or GarmentRankContext(
-            mode=request.mode or "style"
-        )
         return await self._run(
-            search.query,
-            search.filters,
-            cursor,
-            request,
-            context,
-            read_past_excluded=False,
+            search.query, search.filters, cursor, request, search.rank_context
         )
 
     async def _run(
@@ -271,8 +257,6 @@ class FindProducts:
         cursor: str | None,
         request: GarmentRequest,
         context: GarmentRankContext,
-        *,
-        read_past_excluded: bool = True,
     ) -> Found:
         fresh_restart = False
         try:
@@ -289,28 +273,7 @@ class FindProducts:
         size_set = {s.casefold() for s in filters.sizes}
         # the context of a search for someone else carries no season
         season = context.season
-        candidates, excluded = _candidates(
-            page, size_set, season, filters, request, context
-        )
-        retries = 0
-        # a page whose every candidate was ruled out says nothing about the next:
-        # a chat search reads on, a bounded number of times
-        while (
-            read_past_excluded
-            and not candidates
-            and excluded
-            and page.cursor
-            and retries < EXCLUDED_PAGE_RETRIES
-        ):
-            retries += 1
-            try:
-                following = await self._catalog.search(query, filters, page.cursor)
-            except CatalogBusy, UpstreamError:
-                break
-            page = following
-            candidates, excluded = _candidates(
-                page, size_set, season, filters, request, context
-            )
+        candidates = _candidates(page, size_set, season, filters, context)
 
         search = LastSearch(
             query=query,
@@ -320,11 +283,7 @@ class FindProducts:
             rank_context=context,
         )
         if not candidates:
-            return NoResults(
-                search=search,
-                excluded_only=excluded and page.cursor is not None,
-                fresh_restart=fresh_restart,
-            )
+            return NoResults(search=search, fresh_restart=fresh_restart)
 
         def product_rank(
             entry: tuple[CatalogProduct, CatalogVariant | None, StyleMatch],
@@ -363,14 +322,11 @@ def _candidates(
     sizes: set[str],
     season: Season | None,
     filters: CatalogFilters,
-    request: GarmentRequest,
     context: GarmentRankContext,
-) -> tuple[list[Candidate], bool]:
-    """The page's unique products, each with its best acceptable variant, and
-    whether any product was dropped because every variant conflicts."""
+) -> list[Candidate]:
+    """The page's unique products, each with its best-ranked variant."""
     seen: set[str] = set()
     kept: list[Candidate] = []
-    excluded = False
     for product in page.products:
         if product.id in seen:
             continue
@@ -378,21 +334,16 @@ def _candidates(
         options: list[tuple[CatalogVariant | None, StyleMatch]] = [
             (
                 variant,
-                score_garment(garment_evidence(product, variant), context, request),
+                score_garment(garment_evidence(product, variant), context),
             )
             for variant in (product.variants or (None,))
         ]
-        acceptable = [(v, m) for v, m in options if not m.excluded]
-        if not acceptable:
-            excluded = True
-            continue
-        # the best variant among those no exclusion rules out
         best, match = min(
-            acceptable,
+            options,
             key=lambda pair: _rank(product, pair[0], sizes, season, filters.colours),
         )
         kept.append((product, best, match))
-    return kept, excluded
+    return kept
 
 
 def _with_palette(
@@ -411,14 +362,12 @@ def _with_palette(
     return StyleMatch(
         score=match.score,
         reasons=(PALETTE_REASON, *match.reasons),
-        unverified=match.unverified,
-        excluded=match.excluded,
     )
 
 
 def _match_record(match: StyleMatch) -> dict[str, JsonValue]:
-    """A candidate's reason labels and its unverified characteristics: no score."""
-    return {"reasons": list(match.reasons), "unverified": list(match.unverified)}
+    """A candidate's reason labels: no score."""
+    return {"reasons": list(match.reasons)}
 
 
 def search_record(
@@ -434,7 +383,7 @@ def search_record(
     items = found.items if isinstance(found, Results) else ()
     reasons = found.reasons if isinstance(found, Results) else ()
     if len(reasons) != len(items):
-        reasons = tuple(StyleMatch(0.0, (), (), False) for _ in items)
+        reasons = tuple(StyleMatch(0.0, ()) for _ in items)
     return {
         "search_id": search_id,
         "search_title": title,

@@ -60,10 +60,7 @@ describe("parseProductsPart", () => {
       },
       cursor: null,
       items: PART.items,
-      matches: [
-        { reasons: [], unverified: [] },
-        { reasons: [], unverified: [] },
-      ],
+      matches: [{ reasons: [] }, { reasons: [] }],
     });
   });
 
@@ -81,10 +78,7 @@ describe("parseProductsPart", () => {
         colours: ["navy"],
         gender: "Female",
       },
-      matches: [
-        { reasons: ["Suits your palette"], unverified: ["fabric"] },
-        { reasons: [], unverified: [] },
-      ],
+      matches: [{ reasons: ["Suits your palette"] }, { reasons: [] }],
     });
     expect(part).toMatchObject({
       searchId: "9f2c",
@@ -98,10 +92,7 @@ describe("parseProductsPart", () => {
         colours: ["navy"],
         gender: "Female",
       },
-      matches: [
-        { reasons: ["Suits your palette"], unverified: ["fabric"] },
-        { reasons: [], unverified: [] },
-      ],
+      matches: [{ reasons: ["Suits your palette"] }, { reasons: [] }],
     });
   });
 
@@ -123,16 +114,13 @@ describe("parseProductsPart", () => {
       search_id: 4,
       search_title: "",
       cursor: 9,
-      matches: [{ reasons: ["x"], unverified: [] }],
+      matches: [{ reasons: ["x"] }],
       filters: { country: "es", max_price: 5, sizes: "M", gender: "Robot" },
     })!;
     expect(part.searchId).toBeNull();
     expect(part.title).toBe("linen shirt");
     expect(part.cursor).toBeNull();
-    expect(part.matches).toEqual([
-      { reasons: [], unverified: [] },
-      { reasons: [], unverified: [] },
-    ]);
+    expect(part.matches).toEqual([{ reasons: [] }, { reasons: [] }]);
     expect(part.filters).toEqual({
       country: "ES",
       maxPrice: null,
@@ -154,11 +142,11 @@ describe("parseProductsPart", () => {
     const part = parseProductsPart({
       ...PART,
       items: many,
-      matches: many.map((_, n) => ({ reasons: [`r${n}`], unverified: [] })),
+      matches: many.map((_, n) => ({ reasons: [`r${n}`] })),
     })!;
     expect(part.items).toHaveLength(24);
     expect(part.matches).toHaveLength(24);
-    expect(part.matches[23]).toEqual({ reasons: ["r23"], unverified: [] });
+    expect(part.matches[23]).toEqual({ reasons: ["r23"] });
   });
 
   it.each([
@@ -331,10 +319,7 @@ describe("a search's next batch", () => {
       { product_id: "gid://shopify/p/test-3", variant_id: "gid://shopify/p/test-3/v1" },
       { product_id: "gid://shopify/p/test-4", variant_id: null },
     ],
-    matches: [
-      { reasons: ["Leather"], unverified: ["silhouette"] },
-      { reasons: [], unverified: [] },
-    ],
+    matches: [{ reasons: ["Leather"] }, { reasons: [] }],
     next_cursor: "c3",
   };
 
@@ -352,10 +337,7 @@ describe("a search's next batch", () => {
         { product_id: "gid://shopify/p/test-3", variant_id: "gid://shopify/p/test-3/v1" },
         { product_id: "gid://shopify/p/test-4", variant_id: null },
       ],
-      matches: [
-        { reasons: ["Leather"], unverified: ["silhouette"] },
-        { reasons: [], unverified: [] },
-      ],
+      matches: [{ reasons: ["Leather"] }, { reasons: [] }],
       nextCursor: "c3",
     });
     expect(parseSearchPage({ items: [], matches: [], next_cursor: null })).toEqual({
@@ -370,14 +352,14 @@ describe("a search's next batch", () => {
     [],
     { ...PAGE, items: "x" },
     { ...PAGE, matches: PAGE.matches.slice(1) },
-    { ...PAGE, matches: [{ reasons: [1], unverified: [] }, PAGE.matches[1]] },
+    { ...PAGE, matches: [{ reasons: [1] }, PAGE.matches[1]] },
     { ...PAGE, items: [{ product_id: "" }, PAGE.items[1]] },
     { ...PAGE, next_cursor: 7 },
     { ...PAGE, next_cursor: "" },
     { ...PAGE, next_cursor: "x".repeat(MAX_CURSOR + 1) },
     {
       items: Array.from({ length: 25 }, (_, i) => ({ product_id: `p${i}`, variant_id: null })),
-      matches: Array.from({ length: 25 }, () => ({ reasons: [], unverified: [] })),
+      matches: Array.from({ length: 25 }, () => ({ reasons: [] })),
       next_cursor: null,
     },
   ])("refuses a malformed answer %#", (body) => {

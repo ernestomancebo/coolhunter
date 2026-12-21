@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
+import pytest
 from coolhunter_api.application.find_products import (
     Busy,
     Exhausted,
@@ -27,7 +28,7 @@ from coolhunter_api.domain.catalog import (
     CatalogVariant,
     GarmentRequest,
 )
-from coolhunter_api.domain.garment_vocabulary import ClothingKey
+from coolhunter_api.domain.garment_style_match import GarmentRankContext
 from coolhunter_api.domain.palette_colours import SHADES
 from coolhunter_api.domain.profile import (
     NEUTRALS,
@@ -775,24 +776,6 @@ async def test_results_carry_ranked_reasons_in_item_order():
 
 
 @sync
-async def test_a_verified_excluded_material_is_removed_and_unknown_kept_unverified():
-    leather = _titled(1, "Leather jacket")
-    plain = _titled(2, "Jacket")
-    catalog = FakeCatalog(pages=[_page(leather, plain)])
-    found = await FindProducts(catalog)(
-        GarmentRequest(
-            description="jacket",
-            exclusions=(ClothingKey(category="material", value="leather"),),
-        ),
-        _profile(),
-        None,
-    )
-    assert isinstance(found, Results)
-    assert [i.product_id for i in found.items] == [plain.id]
-    assert found.reasons[0].unverified == ("Leather",)
-
-
-@sync
 async def test_ties_keep_provider_order_and_refs_are_unique():
     products = [_titled(n, f"Jacket {n}") for n in range(5)]
     catalog = FakeCatalog(pages=[_page(*products, products[1])])
@@ -897,11 +880,7 @@ async def test_a_search_for_someone_else_ignores_the_shoppers_taste():
     plain = _titled(2, "Jacket")
     catalog = FakeCatalog(pages=[_page(plain, leather)])
     found = await FindProducts(catalog)(
-        GarmentRequest(
-            description="jacket",
-            scope="other",
-            exclusions=(ClothingKey(category="material", value="cotton"),),
-        ),
+        GarmentRequest(description="jacket", scope="other"),
         _styled(("material", "leather", "like")),
         None,
     )
@@ -910,42 +889,6 @@ async def test_a_search_for_someone_else_ignores_the_shoppers_taste():
     assert catalog.searches[0][0] == "jacket"
     context = found.search.rank_context
     assert context is not None and context.preferences == () and context.season is None
-
-
-@sync
-async def test_the_selected_variant_not_an_unavailable_sibling_gives_evidence():
-    pid = "gid://shopify/p/test-1"
-
-    def variant(n, material, ok):
-        return CatalogVariant(
-            id=f"{pid}/v{n}",
-            title="M",
-            price=Decimal(40),
-            currency="GBP",
-            available=ok,
-            seller="Test shop",
-            url="https://example.test/p",
-            options={"Size": "M", "Material": material},
-        )
-
-    product = CatalogProduct(
-        id=pid,
-        title="Jacket",
-        image_url=None,
-        variants=(variant(0, "Leather", False), variant(1, "Cotton", True)),
-    )
-    catalog = FakeCatalog(pages=[_page(product)])
-    found = await FindProducts(catalog)(
-        GarmentRequest(
-            description="jacket",
-            exclusions=(ClothingKey(category="material", value="leather"),),
-        ),
-        _profile(),
-        None,
-    )
-    assert isinstance(found, Results)
-    assert found.items[0].variant_id == f"{pid}/v1"
-    assert not found.reasons[0].excluded
 
 
 @sync
@@ -969,18 +912,6 @@ async def test_page_runs_the_recorded_criteria_and_rank_context():
 
 
 @sync
-async def test_page_tolerates_a_search_recorded_before_rank_context():
-    old = LastSearch(query="coat", filters=CatalogFilters(country="GB"), cursor="c1")
-    catalog = FakeCatalog(pages=[_page(_product(1), _product(2))])
-    found = await FindProducts(catalog).page(old, "c1")
-    assert isinstance(found, Results)
-    assert [i.product_id for i in found.items] == [
-        "gid://shopify/p/test-1",
-        "gid://shopify/p/test-2",
-    ]
-
-
-@sync
 async def test_more_keeps_the_last_rank_context():
     catalog = FakeCatalog(
         pages=[_page(_titled(1, "Jacket"), cursor="c1"), _page(_titled(2, "Jacket"))]
@@ -999,214 +930,70 @@ async def test_more_keeps_the_last_rank_context():
     assert more.search.rank_context == first.search.rank_context
 
 
-# --- exclusions stay consistent (review fix round 1) ---
-
-
-@sync
-async def test_a_blended_term_never_contradicts_the_requests_exclusion():
-    catalog = FakeCatalog(pages=[_page(_titled(1, "Jacket"))])
-    await FindProducts(catalog)(
-        GarmentRequest(
-            description="jacket",
-            exclusions=(ClothingKey(category="material", value="leather"),),
-        ),
-        _styled(("material", "leather", "like")),
-        None,
-    )
-    assert catalog.searches[0][0] == "jacket"
-
-
-def _two_colours(n: int, *colours: str, ok=(True, True)) -> CatalogProduct:
-    pid = f"gid://shopify/p/test-{n}"
-    return CatalogProduct(
-        id=pid,
-        title="Cotton jacket",
-        image_url=None,
-        variants=tuple(
-            CatalogVariant(
-                id=f"{pid}/v{i}",
-                title="M",
-                price=Decimal(40),
-                currency="GBP",
-                available=available,
-                seller="Test shop",
-                url="https://example.test/p",
-                options={"Size": "M", "Color": colour},
-            )
-            for i, (colour, available) in enumerate(zip(colours, ok, strict=True))
-        ),
-    )
-
-
-@sync
-async def test_an_acceptable_available_sibling_is_chosen_over_an_excluded_variant():
-    product = _two_colours(1, "Black", "Navy")
-    catalog = FakeCatalog(pages=[_page(product)])
-    found = await FindProducts(catalog)(
-        GarmentRequest(
-            description="jacket",
-            exclusions=(ClothingKey(category="colour", value="black"),),
-        ),
-        _profile(),
-        None,
-    )
-    assert isinstance(found, Results)
-    assert found.items[0].variant_id == f"{product.id}/v1"
-    assert not found.reasons[0].excluded
-
-
-@sync
-async def test_a_product_whose_every_variant_conflicts_is_removed():
-    excluded = _two_colours(1, "Black", "Black")
-    kept = _two_colours(2, "Navy", "Navy")
-    catalog = FakeCatalog(pages=[_page(excluded, kept)])
-    found = await FindProducts(catalog)(
-        GarmentRequest(
-            description="jacket",
-            exclusions=(ClothingKey(category="colour", value="black"),),
-        ),
-        _profile(),
-        None,
-    )
-    assert isinstance(found, Results)
-    assert [i.product_id for i in found.items] == [kept.id]
-
-
-@sync
-async def test_an_all_excluded_page_reads_the_next_page():
-    catalog = FakeCatalog(
-        pages=[
-            _page(_titled(1, "Leather jacket"), cursor="c1"),
-            _page(_titled(2, "Jacket"), cursor="c2"),
-        ]
-    )
-    found = await FindProducts(catalog)(
-        GarmentRequest(
-            description="jacket",
-            exclusions=(ClothingKey(category="material", value="leather"),),
-        ),
-        _profile(),
-        None,
-    )
-    assert isinstance(found, Results)
-    assert [i.product_id for i in found.items] == ["gid://shopify/p/test-2"]
-    assert [cursor for _, _, cursor in catalog.searches] == [None, "c1"]
-    assert found.search.cursor == "c2"
-
-
-@sync
-async def test_excluded_pages_stop_after_two_extra_calls_and_say_more_remain():
-    catalog = FakeCatalog(
-        pages=[_page(_titled(n, "Leather jacket"), cursor=f"c{n}") for n in range(1, 5)]
-    )
-    found = await FindProducts(catalog)(
-        GarmentRequest(
-            description="jacket",
-            exclusions=(ClothingKey(category="material", value="leather"),),
-        ),
-        _profile(),
-        None,
-    )
-    assert isinstance(found, NoResults)
-    assert found.excluded_only
-    assert found.search.cursor == "c3"
-    assert [cursor for _, _, cursor in catalog.searches] == [None, "c1", "c2"]
-
-
-@sync
-async def test_an_all_excluded_last_page_is_plain_no_results():
-    catalog = FakeCatalog(pages=[_page(_titled(1, "Leather jacket"))])
-    found = await FindProducts(catalog)(
-        GarmentRequest(
-            description="jacket",
-            exclusions=(ClothingKey(category="material", value="leather"),),
-        ),
-        _profile(),
-        None,
-    )
-    assert isinstance(found, NoResults)
-    assert not found.excluded_only
-    assert len(catalog.searches) == 1
-
-
 # --- a direct page of a recorded search: bounded provider calls (Task 6 fix) ---
 
 
-def _leather_excluded(cursor: str) -> LastSearch:
-    return LastSearch(
-        query="jacket",
-        filters=CatalogFilters(country="GB"),
-        cursor=cursor,
-        request=GarmentRequest(
-            description="jacket",
-            exclusions=(ClothingKey(category="material", value="leather"),),
-        ),
-    )
-
-
 class _ExpiredCursor(FakeCatalog):
-    """Refuses every cursor; a first page is all excluded, with more behind it."""
+    """Refuses every cursor; a first page restarts the search with more behind it."""
 
     async def search(self, query, filters, cursor=None):
         self.searches.append((query, filters, cursor))
         if cursor is not None:
             raise UpstreamError("expired cursor")
-        return _page(_titled(1, "Leather jacket"), cursor="r1")
+        return _page(_titled(1, "Jacket"), cursor="r1")
+
+
+def _recorded(cursor: str) -> LastSearch:
+    return LastSearch(
+        query="jacket",
+        filters=CatalogFilters(country="GB"),
+        cursor=cursor,
+        request=GarmentRequest(description="jacket"),
+        rank_context=GarmentRankContext(),
+    )
 
 
 @sync
 async def test_a_stale_page_makes_two_calls_and_never_reads_past_the_restart():
     catalog = _ExpiredCursor()
 
-    found = await FindProducts(catalog).page(_leather_excluded("old"), "old")
+    found = await FindProducts(catalog).page(_recorded("old"), "old")
 
     # the cursor call and the restart: the restart is not read past, since the
     # caller replaces its pages with that first batch
     assert [cursor for _, _, cursor in catalog.searches] == ["old", None]
-    assert isinstance(found, NoResults)
+    assert isinstance(found, Results)
     assert found.fresh_restart
     assert found.search.cursor == "r1"
 
 
 @sync
-async def test_an_all_excluded_page_makes_one_call_and_keeps_its_cursor():
+async def test_a_page_is_one_provider_call_and_keeps_its_cursor():
     catalog = FakeCatalog(
-        pages=[_page(_titled(n, "Leather jacket"), cursor=f"c{n}") for n in range(1, 5)]
+        pages=[_page(_titled(n, "Jacket"), cursor=f"c{n}") for n in range(1, 5)]
     )
 
-    found = await FindProducts(catalog).page(_leather_excluded("c0"), "c0")
+    found = await FindProducts(catalog).page(_recorded("c0"), "c0")
 
-    # one provider call per page: the empty batch carries its cursor, so the
-    # client pages on by itself
     assert [cursor for _, _, cursor in catalog.searches] == ["c0"]
-    assert isinstance(found, NoResults)
-    assert found.excluded_only and not found.fresh_restart
+    assert isinstance(found, Results) and not found.fresh_restart
     assert found.search.cursor == "c1"
 
 
 @sync
-async def test_a_chat_more_still_reads_past_an_all_excluded_page():
-    catalog = FakeCatalog(
-        pages=[_page(_titled(n, "Leather jacket"), cursor=f"c{n}") for n in range(1, 5)]
-    )
+async def test_an_empty_page_is_an_empty_batch_that_keeps_its_cursor():
+    catalog = FakeCatalog(pages=[_page(cursor="c1")])
 
-    await FindProducts(catalog)(
-        GarmentRequest(description="", more=True), _profile(), _leather_excluded("c0")
-    )
+    found = await FindProducts(catalog).page(_recorded("c0"), "c0")
 
-    # the asked-for batch, then EXCLUDED_PAGE_RETRIES (2) more
-    assert [cursor for _, _, cursor in catalog.searches] == ["c0", "c1", "c2"]
+    assert isinstance(found, NoResults) and not found.fresh_restart
+    assert found.search.cursor == "c1"
 
 
 @sync
-async def test_a_chat_search_still_reads_past_an_all_excluded_restart():
-    catalog = _ExpiredCursor()
-    last = _leather_excluded("old")
+async def test_a_page_without_rank_criteria_is_refused():
+    catalog = FakeCatalog(pages=[_page(_titled(1, "Jacket"))])
+    bare = _recorded("c0").model_copy(update={"rank_context": None})
 
-    await FindProducts(catalog)(
-        GarmentRequest(description="", more=True), _profile(), last
-    )
-
-    # the chat's own "more" keeps today's behaviour: restart, then read on
-    assert [cursor for _, _, cursor in catalog.searches][:2] == ["old", None]
-    assert len(catalog.searches) == 3
+    with pytest.raises(ValueError):
+        await FindProducts(catalog).page(bare, "c0")

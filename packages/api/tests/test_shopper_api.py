@@ -1150,7 +1150,7 @@ def test_a_page_continues_the_recorded_search_without_the_model(clean_env, monke
     assert body["items"] == [
         {"product_id": "gid://shopify/p/test-2", "variant_id": f"{_PID}/v1"}
     ]
-    assert body["matches"] == [{"reasons": [], "unverified": []}]
+    assert body["matches"] == [{"reasons": []}]
     assert body["next_cursor"] == "c3"
     # the recorded query and filters, the cursor given, one provider call
     first, second = rig.catalog.searches
@@ -1273,7 +1273,7 @@ def test_an_expired_cursor_is_a_stale_page_with_a_restart_action(clean_env):
     # the restarted first batch, shaped as a page, replaces the client's pages
     assert body["restart"] == {
         "items": [{"product_id": _PID, "variant_id": f"{_PID}/v1"}],
-        "matches": [{"reasons": [], "unverified": []}],
+        "matches": [{"reasons": []}],
         "next_cursor": "c2",
     }
     assert calls == ["c2", None]
@@ -1308,6 +1308,8 @@ def test_history_keeps_the_reference_and_names_legacy_parts(clean_env):
             "filters": {"country": "US"},
             "cursor": "old-2",
             "items": [],
+            "request": {"description": "old coat"},
+            "rank_context": {"mode": "style"},
         },
     }
     asyncio.run(

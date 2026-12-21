@@ -32,12 +32,10 @@ from coolhunter_api.domain.catalog import (
     ProductRef,
 )
 from coolhunter_api.domain.garment_style_match import (
-    PALETTE_REASON,
     GarmentRankContext,
     RankPreference,
     StyleMatch,
 )
-from coolhunter_api.domain.garment_vocabulary import ClothingKey
 from coolhunter_api.domain.profile import ColourFact, Profile, Season
 from coolhunter_api.platform.errors import (
     CatalogBusy,
@@ -108,15 +106,7 @@ def _results(query, filters, cursor, n, context=None, request=None):
         items=refs,
         shown=(),
         fresh_restart=False,
-        reasons=tuple(
-            StyleMatch(
-                score=1.0,
-                reasons=("leather",),
-                unverified=("silhouette",),
-                excluded=False,
-            )
-            for _ in refs
-        ),
+        reasons=tuple(StyleMatch(score=1.0, reasons=("leather",)) for _ in refs),
     )
 
 
@@ -129,9 +119,7 @@ class Rig:
         self.conversations = InMemoryConversationHistory()
         self.profiles = InMemoryProfileStore()
         self.catalog = catalog or FakeCatalog(pages)
-        self.pages = ProductSearchPages(
-            self.conversations, self.profiles, FindProducts(self.catalog)
-        )
+        self.pages = ProductSearchPages(self.conversations, FindProducts(self.catalog))
         self.conversation = asyncio.run(
             self.conversations.create_conversation(USER, NOW)
         ).id
@@ -302,69 +290,6 @@ def test_an_expired_cursor_is_a_stale_page_carrying_the_restarted_batch():
     assert empty.value.restart == ProductSearchPage((), (), None)
 
 
-def test_a_stale_page_whose_restart_is_all_excluded_makes_two_calls():
-    class Expiring(FakeCatalog):
-        async def search(self, query, filters, cursor=None):
-            self.searches.append((query, filters, cursor))
-            if cursor is not None:
-                raise UpstreamError("expired cursor")
-            # leather is ruled out by the recorded search, and more remain
-            return CatalogPage(
-                products=(_product("l-1", title="Black leather jacket"),),
-                cursor="r1",
-            )
-
-    rig = Rig(catalog=Expiring())
-    ruled_out = _results(
-        "black jacket",
-        JACKET_FILTERS,
-        "next",
-        1,
-        request=GarmentRequest(
-            description="black jacket",
-            exclusions=(ClothingKey(category="material", value="leather"),),
-        ),
-    )
-    rig.append("a2", (_part(ruled_out, "ruled-out"),))
-
-    with pytest.raises(StaleSearchPage) as stale:
-        rig.page("ruled-out", "next")
-    assert [c for _, _, c in rig.catalog.searches] == ["next", None]
-    # nothing to show yet, but the restarted search goes on from its cursor
-    assert stale.value.restart == ProductSearchPage((), (), "r1")
-
-
-def test_an_all_excluded_page_is_one_call_and_an_empty_batch_with_its_cursor():
-    rig = Rig(
-        catalog=FakeCatalog(
-            pages=[
-                CatalogPage(
-                    products=(_product(f"l-{n}", title="Black leather jacket"),),
-                    cursor=f"c{n}",
-                )
-                for n in range(1, 4)
-            ]
-        )
-    )
-    ruled_out = _results(
-        "black jacket",
-        JACKET_FILTERS,
-        "next",
-        1,
-        request=GarmentRequest(
-            description="black jacket",
-            exclusions=(ClothingKey(category="material", value="leather"),),
-        ),
-    )
-    rig.append("a2", (_part(ruled_out, "ruled-out"),))
-
-    page = rig.page("ruled-out", "next")
-
-    # exactly one provider call; the client pages on from the cursor
-    assert [c for _, _, c in rig.catalog.searches] == ["next"]
-    assert page == ProductSearchPage((), (), "c1")
-
-
 def test_a_search_id_of_one_conversation_is_not_found_in_another():
     rig = Rig([CatalogPage(products=(_product("j-1"),), cursor=None)])
     other = asyncio.run(rig.conversations.create_conversation(USER, NOW)).id
@@ -402,6 +327,8 @@ def test_a_legacy_part_is_addressed_by_message_and_part_index():
             "filters": JACKET_FILTERS.model_dump(mode="json"),
             "cursor": "old-2",
             "items": [],
+            "request": {"description": "old coat"},
+            "rank_context": {"mode": "style"},
         },
     }
     profile = {"type": "data-profile", "data": {"summary": ""}}
@@ -422,41 +349,6 @@ def test_a_legacy_part_is_addressed_by_message_and_part_index():
         rig.page(legacy_search_id(message, 0), "old-2")
     with pytest.raises(SearchNotFound):
         rig.page(legacy_search_id(rig.messages()[0], 0), "next-jackets")
-
-
-def test_a_legacy_part_ranks_by_the_current_season_as_its_fallback():
-    rig = Rig(
-        [
-            CatalogPage(
-                products=(
-                    _product("old-1", title="Mustard coat", colour="Mustard"),
-                    _product("old-2", title="Black coat", colour="Black"),
-                ),
-                cursor=None,
-            )
-        ]
-    )
-    asyncio.run(
-        rig.profiles.save(
-            USER,
-            Profile(colour=ColourFact(season=Season.DEEP_WINTER, confirmed_at=NOW)),
-        )
-    )
-    legacy = {
-        "type": "data-products",
-        "data": {
-            "query": "coat",
-            "filters": {"country": "US"},
-            "cursor": "old-2",
-            "items": [],
-        },
-    }
-    rig.append("legacy-1", (legacy,), text="")
-
-    page = rig.page("legacy-1.0", "old-2")
-
-    assert page.items[0] == _ref("old-2")
-    assert PALETTE_REASON in page.matches[0].reasons
 
 
 def test_is_search_id():
@@ -484,7 +376,7 @@ def test_the_record_holds_refs_reasons_and_criteria_but_no_catalog_details():
         "rank_context",
     }
     assert len(data["items"]) == len(data["matches"]) == 24
-    assert data["matches"][0] == {"reasons": ["leather"], "unverified": ["silhouette"]}
+    assert data["matches"][0] == {"reasons": ["leather"]}
     # compact: well under the 1 MiB body cap, and one card lookup takes every id
     assert len(json.dumps(data)) < 16 * 1024
     for word in (
@@ -517,40 +409,45 @@ def test_a_record_without_results_has_no_items_and_old_records_still_read():
     assert read_search("nonsense") is None
 
 
-def test_a_search_stored_with_a_department_or_a_direct_rank_context_still_pages():
-    """Parts recorded before direct preferences were dropped no longer validate
-    their request or rank context; they still load and page, with a rank context
-    rebuilt from the current season."""
+def test_a_part_whose_rank_criteria_do_not_read_back_is_not_found():
+    """A recorded search cannot be paged the way it was ranked when its rank
+    context is missing or no longer validates: it is not found, and the provider
+    is never asked."""
     rig = Rig([CatalogPage(products=(_product("old-1"),), cursor="old-3")])
-    recorded = {
-        "type": "data-products",
-        "data": {
-            "query": "old coat",
-            "filters": JACKET_FILTERS.model_dump(mode="json"),
-            "cursor": "old-2",
-            "items": [],
-            "request": {"description": "old coat", "department": "womens"},
-            "rank_context": {
-                "preferences": [
-                    {
-                        "category": "material",
-                        "value": "leather",
-                        "polarity": "exclude",
-                        "source": "direct",
-                    }
-                ],
-                "mode": "style",
-            },
+    filters = JACKET_FILTERS.model_dump(mode="json")
+    missing = {
+        "search_id": "no-context",
+        "query": "old coat",
+        "filters": filters,
+        "cursor": "old-2",
+        "items": [],
+        "request": {"description": "old coat"},
+    }
+    invalid = {
+        **missing,
+        "search_id": "bad-context",
+        "rank_context": {
+            "preferences": [
+                {
+                    "category": "material",
+                    "value": "leather",
+                    "polarity": "exclude",
+                    "source": "direct",
+                }
+            ],
         },
     }
-    rig.append("old-direct", (recorded,))
-    search = read_search(recorded["data"])
-    assert search is not None and search.request is None
-    assert search.rank_context is None
+    rig.append(
+        "old-parts",
+        (
+            {"type": "data-products", "data": missing},
+            {"type": "data-products", "data": invalid},
+        ),
+    )
+    assert read_search(invalid) is not None
+    assert read_search(invalid).rank_context is None
 
-    message = rig.messages()[-1]
-    page = rig.page(legacy_search_id(message, 0), "old-2")
-
-    assert rig.catalog.searches == [("old coat", JACKET_FILTERS, "old-2")]
-    assert page.items == (_ref("old-1"),)
-    assert page.next_cursor == "old-3"
+    for search_id in ("no-context", "bad-context"):
+        with pytest.raises(SearchNotFound):
+            rig.page(search_id, "old-2")
+    assert rig.catalog.searches == []

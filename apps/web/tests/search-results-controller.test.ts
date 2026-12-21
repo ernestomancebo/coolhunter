@@ -18,8 +18,7 @@ const refs = (prefix: string, count: number, from = 0): ProductRef[] =>
     variant_id: null,
   }));
 
-const noMatch = (items: ProductRef[]): ProductMatch[] =>
-  items.map(() => ({ reasons: [], unverified: [] }));
+const noMatch = (items: ProductRef[]): ProductMatch[] => items.map(() => ({ reasons: [] }));
 
 const reference = (
   searchId: string,
@@ -33,7 +32,7 @@ const reference = (
   country: "ES",
   filters: { country: "ES", maxPrice: null, currency: null, sizes: [], colours: [], gender: null },
   items,
-  matches: items.map((item) => ({ reasons: [`fits ${item.product_id}`], unverified: [] })),
+  matches: items.map((item) => ({ reasons: [`fits ${item.product_id}`] })),
   cursor,
 });
 
@@ -241,7 +240,7 @@ describe("SearchResultsController paging", () => {
     const { controller } = setup();
     controller.select(ref24, "button");
     await controller.next();
-    expect(controller.snapshot().pageMatches[0]).toEqual({ reasons: ["fits a6"], unverified: [] });
+    expect(controller.snapshot().pageMatches[0]).toEqual({ reasons: ["fits a6"] });
   });
 
   it("stops at the page bound and says it is the bound, not the end", async () => {

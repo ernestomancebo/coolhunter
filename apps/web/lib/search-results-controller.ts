@@ -167,7 +167,7 @@ function append(session: Session, items: ProductRef[], matches: ProductMatch[]):
     if (session.entries.length >= MAX_ENTRIES || session.seen.has(item.product_id)) return;
     session.seen.add(item.product_id);
     session.entries.push(item);
-    session.matches.push(matches[i] ?? { reasons: [], unverified: [] });
+    session.matches.push(matches[i] ?? { reasons: [] });
   });
 }
 

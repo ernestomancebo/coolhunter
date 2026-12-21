@@ -5,7 +5,7 @@ the catalog exposes no brand, vendor or material field (see the Task 4 probe), a
 the seller is a retailer, never the brand. A structured variant option overrides
 the title for its category. Anything absent, ambiguous or negated ("faux
 leather", "lace-up") is unknown, and unknown is neutral: it never scores, never
-gives a reason and only excludes when the request asks for verified absence.
+gives a reason.
 
 Weights (vocabulary version 1): a quiz like/avoid is +4/-4 per evidenced
 characteristic; the archetype contribution is 3 x the summed affinity shares of
@@ -23,7 +23,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from coolhunter_api.domain.catalog import CatalogProduct, CatalogVariant, GarmentRequest
+from coolhunter_api.domain.catalog import CatalogProduct, CatalogVariant
 from coolhunter_api.domain.colour import srgb_to_lab
 from coolhunter_api.domain.garment_vocabulary import ClothingCategory, normalize_value
 from coolhunter_api.domain.palette_colours import SHADES
@@ -414,8 +414,6 @@ class GarmentRankContext(BaseModel):
 class StyleMatch:
     score: float
     reasons: tuple[str, ...]
-    unverified: tuple[str, ...]
-    excluded: bool
 
 
 _QUIZ_CATEGORY = {
@@ -502,29 +500,11 @@ def _decisions(
     return chosen
 
 
-def score_garment(
-    evidence: GarmentEvidence, context: GarmentRankContext, request: GarmentRequest
-) -> StyleMatch:
+def score_garment(evidence: GarmentEvidence, context: GarmentRankContext) -> StyleMatch:
     decisions = _decisions(context)
-    exclusions: dict[tuple[str, str], tuple[str, str]] = {
-        _identity(k.category, k.value): (k.category, k.value)
-        for k in request.exclusions
-    }
-
-    unverified: list[str] = []
-    for category, value in exclusions.values():
-        if _evidenced(evidence, category, value):
-            return StyleMatch(score=0, reasons=(), unverified=(), excluded=True)
-        if category not in evidence.known:
-            if request.verified_exclusions:
-                return StyleMatch(score=0, reasons=(), unverified=(), excluded=True)
-            unverified.append(_label(category, value))
-
     score = 0.0
     reasons: list[str] = []
-    for key, pref in decisions.items():
-        if key in exclusions:
-            continue
+    for pref in decisions.values():
         if not _evidenced(evidence, pref.category, pref.value):
             continue
         if pref.polarity == "like":
@@ -548,8 +528,6 @@ def score_garment(
     return StyleMatch(
         score=score,
         reasons=tuple(dict.fromkeys(reasons)),
-        unverified=tuple(dict.fromkeys(unverified)),
-        excluded=False,
     )
 
 
@@ -560,21 +538,14 @@ _TABLES: Mapping[str, Mapping[str, tuple[tuple[str, ...], ...]]] = MappingProxyT
 MAX_QUERY_TERMS = 2
 
 
-def query_terms(
-    query: str, context: GarmentRankContext, request: GarmentRequest | None = None
-) -> tuple[str, ...]:
+def query_terms(query: str, context: GarmentRankContext) -> tuple[str, ...]:
     """Up to two liked material/silhouette/aesthetic words to add to an open search.
 
     An exact search keeps its own words. A category the query already names is
-    left to the query, and a characteristic the request excludes is never added,
-    so a liked term never contradicts what was asked for.
+    left to the query.
     """
     if context.mode == "exact":
         return ()
-    excluded = {
-        _identity(k.category, k.value)
-        for k in (request.exclusions if request is not None else ())
-    }
     words = _words(query)
     named = {
         category
@@ -582,12 +553,10 @@ def query_terms(
         if _matched(words, _TABLES[category], guarded=category == "material")
     }
     terms: list[str] = []
-    for key, pref in _decisions(context).items():
+    for pref in _decisions(context).values():
         if len(terms) == MAX_QUERY_TERMS:
             break
         if pref.polarity != "like" or pref.category not in _BLENDED:
-            continue
-        if key in excluded:
             continue
         if pref.category in named:
             continue

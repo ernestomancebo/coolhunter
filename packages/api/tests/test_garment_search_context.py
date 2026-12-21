@@ -65,8 +65,7 @@ def test_usual_currency_reuses_the_single_country_registry():
 def test_request_defaults():
     request = GarmentRequest(description="jacket")
     assert request.scope == "self"
-    assert request.sizes == () and request.exclusions == ()
-    assert request.more is False and request.verified_exclusions is False
+    assert request.sizes == () and request.more is False
 
 
 def test_no_country_needs_one():

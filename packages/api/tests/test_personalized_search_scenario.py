@@ -216,7 +216,7 @@ class Scenario:
             ),
         )
         # the direct pages service, as the API wires it: no agent, no model
-        self.pages = ProductSearchPages(self.conversations, self.profiles, find)
+        self.pages = ProductSearchPages(self.conversations, find)
         self.graph = build_shopper_graph()
         self.conversation_id = asyncio.run(
             self.conversations.create_conversation(USER, NOW)

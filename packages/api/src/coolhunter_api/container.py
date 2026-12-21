@@ -233,7 +233,6 @@ class ShopperContainer(containers.DeclarativeContainer):
     product_search_pages = providers.Singleton(
         ProductSearchPages,
         conversations=adapters.conversations,
-        profiles=adapters.profiles,
         find=find_products,
     )
     # the model-led shopper (COOLHUNTER_AGENT_ENABLED); None runs the routed graph

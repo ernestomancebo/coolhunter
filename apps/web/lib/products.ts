@@ -97,12 +97,12 @@ function parseFilters(filters: Record<string, unknown>, country: string): Search
 
 /** One match per ref, or empty reasons for every ref when the part's matches do not line up. */
 function parseMatches(value: unknown, count: number): ProductMatch[] {
-  const empty = () => Array.from({ length: count }, () => ({ reasons: [], unverified: [] }));
+  const empty = () => Array.from({ length: count }, () => ({ reasons: [] }));
   if (!Array.isArray(value) || value.length < count) return empty();
   const matches: ProductMatch[] = [];
   for (const match of value.slice(0, count)) {
-    if (!isRecord(match) || !isTexts(match.reasons) || !isTexts(match.unverified)) return empty();
-    matches.push({ reasons: match.reasons, unverified: match.unverified });
+    if (!isRecord(match) || !isTexts(match.reasons)) return empty();
+    matches.push({ reasons: match.reasons });
   }
   return matches;
 }
@@ -226,8 +226,8 @@ export function stateFor(status: number, body: unknown, items: ProductRef[]): Pr
 /** The longest provider cursor the API takes back. */
 export const MAX_CURSOR = 2048;
 
-/** Why a candidate ranked where it did: evidence-backed reasons, and what is not known. */
-export type ProductMatch = { reasons: string[]; unverified: string[] };
+/** Why a candidate ranked where it did: evidence-backed reasons. */
+export type ProductMatch = { reasons: string[] };
 
 /** A further catalog batch of a recorded search; the first batch is the part's own items. */
 export type SearchPage = {
@@ -260,8 +260,8 @@ export function parseSearchPage(body: unknown): SearchPage | null {
   if (!items) return null;
   const matches: ProductMatch[] = [];
   for (const match of body.matches) {
-    if (!isRecord(match) || !isTexts(match.reasons) || !isTexts(match.unverified)) return null;
-    matches.push({ reasons: match.reasons, unverified: match.unverified });
+    if (!isRecord(match) || !isTexts(match.reasons)) return null;
+    matches.push({ reasons: match.reasons });
   }
   const next = body.next_cursor;
   if (next !== null && (typeof next !== "string" || next === "" || next.length > MAX_CURSOR)) {

@@ -76,9 +76,6 @@ function Card({
               ))}
             </ul>
           )}
-          {match && match.unverified.length > 0 && (
-            <p className="text-xs text-neutral-500">Not verified: {match.unverified.join(", ")}</p>
-          )}
           <a
             href={card.url}
             target="_blank"

@@ -253,8 +253,7 @@ TOOL_DESCRIPTIONS: Mapping[str, str] = {
         "needs_country (ask next_question; when they answer, save it with "
         "save_profile_facts, which runs this search again by itself), needs_description"
         " (ask what they want), no_results (say nothing matched and offer to change the"
-        " search), none_matched_exclusions (none of the results read so far avoid what "
-        "they ruled out but more exist: say so and offer to look further with more), "
+        " search), "
         "no_more (nothing further to show), busy (the shops did not answer: say so once"
         " and offer to try again), search_unavailable (search is switched off: say so "
         "plainly, do not retry), needs_currency (a price cap came without a currency: "
@@ -470,10 +469,7 @@ class ShopperTools:
                 ctx.searches.append(found)
                 ctx.last_search = found.search
                 self._ran(ctx, found.search)
-                reason = (
-                    "none_matched_exclusions" if found.excluded_only else "no_results"
-                )
-                payload = {"found": False, "reason": reason}
+                payload = {"found": False, "reason": "no_results"}
             case NeedCountry():
                 payload = {"found": False, "reason": "needs_country"}
             case NeedQuery():

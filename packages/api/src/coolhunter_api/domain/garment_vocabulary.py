@@ -1,4 +1,4 @@
-"""The garment characteristics a ranking or an exclusion names: a category and a
+"""The garment characteristics a ranking names: a category and a
 normalized value, matched against the style quiz's vocabulary.
 
 A value that is a quiz option's label or slug becomes that option's slug, so
@@ -8,17 +8,11 @@ Anything else stays free text. Nothing here reads the clock.
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
-
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from typing import Literal
 
 from coolhunter_api.domain.style_quiz import QUIZ
 
-_MODEL = ConfigDict(frozen=True, extra="forbid")
-
 ClothingCategory = Literal["colour", "material", "silhouette", "aesthetic"]
-
-MAX_VALUE_LENGTH = 120
 
 
 # (call) the style quiz question each category's known vocabulary comes from
@@ -50,27 +44,3 @@ def normalize_value(category: str, value: str) -> str:
     category becomes the quiz option's slug."""
     folded = " ".join(value.split()).casefold()
     return _KNOWN.get((category, folded), folded)
-
-
-def _identity(category: str, value: str) -> tuple[str, str]:
-    return category, normalize_value(category, value).casefold()
-
-
-class ClothingKey(BaseModel):
-    """What identifies a characteristic: its category and normalized value."""
-
-    model_config = _MODEL
-
-    category: ClothingCategory
-    value: Annotated[str, StringConstraints(max_length=MAX_VALUE_LENGTH)]
-
-    @field_validator("value")
-    @classmethod
-    def _not_empty(cls, value: str) -> str:
-        if not " ".join(value.split()):
-            raise ValueError("value must not be empty")
-        return value
-
-    @property
-    def identity(self) -> tuple[str, str]:
-        return _identity(self.category, self.value)

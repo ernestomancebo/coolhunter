@@ -37,8 +37,7 @@ part, {"type": "data-<name>", "data": {...}}:
   adds "forgotten": true: the web app clears its results workspace on it, not
   on an empty summary (forgetting the last fact also empties the Profile).
 - data-products {"search_id", "search_title", "query", "filters", "cursor",
-  "items": [{"product_id", "variant_id"}], "matches": [{"reasons",
-  "unverified"}], "request", "rank_context"}: after a catalog search (items
+  "items": [{"product_id", "variant_id"}], "matches": [{"reasons"}], "request", "rank_context"}: after a catalog search (items
   empty when nothing matched), from the routed finder and the agent alike. Only
   our references to the catalog: no title, price, shop or URL is stored. It is
   the search's durable reference: the results workspace pages it through
@@ -172,11 +171,6 @@ NONE_FOUND_PLAIN = (
     "Nothing came up for {what} from shops that ship to {country}. Could you "
     "describe it in other words?"
 )
-NONE_MATCHED_EXCLUSIONS = (
-    "None of the first results for {what} from shops that ship to "
-    "{country}{applied} avoided what you've ruled out, but there are more. "
-    "Shall I look further?"
-)
 ASK_COUNTRY = (
     "Which country should I search shops that ship to? Tell me, then ask for it again."
 )
@@ -220,10 +214,6 @@ PHRASES: tuple[Phrase, ...] = (
     Phrase(FOUND_FRESH, (*_SLOTS, "moved on", "new")),
     Phrase(NONE_FOUND, ("{what}", "{country}", "{applied}", "drop")),
     Phrase(NONE_FOUND_PLAIN, ("{what}", "{country}", "other words")),
-    Phrase(
-        NONE_MATCHED_EXCLUSIONS,
-        ("{what}", "{country}", "{applied}", "ruled out", "more", "look further"),
-    ),
     Phrase(ASK_COUNTRY, ("Which country should I search shops that ship to?",)),
     Phrase(CATALOG_BUSY, ("try again shortly",)),
     Phrase(EXHAUSTED, ("{what}", "everything", "different words")),
@@ -677,10 +667,7 @@ def build_shopper_graph() -> CompiledStateGraph[
             case NoResults():
                 title = search_title(found.search, typed, intent.query)
                 filtered = _applied(found.search.filters)
-                if found.excluded_only:
-                    line = say(NONE_MATCHED_EXCLUSIONS)
-                else:
-                    line = say(NONE_FOUND if filtered else NONE_FOUND_PLAIN)
+                line = say(NONE_FOUND if filtered else NONE_FOUND_PLAIN)
                 reply = _fill(line, found.search, what(found.search))
                 return {
                     "reply": offered(reply),

@@ -5,8 +5,8 @@ reference: the results workspace shows the part's own refs first, then asks here
 for each further batch. A page never asks the model, never writes to the
 conversation and never touches the agent's pending chat context: it makes one
 provider call (FindProducts.page) with the recorded query, filters, request and
-rank criteria, unchanged. A batch whose every product was excluded comes back
-empty with its cursor, never read past; the client pages on.
+rank criteria, unchanged. A search whose rank criteria do not read back is not
+found: it cannot be paged the way it was ranked.
 
 Ownership is the conversation's: the part is found only by loading the
 signed-in user's conversation, so another user's, a deleted or a purged one
@@ -41,10 +41,9 @@ from coolhunter_api.application.find_products import (
 from coolhunter_api.application.ports import (
     ConversationHistory,
     ConversationMessage,
-    ProfileStore,
 )
 from coolhunter_api.domain.catalog import ProductRef
-from coolhunter_api.domain.garment_style_match import GarmentRankContext, StyleMatch
+from coolhunter_api.domain.garment_style_match import StyleMatch
 from coolhunter_api.platform.errors import (
     CatalogBusy,
     SearchNotFound,
@@ -134,11 +133,9 @@ class ProductSearchPages:
     def __init__(
         self,
         conversations: ConversationHistory,
-        profiles: ProfileStore,
         find: FindProducts,
     ) -> None:
         self._conversations = conversations
-        self._profiles = profiles
         self._find = find
 
     async def __call__(
@@ -155,13 +152,11 @@ class ProductSearchPages:
             raise ValueError("not a provider cursor")
         messages = await self._conversations.load_messages(user_key, conversation_id)
         search = _recorded(messages, search_id) if is_search_id(search_id) else None
-        if search is None:
+        if search is None or search.rank_context is None:
             raise SearchNotFound("no such search")
         if cursor is None or search.cursor is None:
             # the recorded batch was the last: nothing to ask the provider
             return _END
-        if search.rank_context is None:
-            search = await self._legacy_context(user_key, search)
         found = await self._find.page(search, cursor)
         match found:
             case Results():
@@ -174,7 +169,7 @@ class ProductSearchPages:
                     raise StaleSearchPage(page)
                 return page
             case NoResults():
-                # every candidate excluded can still leave more to read
+                # a batch of nothing can still leave more to read
                 page = ProductSearchPage((), (), found.search.cursor)
                 if found.fresh_restart:
                     raise StaleSearchPage(page)
@@ -183,16 +178,3 @@ class ProductSearchPages:
                 raise CatalogBusy("the catalog is busy")
             case _:
                 raise UpstreamError("the catalog answered out of turn")
-
-    async def _legacy_context(self, user_key: str, search: LastSearch) -> LastSearch:
-        """A part stored before rank criteria were kept ranks by its filters' sizes
-        and colours, and by the shopper's current season when the search was their
-        own; nothing else of the profile."""
-        request = search.request
-        season = None
-        if request is None or request.scope == "self":
-            profile = await self._profiles.load(user_key)
-            season = profile.colour.season if profile.colour is not None else None
-        mode = request.mode if request is not None and request.mode else "style"
-        context = GarmentRankContext(season=season, mode=mode)
-        return search.model_copy(update={"rank_context": context})

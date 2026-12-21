@@ -387,10 +387,7 @@ def _page_json(page: ProductSearchPage) -> dict[str, Any]:
             {"product_id": ref.product_id, "variant_id": ref.variant_id}
             for ref in page.items
         ],
-        "matches": [
-            {"reasons": list(m.reasons), "unverified": list(m.unverified)}
-            for m in page.matches
-        ],
+        "matches": [{"reasons": list(m.reasons)} for m in page.matches],
         "next_cursor": page.next_cursor,
     }
 

@@ -5,8 +5,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from coolhunter_api.domain.garment_vocabulary import ClothingKey
-
 _MODEL = ConfigDict(frozen=True, extra="forbid")
 
 # a Shopify Global Catalog product id
@@ -42,8 +40,6 @@ class GarmentRequest(BaseModel):
     mode: Literal["exact", "style"] | None = None
     # "other": a search for someone else, so the shopper's own defaults stay out
     scope: Literal["self", "other"] = "self"
-    exclusions: tuple[ClothingKey, ...] = ()
-    verified_exclusions: bool = False
     more: bool = False
 
 

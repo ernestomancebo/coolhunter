@@ -1323,7 +1323,7 @@ def test_products_part_holds_only_refs_reasons_and_the_recorded_search():
     assert data["query"] == "white linen shirt"
     # one match per item, reason labels and unknowns only
     assert len(data["matches"]) == len(data["items"])
-    assert all(set(m) == {"reasons", "unverified"} for m in data["matches"])
+    assert all(set(m) == {"reasons"} for m in data["matches"])
     assert GarmentRequest.model_validate(data["request"]).description == (
         "white linen shirt"
     )

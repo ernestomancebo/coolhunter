@@ -13,7 +13,6 @@ from coolhunter_api.application.find_products import (
     LastSearch,
     NeedCountry,
     NeedCurrency,
-    NoResults,
     Results,
 )
 from coolhunter_api.application.ports import Intent
@@ -465,30 +464,6 @@ def test_fragrance_preferences_never_reach_the_model_prompt(build, stores):
     assert '"fragrance":' not in system
 
 
-def test_pages_of_only_excluded_items_tell_the_model_more_remain(build):
-    found = NoResults(
-        search=LastSearch(
-            query="coat", filters=CatalogFilters(country="US"), cursor="c3"
-        ),
-        excluded_only=True,
-    )
-    model = asked(("search_garment", {"description": "coat"}), "Ok.")
-    reply = turn(build(model, find_products=Finder(found)), "a coat")
-    assert tool_results(model) == [
-        {
-            "found": False,
-            "reason": "none_matched_exclusions",
-            "next_question": {
-                "field": "country",
-                "garment_class": None,
-                "required": True,
-                "ask": "which country the order should ship to",
-            },
-        }
-    ]
-    assert len(reply.searches) == 1
-
-
 # --- progressive enrichment through the loop
 
 
@@ -883,9 +858,7 @@ def test_the_search_result_carries_an_evidence_summary_never_a_title(
         items=(ProductRef(product_id=shown[0].id, variant_id="v"),),
         shown=shown,
         fresh_restart=False,
-        reasons=(
-            StyleMatch(score=1, reasons=("Leather",), unverified=(), excluded=False),
-        ),
+        reasons=(StyleMatch(score=1, reasons=("Leather",)),),
     )
     model = asked(("search_garment", {"description": "coat", "country": "US"}), "Ok.")
     say(build(model, find_products=Finder(found)), "a coat")
