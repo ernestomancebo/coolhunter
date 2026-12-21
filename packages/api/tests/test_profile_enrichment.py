@@ -1,0 +1,347 @@
+"""Progressive enrichment: which one question to ask, and which stated facts to keep."""
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from coolhunter_api.application.ports import StatedFacts, StatedSize
+from coolhunter_api.application.profile_enrichment import (
+    PendingGarmentSearch,
+    ProfileFactBatch,
+    ProfileGap,
+    StatedEvidence,
+    apply_confirmed_batch,
+    next_gap,
+    unsupported,
+)
+from coolhunter_api.domain.catalog import GarmentRequest
+from coolhunter_api.domain.clothing_preferences import (
+    ClothingChoice,
+    ClothingPreferenceChange,
+)
+from coolhunter_api.domain.profile import (
+    ColourFact,
+    CountryFact,
+    CurrencyFact,
+    Profile,
+    Season,
+    SizeFact,
+)
+from coolhunter_api.testing import NOW
+
+
+def pending(request: GarmentRequest, **kwargs) -> PendingGarmentSearch:
+    return PendingGarmentSearch(request=request, last=None, question=None, **kwargs)
+
+
+JACKET = GarmentRequest(description="leather jacket", garment_class="outer")
+jacket_pending = pending(JACKET)
+jacket_pending_with_black = pending(JACKET.model_copy(update={"colour": "black"}))
+declined_budget_pending = pending(
+    JACKET.model_copy(update={"colour": "black"}), suppressed=frozenset({"budget"})
+)
+
+canada = Profile().set(CountryFact(code="CA", confirmed_at=NOW), NOW)
+canada_mens = canada.model_copy(
+    update={
+        "clothing_preferences": canada.clothing_preferences.model_copy(
+            update={"department": "mens", "department_confirmed_at": NOW}
+        )
+    }
+)
+canada_mens_medium = canada_mens.set(
+    SizeFact(garment_class="outer", value="M", notation="letter", confirmed_at=NOW),
+    NOW,
+)
+
+
+# --- next_gap
+
+
+def test_the_brief_order_country_then_department_then_size():
+    assert (
+        next_gap(Profile(), jacket_pending, search_succeeded=False).field == "country"
+    )
+    assert next_gap(canada, jacket_pending, search_succeeded=True).field == "department"
+    gap = next_gap(canada_mens, jacket_pending, search_succeeded=True)
+    assert gap == ProfileGap(field="size", garment_class="outer", required=False)
+    assert (
+        next_gap(
+            canada_mens_medium, jacket_pending_with_black, search_succeeded=True
+        ).field
+        != "size"
+    )
+    assert (
+        next_gap(canada_mens_medium, declined_budget_pending, search_succeeded=True)
+        is None
+    )
+
+
+def test_country_is_required_and_comes_before_anything_else():
+    gap = next_gap(Profile(), jacket_pending, search_succeeded=False)
+    assert gap == ProfileGap(field="country", garment_class=None, required=True)
+
+
+def test_a_country_stated_for_the_search_needs_no_question():
+    travel = pending(JACKET.model_copy(update={"country": "FR"}))
+    assert next_gap(Profile(), travel, search_succeeded=False) is None
+
+
+def test_a_price_cap_with_no_currency_asks_for_the_currency_first():
+    capped = pending(JACKET.model_copy(update={"max_price": Decimal(80)}))
+    # no country either: the country comes first
+    assert next_gap(Profile(), capped, search_succeeded=False).field == "country"
+    us = Profile().set(CountryFact(code="US", confirmed_at=NOW), NOW)
+    uncapped_currency = pending(
+        GarmentRequest(description="coat", country="US", max_price=Decimal(80))
+    )
+    # the destination's currency is not the cap's: a cap needs its own
+    assert next_gap(us, uncapped_currency, search_succeeded=False).field == "currency"
+
+
+def test_optional_questions_wait_for_results():
+    assert next_gap(canada, jacket_pending, search_succeeded=False) is None
+
+
+def test_a_saved_gender_answers_the_department_question():
+    from coolhunter_api.domain.profile import GenderFact
+
+    gendered = canada.set(GenderFact(value="female", confirmed_at=NOW), NOW)
+    assert next_gap(gendered, jacket_pending, search_succeeded=True).field == "size"
+
+
+def test_no_size_question_without_a_garment_class():
+    vague = pending(GarmentRequest(description="something nice"))
+    assert next_gap(canada_mens, vague, search_succeeded=True).field == "colour"
+
+
+def test_a_colour_season_stands_in_for_a_colour_question_and_style_is_asked():
+    seasoned = canada_mens_medium.set(
+        ColourFact(season=Season.DEEP_WINTER, confirmed_at=NOW), NOW
+    )
+    assert next_gap(seasoned, jacket_pending, search_succeeded=True).field == "style"
+
+
+def test_a_liked_colour_answers_the_colour_question():
+    from coolhunter_api.domain.clothing_preferences import apply_clothing_change
+
+    likes = canada_mens_medium.model_copy(
+        update={
+            "clothing_preferences": apply_clothing_change(
+                canada_mens_medium.clothing_preferences,
+                ClothingPreferenceChange(
+                    upsert=(
+                        ClothingChoice(
+                            category="colour", value="black", polarity="like"
+                        ),
+                    )
+                ),
+                NOW,
+            )
+        }
+    )
+    # taste is known: the budget is all that is left to offer
+    assert next_gap(likes, jacket_pending, search_succeeded=True).field == "budget"
+
+
+def test_suppressed_questions_are_skipped():
+    declined = pending(JACKET, suppressed=frozenset({"department"}))
+    assert next_gap(canada, declined, search_succeeded=True).field == "size"
+
+
+def test_the_budget_is_offered_last_and_never_once_saved():
+    from coolhunter_api.domain.profile import BudgetPreference
+
+    gap = next_gap(canada_mens_medium, jacket_pending_with_black, search_succeeded=True)
+    assert gap == ProfileGap(field="budget", garment_class=None, required=False)
+    budgeted = canada_mens_medium.set(
+        BudgetPreference(
+            kind="max_price", max_price=Decimal(300), currency="CAD", confirmed_at=NOW
+        ),
+        NOW,
+    )
+    assert next_gap(budgeted, jacket_pending_with_black, search_succeeded=True) is None
+
+
+def test_a_search_for_someone_else_asks_nothing_personal():
+    gift = pending(JACKET.model_copy(update={"scope": "other"}))
+    assert next_gap(canada, gift, search_succeeded=True) is None
+    # the destination is still needed to search at all
+    assert next_gap(Profile(), gift, search_succeeded=False).field == "country"
+
+
+def test_pending_state_round_trips_through_json():
+    state = PendingGarmentSearch(
+        request=JACKET,
+        last=None,
+        question=ProfileGap(field="size", garment_class="outer", required=False),
+        suppressed=frozenset({"budget"}),
+    )
+    assert PendingGarmentSearch.model_validate(state.model_dump(mode="json")) == state
+
+
+# --- evidence
+
+
+def batch(evidence, scope="self", clothing=None, **facts):
+    return ProfileFactBatch(
+        facts=StatedFacts(**facts),
+        clothing=clothing,
+        scope=scope,
+        evidence=tuple(StatedEvidence(field=f, literal_text=t) for f, t in evidence),
+    )
+
+
+def test_a_country_answer_with_its_literal_span_is_supported():
+    proposal = batch([("country", "Canada")], country="CA")
+    assert unsupported(proposal, "Canada", question=None) == ()
+
+
+def test_a_fact_without_evidence_is_unsupported():
+    assert unsupported(batch([], country="CA"), "Canada", question=None) == ("country",)
+
+
+def test_evidence_must_be_in_the_latest_message():
+    proposal = batch([("country", "Canada")], country="CA")
+    assert unsupported(proposal, "I'd like a jacket", question=None) == ("country",)
+
+
+def test_evidence_matches_whole_words_only():
+    medium = ProfileGap(field="size", garment_class="outer", required=False)
+    proposal = batch(
+        [("size", "m")], sizes=(StatedSize(garment_class="outer", value="M"),)
+    )
+    # the "m" of "I'm" is no size
+    assert unsupported(proposal, "I'm not sure", question=medium) == ("size",)
+
+
+def test_a_size_needs_its_class_in_the_message_or_a_pending_size_question():
+    proposal = batch(
+        [("size", "medium")], sizes=(StatedSize(garment_class="outer", value="M"),)
+    )
+    assert unsupported(proposal, "I'm a medium", question=None) == ("size",)
+    asked = ProfileGap(field="size", garment_class="outer", required=False)
+    assert unsupported(proposal, "Medium", question=asked) == ()
+    assert unsupported(proposal, "medium in jackets", question=None) == ()
+    other_class = ProfileGap(field="size", garment_class="pants", required=False)
+    assert unsupported(proposal, "Medium", question=other_class) == ("size",)
+
+
+def test_a_size_value_must_be_what_was_said():
+    asked = ProfileGap(field="size", garment_class="outer", required=False)
+    proposal = batch(
+        [("size", "Medium")], sizes=(StatedSize(garment_class="outer", value="L"),)
+    )
+    assert unsupported(proposal, "Medium", question=asked) == ("size",)
+
+
+def test_a_department_must_match_its_words():
+    good = batch(
+        [("department", "Men's")],
+        clothing=ClothingPreferenceChange(set_department="mens"),
+    )
+    assert unsupported(good, "Men's", question=None) == ()
+    wrong = batch(
+        [("department", "Men's")],
+        clothing=ClothingPreferenceChange(set_department="womens"),
+    )
+    assert unsupported(wrong, "Men's", question=None) == ("department",)
+
+
+def test_a_colour_preference_needs_its_colour_in_the_span():
+    black = ClothingPreferenceChange(
+        upsert=(ClothingChoice(category="colour", value="black", polarity="like"),)
+    )
+    assert (
+        unsupported(
+            batch([("colour", "I prefer black")], clothing=black),
+            "Medium. I prefer black",
+            question=None,
+        )
+        == ()
+    )
+    assert unsupported(
+        batch([("colour", "I prefer")], clothing=black),
+        "Medium. I prefer black",
+        question=None,
+    ) == ("colour",)
+
+
+def test_the_season_clearing_and_forgetting_are_never_proposed_here():
+    assert "season" in unsupported(
+        batch([("season", "winter")], season="Deep Winter"), "winter", question=None
+    )
+    clear = batch([("colour", "forget")], clothing=ClothingPreferenceChange(clear=True))
+    assert unsupported(clear, "forget all that", question=None) != ()
+    assert "forget" in unsupported(
+        batch([("budget", "forget")], forget=("budget",)),
+        "forget it",
+        question=None,
+    )
+
+
+def test_a_personal_fact_during_a_search_for_someone_else_is_refused():
+    proposal = batch([("country", "Canada")], country="CA")
+    assert unsupported(proposal, "Canada", question=None, scope="other") == ("country",)
+
+
+def test_a_search_scoped_batch_needs_no_evidence():
+    proposal = batch([], scope="search", country="FR")
+    assert unsupported(proposal, "ship it to France this time", question=None) == ()
+
+
+# --- applying
+
+
+def test_a_confirmed_country_brings_its_usual_currency_as_an_editable_default():
+    saved = apply_confirmed_batch(
+        Profile(), batch([("country", "Canada")], country="CA"), NOW
+    )
+    assert saved.country.code == "CA"
+    assert saved.currency.code == "CAD"
+
+
+def test_an_explicit_currency_wins_over_the_default():
+    chosen = Profile().set(CurrencyFact(code="USD", confirmed_at=NOW), NOW)
+    saved = apply_confirmed_batch(
+        chosen, batch([("country", "Canada")], country="CA"), NOW
+    )
+    assert saved.currency.code == "USD"
+    stated = apply_confirmed_batch(
+        Profile(),
+        batch(
+            [("country", "Canada"), ("currency", "EUR")], country="CA", currency="EUR"
+        ),
+        NOW,
+    )
+    assert stated.currency.code == "EUR"
+
+
+def test_sizes_and_preferences_are_saved_together():
+    later = NOW + timedelta(minutes=1)
+    saved = apply_confirmed_batch(
+        canada_mens,
+        batch(
+            [("size", "Medium"), ("colour", "black")],
+            sizes=(StatedSize(garment_class="outer", value="M"),),
+            clothing=ClothingPreferenceChange(
+                upsert=(
+                    ClothingChoice(category="colour", value="black", polarity="like"),
+                )
+            ),
+        ),
+        later,
+    )
+    assert saved.size_for("outer").value == "M"
+    assert saved.clothing_preferences.department == "mens"
+    assert [c.value for c in saved.clothing_preferences.choices] == ["black"]
+
+
+def test_a_search_scoped_batch_changes_nothing_persistent():
+    proposal = batch([], scope="search", country="FR")
+    assert apply_confirmed_batch(canada, proposal, NOW) == canada
+
+
+@pytest.mark.parametrize("field", ["country", "size", "department", "colour"])
+def test_evidence_field_names_are_typed(field):
+    assert StatedEvidence(field=field, literal_text="x").field == field
