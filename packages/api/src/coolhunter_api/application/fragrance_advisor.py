@@ -604,7 +604,7 @@ class FragranceAdvisor:
         conflicts: list[str] = []
         if taste.fragrance_free:
             conflicts.append("You said you prefer fragrance-free.")
-        avoided = avoided_in(found_profile, taste.avoided_notes)[:3]
+        avoided = avoided_in(found_profile, taste)[:3]
         if avoided:
             listed = (
                 avoided[0]

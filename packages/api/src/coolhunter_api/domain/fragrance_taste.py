@@ -79,7 +79,9 @@ class FragranceTaste(BaseModel):
     scents as said, or the quiz classes' provider terms. `moods` are the scent
     class ids the quiz's moods and impressions imply. `occasions` are quiz
     occasion ids. `favourites` are the resolved profiles of the quiz favourites.
-    `source` says where the taste came from.
+    `source` says where the taste came from. `expanded_avoids` are the
+    avoided notes that are quiz class terms rather than the person's own words:
+    they match forward only, never by a shorter term that begins them.
     """
 
     model_config = _MODEL
@@ -91,6 +93,7 @@ class FragranceTaste(BaseModel):
     occasions: tuple[str, ...]
     fragrance_free: bool
     source: TasteSource = "none"
+    expanded_avoids: tuple[str, ...] = ()
 
     @classmethod
     def empty(cls) -> FragranceTaste:
@@ -110,9 +113,11 @@ class FragranceTaste(BaseModel):
         """The quiz when there is one, else the stated scents; never both."""
         if profile.fragrance is not None:
             answers = profile.fragrance.preferences.answers
+            expanded = quiz_note_terms(answers, avoided=True)
             return cls(
                 liked_notes=quiz_note_terms(answers),
-                avoided_notes=quiz_note_terms(answers, avoided=True),
+                avoided_notes=expanded,
+                expanded_avoids=expanded,
                 favourites=tuple({p.id: p for p in favourites}.values()),
                 moods=ranked_preference_tags(answers),
                 occasions=tuple(o for o in answers.occasions if o != UNSURE),
@@ -170,6 +175,12 @@ class FragranceTaste(BaseModel):
             update={
                 "liked_notes": liked,
                 "avoided_notes": avoided,
+                # what the request avoids is the person's own word
+                "expanded_avoids": tuple(
+                    n
+                    for n in self.expanded_avoids
+                    if n in avoided and n not in avoided_now
+                ),
                 "occasions": occasions,
             }
         )
@@ -219,12 +230,15 @@ def carries(profile_terms: Sequence[str], note: str) -> bool:
     return any(_contains(_words(term), words) for term in profile_terms)
 
 
-def clashes(profile_terms: Sequence[str], note: str) -> bool:
+def clashes(profile_terms: Sequence[str], note: str, *, stated: bool = True) -> bool:
     """Whether an avoided note and one of the profile's terms overlap, either way.
 
     On the safe side: the note within a term ("oud" in "oud wood") or a term
     that begins the note ("tonka" for "tonka bean"), as whole words with
     simple plurals; never a piece of another word ("rose" in "primrose").
+    The shorter-term rule is for notes the person stated (`stated`); a quiz
+    class term such as "fresh spicy" matches forward only, so a plain "fresh"
+    accord is not dropped by it.
     """
     words = _words(note)
     if not words:
@@ -233,17 +247,22 @@ def clashes(profile_terms: Sequence[str], note: str) -> bool:
         term_words = _words(term)
         if _contains(term_words, words) or (
             # a shorter term that begins the note: "tonka" for "tonka bean"
-            0 < len(term_words) < len(words)
+            stated
+            and 0 < len(term_words) < len(words)
             and _contains(words[: len(term_words)], term_words)
         ):
             return True
     return False
 
 
-def avoided_in(profile: FragranceProfile, avoided: Sequence[str]) -> tuple[str, ...]:
-    """The avoided notes the profile carries."""
+def avoided_in(profile: FragranceProfile, taste: FragranceTaste) -> tuple[str, ...]:
+    """The taste's avoided notes the profile carries."""
     terms = scent_terms(profile)
-    return tuple(note for note in avoided if clashes(terms, note))
+    return tuple(note for note in taste.avoided_notes if _avoids(taste, terms, note))
+
+
+def _avoids(taste: FragranceTaste, terms: Sequence[str], note: str) -> bool:
+    return clashes(terms, note, stated=note not in taste.expanded_avoids)
 
 
 # --- ranking ----------------------------------------------------------------------
@@ -289,7 +308,7 @@ class _Scorer:
             return None
         terms = scent_terms(profile)
         if taste.avoided_notes and (
-            not terms or any(clashes(terms, n) for n in taste.avoided_notes)
+            not terms or any(_avoids(taste, terms, n) for n in taste.avoided_notes)
         ):
             return None
         tags = profile_tags(profile)

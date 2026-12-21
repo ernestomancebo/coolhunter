@@ -361,3 +361,47 @@ def test_a_short_provider_term_carrying_an_avoided_phrase_is_dropped():
         (perfume("roses", ("Roses",)), perfume("prim", ("Primrose",))),
     )
     assert [m.fragrance.id for m in ranked] == ["prim"]
+
+
+def test_a_stated_avoid_drops_a_shorter_provider_term_that_begins_it():
+    stated = FragranceTaste.from_profile(scents_profile(avoided=("tonka bean",)), ())
+    assert stated.expanded_avoids == ()
+    ranked = rank_discovery(
+        stated, (perfume("tonka", ("Tonka",)), perfume("ok", ("citrus",)))
+    )
+    assert [m.fragrance.id for m in ranked] == ["ok"]
+
+
+def test_a_quiz_avoid_class_never_drops_by_a_shorter_term():
+    quiz = FragranceTaste.from_profile(quiz_profile(avoids=("spice",)), ())
+    assert "fresh spicy" in quiz.expanded_avoids
+    ranked = rank_discovery(
+        quiz,
+        (
+            perfume("fresh", ("fresh",)),
+            perfume("peppery", ("Pink Pepper",)),
+            perfume("spicy", ("Fresh Spicy",)),
+        ),
+    )
+    assert [m.fragrance.id for m in ranked] == ["fresh"]
+
+
+def test_a_request_avoid_is_person_stated_even_when_the_quiz_expands_it():
+    quiz = FragranceTaste.from_profile(quiz_profile(avoids=("sweet",)), ())
+    merged = quiz.with_request(avoided_notes=("Tonka Bean",))
+    assert "tonka bean" not in merged.expanded_avoids
+    ranked = rank_discovery(
+        merged, (perfume("tonka", ("Tonka",)), perfume("ok", ("citrus",)))
+    )
+    assert [m.fragrance.id for m in ranked] == ["ok"]
+
+
+def test_whole_words_still_hold_for_stated_and_quiz_avoids():
+    for built in (
+        taste(avoided_notes=("rose", "sea")),
+        taste(avoided_notes=("rose", "sea"), expanded_avoids=("rose", "sea")),
+    ):
+        ranked = rank_discovery(
+            built, (perfume("prim", ("Primrose",)), perfume("sn", ("Season",)))
+        )
+        assert [m.fragrance.id for m in ranked] == ["prim", "sn"]
