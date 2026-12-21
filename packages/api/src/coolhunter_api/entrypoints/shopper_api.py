@@ -72,6 +72,7 @@ from coolhunter_api.application.product_search_pages import (
     MAX_CURSOR,
     ProductSearchPage,
     ProductSearchPages,
+    StaleSearchPage,
     is_cursor,
     is_search_id,
 )
@@ -119,7 +120,6 @@ from coolhunter_api.platform.errors import (
     AppError,
     ConversationNotFound,
     SearchNotFound,
-    StalePage,
     Unauthorized,
 )
 from coolhunter_api.platform.logging import configure_logging
@@ -508,10 +508,16 @@ def v1_router() -> APIRouter:
         try:
             page = await pages(user.key, conversation_id, search_id, cursor)
             outcome, count = ("page" if page.items else "end"), len(page.items)
-        except StalePage as stale:
-            outcome = "stale"
-            # the client starts the search's pages again from its recorded batch
-            return problem(stale.slug, stale.title, stale.status, action="restart")
+        except StaleSearchPage as stale:
+            outcome, count = "stale", len(stale.restart.items)
+            # the client replaces its pages with this fresh first batch
+            return problem(
+                stale.slug,
+                stale.title,
+                stale.status,
+                action="restart",
+                restart=_page_json(stale.restart),
+            )
         except AppError as error:
             outcome = error.slug
             raise

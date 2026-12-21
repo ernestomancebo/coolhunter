@@ -180,16 +180,23 @@ export function parseSearchPage(body: unknown): SearchPage | null {
 
 export type SearchPageState =
   | { status: "ready"; page: SearchPage }
-  /** The cursor expired: start the search's pages again from the part's own batch. */
-  | { status: "stale" }
+  /**
+   * The cursor expired: `restart` is the search's first batch, fetched again. Replace the
+   * loaded pages with it and start at page one; it is never the batch after the one shown.
+   */
+  | { status: "stale"; restart: SearchPage }
   | { status: "error"; reason: "busy" | "unavailable" | "failed" };
 
 /**
- * What a page response means. 409 stale-page asks for a restart; 503 is the catalog busy;
- * 404 is the catalog off, or the conversation or search gone.
+ * What a page response means. 409 stale-page carries the restarted batch (without a valid
+ * one the upstream failed); 503 is the catalog busy; 404 is the catalog off, or the
+ * conversation or search gone.
  */
 export function searchPageStateFor(status: number, body: unknown): SearchPageState {
-  if (status === 409 && isRecord(body) && body.type === "stale-page") return { status: "stale" };
+  if (status === 409 && isRecord(body) && body.type === "stale-page") {
+    const restart = parseSearchPage(body.restart);
+    return restart ? { status: "stale", restart } : { status: "error", reason: "failed" };
+  }
   if (status === 503) return { status: "error", reason: "busy" };
   if (status === 404) return { status: "error", reason: "unavailable" };
   const page = status === 200 ? parseSearchPage(body) : null;

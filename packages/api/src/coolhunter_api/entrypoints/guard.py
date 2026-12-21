@@ -8,6 +8,7 @@ body is cut off once over the limit. Anything that escapes the inner app becomes
 """
 
 from collections.abc import Callable, Mapping
+from typing import Any
 
 import structlog
 from fastapi import FastAPI, Request
@@ -29,7 +30,7 @@ def problem(
     title: str,
     status: int,
     headers: Mapping[str, str] | None = None,
-    **extensions: str,
+    **extensions: Any,
 ) -> JSONResponse:
     # RFC 9457 extension members ride beside the standard ones
     body = {"type": slug, "title": title, "status": status, "detail": ""} | extensions

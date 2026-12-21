@@ -120,9 +120,11 @@ export default function Privacy() {
             </li>
             <li>
               Your chats, with the searches in them (product references, the words and filters
-              searched with, the reasons each product matched, and the colour season and style likes
-              it was ranked by, so you can page through the results later): deleted after 30 days
-              without activity, with any photos in them.
+              searched with, the reasons each product matched, and the colour season, style likes
+              and dislikes, and style quiz results each search was ranked by, so you can page
+              through the results later): deleted after 30 days without activity, with any photos in
+              them. These search copies stay with the chat until it is deleted, even if you later
+              redo or clear the style quiz.
             </li>
             <li>A colour study you leave unfinished: deleted after 30 days.</li>
             <li>

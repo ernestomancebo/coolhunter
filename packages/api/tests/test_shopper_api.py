@@ -1268,8 +1268,25 @@ def test_an_expired_cursor_is_a_stale_page_with_a_restart_action(clean_env):
     response = _page(rig, data["search_id"], {"cursor": "c2"})
 
     assert is_problem(response, 409, "stale-page")
-    assert response.json()["action"] == "restart"
+    body = response.json()
+    assert body["action"] == "restart"
+    # the restarted first batch, shaped as a page, replaces the client's pages
+    assert body["restart"] == {
+        "items": [{"product_id": _PID, "variant_id": f"{_PID}/v1"}],
+        "matches": [{"reasons": [], "unverified": []}],
+        "next_cursor": "c2",
+    }
     assert calls == ["c2", None]
+
+
+def test_a_search_id_under_another_of_the_users_conversations_is_404(clean_env):
+    rig, data = _searched()
+    rig.call("POST", "/v1/conversations", json={"id": "chat-2"}, headers=bearer())
+
+    response = _page(rig, data["search_id"], {"cursor": "c2"}, conversation="chat-2")
+
+    assert is_problem(response, 404, "search-not-found")
+    assert len(rig.catalog.searches) == 1
 
 
 def test_the_end_of_a_search_is_an_empty_page(clean_env):

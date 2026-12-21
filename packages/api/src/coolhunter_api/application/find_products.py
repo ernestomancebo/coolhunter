@@ -246,12 +246,24 @@ class FindProducts:
         )
 
     async def page(self, search: LastSearch, cursor: str | None) -> Found:
-        """Another page of a recorded search, ranked by its recorded criteria."""
+        """Another page of a recorded search, ranked by its recorded criteria.
+
+        When the cursor has expired, the restarted first page is returned as it
+        is (fresh_restart), never read past: its caller shows it as the search's
+        new start, so at most two provider calls answer a stale cursor.
+        """
         request = search.request or GarmentRequest(description=search.query)
         context = search.rank_context or GarmentRankContext(
             mode=request.mode or "style"
         )
-        return await self._run(search.query, search.filters, cursor, request, context)
+        return await self._run(
+            search.query,
+            search.filters,
+            cursor,
+            request,
+            context,
+            read_past_restart=False,
+        )
 
     async def _run(
         self,
@@ -260,6 +272,8 @@ class FindProducts:
         cursor: str | None,
         request: GarmentRequest,
         context: GarmentRankContext,
+        *,
+        read_past_restart: bool = True,
     ) -> Found:
         fresh_restart = False
         try:
@@ -281,12 +295,13 @@ class FindProducts:
         )
         retries = 0
         # a page whose every candidate was ruled out says nothing about the next:
-        # read on, a bounded number of times
+        # read on, a bounded number of times (a restarted page only when asked)
         while (
             not candidates
             and excluded
             and page.cursor
-            and retries < (EXCLUDED_PAGE_RETRIES)
+            and retries < EXCLUDED_PAGE_RETRIES
+            and (read_past_restart or not fresh_restart)
         ):
             retries += 1
             try:

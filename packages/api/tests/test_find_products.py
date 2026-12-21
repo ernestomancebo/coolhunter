@@ -1081,3 +1081,83 @@ async def test_an_all_excluded_last_page_is_plain_no_results():
     assert isinstance(found, NoResults)
     assert not found.excluded_only
     assert len(catalog.searches) == 1
+
+
+# --- a direct page of a recorded search: bounded provider calls (Task 6 fix) ---
+
+
+def _leather_excluded(cursor: str) -> LastSearch:
+    from coolhunter_api.domain.garment_style_match import (
+        GarmentRankContext,
+        RankPreference,
+    )
+
+    context = GarmentRankContext(
+        preferences=(
+            RankPreference(
+                category="material",
+                value="leather",
+                polarity="exclude",
+                source="direct",
+            ),
+        )
+    )
+    return LastSearch(
+        query="jacket",
+        filters=CatalogFilters(country="GB"),
+        cursor=cursor,
+        rank_context=context,
+    )
+
+
+class _ExpiredCursor(FakeCatalog):
+    """Refuses every cursor; a first page is all excluded, with more behind it."""
+
+    async def search(self, query, filters, cursor=None):
+        self.searches.append((query, filters, cursor))
+        if cursor is not None:
+            raise UpstreamError("expired cursor")
+        return _page(_titled(1, "Leather jacket"), cursor="r1")
+
+
+@sync
+async def test_a_stale_page_makes_two_calls_and_never_reads_past_the_restart():
+    catalog = _ExpiredCursor()
+
+    found = await FindProducts(catalog).page(_leather_excluded("old"), "old")
+
+    # the cursor call and the restart: the restart is not read past, since the
+    # caller replaces its pages with that first batch
+    assert [cursor for _, _, cursor in catalog.searches] == ["old", None]
+    assert isinstance(found, NoResults)
+    assert found.fresh_restart
+    assert found.search.cursor == "r1"
+
+
+@sync
+async def test_an_all_excluded_page_reads_at_most_two_more_pages():
+    catalog = FakeCatalog(
+        pages=[_page(_titled(n, "Leather jacket"), cursor=f"c{n}") for n in range(1, 5)]
+    )
+
+    found = await FindProducts(catalog).page(_leather_excluded("c0"), "c0")
+
+    # the asked-for batch, then EXCLUDED_PAGE_RETRIES (2) more, as a chat search
+    # reads on: a batch of only ruled-out products says nothing about the next
+    assert [cursor for _, _, cursor in catalog.searches] == ["c0", "c1", "c2"]
+    assert isinstance(found, NoResults)
+    assert found.excluded_only and not found.fresh_restart
+
+
+@sync
+async def test_a_chat_search_still_reads_past_an_all_excluded_restart():
+    catalog = _ExpiredCursor()
+    last = _leather_excluded("old")
+
+    await FindProducts(catalog)(
+        GarmentRequest(description="", more=True), _profile(), last
+    )
+
+    # the chat's own "more" keeps today's behaviour: restart, then read on
+    assert [cursor for _, _, cursor in catalog.searches][:2] == ["old", None]
+    assert len(catalog.searches) == 3

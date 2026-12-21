@@ -16,6 +16,12 @@ one the last page returned, which only the client keeps. A tampered cursor can
 therefore only page the recorded query and filters of the caller's own search,
 never anyone else's data.
 
+A cursor the provider no longer takes is StaleSearchPage, carrying the search's
+first batch fetched again (at most two provider calls: the cursor and the
+restart, never read past). The client replaces its pages with that batch; it is
+never shown as the next one. An outage the restart call happens to survive
+reads as stale too: the provider's errors do not say which it was.
+
 A part stored before searches had ids is addressed as `<message id>.<n>`, n
 being the part's place in the message as the history serves it (its text first).
 """
@@ -49,6 +55,7 @@ __all__ = [
     "MAX_CURSOR",
     "ProductSearchPage",
     "ProductSearchPages",
+    "StaleSearchPage",
     "is_cursor",
     "is_search_id",
     "legacy_search_id",
@@ -93,6 +100,16 @@ class ProductSearchPage:
 _END = ProductSearchPage(items=(), matches=(), next_cursor=None)
 
 
+class StaleSearchPage(StalePage):
+    """The cursor expired: `restart` is the search's first batch, fetched again
+    with the recorded criteria. The caller replaces its pages with it; it is never
+    the batch after the one shown."""
+
+    def __init__(self, restart: ProductSearchPage) -> None:
+        super().__init__("the cursor expired")
+        self.restart = restart
+
+
 def _recorded(
     messages: tuple[ConversationMessage, ...], search_id: str
 ) -> LastSearch | None:
@@ -131,7 +148,8 @@ class ProductSearchPages:
         cursor: str | None,
     ) -> ProductSearchPage:
         """The batch after `cursor`. Raises ConversationNotFound, SearchNotFound,
-        StalePage, CatalogBusy, UpstreamError, and ValueError for a bad cursor."""
+        StaleSearchPage (with the restarted batch), CatalogBusy, UpstreamError,
+        and ValueError for a bad cursor."""
         if cursor is not None and not is_cursor(cursor):
             raise ValueError("not a provider cursor")
         messages = await self._conversations.load_messages(user_key, conversation_id)
@@ -145,17 +163,21 @@ class ProductSearchPages:
             search = await self._legacy_context(user_key, search)
         found = await self._find.page(search, cursor)
         match found:
-            case Results(fresh_restart=True) | NoResults(fresh_restart=True):
-                raise StalePage("the cursor expired")
             case Results():
-                return ProductSearchPage(
+                page = ProductSearchPage(
                     items=found.items,
                     matches=found.reasons,
                     next_cursor=found.search.cursor,
                 )
+                if found.fresh_restart:
+                    raise StaleSearchPage(page)
+                return page
             case NoResults():
                 # every candidate excluded can still leave more to read
-                return ProductSearchPage((), (), found.search.cursor)
+                page = ProductSearchPage((), (), found.search.cursor)
+                if found.fresh_restart:
+                    raise StaleSearchPage(page)
+                return page
             case Busy():
                 raise CatalogBusy("the catalog is busy")
             case _:

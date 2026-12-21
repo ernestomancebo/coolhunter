@@ -18,6 +18,7 @@ from coolhunter_api.application.product_search_pages import (
     MAX_CURSOR,
     ProductSearchPage,
     ProductSearchPages,
+    StaleSearchPage,
     is_cursor,
     is_search_id,
     legacy_search_id,
@@ -269,7 +270,7 @@ def test_a_busy_provider_is_busy_and_a_down_one_is_unavailable():
     assert len(down.catalog.searches) == 2
 
 
-def test_an_expired_cursor_is_a_stale_page_never_a_new_page():
+def test_an_expired_cursor_is_a_stale_page_carrying_the_restarted_batch():
     class Expiring(FakeCatalog):
         async def search(self, query, filters, cursor=None):
             self.searches.append((query, filters, cursor))
@@ -279,8 +280,13 @@ def test_an_expired_cursor_is_a_stale_page_never_a_new_page():
 
     rig = Rig(catalog=Expiring())
 
-    with pytest.raises(StalePage):
+    with pytest.raises(StaleSearchPage) as stale:
         rig.page("jacket-search", "next-jackets")
+    # the restarted first batch rides with the stale answer, never as a next page
+    assert isinstance(stale.value, StalePage)
+    assert stale.value.restart.items == (_ref("first-1"),)
+    assert len(stale.value.restart.matches) == 1
+    assert stale.value.restart.next_cursor == "c2"
     assert len(rig.catalog.searches) == 2
 
     class ExpiringEmpty(Expiring):
@@ -290,8 +296,56 @@ def test_an_expired_cursor_is_a_stale_page_never_a_new_page():
                 return CatalogPage(products=(), cursor=None)
             return await super().search(query, filters, cursor)
 
-    with pytest.raises(StalePage):
+    with pytest.raises(StaleSearchPage) as empty:
         Rig(catalog=ExpiringEmpty()).page("jacket-search", "next-jackets")
+    assert empty.value.restart == ProductSearchPage((), (), None)
+
+
+def test_a_stale_page_whose_restart_is_all_excluded_makes_two_calls():
+    class Expiring(FakeCatalog):
+        async def search(self, query, filters, cursor=None):
+            self.searches.append((query, filters, cursor))
+            if cursor is not None:
+                raise UpstreamError("expired cursor")
+            # leather is ruled out by the recorded search, and more remain
+            return CatalogPage(
+                products=(_product("l-1", title="Black leather jacket"),),
+                cursor="r1",
+            )
+
+    rig = Rig(catalog=Expiring())
+    ruled_out = _results(
+        "black jacket",
+        JACKET_FILTERS,
+        "next",
+        1,
+        GarmentRankContext(
+            preferences=(
+                RankPreference(
+                    category="material",
+                    value="leather",
+                    polarity="exclude",
+                    source="direct",
+                ),
+            )
+        ),
+    )
+    rig.append("a2", (_part(ruled_out, "ruled-out"),))
+
+    with pytest.raises(StaleSearchPage) as stale:
+        rig.page("ruled-out", "next")
+    assert [c for _, _, c in rig.catalog.searches] == ["next", None]
+    # nothing to show yet, but the restarted search goes on from its cursor
+    assert stale.value.restart == ProductSearchPage((), (), "r1")
+
+
+def test_a_search_id_of_one_conversation_is_not_found_in_another():
+    rig = Rig([CatalogPage(products=(_product("j-1"),), cursor=None)])
+    other = asyncio.run(rig.conversations.create_conversation(USER, NOW)).id
+
+    with pytest.raises(SearchNotFound):
+        rig.page("jacket-search", "next-jackets", conversation=other)
+    assert rig.catalog.searches == []
 
 
 def test_an_old_search_keeps_its_criteria_after_a_newer_search_changed_them():

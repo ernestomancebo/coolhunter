@@ -328,9 +328,16 @@ describe("a search's next batch", () => {
       page: parseSearchPage(PAGE),
     });
     expect(searchPageStateFor(200, { items: "x" })).toEqual({ status: "error", reason: "failed" });
-    expect(searchPageStateFor(409, { type: "stale-page", action: "restart" })).toEqual({
-      status: "stale",
-    });
+    expect(
+      searchPageStateFor(409, { type: "stale-page", action: "restart", restart: PAGE }),
+    ).toEqual({ status: "stale", restart: parseSearchPage(PAGE) });
+    // a stale answer without a usable restart batch is the upstream failing
+    for (const restart of [undefined, null, { ...PAGE, matches: [] }, { items: "x" }]) {
+      expect(searchPageStateFor(409, { type: "stale-page", action: "restart", restart })).toEqual({
+        status: "error",
+        reason: "failed",
+      });
+    }
     expect(searchPageStateFor(409, { type: "other" })).toEqual({
       status: "error",
       reason: "failed",
