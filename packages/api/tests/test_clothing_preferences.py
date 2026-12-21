@@ -219,3 +219,50 @@ def test_mutate_concurrent_disjoint_facts_in_memory():
     profile = asyncio.run(scenario())
     assert [s.value for s in profile.sizes] == ["M"]
     assert [c.value for c in profile.clothing_preferences.choices] == ["black"]
+
+
+@pytest.mark.parametrize(
+    ("category", "stated", "canonical"),
+    [
+        ("material", "Silk and satin", "silk-satin"),
+        ("material", " silk-satin ", "silk-satin"),
+        ("colour", "Jewel tones", "jewel"),
+        ("colour", "Black and dark tones", "black-and-dark"),
+        ("aesthetic", "Quiet  Luxury", "quiet-luxury"),
+        ("silhouette", "Tailored", "classic"),
+        ("colour", "Navy", "navy"),
+        ("material", "Leather", "leather"),
+        ("brand", "Quiet Luxury", "Quiet Luxury"),
+    ],
+)
+def test_known_quiz_vocabulary_resolves_to_one_canonical_form(
+    category, stated, canonical
+):
+    assert _choice(category, stated).value == canonical
+
+
+def test_a_label_and_its_slug_are_the_same_fact_and_match_the_quiz_ids():
+    prefs = apply_clothing_change(
+        ClothingPreferences(),
+        _upsert(_choice("material", "Silk and satin")),
+        NOW,
+    )
+    again = apply_clothing_change(
+        prefs, _upsert(_choice("material", "silk-satin", "avoid")), LATER
+    )
+    assert [(c.value, c.polarity) for c in again.choices] == [("silk-satin", "avoid")]
+    assert f"materials.{again.choices[0].value}" in _quiz_ids()
+    removed = apply_clothing_change(
+        again,
+        ClothingPreferenceChange(
+            remove=(ClothingKey(category="material", value="Silk and Satin"),)
+        ),
+        LATER,
+    )
+    assert not removed.choices
+
+
+def _quiz_ids():
+    from coolhunter_api.domain.style_quiz import QUIZ
+
+    return {o.id for q in QUIZ.questions for o in q.options}

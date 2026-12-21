@@ -21,6 +21,8 @@ from pydantic import (
     model_validator,
 )
 
+from coolhunter_api.domain.style_quiz import QUIZ
+
 _MODEL = ConfigDict(frozen=True, extra="forbid")
 
 ShoppingDepartment = Literal["mens", "womens", "any", "unisex"]
@@ -30,14 +32,46 @@ ClothingPolarity = Literal["like", "avoid", "exclude"]
 MAX_VALUE_LENGTH = 120
 
 
+# (call) the style quiz question each category's known vocabulary comes from
+_QUIZ_QUESTION = {
+    "colour": "colours",
+    "material": "materials",
+    "silhouette": "silhouette",
+    "aesthetic": "aesthetics",
+}
+
+
+def _vocabulary() -> dict[tuple[str, str], str]:
+    """(category, casefolded label or slug) -> the quiz option's slug, the part of
+    its id after the question ("materials.silk-satin" -> "silk-satin")."""
+    known: dict[tuple[str, str], str] = {}
+    for category, question_id in _QUIZ_QUESTION.items():
+        for option in next(q for q in QUIZ.questions if q.id == question_id).options:
+            slug = option.id.split(".", 1)[1]
+            known[(category, slug)] = slug
+            known[(category, option.label.casefold())] = slug
+    return known
+
+
+_KNOWN = _vocabulary()
+
+
 def normalize_value(category: str, value: str) -> str:
-    """Trim and collapse whitespace; casefold, except brand names keep their case."""
+    """Trim and collapse whitespace, then casefold; brand names keep their case.
+
+    A value that is a quiz option's label or slug for its category becomes that
+    option's slug, so "Silk and satin" stated in chat and the quiz's
+    materials.silk-satin are the same fact. Anything else stays free text.
+    """
     collapsed = " ".join(value.split())
-    return collapsed if category == "brand" else collapsed.casefold()
+    if category == "brand":
+        return collapsed
+    folded = collapsed.casefold()
+    return _KNOWN.get((category, folded), folded)
 
 
 def _identity(category: str, value: str) -> tuple[str, str]:
-    return category, " ".join(value.split()).casefold()
+    return category, normalize_value(category, value).casefold()
 
 
 class ClothingKey(BaseModel):
