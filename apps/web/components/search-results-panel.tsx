@@ -3,9 +3,12 @@
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
 import { wrapFocus } from "@/lib/focus-trap";
+import { type FragrancesPartData } from "@/lib/fragrances";
 import { staggerDelay, transitions, variants } from "@/lib/motion";
 import { filterSummary, type ProductCard, type ProductMatch } from "@/lib/products";
 import { referenceKey, type SearchResultsSnapshot } from "@/lib/search-results-controller";
+import { FragranceCompareView } from "./fragrance-compare";
+import { FragranceResultsView, useFragranceDetails } from "./fragrance-results";
 import { RESULTS_PANEL_ID, useIsDesktop, useSearchResults } from "./search-results-context";
 
 const FOCUSABLE =
@@ -163,6 +166,65 @@ function StepNotice({ snapshot, onRetry }: { snapshot: SearchResultsSnapshot; on
   return null;
 }
 
+/** A fragrance reference in the panel shell: header, criteria, then the cards (or the compare view). */
+function FragranceReferenceView({
+  part,
+  title,
+  titleId,
+  headingRef,
+  onClose,
+}: {
+  part: FragrancesPartData;
+  title: string;
+  titleId: string;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+  onClose(): void;
+}) {
+  const details = useFragranceDetails(part);
+  return (
+    <div className="flex min-h-full flex-col gap-4 p-4">
+      <header className="flex items-start justify-between gap-3">
+        <h2
+          id={titleId}
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-lg font-semibold outline-none"
+        >
+          {title}
+        </h2>
+        <button type="button" aria-label="Close results" onClick={onClose} className={button}>
+          Close
+        </button>
+      </header>
+      <p aria-live="polite" className="sr-only">
+        {details === "loading"
+          ? "Loading fragrance details"
+          : details === null
+            ? "Details are not available right now"
+            : "Fragrance details loaded"}
+      </p>
+      {part.kind === "compare" && <FragranceCompareView part={part} details={details} />}
+      {part.kind === "results" && (
+        <>
+          {part.tasteUsed.length > 0 && (
+            <ul aria-label="Search criteria" className="flex flex-wrap gap-1.5 text-xs">
+              {part.tasteUsed.map((term) => (
+                <li
+                  key={term}
+                  className="rounded-full border border-neutral-300 px-2 py-0.5 dark:border-neutral-700"
+                >
+                  {term}
+                </li>
+              ))}
+            </ul>
+          )}
+          <FragranceResultsView part={part} details={details} />
+        </>
+      )}
+    </div>
+  );
+}
+
 /** The panel's content for one snapshot: header, criteria, products, states and paging. */
 export function ResultsView({
   snapshot,
@@ -183,6 +245,17 @@ export function ResultsView({
 }) {
   const ref = snapshot.selected;
   if (!ref) return null;
+  if (ref.fragrances) {
+    return (
+      <FragranceReferenceView
+        part={ref.fragrances}
+        title={ref.title}
+        titleId={titleId}
+        headingRef={headingRef}
+        onClose={onClose}
+      />
+    );
+  }
   const shown = snapshot.cards.status === "ready" ? snapshot.cards.cards.length : 0;
   return (
     <div className="flex min-h-full flex-col gap-4 p-4">

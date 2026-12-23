@@ -1,10 +1,11 @@
 import type {
+  Family,
   FragranceDefinition,
   FragrancePreview,
   FragranceQuestionId,
-  Family,
 } from "@/lib/fragrance-quiz";
 import { DATA_CREDIT_URL } from "@/lib/fragrance-quiz";
+import { mergedNotes, noteLine } from "@/lib/fragrances";
 import { FragranceCredit } from "./favorite-search";
 import { PerfumeIcon } from "./fragrance-icons";
 
@@ -130,13 +131,7 @@ export function FragranceResult({
             </p>
           )}
           {matches.slice(0, 3).map(({ fragrance: f, reasons }) => {
-            const notes = f.key_notes?.length
-              ? f.key_notes
-              : [
-                  ...(f.pyramid?.top ?? []),
-                  ...(f.pyramid?.heart ?? []),
-                  ...(f.pyramid?.base ?? []),
-                ];
+            const notes = mergedNotes(f.key_notes, f.pyramid);
             const url = sampleLink(f.source_url);
             return (
               <article
@@ -151,7 +146,7 @@ export function FragranceResult({
                     {[f.house, f.concentration].filter(Boolean).join(" · ")}
                   </p>
                   <h3 className="font-semibold">{f.name}</h3>
-                  {notes.length > 0 && <p className="text-sm">{[...new Set(notes)].join(" · ")}</p>}
+                  {notes.length > 0 && <p className="text-sm">{noteLine(notes)}</p>}
                   {reasons.length > 0 && (
                     <p className="text-sm text-neutral-600 dark:text-neutral-400">
                       {reasons.join(" · ")}

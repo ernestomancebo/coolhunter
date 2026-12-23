@@ -1111,9 +1111,10 @@ def _fragrance_stubs(case: AgentCase, state: RunState) -> list[Callable[..., Any
             return fragrance_refusal("too_many_terms")
         if not refs:
             return fragrance_refusal("needs_a_fragrance")
-        return await inspected(
+        payload, _ = await inspected(
             advisor, refs, compare, row_profile(state.profile), budget
         )
+        return payload
 
     async def save_scents(
         evidence: str,

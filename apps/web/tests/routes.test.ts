@@ -26,6 +26,7 @@ describe("routes", () => {
     "/api/conversations",
     "/api/selfie",
     "/api/products",
+    "/api/fragrances",
     "/api/cron",
     "/profile/style-quiz",
     "/api/profile/style-quiz",
@@ -136,6 +137,38 @@ describe("routes", () => {
 
     it.each([503, 404])("passes %s through", async (status) => {
       const { response } = await call("?ids=p1&country=US", status);
+      expect(response.status).toBe(status);
+    });
+  });
+
+  describe("/api/fragrances", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    const call = async (query: string, status = 200) => {
+      const upstream = vi.fn(async () => Response.json({ fragrances: [] }, { status }));
+      vi.stubGlobal("fetch", upstream);
+      const { GET } = await import("@/app/api/fragrances/route");
+      const response = await GET(new Request(`http://app/api/fragrances${query}`));
+      const [url, init] = upstream.mock.calls[0] as unknown as [string, RequestInit];
+      return { response, url, init };
+    };
+
+    it("forwards to /v1/fragrances with the ids intact", async () => {
+      const { response, url, init } = await call("?ids=a1%2Cb_2");
+      expect(response.status).toBe(200);
+      expect(url.endsWith("/v1/fragrances?ids=a1%2Cb_2")).toBe(true);
+      expect(init.method).toBe("GET");
+    });
+
+    it("forwards only ids", async () => {
+      const { url } = await call("?ids=a1&country=US&debug=1");
+      expect(url.endsWith("/v1/fragrances?ids=a1")).toBe(true);
+      expect(url).not.toContain("debug");
+      expect(url).not.toContain("country");
+    });
+
+    it.each([503, 404])("passes %s through", async (status) => {
+      const { response } = await call("?ids=a1", status);
       expect(response.status).toBe(status);
     });
   });

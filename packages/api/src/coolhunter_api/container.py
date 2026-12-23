@@ -22,6 +22,7 @@ from coolhunter_api.application.find_garments import FindGarments
 from coolhunter_api.application.find_products import FindProducts
 from coolhunter_api.application.forget_me import ForgetMe
 from coolhunter_api.application.fragrance_advisor import FragranceAdvisor
+from coolhunter_api.application.fragrance_details import FragranceDetailService
 from coolhunter_api.application.fragrance_discovery import FragranceDiscovery
 from coolhunter_api.application.fragrance_quiz import FragranceQuiz
 from coolhunter_api.application.match_outfit import MatchOutfit
@@ -178,6 +179,15 @@ def _fragrance_advisor(
     return FragranceAdvisor(discovery(), clock)
 
 
+def _fragrance_details(
+    settings: Settings, discovery: Callable[[], FragranceDiscoveryPort]
+) -> FragranceDetailService | None:
+    """The panel's detail service; None, and no 10ML client, while the flag is off."""
+    if not settings.fragrance_tools_enabled:
+        return None
+    return FragranceDetailService(discovery())
+
+
 def _shopper_agent(
     settings: Settings,
     memory: AgentMemory | None,
@@ -259,6 +269,12 @@ class ShopperContainer(containers.DeclarativeContainer):
         settings=platform.settings,
         discovery=adapters.fragrance_discovery.provider,
         clock=platform.clock,
+    )
+    # the results panel's notes and links, from the same flag and the same client
+    fragrance_details = providers.Singleton(
+        _fragrance_details,
+        settings=platform.settings,
+        discovery=adapters.fragrance_discovery.provider,
     )
     # the model-led shopper (COOLHUNTER_AGENT_ENABLED); None runs the routed graph
     shopper_agent = providers.Singleton(
