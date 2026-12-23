@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.0](https://github.com/ernestomancebo/coolhunter/compare/v0.3.0...v0.4.0) (2026-12-23)
+
+
+### Features
+
+* add a 10ML MCP provider port for fragrance discovery ([#87](https://github.com/ernestomancebo/coolhunter/issues/87)) ([053483e](https://github.com/ernestomancebo/coolhunter/commit/053483eb5328e2bcf31d4bfedee0d490ffa17eae))
+* fragrance tools in the conversation (stated scents, ranking, advisor) ([#91](https://github.com/ernestomancebo/coolhunter/issues/91)) ([71fea3f](https://github.com/ernestomancebo/coolhunter/commit/71fea3f646b72e7001e262e95d1ca42ed49cbfaa))
+* persist confirmed clothing preferences and merge profile edits ([#75](https://github.com/ernestomancebo/coolhunter/issues/75)) ([a368f1c](https://github.com/ernestomancebo/coolhunter/commit/a368f1c64f33b84b67b6fac114a00db2602ce050))
+
 ## [0.3.0](https://github.com/ernestomancebo/coolhunter/compare/v0.2.1...v0.3.0) (2026-12-20)
 
 
