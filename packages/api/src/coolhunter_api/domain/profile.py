@@ -24,7 +24,11 @@ from pydantic import (
     model_validator,
 )
 
-from coolhunter_api.domain.fragrance_quiz import FragrancePreferences
+from coolhunter_api.domain.fragrance_quiz import (
+    SCENT_CLASSES,
+    FragrancePreferences,
+    normalize,
+)
 from coolhunter_api.domain.garment import CLASS_NAMES
 from coolhunter_api.domain.style_quiz import Answer, StyleResult
 
@@ -41,6 +45,7 @@ FactKind = Literal[
     "currency",
     "personal_style",
     "fragrance",
+    "scents",
 ]
 FACT_KINDS: tuple[FactKind, ...] = (
     "sizes",
@@ -53,6 +58,7 @@ FACT_KINDS: tuple[FactKind, ...] = (
     "currency",
     "personal_style",
     "fragrance",
+    "scents",
 )
 
 # (call) how long a Fact holds before the shopper asks whether it still does;
@@ -69,6 +75,7 @@ STALENESS: Mapping[FactKind, timedelta | None] = MappingProxyType(
         "currency": None,
         "personal_style": None,
         "fragrance": None,
+        "scents": None,
     }
 )
 
@@ -524,6 +531,68 @@ class FragranceFact(BaseModel):
     preferences: FragrancePreferences
 
 
+# the most notes a shopper keeps in each list of stated scents
+MAX_SCENTS = 8
+
+
+class ScentNote(BaseModel):
+    """A scent note as the shopper said it, with the quiz class it belongs to, if any.
+
+    `guessed` marks a class a model proposed instead of the quiz term lists naming it.
+    """
+
+    model_config = _MODEL
+
+    note: str
+    scent_class: str | None = None
+    guessed: bool = False
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _normalised(cls, value: object) -> object:
+        return normalize(value) if isinstance(value, str) else value
+
+    @field_validator("note")
+    @classmethod
+    def _length(cls, value: str) -> str:
+        if not 1 <= len(value) <= 60:
+            raise ValueError("a scent note is 1 to 60 characters")
+        return value
+
+    @model_validator(mode="after")
+    def _class_rules(self) -> ScentNote:
+        if self.scent_class is not None and self.scent_class not in SCENT_CLASSES:
+            raise ValueError("that is not a scent class")
+        if self.guessed and self.scent_class is None:
+            raise ValueError("only a note with a class can be guessed")
+        return self
+
+
+class ScentLists(BaseModel):
+    """Liked and avoided notes: at most 8 each, no repeat, none in both."""
+
+    model_config = _MODEL
+
+    liked: tuple[ScentNote, ...] = Field(default=(), max_length=MAX_SCENTS)
+    avoided: tuple[ScentNote, ...] = Field(default=(), max_length=MAX_SCENTS)
+
+    @model_validator(mode="after")
+    def _distinct(self) -> ScentLists:
+        liked = [n.note for n in self.liked]
+        avoided = [n.note for n in self.avoided]
+        if len(set(liked)) != len(liked) or len(set(avoided)) != len(avoided):
+            raise ValueError("a scent note is listed once")
+        if set(liked) & set(avoided):
+            raise ValueError("a scent note cannot be both liked and avoided")
+        return self
+
+
+class ScentsFact(ScentLists):
+    """The scents a shopper stated in chat. Never held alongside the fragrance quiz."""
+
+    confirmed_at: AwareDatetime
+
+
 OnboardingOutcome = Literal["completed", "skipped"]
 
 
@@ -547,6 +616,7 @@ Fact = (
     | CurrencyFact
     | PersonalStyleFact
     | FragranceFact
+    | ScentsFact
 )
 
 _FIELD: Mapping[type, FactKind] = MappingProxyType(
@@ -560,6 +630,7 @@ _FIELD: Mapping[type, FactKind] = MappingProxyType(
         CurrencyFact: "currency",
         PersonalStyleFact: "personal_style",
         FragranceFact: "fragrance",
+        ScentsFact: "scents",
     }
 )
 
@@ -605,6 +676,7 @@ class Profile(BaseModel):
     currency: CurrencyFact | None = None
     personal_style: PersonalStyleFact | None = None
     fragrance: FragranceFact | None = None
+    scents: ScentsFact | None = None
     joined_at: AwareDatetime | None = None
     onboarded: OnboardedRecord | None = None
 
@@ -717,6 +789,52 @@ class Profile(BaseModel):
         if kind == "country":
             update["country_asked_at"] = None
         return self.model_copy(update=update)
+
+    def with_scents(
+        self,
+        *,
+        liked_add: tuple[ScentNote, ...] = (),
+        avoided_add: tuple[ScentNote, ...] = (),
+        remove: tuple[str, ...] = (),
+        now: datetime,
+    ) -> Profile:
+        """Add and remove stated scents; the latest statement wins.
+
+        A note added to one list leaves the other. A list over MAX_SCENTS drops its
+        oldest. Returns this Profile when nothing changes. Raises ValueError while
+        the fragrance quiz is saved (the quiz supersedes stated scents; the caller
+        refuses first) or when one call adds a note to both lists.
+        """
+        if self.fragrance is not None:
+            raise ValueError("the fragrance quiz supersedes stated scents")
+        if {n.note for n in liked_add} & {n.note for n in avoided_add}:
+            raise ValueError("a scent note cannot be both liked and avoided")
+        held = self.scents
+        liked = list(held.liked) if held else []
+        avoided = list(held.avoided) if held else []
+        gone = {normalize(r) for r in remove}
+        liked = [n for n in liked if n.note not in gone]
+        avoided = [n for n in avoided if n.note not in gone]
+        for adds, own, other in (
+            (liked_add, liked, avoided),
+            (avoided_add, avoided, liked),
+        ):
+            for note in adds:
+                other[:] = [n for n in other if n.note != note.note]
+                # a restated note moves to the end: the latest statement is newest
+                own[:] = [n for n in own if n.note != note.note]
+                own.append(note)
+            del own[: max(0, len(own) - MAX_SCENTS)]
+        if held and (tuple(liked), tuple(avoided)) == (held.liked, held.avoided):
+            return self
+        if not held and not liked and not avoided:
+            return self
+        if not liked and not avoided:
+            return self.model_copy(update={"scents": None})
+        fact = ScentsFact(
+            liked=tuple(liked), avoided=tuple(avoided), confirmed_at=_aware(now)
+        )
+        return self.model_copy(update={"scents": fact})
 
     def ask_to_forget(self, now: datetime, conversation_id: str) -> Profile:
         """Note that the user was asked "delete everything?" at `now`, in that

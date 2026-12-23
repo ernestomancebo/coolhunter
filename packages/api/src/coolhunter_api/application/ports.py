@@ -686,13 +686,16 @@ class ShopperReply:
 
     `searches` are the catalog results to show as cards (the model saw only counts);
     `profile` is set when a tool changed the Profile this turn; `study` is the colour
-    study's turn when a tool started it.
+    study's turn when a tool started it; `fragrances` are the fragrance parts to show.
     """
 
     text: str
     searches: tuple[Any, ...] = ()
     profile: Profile | None = None
     study: Any | None = None
+    # `data-fragrances` parts the fragrance tools left, each with an empty
+    # search_id that the graph fills when it emits them
+    fragrances: tuple[dict[str, JsonValue], ...] = ()
 
 
 @runtime_checkable

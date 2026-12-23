@@ -1781,3 +1781,142 @@ def test_a_budget_waits_a_day_for_its_currency_answer(later, checked):
 
     # past a day the router no longer reads the reply as the currency answer
     assert bool(rig.classifier.calls) is checked
+
+
+def test_named_fragrance_forget_clears_the_stated_scents_too():
+    from coolhunter_api.domain.profile import ScentNote, ScentsFact
+
+    rig = Rig(
+        [
+            Intent(kind="profile", facts=MIXED_FACTS),
+            Intent(kind="forget", facts=StatedFacts(forget=("fragrance",))),
+        ]
+    )
+    rig.turn(MIXED)
+    scents = ScentsFact(liked=(ScentNote(note="rose"),), confirmed_at=NOW)
+    asyncio.run(rig.profiles.save(USER, rig.profile().set(scents, NOW)))
+    rig.turn("forget my fragrance")
+    assert rig.profile().scents is None
+    assert rig.profile().budget is not None
+
+
+def test_named_fragrance_forget_clears_quiz_and_scents_when_both_exist():
+    from coolhunter_api.domain.fragrance_quiz import FragranceAnswers, derive_affinities
+    from coolhunter_api.domain.profile import FragranceFact, ScentNote, ScentsFact
+
+    rig = Rig([Intent(kind="forget", facts=StatedFacts(forget=("fragrance",)))])
+    answers = FragranceAnswers(
+        version=1,
+        notes=("citrus",),
+        moods=("unsure",),
+        impressions=("unsure",),
+        occasions=("unsure",),
+        projection="unsure",
+    )
+    both = (
+        Profile()
+        .set(
+            FragranceFact(
+                version=1, confirmed_at=NOW, preferences=derive_affinities(answers, ())
+            ),
+            NOW,
+        )
+        .set(ScentsFact(liked=(ScentNote(note="rose"),), confirmed_at=NOW), NOW)
+    )
+    asyncio.run(rig.profiles.save(USER, both))
+    rig.turn("forget my fragrance")
+    assert rig.profile().fragrance is None and rig.profile().scents is None
+
+
+# --- the fragrances part
+
+FRAGRANCE_KEYS = {
+    "v",
+    "kind",
+    "search_id",
+    "title",
+    "items",
+    "taste_used",
+    "generic",
+    "relaxed",
+    "nothing_matched",
+}
+RESULT_ITEM_KEYS = {"id", "house", "name", "concentration", "reasons", "status"}
+
+
+def _results_fragrance():
+    return {
+        "v": 1,
+        "kind": "results",
+        "search_id": "",
+        "title": "Fragrance picks",
+        "items": [
+            {
+                "id": "p1",
+                "house": "Maison",
+                "name": "Name",
+                "concentration": "EDP",
+                "reasons": ["matches the bergamot you like"],
+                "status": "found",
+            }
+        ],
+        "taste_used": ["the scents you told us"],
+        "generic": False,
+        "relaxed": False,
+        "nothing_matched": False,
+    }
+
+
+def test_a_reply_with_a_fragrance_part_emits_it_after_the_products_parts():
+    reply = ShopperReply(text="Here.", fragrances=(_results_fragrance(),))
+    rig = Rig(shopper=StubShopper(reply))
+
+    result = rig.turn("something fresh")
+
+    kinds = [p["type"] for p in result.parts]
+    assert kinds == ["data-fragrances"]
+    [part] = _parts(result, "data-fragrances")
+    assert re.fullmatch(r"[0-9a-f]{32}", part["data"]["search_id"])
+    assert part["data"]["items"][0]["id"] == "p1"
+
+
+def test_each_fragrance_part_gets_its_own_search_id():
+    reply = ShopperReply(
+        text="Here.", fragrances=(_results_fragrance(), _results_fragrance())
+    )
+    result = Rig(shopper=StubShopper(reply)).turn("two")
+    ids = [p["data"]["search_id"] for p in _parts(result, "data-fragrances")]
+    assert len(set(ids)) == 2
+
+
+def test_a_reply_with_no_fragrance_part_emits_none():
+    result = Rig(shopper=StubShopper(ShopperReply(text="Hi."))).turn("hello")
+    assert _parts(result, "data-fragrances") == []
+
+
+def test_a_stored_fragrance_part_holds_only_the_planned_keys():
+    compare = {
+        "v": 1,
+        "kind": "compare",
+        "search_id": "",
+        "title": "Comparing 2 fragrances",
+        "items": [
+            {
+                "id": f"p{n}",
+                "house": "Maison",
+                "name": "Name",
+                "concentration": None,
+                "reasons": [],
+                "status": "found",
+                "conflicts": [],
+            }
+            for n in (1, 2)
+        ],
+    }
+    reply = ShopperReply(text="Here.", fragrances=(_results_fragrance(), compare))
+    result = Rig(shopper=StubShopper(reply)).turn("go")
+    results, compared = [p["data"] for p in _parts(result, "data-fragrances")]
+    assert set(results) == FRAGRANCE_KEYS
+    assert all(set(i) == RESULT_ITEM_KEYS for i in results["items"])
+    assert set(compared) == {"v", "kind", "search_id", "title", "items"}
+    assert all(set(i) == RESULT_ITEM_KEYS | {"conflicts"} for i in compared["items"])

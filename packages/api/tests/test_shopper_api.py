@@ -28,7 +28,7 @@ from coolhunter_api.application.ports import (
 )
 from coolhunter_api.container import ShopperContainer
 from coolhunter_api.domain.catalog import CatalogPage, CatalogProduct, CatalogVariant
-from coolhunter_api.domain.fragrance import FragranceProfile
+from coolhunter_api.domain.fragrance import FragranceLookup, FragranceProfile
 from coolhunter_api.domain.profile import CountryFact, Profile
 from coolhunter_api.entrypoints.shopper_api import create_shopper_app
 from coolhunter_api.entrypoints.shopper_graph import SEARCH_SOON
@@ -50,6 +50,7 @@ from coolhunter_api.testing import (
     FakeCatalog,
     FakeClock,
     FakeFaceAnalyser,
+    FakeFragranceDiscovery,
     FakeSelfieInbox,
     InMemoryColourStudyStore,
     InMemoryConversationBlobs,
@@ -1909,3 +1910,144 @@ def test_fragrance_malformed_answers_422_without_catalog_or_save(
     assert rig.fragrance_catalog.calls == []
     assert asyncio.run(rig.profiles.load(rig.key())).is_empty
     assert rig.profiles.saves == []
+
+
+SCENTS_PATH = "/v1/profile/scents"
+
+
+def _scents_body(**updates):
+    return {
+        "liked": [{"note": "Rose", "scent_class": "floral", "guessed": False}],
+        "avoided": [{"note": "oud"}],
+    } | updates
+
+
+def test_scents_routes_replace_read_and_clear(clean_env):
+    rig = Rig()
+    assert rig.call("GET", "/v1/profile", headers=bearer()).json()["scents"] is None
+    put = rig.call("PUT", SCENTS_PATH, json=_scents_body(), headers=bearer())
+    assert put.status_code == 200
+    assert put.json()["liked"] == [
+        {"note": "rose", "scent_class": "floral", "guessed": False}
+    ]
+    assert set(put.json()) == {"liked", "avoided", "confirmed_at"}
+    read = rig.call("GET", "/v1/profile", headers=bearer()).json()["scents"]
+    assert read == put.json()
+    again = rig.call(
+        "PUT", SCENTS_PATH, json={"liked": [], "avoided": []}, headers=bearer()
+    )
+    assert again.status_code == 200 and again.json() is None
+    rig.call("PUT", SCENTS_PATH, json=_scents_body(), headers=bearer())
+    assert rig.call("DELETE", SCENTS_PATH, headers=bearer()).status_code == 204
+    assert asyncio.run(rig.profiles.load(rig.key())).scents is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"liked": [{"note": "oud"}], "avoided": [{"note": "OUD"}]},
+        {"liked": [{"note": "rose"}, {"note": "rose"}], "avoided": []},
+        {"liked": [{"note": f"n{i}"} for i in range(9)], "avoided": []},
+        {"liked": [{"note": "x" * 61}], "avoided": []},
+        {"liked": [{"note": "rose", "scent_class": "nope"}], "avoided": []},
+        {"liked": [{"note": "rose", "guessed": True}], "avoided": []},
+    ],
+)
+def test_scents_put_rejects_a_violation(clean_env, body):
+    rig = Rig()
+    response = rig.call("PUT", SCENTS_PATH, json=body, headers=bearer())
+    assert is_problem(response, 422, "invalid-request")
+    assert asyncio.run(rig.profiles.load(rig.key())).scents is None
+
+
+def test_scents_put_is_refused_while_the_quiz_is_saved(clean_env):
+    rig = Rig()
+    rig.call("PUT", FRAGRANCE_PATH, json=_fragrance_answers(), headers=bearer())
+    response = rig.call("PUT", SCENTS_PATH, json=_scents_body(), headers=bearer())
+    assert is_problem(response, 409, "scents-conflict")
+    assert asyncio.run(rig.profiles.load(rig.key())).scents is None
+
+
+def test_scents_routes_require_sign_in(clean_env):
+    assert is_problem(
+        Rig().call("PUT", SCENTS_PATH, json=_scents_body()), 401, "unauthorized"
+    )
+    assert is_problem(Rig().call("DELETE", SCENTS_PATH), 401, "unauthorized")
+
+
+def test_the_quiz_routes_clear_and_replace_the_scents(clean_env):
+    rig = Rig()
+    rig.call("PUT", SCENTS_PATH, json=_scents_body(), headers=bearer())
+    rig.call("PUT", FRAGRANCE_PATH, json=_fragrance_answers(), headers=bearer())
+    stored = asyncio.run(rig.profiles.load(rig.key()))
+    assert stored.fragrance is not None and stored.scents is None
+    asyncio.run(rig.profiles.mutate(rig.key(), lambda p: p.forget("fragrance")))
+    rig.call("PUT", SCENTS_PATH, json=_scents_body(), headers=bearer())
+    assert rig.call("DELETE", FRAGRANCE_PATH, headers=bearer()).status_code == 204
+    assert asyncio.run(rig.profiles.load(rig.key())).scents is None
+
+
+def _fragrances(rig, ids, headers=None):
+    return rig.call(
+        "GET",
+        "/v1/fragrances",
+        params={"ids": ids},
+        headers=bearer() if headers is None else headers,
+    )
+
+
+def _tenml_rig(**overrides) -> Rig:
+    rig = Rig(fragrance_tools_enabled=True, **overrides)
+    profile = FragranceProfile(
+        id="p1",
+        house="Maison",
+        name="Nuit",
+        key_notes=("rose",),
+        character="a hushed smoky room",
+        source_url="https://10ml.com/p/nuit",
+    )
+    rig.discovery = FakeFragranceDiscovery(
+        lookups={"p1": FragranceLookup(status="found", profile=profile)}
+    )
+    rig.container.adapters.fragrance_discovery.override(rig.discovery)
+    return rig
+
+
+def test_fragrances_requires_auth(clean_env):
+    rig = _tenml_rig()
+
+    assert _fragrances(rig, "p1", headers={}).status_code == 401
+    assert rig.discovery.calls == []
+
+
+def test_fragrances_404_when_the_tools_are_off(clean_env):
+    response = _fragrances(Rig(), "p1")
+
+    assert response.status_code == 404
+    assert response.json()["type"] == "not-found"
+
+
+def test_fragrances_returns_details_without_provider_prose(clean_env):
+    response = _fragrances(_tenml_rig(), "p1,gone")
+
+    assert response.status_code == 200
+    [one] = response.json()["fragrances"]
+    assert one["id"] == "p1"
+    assert one["notes"] == ["rose"]
+    assert one["url"] == "https://10ml.com/p/nuit"
+    assert "smoky" not in response.text
+    assert not {"character", "differences", "closeness"} & set(one)
+
+
+def test_fragrances_rejects_bad_and_too_many_ids(clean_env):
+    rig = _tenml_rig()
+    seven = ",".join(f"p{i}" for i in range(7))
+
+    for ids in ("../x", "a b", "p1,", "p1\n", "x" * 121, seven):
+        assert _fragrances(rig, ids).status_code == 422
+    assert _fragrances(rig, "").status_code == 422
+    assert rig.discovery.calls == []
+
+
+def test_fragrances_accepts_a_long_slug_id(clean_env):
+    assert _fragrances(_tenml_rig(), "x" * 100).status_code == 200

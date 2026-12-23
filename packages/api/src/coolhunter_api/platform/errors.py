@@ -178,6 +178,13 @@ class Unauthorized(AppError):
     slug = "unauthorized"
 
 
+class ScentsConflict(AppError):
+    """Stated scents cannot be kept while the fragrance quiz is saved."""
+
+    status = 409
+    slug = "scents-conflict"
+
+
 class InvalidProfileChange(AppError):
     """A requested profile change names a country, currency or size that is not valid."""
 

@@ -578,3 +578,9 @@ def test_the_fragrance_mcp_url_defaults_to_the_public_endpoint_and_can_be_overri
     assert str(Settings(_env_file=None).tenml_mcp_url) == "https://mcp.10ml.com/mcp"
     clean_env.setenv("COOLHUNTER_TENML_MCP_URL", "https://mcp.example.test/mcp")
     assert str(Settings(_env_file=None).tenml_mcp_url) == "https://mcp.example.test/mcp"
+
+
+def test_the_fragrance_tools_are_off_by_default_and_can_be_switched_on(clean_env):
+    assert Settings(_env_file=None).fragrance_tools_enabled is False
+    clean_env.setenv("COOLHUNTER_FRAGRANCE_TOOLS_ENABLED", "true")
+    assert Settings(_env_file=None).fragrance_tools_enabled is True

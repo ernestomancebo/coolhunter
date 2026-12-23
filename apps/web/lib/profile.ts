@@ -1,4 +1,5 @@
 import { type FragranceView, parseFragranceView } from "@/lib/fragrance-quiz";
+import { parseScents, type ScentsView } from "@/lib/scents";
 import { parseStyleResult, type StyleResult } from "@/lib/style-quiz";
 
 /** The profile as the API sends it (snake_case), and a client for the web app's /api/profile routes. */
@@ -28,6 +29,7 @@ export type ProfileView = {
   onboarding: OnboardingView;
   personal_style: PersonalStyleView | null;
   fragrance: FragranceView | null;
+  scents: ScentsView | null;
 };
 export type ProfileChange = {
   gender?: Gender;
@@ -147,6 +149,7 @@ export function parseProfile(raw: unknown): ProfileView {
     onboarding: parseOnboarding(r.onboarding),
     personal_style: orNull(r.personal_style ?? null, parsePersonalStyle),
     fragrance: orNull(r.fragrance ?? null, parseFragranceView),
+    scents: parseScents(r.scents ?? null),
   };
 }
 

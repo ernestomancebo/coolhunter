@@ -139,3 +139,59 @@ def test_failed_save_keeps_previously_confirmed_fact():
     assert kept is not None
     assert kept.preferences.answers.notes == ("woods",)
     assert kept.confirmed_at == first.confirmed_at
+
+
+def _scents():
+    from coolhunter_api.domain.profile import ScentNote, ScentsFact
+
+    return ScentsFact(
+        liked=(ScentNote(note="rose", scent_class="floral"),), confirmed_at=NOW
+    )
+
+
+def test_confirm_deletes_the_stated_scents_in_the_same_write():
+    rig = Rig()
+    asyncio.run(rig.profiles.save(USER, rig.stored().set(_scents(), NOW)))
+    rig.profiles.saves.clear()
+    rig.confirm(answers())
+    stored = rig.stored()
+    assert stored.fragrance is not None and stored.scents is None
+    assert len(rig.profiles.saves) == 1
+    assert rig.profiles.saves[0][1].scents is None
+
+
+def test_a_failed_confirm_write_leaves_the_scents_and_no_quiz():
+    rig = Rig()
+    asyncio.run(rig.profiles.save(USER, rig.stored().set(_scents(), NOW)))
+
+    async def broken(user_key, profile):
+        raise RuntimeError("store down")
+
+    rig.profiles.save = broken
+    with pytest.raises(RuntimeError):
+        rig.confirm(answers())
+    assert rig.stored().scents == _scents()
+    assert rig.stored().fragrance is None
+
+
+def test_clear_removes_the_quiz_and_the_scents_together_or_scents_alone():
+    rig = Rig()
+    both = rig.stored().set(_scents(), NOW)
+    asyncio.run(rig.profiles.save(USER, both))
+    rig.confirm(answers())
+    asyncio.run(rig.profiles.save(USER, rig.stored().set(_scents(), NOW)))
+    rig.profiles.saves.clear()
+    asyncio.run(rig.quiz.clear(USER))
+    assert rig.stored().fragrance is None and rig.stored().scents is None
+    assert len(rig.profiles.saves) == 1
+    asyncio.run(rig.profiles.save(USER, rig.stored().set(_scents(), NOW)))
+    asyncio.run(rig.quiz.clear(USER))
+    assert rig.stored().scents is None
+
+
+def test_clearing_the_quiz_does_not_bring_deleted_scents_back():
+    rig = Rig()
+    asyncio.run(rig.profiles.save(USER, rig.stored().set(_scents(), NOW)))
+    rig.confirm(answers())
+    asyncio.run(rig.quiz.clear(USER))
+    assert rig.stored().scents is None

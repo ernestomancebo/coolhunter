@@ -60,6 +60,10 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from coolhunter_api.application.colour_study_actions import ColourStudyActions
 from coolhunter_api.application.conversation_key import user_key
 from coolhunter_api.application.forget_me import ForgetMe
+from coolhunter_api.application.fragrance_details import (
+    MOST_IDS as MOST_FRAGRANCE_IDS,
+)
+from coolhunter_api.application.fragrance_details import FragranceDetailService
 from coolhunter_api.application.fragrance_quiz import FragranceQuiz
 from coolhunter_api.application.phrasebook import Phrase
 from coolhunter_api.application.ports import (
@@ -87,6 +91,7 @@ from coolhunter_api.domain.catalog import (
     Gone,
     ProductRef,
 )
+from coolhunter_api.domain.fragrance import is_provider_id
 from coolhunter_api.entrypoints.correlation import CorrelationScope
 from coolhunter_api.entrypoints.guard import (
     BodyGuard,
@@ -173,6 +178,8 @@ class Wiring:
     catalog: CatalogSearch | None = None
     # a recorded search's further batches; None while the catalog is off
     search_pages: ProductSearchPages | None = None
+    # the panel's fragrance notes and links; None while the fragrance tools are off
+    fragrance_details: FragranceDetailService | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -319,12 +326,25 @@ def _build(container: ShopperContainer) -> Wiring:
         search_pages=(
             container.product_search_pages() if settings.catalog_enabled else None
         ),
+        fragrance_details=(
+            container.fragrance_details() if settings.fragrance_tools_enabled else None
+        ),
     )
 
 
 MAX_PRODUCT_IDS = 24
 _COUNTRY = re.compile(r"^[A-Z]{2}$")
 _VARIANT_ID = re.compile(r"^[A-Za-z0-9_:/.-]{1,200}$")
+
+
+def _fragrance_ids(ids: str) -> list[str]:
+    """`<provider_id>,...` as ids. Raises InvalidChatRequest."""
+    parts = ids.split(",") if ids else []
+    if not parts or len(parts) > MOST_FRAGRANCE_IDS:
+        raise InvalidChatRequest("not 1 to 6 ids")
+    if not all(is_provider_id(part) for part in parts):
+        raise InvalidChatRequest("not a fragrance id")
+    return parts
 
 
 def _product_refs(ids: str) -> list[ProductRef]:
@@ -549,6 +569,18 @@ def v1_router() -> APIRouter:
                 _card(r, f) for r, f in zip(refs, (*found, *gone), strict=True)
             ]
         }
+
+    @router.get("/fragrances")
+    async def fragrances(
+        request: Request,
+        user: CurrentUser,
+        ids: Annotated[str, Query(max_length=726)] = "",
+    ):
+        details = _wiring(request).fragrance_details
+        if details is None:
+            raise HTTPException(404)
+        found = await details.details(_fragrance_ids(ids))
+        return {"fragrances": [d.model_dump(mode="json") for d in found]}
 
     return router
 

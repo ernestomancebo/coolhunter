@@ -461,7 +461,24 @@ def test_fragrance_preferences_never_reach_the_model_prompt(build, stores):
     turn(build(model), "hello")
     system = next(m.content for m in model.seen[0] if m.type == "system")
     assert "Unique private perfume" not in system
+    # without the fragrance tools, not even the compact summary is shown
     assert '"fragrance":' not in system
+
+
+def test_the_raw_stated_scents_never_reach_the_model_prompt(build, stores):
+    from coolhunter_api.domain.profile import GenderFact, ScentNote, ScentsFact
+
+    scents = ScentsFact(
+        liked=(ScentNote(note="unique private accord"),), confirmed_at=NOW
+    )
+    profile = Profile().set(GenderFact(value="female", confirmed_at=NOW), NOW)
+    asyncio.run(stores.profiles.save(USER, profile.set(scents, NOW)))
+    model = asked("Ok.")
+    turn(build(model), "hello")
+    system = next(m.content for m in model.seen[0] if m.type == "system")
+    assert "unique private accord" not in system
+    assert '"scents":' not in system
+    assert '"gender":' in system
 
 
 # --- progressive enrichment through the loop

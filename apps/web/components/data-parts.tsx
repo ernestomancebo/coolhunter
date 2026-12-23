@@ -3,8 +3,13 @@
 import { type DataMessagePartProps, useAuiState } from "@assistant-ui/react";
 import { useMemo } from "react";
 import { swatch } from "@/lib/colours";
+import { type FragrancesPartData, parseFragrancesPart } from "@/lib/fragrances";
 import { type ProductsPartData, parseProductsPart } from "@/lib/products";
-import { parseProfilePart, toReference } from "@/lib/search-results-controller";
+import {
+  fragrancesReference,
+  parseProfilePart,
+  toReference,
+} from "@/lib/search-results-controller";
 import { isStudyStep, SELFIE_HINT, STEP_LABELS, STUDY_STEPS } from "@/lib/study";
 import { RESULTS_PANEL_ID, useSearchResults } from "./search-results-context";
 
@@ -159,6 +164,68 @@ export function ProductsPart({ data }: DataMessagePartProps<unknown>) {
   );
 }
 
+/** The chat's pointer at a fragrance find or compare, styled as the product reference button. */
+export function FragrancesReferenceButton({
+  part,
+  onOpen,
+  current = false,
+}: {
+  part: FragrancesPartData;
+  onOpen(opener: HTMLButtonElement): void;
+  current?: boolean;
+}) {
+  const count = part.items.length;
+  const noun = count === 1 ? "1 fragrance" : `${count} fragrances`;
+  const compare = part.kind === "compare";
+  return (
+    <button
+      type="button"
+      onClick={(event) => onOpen(event.currentTarget)}
+      aria-controls={current ? RESULTS_PANEL_ID : undefined}
+      aria-current={current ? "true" : undefined}
+      className="my-2 flex max-w-full items-center gap-3 rounded-xl border border-neutral-300 px-3 py-2 text-left text-sm hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 aria-[current=true]:border-neutral-900 dark:border-neutral-700 dark:hover:bg-neutral-900 dark:focus-visible:outline-neutral-100 dark:aria-[current=true]:border-neutral-100"
+    >
+      {compare ? (
+        <span className="font-semibold">Compare {noun}</span>
+      ) : (
+        <>
+          <span className="font-semibold">View results</span>
+          <span className="min-w-0 truncate">{part.title}</span>
+          <span className="shrink-0 text-neutral-500">{noun}</span>
+        </>
+      )}
+    </button>
+  );
+}
+
+/** data-fragrances: a find's or compare's reference button; the workspace announces new ones. */
+export function FragrancesPart({ data }: DataMessagePartProps<unknown>) {
+  const { openFrom, snapshot } = useSearchResults();
+  const conversationId = useAuiState((s) => s.threadListItem.remoteId ?? null);
+  const part = useMemo(() => parseFragrancesPart(data), [data]);
+  if (!part) return null;
+  const ref = fragrancesReference(part, conversationId);
+  const shown = snapshot.selected;
+  const current =
+    snapshot.open &&
+    shown !== null &&
+    shown.searchId === ref.searchId &&
+    shown.conversationId === ref.conversationId;
+  return (
+    <FragrancesReferenceButton
+      part={part}
+      current={current}
+      onOpen={(opener) => openFrom(ref, opener)}
+    />
+  );
+}
+
 export const DATA_PARTS = {
-  by_name: { study: StudyPart, palette: PalettePart, profile: ProfilePart, products: ProductsPart },
+  by_name: {
+    study: StudyPart,
+    palette: PalettePart,
+    profile: ProfilePart,
+    products: ProductsPart,
+    fragrances: FragrancesPart,
+  },
 };

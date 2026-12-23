@@ -179,6 +179,9 @@ class Settings(BaseSettings):
     # the smallest model's context window; history is compacted at 85% of it
     agent_window_tokens: int = Field(64_000, ge=4_000)
     agent_max_tool_calls: int = Field(4, ge=1)
+    # The shopper's fragrance tools over the 10ML MCP (ADR 0019). Off until the
+    # results panel ships; only with the agent on.
+    fragrance_tools_enabled: bool = False
 
     # Shopify Global Catalog over its UCP MCP endpoint. Off by default. With no key
     # the catalog is called without a token; the profile names this agent.

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { Modal } from "@/components/modal";
-import { fragranceQuizApi } from "@/lib/fragrance-quiz";
+import { clearFragrance } from "@/lib/scents";
 
 const BUTTON =
   "rounded-xl border border-neutral-700 px-4 py-2 text-sm font-medium text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:border-neutral-300 dark:text-neutral-100 dark:focus-visible:outline-neutral-100";
@@ -32,7 +32,7 @@ function ClearFragranceDialog({
     setBusy(true);
     setError(null);
     try {
-      await fragranceQuizApi.clear();
+      await clearFragrance();
     } catch {
       setError("We couldn't clear your fragrance profile. Try again.");
       setBusy(false);
@@ -52,7 +52,8 @@ function ClearFragranceDialog({
           Clear your fragrance profile?
         </h2>
         <p className="text-sm">
-          This clears your saved fragrance preferences. You can retake the quiz any time.
+          This clears your saved fragrance preferences and the scents you have told the shopper
+          about. You can retake the quiz any time.
         </p>
         {error && (
           <p role="alert" className="text-sm text-red-800 dark:text-red-300">
@@ -85,9 +86,13 @@ function ClearFragranceDialog({
 /** The My Fragrance row's actions: take or retake the quiz, and (with a result) clear it. */
 export function FragranceRowActions({
   hasResult,
+  hasQuiz = hasResult,
   refresh,
 }: {
+  /** Anything to clear: a quiz result or stated scents. */
   hasResult: boolean;
+  /** A quiz result exists; the link says retake. */
+  hasQuiz?: boolean;
   refresh(): Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -101,7 +106,7 @@ export function FragranceRowActions({
   return (
     <div className="flex flex-wrap gap-3">
       <Link ref={takeQuiz} href="/profile/fragrance-quiz" className={BUTTON}>
-        {hasResult ? "Retake the quiz" : "Take the fragrance quiz"}
+        {hasQuiz ? "Retake the quiz" : "Take the fragrance quiz"}
       </Link>
       {hasResult && (
         <>

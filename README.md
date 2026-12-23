@@ -6,17 +6,20 @@ A personal shopper you chat with. It remembers your sizes, budget and colours.
 
 ## The problem
 
-Finding clothes that fit you, suit you and stay within your budget means telling every shop and every search the same facts again. Your sizes, your measurements, your budget and the colours that suit you are scattered across forms and memory. Coolhunter keeps those facts in one profile, and its colour study works out your colour season from one selfie and two questions. Today it keeps your profile and runs the colour study; searching for clothes with your facts applied is coming next ([docs/product.md](docs/product.md)).
+Finding clothes that fit you, suit you and stay within your budget means telling every shop and every search the same facts again. Your sizes, your measurements, your budget and the colours that suit you are scattered across forms and memory. Coolhunter keeps those facts in one profile, built up from a short first-run questionnaire, the chat, and three optional studies: a colour study that works out your colour season from one selfie and two questions, a style quiz, and a fragrance quiz. With catalog search switched on, it searches the Shopify Global Catalog for clothes that ship to your country, applies your size, budget and colours, and shows the results in a panel beside the chat ([docs/product.md](docs/product.md)). With fragrance tools switched on, the chat also shows fragrance picks as cards in the same panel and compares two or three fragrances side by side. Each card gives the fragrance's name, house and the app's reasons, with its notes and a link to 10ML when they load; they come from the [10ML Fragrance Index](https://10ml.com/perfume-api), credited in the panel, and are not stored in your chat.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    browser([Browser]) --> web["Next.js chat app<br/>Clerk sign-in"]
+    browser([Browser]) --> web["Next.js chat app<br/>Clerk sign-in<br/>My Profile, quizzes, results panel"]
     web --> api["FastAPI shopper API<br/>runs a LangGraph turn"]
-    api --> pg[("Postgres (Neon)<br/>conversations, profiles, colour studies")]
+    api --> pg[("Postgres (Neon)<br/>conversations, profiles, studies")]
     api --> blob[("Private Vercel Blob<br/>selfies, deleted once read")]
     api --> gw["Vercel AI Gateway<br/>hosted models"]
+    api --> shopify["Shopify Global Catalog<br/>clothing search"]
+    api --> tenml["10ML Fragrance Index<br/>quiz and fragrance discovery"]
+    api --> cache[("Redis<br/>catalog cache, 5 minutes")]
     browser -. selfie upload .-> blob
     api -. request spans .-> logfire["Logfire"]
 ```

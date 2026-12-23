@@ -25,6 +25,7 @@ import { FragranceRowActions } from "./fragrance-row-actions";
 import { GenderCards } from "./gender-cards";
 import { CoatHanger, Globe, Palette, Pants, UserCircle } from "./icons";
 import { ProfileRow } from "./profile-row";
+import { StatedScents } from "./stated-scents";
 import { RedoStudyAction } from "./redo-study-dialog";
 import { SizeCards } from "./size-cards";
 import { Swatches } from "./study-result";
@@ -91,6 +92,7 @@ export function ProfileBody({
   styleActions,
   fragranceActions,
   footer,
+  refresh,
 }: {
   state: ProfileState;
   actions: Actions;
@@ -99,6 +101,7 @@ export function ProfileBody({
   styleActions: ReactNode;
   fragranceActions: ReactNode;
   footer: ReactNode;
+  refresh(): Promise<void>;
 }) {
   const { profile, sizes, error } = state;
   const gender = genderLabel(profile.gender);
@@ -182,13 +185,20 @@ export function ProfileBody({
         <ProfileRow
           title="My Fragrance"
           Icon={PerfumeIcon}
-          summary={<span className="truncate">{fragrance?.title}</span>}
-          empty={fragrance === null}
+          summary={
+            <span className="truncate">{fragrance ? fragrance.title : "Still exploring"}</span>
+          }
+          empty={fragrance === null && profile.scents === null}
         >
           <div className="flex flex-col gap-4">
             {fragrance ? (
               <>
                 <p className="text-lg font-semibold">{fragrance.title}</p>
+                {fragrance.projection && (
+                  <p className="text-sm text-neutral-700 dark:text-neutral-300">
+                    Preferred presence: {fragrance.projection}
+                  </p>
+                )}
                 {fragrance.title !== "Fragrance-free" && (
                   <>
                     <StyleTags label="Scents you like" tags={fragrance.notes} />
@@ -213,6 +223,8 @@ export function ProfileBody({
                   </>
                 )}
               </>
+            ) : profile.scents ? (
+              <StatedScents scents={profile.scents} refresh={refresh} />
             ) : (
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
                 Discover the scent families and notes you gravitate towards.
@@ -266,8 +278,13 @@ export function ProfilePage({ initial }: { initial: ProfileView }) {
               />
             }
             fragranceActions={
-              <FragranceRowActions hasResult={state.profile.fragrance !== null} refresh={refresh} />
+              <FragranceRowActions
+                hasResult={state.profile.fragrance !== null || state.profile.scents !== null}
+                hasQuiz={state.profile.fragrance !== null}
+                refresh={refresh}
+              />
             }
+            refresh={refresh}
             footer={<DangerZone onForget={() => router.replace("/onboarding")} />}
           />
         </div>

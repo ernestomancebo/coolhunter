@@ -106,6 +106,7 @@ _KIND_WORDS: dict[FactKind, tuple[str, ...]] = {
     "currency": ("currency", "prices in"),
     "personal_style": ("style quiz", "style result", "style profile", "my style"),
     "fragrance": ("fragrance", "perfume", "scent profile", "scent quiz"),
+    "scents": ("scents", "stated scents"),
 }
 _CLASS_WORDS: dict[str, tuple[str, ...]] = {
     "footwear": ("shoe", "sneaker", "boot", "trainer"),

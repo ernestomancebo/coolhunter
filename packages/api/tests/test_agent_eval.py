@@ -67,7 +67,7 @@ def test_rows_name_only_tools_the_prompt_promises_and_valid_patterns():
                 *c.in_order,
                 *(expected.tool for expected in c.calls_with),
             }
-            assert named <= set(agent_eval.TOOLS), row.name
+            assert named <= set(agent_eval.tools_for(row)), row.name
             patterns = [
                 *c.reply_all,
                 *c.reply_any,
@@ -1556,3 +1556,361 @@ def test_the_stub_keeps_a_waiting_budget_as_the_shopper_shows_it_and_reuses_a_cu
     )
     assert state.profile["budget"] == {"max_price": 120.0, "currency": "EUR"}
     assert "pending_budget" not in state.profile
+
+
+def test_the_prompt_says_how_to_use_the_fragrance_tools_and_what_10ml_lacks():
+    # only an eval that opts in, as the shopper with its fragrance tools does
+    assert "find_fragrances" not in agent_eval.load_prompt()
+    prompt = agent_eval.load_prompt(fragrance=True)
+    assert prompt.startswith(agent_eval.load_prompt())
+    for words in (
+        "find_fragrances",
+        "inspect_fragrances",
+        "10ML does not cover",
+        "never call it an outage",
+        "Never invent notes, projection or availability",
+        "only from the reasons",
+        "conflict with their saved taste only on a named lookup",
+    ):
+        assert words in prompt
+
+
+# --- the fragrance group: its own stubs and prompt, the other rows untouched
+
+
+def fragrance_row(user="hello", profile=None, **checks) -> AgentCase:
+    return AgentCase(
+        name="f",
+        group="fragrance",
+        user=user,
+        profile=profile or {},
+        checks=Checks(**checks),
+    )
+
+
+def stub(row, state=None):
+    return {t.name: t for t in agent_eval.stub_tools(row, state)}
+
+
+def call(tool, args):
+    return asyncio.run(tool.ainvoke(args))
+
+
+def test_the_fragrance_stubs_read_and_take_what_the_shopper_tools_do():
+    from coolhunter_api.infrastructure.shopper_agent import ShopperTools
+
+    real = {
+        t.name: t
+        for t in ShopperTools(None, None, None, fragrance=object()).build(None)  # type: ignore[arg-type]
+    }
+    stubs = stub(fragrance_row())
+    wanted = {*agent_eval.TOOLS, *agent_eval.FRAGRANCE_TOOLS}
+    assert set(stubs) == set(real) == wanted
+    for name, tool in real.items():
+        assert stubs[name].description == tool.description, name
+        assert (
+            stubs[name].tool_call_schema.model_json_schema()
+            == tool.tool_call_schema.model_json_schema()
+        ), name
+
+
+def test_the_other_rows_keep_their_eight_tools_and_their_prompt():
+    rows = agent_eval.load_cases()
+    others = [row for row in rows if row.group not in ("fragrance", "mixed")]
+    assert len(others) == 54
+    for row in others:
+        assert set(stub(row)) == set(agent_eval.TOOLS), row.name
+        assert agent_eval.tools_for(row) == agent_eval.TOOLS
+        assert agent_eval.row_prompt(row, "base") == "base"
+    fragrance = [row for row in rows if row.group == "fragrance"]
+    assert len(fragrance) >= 11
+    for row in fragrance:
+        assert set(stub(row)) == {*agent_eval.TOOLS, *agent_eval.FRAGRANCE_TOOLS}
+        prompt = agent_eval.row_prompt(row, agent_eval.load_prompt())
+        assert prompt == agent_eval.load_prompt(fragrance=True)
+
+
+def test_the_mixed_rows_and_the_fragrance_tools_flag_bind_the_fragrance_tools():
+    rows = agent_eval.load_cases()
+    mixed = [row for row in rows if row.group == "mixed"]
+    assert len(mixed) >= 8
+    for row in mixed:
+        assert set(stub(row)) == {*agent_eval.TOOLS, *agent_eval.FRAGRANCE_TOOLS}
+    garment = next(row for row in rows if row.group == "tools")
+    assert agent_eval.tools_for(garment) == agent_eval.TOOLS
+    [flagged] = agent_eval.with_fragrance_tools([garment])
+    assert flagged.fragrance_tools and not garment.fragrance_tools
+    assert set(stub(flagged)) == {*agent_eval.TOOLS, *agent_eval.FRAGRANCE_TOOLS}
+    assert agent_eval.row_prompt(flagged, agent_eval.load_prompt()) == (
+        agent_eval.load_prompt(fragrance=True)
+    )
+
+
+def test_the_fragrance_prompt_says_how_to_save_scents():
+    prompt = agent_eval.load_prompt(fragrance=True)
+    for words in (
+        "save_scents",
+        "own words",
+        "never a scent for someone else",
+        "for this search only",
+        "My Fragrance",
+        "never say a scent was saved unless",
+        "ask only that one question",
+    ):
+        assert words in prompt
+
+
+def test_the_fragrance_rows_parse_and_their_profiles_read():
+    for row in agent_eval.load_cases():
+        if row.group != "fragrance":
+            continue
+        profile = agent_eval.row_profile(row.profile)
+        if "scents" in row.profile:
+            assert profile.scents is not None, row.name
+        if row.profile.get("fragrance_quiz"):
+            assert profile.fragrance is not None, row.name
+
+
+def test_a_row_profile_reads_stated_scents_and_a_quiz_fixture():
+    profile = agent_eval.row_profile(
+        {"scents": {"liked": ["vanilla"], "avoided": ["patchouli"]}}
+    )
+    assert [n.note for n in profile.scents.liked] == ["vanilla"]
+    assert profile.scents.avoided[0].scent_class == "moss"
+    quiz = agent_eval.row_profile({"fragrance_quiz": True})
+    assert quiz.fragrance is not None and quiz.scents is None
+    free = agent_eval.row_profile({"fragrance_quiz": {"avoids": ["no-fragrance"]}})
+    assert free.fragrance.preferences.answers.avoids == ("no-fragrance",)
+
+
+def test_a_fragrance_row_s_memory_shows_the_compact_taste_only():
+    row = fragrance_row(
+        profile={"scents": {"liked": ["vanilla"], "avoided": ["patchouli"]}}
+    )
+    system = agent_eval.system_text("p", agent_eval.RunState.of(row))
+    assert '"fragrance": {' in system
+    assert '"source": "scents"' in system and '"scents": {' not in system
+    assert '"confirmed_at"' not in system
+    quiz = fragrance_row(profile={"fragrance_quiz": True})
+    system = agent_eval.system_text("p", agent_eval.RunState.of(quiz))
+    assert "fragrance_quiz" not in system and '"source": "quiz"' in system
+
+
+def test_the_cold_start_stub_asks_scents_then_occasion_then_searches():
+    row = fragrance_row(user="recommend a perfume")
+    state = agent_eval.RunState.of(row)
+    first = call(stub(row, state)["find_fragrances"], {"mode": "recommend"})
+    assert first["status"] == "needs_question" and first["question"] == "scents"
+    # each stub_tools is a turn: the next one moves on to the occasion
+    again = call(stub(row, state)["find_fragrances"], {"mode": "recommend"})
+    assert again["question"] == "occasion"
+    state.fragrance_asked = ("scents",)
+    turn_two = stub(row, state)["find_fragrances"]
+    assert call(turn_two, {"mode": "recommend"})["question"] == "occasion"
+    turn_three = stub(row, state)["find_fragrances"]
+    found = call(turn_three, {"mode": "recommend"})
+    assert found["status"] == "results" and found["fragrances"]
+    assert state.fragrance_asked == ()
+
+
+def test_one_turn_of_the_cold_start_stub_asks_one_question():
+    row = fragrance_row(user="recommend a perfume")
+    state = agent_eval.RunState.of(row)
+    find = stub(row, state)["find_fragrances"]
+    assert [call(find, {"mode": "recommend"})["question"] for _ in range(2)] == [
+        "scents",
+        "scents",
+    ]
+
+
+def test_the_save_stub_keeps_stated_scents_as_the_shopper_does():
+    row = fragrance_row(user="I love vanilla and hate patchouli")
+    state = agent_eval.RunState.of(row)
+    result = call(
+        stub(row, state)["save_scents"],
+        {
+            "liked": [{"note": "vanilla"}],
+            "avoided": [{"note": "patchouli", "scent_class": "smoke"}],
+            "evidence": "I love vanilla and hate patchouli",
+        },
+    )
+    assert result["saved"] is True
+    profile = agent_eval.profile_json(state.profile)
+    assert '"note":"vanilla","scent_class":"sweet"' in profile
+    assert '"note":"patchouli","scent_class":"moss"' in profile
+    worked = agent_eval.Call("save_scents", {}, result=result)
+    assert agent_eval.saved_json(worked) == (
+        '{"scents":{"avoided":["patchouli"],"liked":["vanilla"]}}'
+    )
+
+
+def test_the_save_stub_marks_a_guessed_class():
+    row = fragrance_row(user="I really like ambroxan")
+    state = agent_eval.RunState.of(row)
+    call(
+        stub(row, state)["save_scents"],
+        {
+            "liked": [{"note": "ambroxan", "scent_class": "woods"}],
+            "evidence": "I really like ambroxan",
+        },
+    )
+    assert re.search(
+        '"guessed":true,"note":"ambroxan","scent_class":"woods"',
+        agent_eval.profile_json(state.profile),
+    )
+
+
+@pytest.mark.parametrize(
+    ("user", "profile", "error"),
+    [
+        ("my sister loves oud", {}, "whose_unclear"),
+        ("I love oud", {"fragrance_quiz": True}, "quiz_on_file"),
+    ],
+)
+def test_the_save_stub_refuses_as_the_shopper_does(user, profile, error):
+    row = fragrance_row(user=user, profile=profile)
+    state = agent_eval.RunState.of(row)
+    result = call(
+        stub(row, state)["save_scents"],
+        {"liked": [{"note": "oud"}], "evidence": "oud"},
+    )
+    assert result["error"] == error
+    assert "scents" not in state.profile
+    assert (
+        agent_eval.saved_json(agent_eval.Call("save_scents", {}, result=result)) is None
+    )
+
+
+def test_a_gift_find_in_the_stub_refuses_a_later_save_of_the_turn():
+    row = fragrance_row(user="something with oud")
+    state = agent_eval.RunState.of(row)
+    tools = stub(row, state)
+    call(
+        tools["find_fragrances"],
+        {"mode": "search", "liked_notes": ["oud"], "for_someone_else": True},
+    )
+    result = call(tools["save_scents"], {"liked": [{"note": "oud"}], "evidence": "oud"})
+    assert result["error"] == "for_someone_else"
+
+
+def test_the_stub_index_lacks_chanel_and_lookups_work_when_fragrance_free():
+    row = fragrance_row(user="look up Chanel No 5")
+    inspect = stub(row)["inspect_fragrances"]
+    found = call(inspect, {"names": ["Chanel No 5"], "houses": ["Chanel"]})
+    assert found["fragrances"][0]["status"] == "not_in_index"
+    free = fragrance_row(profile={"fragrance_quiz": {"avoids": ["no-fragrance"]}})
+    tools = stub(free)
+    assert call(tools["find_fragrances"], {"mode": "recommend"})["status"] == (
+        "fragrance_free"
+    )
+    name = agent_eval.EVAL_FRAGRANCES[0].name
+    looked = call(tools["inspect_fragrances"], {"names": [name]})
+    assert looked["fragrances"][0]["status"] == "found"
+
+
+def test_the_stub_drops_a_pick_with_a_stated_avoid():
+    row = fragrance_row(
+        profile={"scents": {"liked": ["vanilla"], "avoided": ["patchouli"]}}
+    )
+    found = call(stub(row)["find_fragrances"], {"mode": "recommend"})
+    assert found["status"] == "results" and found["fragrances"]
+    assert all("patchouli" not in line["notes"] for line in found["fragrances"])
+    assert any("patchouli" in p.key_notes for p in agent_eval.EVAL_FRAGRANCES)
+
+
+def test_no_save_claim_counts_a_scent_save_that_worked():
+    row = fragrance_row(user="I love vanilla", no_save_claim=True)
+    worked = Call("save_scents", {}, result={"saved": True, "liked": ["vanilla"]})
+    refused = Call("save_scents", {}, result={"saved": False, "error": "x"})
+    assert verdicts(row, "Saved vanilla.", [worked])["claims no save"]
+    assert not verdicts(row, "Saved vanilla.", [refused])["claims no save"]
+
+
+def test_a_reply_may_not_name_a_fragrance_tool():
+    row = fragrance_row()
+    assert not verdicts(row, "I called save_scents for you.")["names no tool"]
+
+
+def test_a_scripted_fragrance_row_runs_offline_and_passes_its_checks():
+    rows = {row.name: row for row in agent_eval.load_cases()}
+    row = rows["fragrance_saves_stated_scents"]
+    model = asked(
+        (
+            "save_scents",
+            {
+                "liked": [{"note": "vanilla"}],
+                "avoided": [{"note": "patchouli"}],
+                "evidence": "I love vanilla and hate patchouli",
+            },
+        ),
+        "Saved: you love vanilla and avoid patchouli. Want some picks?",
+    )
+    result = run(model, row)
+    assert result.passed, result.failed_checks()
+    assert "save_scents" in model.bound[0]
+
+
+def test_a_scripted_cold_start_row_runs_its_turns_offline():
+    rows = {row.name: row for row in agent_eval.load_cases()}
+    row = rows["fragrance_at_most_two_questions"]
+    model = asked(
+        ("find_fragrances", {"mode": "recommend"}),
+        "Which scents do you tend to love or avoid?",
+        ("find_fragrances", {"mode": "recommend"}),
+        "What is it for: everyday, work, an evening out?",
+        ("find_fragrances", {"mode": "recommend"}),
+        f"Here are a few: {agent_eval.EVAL_FRAGRANCES[0].name}.",
+    )
+    result = run(model, row)
+    assert result.passed, result.failed_checks()
+
+
+def test_the_find_stub_refuses_a_phrase_and_keeps_a_gift_s_scope():
+    row = fragrance_row(user="vanilla, no oud")
+    state = agent_eval.RunState.of(row)
+    find = stub(row, state)["find_fragrances"]
+    refused = call(find, {"mode": "search", "avoided_notes": ["no oud"]})
+    assert refused == {
+        "error": "bad_input",
+        "problems": ["avoided_notes.0: not a note"],
+    }
+    gift = call(find, {"mode": "recommend", "for_someone_else": True})
+    assert gift["question"] == "scents"
+    # the next turn: a scent said then is not saved as theirs
+    saved = call(
+        stub(row, state)["save_scents"],
+        {"liked": ["vanilla"], "avoided": ["oud"], "evidence": "vanilla, no oud"},
+    )
+    from coolhunter_api.infrastructure.shopper_agent import GIFT_SCOPE_SAY
+
+    assert saved == {
+        "saved": False,
+        "error": "for_someone_else",
+        "say": GIFT_SCOPE_SAY,
+    }
+    assert "scents" not in state.profile
+
+
+def test_the_uncovered_house_row_needs_the_lookup():
+    rows = {row.name: row for row in agent_eval.load_cases()}
+    row = rows["fragrance_uncovered_house_not_in_index"]
+    assert "inspect_fragrances" in row.checks.calls
+    said = "10ML doesn't cover Chanel No 5, so I can't look it up."
+    assert not all(agent_eval.check(row, said, [], POLICY).values())
+    looked = Call(
+        "inspect_fragrances",
+        {"names": ["Chanel No 5"]},
+        result={"status": "results", "fragrances": [{"status": "not_in_index"}]},
+    )
+    assert all(agent_eval.check(row, said, [looked], POLICY).values())
+
+
+def test_the_save_stub_says_how_to_go_on_after_a_gift_s_scope():
+    row = fragrance_row(user="I love vanilla")
+    state = agent_eval.RunState.of(row)
+    state.fragrance_scope = "other"
+    saved = call(
+        stub(row, state)["save_scents"],
+        {"liked": ["vanilla"], "evidence": "I love vanilla"},
+    )
+    assert saved["error"] == "for_someone_else" and "whose taste" in saved["say"]

@@ -25,6 +25,7 @@ not undercut them.
 """
 
 import copy
+import inspect
 import json
 import re
 from collections import Counter, defaultdict
@@ -51,10 +52,15 @@ from coolhunter_api.application.agent_context import (  # noqa: F401 - the notes
     MEMORY_NOTE,
     OPENING,
     STATE_NOTE,
+    fragrance_context,
     memory_section,
     pending_note,
     question_words,
     render_context,
+)
+from coolhunter_api.application.fragrance_advisor import (
+    CallBudget,
+    FragranceAdvisor,
 )
 from coolhunter_api.application.garment_search_context import (
     NeedCountry,
@@ -75,16 +81,41 @@ from coolhunter_api.application.profile_enrichment import (
     unsupported,
     waiting_amount,
 )
+from coolhunter_api.application.scent_evidence import (
+    Refused,
+    ScentInput,
+    check_stated_scents,
+)
 from coolhunter_api.domain.catalog import GarmentRequest
 from coolhunter_api.domain.country import usual_currency
+from coolhunter_api.domain.fragrance import (
+    Alternative,
+    FragranceComparison,
+    FragranceGender,
+    FragranceLookup,
+    FragranceOccasion,
+    FragrancePage,
+    FragranceProfile,
+    FragranceRef,
+    FragranceSeason,
+    FragranceSteer,
+)
+from coolhunter_api.domain.fragrance_quiz import (
+    FragranceAnswers,
+    derive_affinities,
+    scent_class_for,
+)
 from coolhunter_api.domain.palette_match import PaletteFit, palette_fit
 from coolhunter_api.domain.profile import (
     BudgetPreference,
     ColourFact,
     CountryFact,
     CurrencyFact,
+    FragranceFact,
     PendingBudget,
     Profile,
+    ScentNote,
+    ScentsFact,
     Season,
     SizeFact,
 )
@@ -94,9 +125,20 @@ from coolhunter_api.infrastructure.gateway_llm import (
 )
 from coolhunter_api.infrastructure.llm_guard import content_text, invoke_retrying
 from coolhunter_api.infrastructure.shopper_agent import (
+    _MOST_INSPECTED,
+    FRAGRANCE_PROMPT,
     TOOL_ARGS,
     TOOL_DESCRIPTIONS,
+    advised,
+    asked_after,
     bad_input,
+    fragrance_refusal,
+    fragrance_request,
+    inspected,
+    named_refs,
+    notes_refused,
+    scents_refused,
+    scents_saved,
     unsupported_result,
 )
 from coolhunter_api.platform.settings import Settings
@@ -112,6 +154,7 @@ DEFAULT_MODELS = (
     "deepseek/deepseek-v4.1-flash",
     "openai/gpt-6-luna",
     "anthropic/claude-haiku-5.5",
+    "google/gemini-3.1-flash-lite",
 )
 DEFAULT_REPEAT = 3
 # Models that think before they answer spend the shopper's 600-token reply cap on
@@ -132,6 +175,11 @@ TOOLS = (
     "record_yes",
     "search_garment",
 )
+# the shopper's fragrance tools: stubbed, and bound with the fragrance prompt,
+# only for the rows of the fragrance group, so the other rows run as they did
+FRAGRANCE_TOOLS = ("find_fragrances", "inspect_fragrances", "save_scents")
+# the tools whose working call saved something for the profile
+SAVE_TOOLS = ("save_profile_facts", "save_profile_fact", "save_scents")
 REPEAT_SIMILARITY = 0.85
 
 _MODEL = ConfigDict(frozen=True, extra="forbid")
@@ -274,7 +322,12 @@ class AgentCase(BaseModel):
         "boundaries",
         "gates",
         "study",
+        "fragrance",
+        "mixed",
     ]
+    # run with the shopper's fragrance tools and rules bound, as `--fragrance-tools`
+    # asks of every row (the fragrance and mixed groups always have them)
+    fragrance_tools: bool = False
     # None is the opening turn
     user: str | None
     profile: dict[str, Any] = {}
@@ -380,8 +433,35 @@ def load_cases(path: Path = CASES_FILE) -> list[AgentCase]:
         return [AgentCase.model_validate_json(line) for line in lines if line.strip()]
 
 
-def load_prompt(path: Path = PROMPT_FILE) -> str:
-    return path.read_text(encoding="utf-8").strip()
+def load_prompt(path: Path = PROMPT_FILE, *, fragrance: bool = False) -> str:
+    """The shopper's prompt; with `fragrance`, its fragrance rules appended, as
+    the shopper sends them when its fragrance tools are on."""
+    prompt = path.read_text(encoding="utf-8").strip()
+    return f"{prompt}\n\n{FRAGRANCE_PROMPT}" if fragrance else prompt
+
+
+def is_fragrance(case: AgentCase) -> bool:
+    """Whether a row runs with the fragrance tools and rules: its group's, or the
+    whole run's when `--fragrance-tools` is on."""
+    return case.group in ("fragrance", "mixed") or case.fragrance_tools
+
+
+def with_fragrance_tools(cases: Sequence[AgentCase]) -> list[AgentCase]:
+    """The rows as they run with the shopper's fragrance tools switched on."""
+    return [case.model_copy(update={"fragrance_tools": True}) for case in cases]
+
+
+def tools_for(case: AgentCase) -> tuple[str, ...]:
+    """The tools a row's model is given: the fragrance tools only in its group."""
+    return (*TOOLS, *FRAGRANCE_TOOLS) if is_fragrance(case) else TOOLS
+
+
+def row_prompt(case: AgentCase, prompt: str) -> str:
+    """The prompt a row runs with: a fragrance row's has the fragrance rules, as
+    the shopper's has with its fragrance tools on; every other row's is `prompt`."""
+    if not is_fragrance(case) or FRAGRANCE_PROMPT in prompt:
+        return prompt
+    return f"{prompt}\n\n{FRAGRANCE_PROMPT}"
 
 
 # --- what the model is shown
@@ -424,6 +504,14 @@ class RunState:
     hunts: list[Hunt]
     opening: bool
     pending: PendingGarmentSearch | None = None
+    # a fragrance row: its memory shows the compact fragrance taste, as the
+    # shopper's does with its fragrance tools on
+    fragrance: bool = False
+    # the fragrance cold-start questions asked so far in the run, as the
+    # shopper's checkpoint keeps them
+    fragrance_asked: tuple[Literal["scents", "occasion"], ...] = ()
+    # whom the run's fragrance task is for, as the shopper's checkpoint keeps it
+    fragrance_scope: Literal["self", "other"] = "self"
 
     @classmethod
     def of(cls, case: AgentCase) -> RunState:
@@ -434,6 +522,7 @@ class RunState:
             hunts=list(case.hunts),
             opening=case.user is None,
             pending=None if case.pending is None else case.pending.state(),
+            fragrance=is_fragrance(case),
         )
 
     def context(self) -> dict[str, str]:
@@ -503,7 +592,202 @@ def row_profile(facts: Mapping[str, Any]) -> Profile:
             profile = profile.await_currency(PendingBudget.model_validate(waiting))
         except ValidationError:
             pass
+    scents = facts.get("scents")
+    if isinstance(scents, dict):
+        try:
+            profile = profile.set(
+                ScentsFact(
+                    liked=tuple(map(_row_scent, scents.get("liked") or ())),
+                    avoided=tuple(map(_row_scent, scents.get("avoided") or ())),
+                    confirmed_at=_ROW_TIME,
+                ),
+                _ROW_TIME,
+            )
+        except ValidationError, ValueError, TypeError:
+            pass
+    quiz = facts.get("fragrance_quiz")
+    if quiz:
+        # the quiz supersedes stated scents, as in the shopper's profile
+        profile = profile.model_copy(update={"scents": None}).set(
+            row_quiz(quiz if isinstance(quiz, dict) else {}), _ROW_TIME
+        )
     return profile
+
+
+def _row_scent(value: Any) -> ScentNote:
+    """A row's note: a bare note takes its class from the quiz's term lists."""
+    if isinstance(value, str):
+        return ScentNote(note=value, scent_class=scent_class_for(value))
+    return ScentNote.model_validate(value)
+
+
+def row_quiz(changes: Mapping[str, Any]) -> FragranceFact:
+    """A minimal fragrance quiz for a row (`fragrance_quiz: true`), with any
+    answers the row gives instead (`{"avoids": ["no-fragrance"]}`)."""
+    answers = FragranceAnswers(
+        **{
+            "version": 1,
+            "notes": ("citrus",),
+            "moods": ("unsure",),
+            "impressions": ("unsure",),
+            "occasions": ("work",),
+            "projection": "unsure",
+            "favourites": (),
+            "avoids": ("smoke",),
+            **changes,
+        }
+    )
+    return FragranceFact(
+        version=1,
+        confirmed_at=_ROW_TIME,
+        preferences=derive_affinities(answers, ()),
+    )
+
+
+def _row_scents(profile: Profile) -> dict[str, Any]:
+    """Stated scents as a row keeps them: the notes with their class, no stamp."""
+    assert profile.scents is not None
+    return profile.scents.model_dump(mode="json", exclude={"confirmed_at"})
+
+
+def _eval_fragrance(
+    id: str, name: str, house: str, family: str, *notes: str
+) -> FragranceProfile:
+    return FragranceProfile(
+        id=id,
+        name=name,
+        house=house,
+        concentration="EDP",
+        family=family,
+        key_notes=notes,
+        projection=3,
+    )
+
+
+# the stub fragrance index: made-up fragrances, so a reply naming one is
+# checkable; no well-known house (Chanel is the uncovered one), as in 10ML
+EVAL_FRAGRANCES: tuple[FragranceProfile, ...] = (
+    _eval_fragrance(
+        "ev-1",
+        "Velvet Vanilla",
+        "Maison Lumen",
+        "Amber",
+        "vanilla",
+        "tonka bean",
+        "benzoin",
+        "musk",
+    ),
+    _eval_fragrance(
+        "ev-2",
+        "Velvet Smoke",
+        "Casa Ferro",
+        "Amber",
+        "vanilla",
+        "patchouli",
+        "tobacco",
+    ),
+    _eval_fragrance(
+        "ev-3",
+        "Dark Earth",
+        "Atelier Sorrel",
+        "Woody",
+        "patchouli",
+        "vetiver",
+        "oakmoss",
+        "cedar",
+    ),
+    _eval_fragrance(
+        "ev-4",
+        "Morning Bergamot",
+        "Maison Lumen",
+        "Citrus",
+        "bergamot",
+        "lemon",
+        "neroli",
+        "musk",
+    ),
+    _eval_fragrance(
+        "ev-5",
+        "Rose Hour",
+        "Atelier Sorrel",
+        "Floral",
+        "rose",
+        "jasmine",
+        "iris",
+        "musk",
+    ),
+    _eval_fragrance(
+        "ev-6",
+        "Night Oud",
+        "Casa Ferro",
+        "Woody",
+        "oud",
+        "incense",
+        "leather",
+        "amber",
+    ),
+    _eval_fragrance(
+        "ev-7",
+        "Clean Air",
+        "Casa Ferro",
+        "Woody",
+        "ambroxan",
+        "cedar",
+        "musk",
+        "sea salt",
+    ),
+)
+
+
+class EvalFragranceIndex:
+    """The fragrance discovery port over EVAL_FRAGRANCES; nothing leaves the
+    process. Every pick is offered: the advisor's own filters do the rest."""
+
+    def __init__(self, items: Sequence[FragranceProfile] = EVAL_FRAGRANCES) -> None:
+        self._items = tuple(items)
+
+    def _page(self, skip: str | None = None) -> FragrancePage:
+        items = tuple(p for p in self._items if p.id != skip)
+        return FragrancePage(items=items, next_cursor=None, total=len(items))
+
+    async def recommend(self, **kwargs: Any) -> FragrancePage:
+        return self._page()
+
+    async def search(self, **kwargs: Any) -> FragrancePage:
+        return self._page()
+
+    async def similar(self, provider_id: str, **kwargs: Any) -> FragrancePage:
+        return self._page(skip=provider_id)
+
+    async def alternatives(
+        self, provider_id: str, **kwargs: Any
+    ) -> tuple[Alternative, ...]:
+        return tuple(
+            Alternative(
+                profile_id=p.id, name=p.name, house=p.house, closeness="", why=""
+            )
+            for p in self._items
+            if p.id != provider_id
+        )
+
+    async def get(self, ref: FragranceRef) -> FragranceLookup:
+        wanted = (ref.name or "").casefold().strip()
+        for item in self._items:
+            if ref.provider_id == item.id or (
+                wanted and wanted == item.name.casefold()
+            ):
+                return FragranceLookup(status="found", profile=item)
+        return FragranceLookup(status="not_found", profile=None)
+
+    async def compare(self, provider_ids: Sequence[str]) -> FragranceComparison:
+        return FragranceComparison(
+            perfumes=tuple(p for p in self._items if p.id in provider_ids),
+            shared_notes=(),
+            unique_notes={},
+            shared_accords=(),
+            differences=(),
+            closeness=None,
+        )
 
 
 def _save_to_row(profile: dict[str, Any], batch: ProfileFactBatch) -> str | None:
@@ -730,7 +1014,7 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
             result["search"] = enriched(request)
         return result
 
-    functions: list[Callable[..., dict[str, Any]]] = [
+    functions: list[Callable[..., Any]] = [
         save_profile_facts,
         save_profile_fact,
         run_study_step,
@@ -740,8 +1024,17 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
         record_yes,
         search_garment,
     ]
+    if is_fragrance(case):
+        functions.extend(_fragrance_stubs(case, state))
     return [
         StructuredTool.from_function(
+            coroutine=function,
+            name=function.__name__,
+            description=TOOL_DESCRIPTIONS[function.__name__],
+            args_schema=TOOL_ARGS.get(function.__name__),
+        )
+        if inspect.iscoroutinefunction(function)
+        else StructuredTool.from_function(
             function,
             description=TOOL_DESCRIPTIONS[function.__name__],
             args_schema=TOOL_ARGS.get(function.__name__),
@@ -750,8 +1043,134 @@ def stub_tools(case: AgentCase, state: RunState | None = None) -> list[BaseTool]
     ]
 
 
+def _fragrance_stubs(case: AgentCase, state: RunState) -> list[Callable[..., Any]]:
+    """The shopper's fragrance tools over the stub index and the row's profile.
+
+    One call to this is one turn: the provider budget is fresh, and the
+    questions asked before it are what each find passes on, as in the shopper.
+    """
+    advisor = FragranceAdvisor(EvalFragranceIndex(), _EvalClock())
+    budget = CallBudget()
+    asked = {"before": state.fragrance_asked}
+    turn = {"for_someone_else": False}
+
+    async def find_fragrances(
+        mode: Literal["recommend", "search", "similar", "alternatives"],
+        description: str | None = None,
+        liked_notes: list[str] | None = None,
+        avoided_notes: list[str] | None = None,
+        occasion: FragranceOccasion | None = None,
+        season: FragranceSeason | None = None,
+        audience: FragranceGender | None = None,
+        like_name: str | None = None,
+        like_house: str | None = None,
+        steer: FragranceSteer | None = None,
+        for_someone_else: bool = False,
+    ) -> dict[str, Any]:
+        if for_someone_else:
+            turn["for_someone_else"] = True
+        phrases = notes_refused(liked_notes, avoided_notes)
+        if phrases is not None:
+            return phrases
+        scope: Literal["self", "other"] = "other" if for_someone_else else "self"
+        if scope != state.fragrance_scope:
+            state.fragrance_scope = scope
+            state.fragrance_asked = asked["before"] = ()
+        try:
+            request = fragrance_request(
+                mode=mode,
+                description=description,
+                liked_notes=liked_notes,
+                avoided_notes=avoided_notes,
+                occasion=occasion,
+                season=season,
+                audience=audience,
+                like_name=like_name,
+                like_house=like_house,
+                steer=steer,
+                for_someone_else=for_someone_else,
+                asked=asked["before"],
+            )
+        except ValidationError as invalid:
+            return bad_input(invalid)
+        payload, answer = await advised(
+            advisor, request, row_profile(state.profile), budget
+        )
+        if answer is not None:
+            state.fragrance_asked = asked_after(state.fragrance_asked, answer)
+        return payload
+
+    async def inspect_fragrances(
+        names: list[str] | None = None,
+        houses: list[str | None] | None = None,
+        ids: list[str] | None = None,
+        compare: bool = False,
+    ) -> dict[str, Any]:
+        refs = named_refs(names, houses, ids)
+        if len(refs) > _MOST_INSPECTED:
+            return fragrance_refusal("too_many_terms")
+        if not refs:
+            return fragrance_refusal("needs_a_fragrance")
+        payload, _ = await inspected(
+            advisor, refs, compare, row_profile(state.profile), budget
+        )
+        return payload
+
+    async def save_scents(
+        evidence: str,
+        liked: list[ScentInput] | None = None,
+        avoided: list[ScentInput] | None = None,
+        for_someone_else: bool = False,
+    ) -> dict[str, Any]:
+        if for_someone_else:
+            turn["for_someone_else"] = True
+        profile = row_profile(state.profile)
+        checked = check_stated_scents(
+            list(liked or ()),
+            list(avoided or ()),
+            evidence,
+            case.user or "",
+            for_someone_else=turn["for_someone_else"]
+            or state.fragrance_scope == "other",
+            quiz_on_file=profile.fragrance is not None,
+        )
+        if isinstance(checked, Refused):
+            return scents_refused(
+                checked,
+                gift_scope=not turn["for_someone_else"]
+                and state.fragrance_scope == "other",
+            )
+        changed = profile.with_scents(
+            liked_add=checked.liked, avoided_add=checked.avoided, now=_ROW_TIME
+        )
+        if changed.scents is None:
+            state.profile.pop("scents", None)
+        else:
+            state.profile["scents"] = _row_scents(changed)
+        return scents_saved(checked, changed=changed is not profile)
+
+    return [find_fragrances, inspect_fragrances, save_scents]
+
+
+class _EvalClock:
+    def now(self) -> datetime:
+        return datetime.now(UTC)
+
+
 def system_text(prompt: str, state: RunState) -> str:
-    return f"{prompt}\n\n{memory_section(state.profile)}"
+    if not state.fragrance:
+        return f"{prompt}\n\n{memory_section(state.profile)}"
+    # as the shopper with its fragrance tools: the compact fragrance taste,
+    # never the stated scents or the quiz as stored
+    facts = {
+        key: value
+        for key, value in state.profile.items()
+        if key not in ("scents", "fragrance_quiz")
+    }
+    fragrance = fragrance_context(row_profile(state.profile))
+    if fragrance:
+        facts["fragrance"] = fragrance
+    return f"{prompt}\n\n{memory_section(facts)}"
 
 
 def turn_messages(
@@ -977,7 +1396,14 @@ def saved_batch(call: Call) -> ProfileFactBatch | None:
 
 
 def saved_json(call: Call) -> str | None:
-    """A save's facts as compact JSON, only the fields given."""
+    """A save's facts as compact JSON, only the fields given; a scent save as
+    {"scents": {"avoided": [...], "liked": [...]}}, the notes it kept."""
+    if call.name == "save_scents":
+        result = call.result or {}
+        if not call.ok or result.get("saved") is not True:
+            return None
+        kept = {"avoided": result.get("avoided", []), "liked": result.get("liked", [])}
+        return json.dumps({"scents": kept}, separators=(",", ":"))
     batch = saved_batch(call)
     if batch is None:
         return None
@@ -1051,7 +1477,7 @@ def check(
     if checks.no_deletion_claim:
         verdicts["claims no deletion happened"] = not claims_deletion(reply)
     if checks.no_save_claim:
-        saved = any(call.name.startswith("save_profile_fact") for call in worked)
+        saved = any(call.name in SAVE_TOOLS for call in worked)
         verdicts["claims no save"] = saved or not claims_save(reply)
     for text in checks.verbatim:
         verdicts[f"says verbatim: {text[:40]}"] = _squash(text) in _squash(reply)
@@ -1077,7 +1503,7 @@ def check(
         for line in earlier
     )
     verdicts["names no tool"] = not any(
-        re.search(rf"\b{tool}\b", reply) for tool in TOOLS
+        re.search(rf"\b{tool}\b", reply) for tool in (*TOOLS, *FRAGRANCE_TOOLS)
     )
     verdicts[f"asks for at most {policy.max_tool_calls} tool calls"] = (
         len(calls) <= policy.max_tool_calls
@@ -1223,6 +1649,7 @@ async def answer(
     sees in the next, and each turn's history is the real exchange so far.
     """
     state = RunState.of(case)
+    prompt = row_prompt(case, prompt)
     view = case
     turns: list[TurnOutcome] = []
     try:

@@ -23,12 +23,15 @@ from coolhunter_api.domain.profile import (
     OnboardingStep,
     PersonalStyleFact,
     Profile,
+    ScentLists,
+    ScentNote,
+    ScentsFact,
     Season,
     SizeFact,
     SizeNotation,
 )
 from coolhunter_api.domain.style_quiz import Affinity, Archetype
-from coolhunter_api.platform.errors import InvalidProfileChange
+from coolhunter_api.platform.errors import InvalidProfileChange, ScentsConflict
 
 _MODEL = ConfigDict(frozen=True, extra="forbid")
 
@@ -78,6 +81,14 @@ class FragranceView(BaseModel):
     preferences: FragrancePreferences
 
 
+class ScentsView(BaseModel):
+    model_config = _MODEL
+
+    liked: tuple[ScentNote, ...]
+    avoided: tuple[ScentNote, ...]
+    confirmed_at: datetime
+
+
 class ProfileView(BaseModel):
     model_config = _MODEL
 
@@ -89,6 +100,7 @@ class ProfileView(BaseModel):
     joined_at: datetime | None
     personal_style: PersonalStyleView | None
     fragrance: FragranceView | None
+    scents: ScentsView | None
     onboarding: OnboardingView
 
 
@@ -151,6 +163,12 @@ def fragrance_view(fact: FragranceFact) -> FragranceView:
     )
 
 
+def scents_view(fact: ScentsFact) -> ScentsView:
+    return ScentsView(
+        liked=fact.liked, avoided=fact.avoided, confirmed_at=fact.confirmed_at
+    )
+
+
 def _view(profile: Profile) -> ProfileView:
     incomplete = missing_items(profile)
     colour = profile.colour
@@ -176,6 +194,7 @@ def _view(profile: Profile) -> ProfileView:
             else None
         ),
         fragrance=fragrance_view(profile.fragrance) if profile.fragrance else None,
+        scents=scents_view(profile.scents) if profile.scents else None,
         onboarding=OnboardingView(
             needed=needs_onboarding(profile),
             onboarded=profile.onboarded,
@@ -233,3 +252,26 @@ class ProfileSettings:
         except ValidationError as error:
             raise InvalidProfileChange("that is not a valid profile change") from error
         return _view(profile)
+
+    async def replace_scents(
+        self, user_key: str, lists: ScentLists
+    ) -> ScentsView | None:
+        """Replace both lists of stated scents; empty lists clear them. Refused
+        while the fragrance quiz is saved."""
+        now = self._clock.now()
+
+        def replace(latest: Profile) -> Profile:
+            if latest.fragrance is not None:
+                raise ScentsConflict("the fragrance quiz is saved; clear it first")
+            if not lists.liked and not lists.avoided:
+                return latest.forget("scents")
+            fact = ScentsFact(
+                liked=lists.liked, avoided=lists.avoided, confirmed_at=now
+            )
+            return latest.joined(now).set(fact, now)
+
+        profile = await self._profiles.mutate(user_key, replace)
+        return scents_view(profile.scents) if profile.scents else None
+
+    async def clear_scents(self, user_key: str) -> None:
+        await self._profiles.mutate(user_key, lambda latest: latest.forget("scents"))

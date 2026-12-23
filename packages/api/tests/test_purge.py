@@ -202,6 +202,37 @@ def test_purge_removes_conversation_with_products_part():
     assert "old" not in rig.conversations._messages
 
 
+def test_purge_removes_conversation_with_fragrances_part():
+    rig = Rig()
+    part = {
+        "type": "data-fragrances",
+        "data": {
+            "v": 1,
+            "kind": "results",
+            "search_id": "a" * 32,
+            "title": "Fragrance picks",
+            "items": [{"id": "p1", "house": "Maison", "name": "Name"}],
+        },
+    }
+
+    async def go():
+        await rig.conversations.create_conversation(USER, OLD, conversation_id="old")
+        await rig.conversations.append_message(
+            USER,
+            "old",
+            ConversationMessage(
+                id="m", role="assistant", text="", parts=(part,), created_at=OLD
+            ),
+        )
+        return await rig.purge()
+
+    purged = asyncio.run(go())
+
+    assert purged.conversations == 1
+    assert asyncio.run(rig.conversations.get_conversation(USER, "old")) is None
+    assert "old" not in rig.conversations._messages
+
+
 class PendingSearches:
     """The agent's pending garment searches: drops those older than asked."""
 

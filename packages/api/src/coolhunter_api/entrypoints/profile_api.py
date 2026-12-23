@@ -13,6 +13,7 @@ from coolhunter_api.application.profile_settings import (
     PersonalStyleView,
     ProfileChange,
     ProfileView,
+    ScentsView,
 )
 from coolhunter_api.domain.colour import Jewellery, Tan
 from coolhunter_api.domain.fragrance import FragranceProfile
@@ -20,6 +21,7 @@ from coolhunter_api.domain.fragrance_quiz import (
     FragranceAnswers,
     FragranceQuizDefinition,
 )
+from coolhunter_api.domain.profile import ScentLists
 from coolhunter_api.domain.style_quiz import Answer, QuizDefinition, StyleResult
 
 
@@ -154,6 +156,19 @@ def profile_router(
     @router.delete(fragrance_quiz, status_code=204)
     async def fragrance_clear(request: Request, user: User) -> Response:
         await wiring_of(request).fragrance_quiz.clear(user.key)
+        return Response(status_code=204)
+
+    scents = "/scents"
+
+    @router.put(scents)
+    async def scents_replace(
+        request: Request, body: ScentLists, user: User
+    ) -> ScentsView | None:
+        return await wiring_of(request).profile_settings.replace_scents(user.key, body)
+
+    @router.delete(scents, status_code=204)
+    async def scents_clear(request: Request, user: User) -> Response:
+        await wiring_of(request).profile_settings.clear_scents(user.key)
         return Response(status_code=204)
 
     return router

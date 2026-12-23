@@ -28,9 +28,14 @@ A model is not deterministic, so each row runs `--repeat` times (default 3). The
 just api agent-eval                                  # the default models, 3 runs a row
 just api agent-eval --agent-model openai/gpt-4.1-mini --repeat 5 --group clash
 just api evals-push --suite agent                    # host the dataset in Logfire first
+just api agent-eval --fragrance-tools                # every row with the fragrance tools and rules bound
 ```
 
+The **mixed** group (garment and fragrance in one conversation) always runs with the fragrance tools. `--fragrance-tools` gives them to every selected row, so the garment rows show what the extra tools and the prompt appendix do to them; compare that run with one without the flag. It is its own experiment in Logfire, named `<model>+fragrance-tools`.
+
 Each model is one experiment in Logfire (Datasets & Experiments), named for the model, with `repeat` runs per row, a `group` attribute per case and the Gateway's cost on each case's span, so cost is read there, not from the printed report. `all` leaves the suite out because it is paid; ask for it with `--suite agent`. CI runs only the offline tests in `tests/test_agent_eval.py` and `tests/test_evals.py`, which script a chat model and never call one. Edit `agent_prompt.txt` and run the suite to see what a wording change does.
+
+The **fragrance** group runs as the shopper does with `fragrance_tools_enabled`: only its rows get the fragrance rules appended to the prompt (`agent_prompt_fragrance.txt`) and three more stubs, `find_fragrances`, `inspect_fragrances` and `save_scents`, with the shopper's own descriptions and arguments, so every other row keeps its eight tools and its prompt. The stubs run the real `FragranceAdvisor` over a small made-up index (`EVAL_FRAGRANCES`, no Chanel) and the real evidence gate, keep the cold-start questions asked across a row's turns, and save stated scents into the row's profile. A row's profile may hold `scents` (`{"liked": [...], "avoided": [...]}`) and `fragrance_quiz` (`true` for a plain quiz, or the answers to change, such as `{"avoids": ["no-fragrance"]}`); its memory shows the compact `fragrance` entry the shopper shows. `saves` matches a scent save as `{"scents":{"avoided":[...],"liked":[...]}}`, and `no_save_claim` counts a scent save that worked. The rows cover the two cold-start questions and the search after them, saving stated scents with their quote, a guessed class, a gift scent, a quiz on file, a save never claimed, a house 10ML lacks, a fragrance-free person and a stated avoid.
 
 ### Findings so far
 

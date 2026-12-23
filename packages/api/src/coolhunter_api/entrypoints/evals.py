@@ -575,15 +575,20 @@ async def _run_agent(
 ) -> list[tuple[str, str]]:
     """One Logfire experiment per model, then the models side by side."""
     cases = agent_eval.select(agent_eval.load_cases(), args.group, args.case)
+    if args.fragrance_tools:
+        cases = agent_eval.with_fragrance_tools(cases)
     prompt = agent_eval.load_prompt()
     sections: list[tuple[str, str]] = []
     runs_by_model: dict[str, list[agent_eval.Run]] = {}
     for model in args.agent_model or agent_eval.DEFAULT_MODELS:
         chat: BaseChatModel = agent_eval.gateway_chat(settings, model)
-        report = await evaluate_agent(chat, model, cases, prompt, args.repeat)
-        runs_by_model[model] = agent_runs(report)
-        text = agent_eval.summary(model, runs_by_model[model], args.repeat)
-        sections.append((text, agent_markdown(model, text)))
+        # a run with the fragrance tools is its own experiment, never mixed with the
+        # model's baseline
+        label = f"{model}+fragrance-tools" if args.fragrance_tools else model
+        report = await evaluate_agent(chat, label, cases, prompt, args.repeat)
+        runs_by_model[label] = agent_runs(report)
+        text = agent_eval.summary(label, runs_by_model[label], args.repeat)
+        sections.append((text, agent_markdown(label, text)))
     table = agent_eval.comparison(runs_by_model, args.repeat)
     sections.append((table, table))
     return sections
@@ -619,6 +624,12 @@ def main(
         "--group",
         choices=sorted({case.group for case in agent_cases}),
         help="agent: only the rows of this group",
+    )
+    parser.add_argument(
+        "--fragrance-tools",
+        action="store_true",
+        help="agent: give every selected row the fragrance tools and rules, as the "
+        "shopper has them with COOLHUNTER_FRAGRANCE_TOOLS_ENABLED on",
     )
     parser.add_argument(
         "--case",

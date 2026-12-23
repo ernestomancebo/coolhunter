@@ -44,6 +44,10 @@ part, {"type": "data-<name>", "data": {...}}:
   the search's durable reference: the results workspace pages it through
   product_search_pages without a turn. last_search() reads the newest one back
   for "show me more" and "under 50".
+- data-fragrances {"v", "kind", "search_id", "title", "items"} and, for
+  kind "results", "taste_used", "generic", "relaxed", "nothing_matched": from
+  the agent only, after a fragrance find or compare. Our references and our
+  own strings: no notes, links or provider text.
 
 `find` and `revise` reach the finder only while the catalog is on
 (ShopperDeps.catalog_enabled, with FindProducts wired); otherwise they are
@@ -118,13 +122,14 @@ from coolhunter_api.infrastructure.shopper_agent import PROMPT_NAME
 from coolhunter_api.platform.errors import ChatFailed, UpstreamError
 
 # the kinds that, all named, read as "forget me"; the kinds added later (country,
-# gender, currency, personal_style, fragrance) are optional
+# gender, currency, personal_style, fragrance, scents) are optional
 _FORGET_ALL_KINDS = frozenset(FACT_KINDS) - {
     "country",
     "gender",
     "currency",
     "personal_style",
     "fragrance",
+    "scents",
 }
 
 Route = Literal[
@@ -700,6 +705,10 @@ def build_shopper_graph() -> CompiledStateGraph[
         parts.extend(
             _products_part(found, search_title(found.search, typed))
             for found in done.searches
+        )
+        parts.extend(
+            _part("fragrances", **{**data, "search_id": uuid.uuid4().hex})
+            for data in done.fragrances
         )
         if done.profile is not None:
             parts.append(_profile_part(done.profile))
