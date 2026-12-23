@@ -2,11 +2,11 @@
 
 ### Issue tracker
 
-Issues are tracked with beads (`bd`), not GitHub Issues. See `docs/agents/issue-tracker.md`.
+Issues are tracked in GitHub Issues, driven through the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Default vocabulary (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix), applied as `bd` labels. See `docs/agents/triage-labels.md`.
+Default vocabulary (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix), applied as GitHub labels. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
