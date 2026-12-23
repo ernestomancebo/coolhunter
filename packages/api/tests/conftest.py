@@ -1,8 +1,42 @@
 """API test fixtures: a seeded Faker and an environment with no COOLHUNTER_* variables."""
 
 import os
+import sys
+from pathlib import Path
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from postgres_testcontainer import (
+    URL_VARIABLE,
+    docker_reachable,
+    should_start_postgres,
+    start_postgres,
+)
+
+_postgres = None
+
+
+def pytest_configure(config):
+    """Start a throwaway Postgres before the Postgres tests read its URL at import."""
+    global _postgres
+    listing = config.option.collectonly or config.option.help
+    if listing or not should_start_postgres(os.environ, True, listing=listing):
+        return
+    if not docker_reachable():
+        return
+    started = start_postgres()
+    if started is not None:
+        _postgres, os.environ[URL_VARIABLE] = started
+
+
+def pytest_unconfigure(config):
+    global _postgres
+    if _postgres is not None:
+        _postgres.stop()
+        _postgres = None
+        os.environ.pop(URL_VARIABLE, None)
 
 
 @pytest.fixture

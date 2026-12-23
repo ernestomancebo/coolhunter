@@ -57,6 +57,7 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest",
     "ruff>=0.17.6",
+    "testcontainers[postgres]>=4.15.0",
     "types-pycocotools>=2.0.0.20261122",
     "types-pyyaml>=6.0.12.20261122",
 ]

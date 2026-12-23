@@ -136,7 +136,7 @@ just test            # pytest: the root tests and the core and api package tests
 just lint-imports    # import-linter checks the api layer rules
 ```
 
-The Postgres tests need a throwaway database. Set `COOLHUNTER_TEST_DATABASE_URL` to one; without it they skip. Inside the dev container it is already set.
+The Postgres tests need a throwaway database. When Docker is running, the suite starts its own `postgres:17-alpine` through [testcontainers](https://pypi.org/project/testcontainers/) and stops it at the end, so a plain `uv run pytest` runs them. To use a database you started yourself, set `COOLHUNTER_TEST_DATABASE_URL` to it; that always wins (CI and the dev container do this). To never start a container, set `COOLHUNTER_TESTCONTAINERS=0`. Without Docker or a URL the Postgres tests skip.
 
 For the web app, run these in `apps/web`:
 
