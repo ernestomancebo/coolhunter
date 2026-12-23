@@ -154,6 +154,7 @@ DEFAULT_MODELS = (
     "deepseek/deepseek-v4.1-flash",
     "openai/gpt-6-luna",
     "anthropic/claude-haiku-5.5",
+    "google/gemini-3.1-flash-lite",
 )
 DEFAULT_REPEAT = 3
 # Models that think before they answer spend the shopper's 600-token reply cap on
@@ -322,7 +323,11 @@ class AgentCase(BaseModel):
         "gates",
         "study",
         "fragrance",
+        "mixed",
     ]
+    # run with the shopper's fragrance tools and rules bound, as `--fragrance-tools`
+    # asks of every row (the fragrance and mixed groups always have them)
+    fragrance_tools: bool = False
     # None is the opening turn
     user: str | None
     profile: dict[str, Any] = {}
@@ -436,7 +441,14 @@ def load_prompt(path: Path = PROMPT_FILE, *, fragrance: bool = False) -> str:
 
 
 def is_fragrance(case: AgentCase) -> bool:
-    return case.group == "fragrance"
+    """Whether a row runs with the fragrance tools and rules: its group's, or the
+    whole run's when `--fragrance-tools` is on."""
+    return case.group in ("fragrance", "mixed") or case.fragrance_tools
+
+
+def with_fragrance_tools(cases: Sequence[AgentCase]) -> list[AgentCase]:
+    """The rows as they run with the shopper's fragrance tools switched on."""
+    return [case.model_copy(update={"fragrance_tools": True}) for case in cases]
 
 
 def tools_for(case: AgentCase) -> tuple[str, ...]:

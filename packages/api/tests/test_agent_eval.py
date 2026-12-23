@@ -1616,7 +1616,7 @@ def test_the_fragrance_stubs_read_and_take_what_the_shopper_tools_do():
 
 def test_the_other_rows_keep_their_eight_tools_and_their_prompt():
     rows = agent_eval.load_cases()
-    others = [row for row in rows if row.group != "fragrance"]
+    others = [row for row in rows if row.group not in ("fragrance", "mixed")]
     assert len(others) == 54
     for row in others:
         assert set(stub(row)) == set(agent_eval.TOOLS), row.name
@@ -1628,6 +1628,22 @@ def test_the_other_rows_keep_their_eight_tools_and_their_prompt():
         assert set(stub(row)) == {*agent_eval.TOOLS, *agent_eval.FRAGRANCE_TOOLS}
         prompt = agent_eval.row_prompt(row, agent_eval.load_prompt())
         assert prompt == agent_eval.load_prompt(fragrance=True)
+
+
+def test_the_mixed_rows_and_the_fragrance_tools_flag_bind_the_fragrance_tools():
+    rows = agent_eval.load_cases()
+    mixed = [row for row in rows if row.group == "mixed"]
+    assert len(mixed) >= 8
+    for row in mixed:
+        assert set(stub(row)) == {*agent_eval.TOOLS, *agent_eval.FRAGRANCE_TOOLS}
+    garment = next(row for row in rows if row.group == "tools")
+    assert agent_eval.tools_for(garment) == agent_eval.TOOLS
+    [flagged] = agent_eval.with_fragrance_tools([garment])
+    assert flagged.fragrance_tools and not garment.fragrance_tools
+    assert set(stub(flagged)) == {*agent_eval.TOOLS, *agent_eval.FRAGRANCE_TOOLS}
+    assert agent_eval.row_prompt(flagged, agent_eval.load_prompt()) == (
+        agent_eval.load_prompt(fragrance=True)
+    )
 
 
 def test_the_fragrance_prompt_says_how_to_save_scents():
