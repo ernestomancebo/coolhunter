@@ -33,10 +33,7 @@ export function ProfileRow({
   const [open, setOpen] = useState(true);
   const bodyId = useId();
   return (
-    <section
-      id={anchor}
-      className="scroll-mt-4 border-t border-neutral-200 first:border-t-0 dark:border-neutral-800"
-    >
+    <section id={anchor} className="scroll-mt-4 border-t border-line first:border-t-0">
       <h2>
         <button
           type="button"
@@ -44,33 +41,33 @@ export function ProfileRow({
           aria-expanded={open}
           aria-controls={bodyId}
           onClick={() => setOpen(!open)}
-          className="flex w-full items-center gap-4 px-4 py-3.5 text-left hover:bg-neutral-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-neutral-900 dark:hover:bg-neutral-900 dark:focus-visible:outline-neutral-100"
+          className="flex w-full items-center min-h-14 gap-4 px-4 py-4 text-left hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg"
         >
           <span
             aria-hidden="true"
-            className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100"
+            className="flex size-8 shrink-0 items-center justify-center rounded-tile bg-raised text-fg"
           >
-            <Icon className="size-6" />
+            <Icon className="size-5" />
           </span>
-          <span className="flex items-center gap-2 font-semibold text-neutral-900 dark:text-neutral-100">
+          <span className="flex items-center gap-2 text-base font-semibold text-fg">
             {title}
             {todo && <AttentionDot data-todo-dot="" />}
           </span>
-          <span className="ml-auto flex min-w-0 items-center gap-2 text-sm text-neutral-700 dark:text-neutral-300">
+          <span className="ml-auto flex min-w-0 items-center gap-2 text-sm text-muted">
             {empty && todo ? (
               <span data-todo-hook="" className="text-warning">
                 {todo}
               </span>
             ) : empty ? (
               <>
-                <span className="text-neutral-500 italic">None</span>
+                <span className="italic">None</span>
                 <span
                   data-add-tag=""
                   onClick={(event) => {
                     event.stopPropagation();
                     setOpen(true);
                   }}
-                  className="rounded-full border border-neutral-400 px-2 py-0.5 text-xs text-neutral-700 dark:border-neutral-500 dark:text-neutral-300"
+                  className="rounded-full border border-line-strong px-2 py-1 text-xs text-fg"
                 >
                   Add
                 </span>
@@ -80,7 +77,7 @@ export function ProfileRow({
             )}
             <CaretDown
               aria-hidden="true"
-              className={`size-4 shrink-0 text-neutral-500 transition-transform ${open ? "rotate-180" : ""}`}
+              className={`size-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`}
             />
           </span>
         </button>
@@ -96,9 +93,7 @@ export function ProfileRow({
             transition={transitions.row}
             className="overflow-hidden"
           >
-            <div className="border-t border-dashed border-neutral-200 px-4 py-4 sm:pl-20 dark:border-neutral-800">
-              {children}
-            </div>
+            <div className="border-t border-dashed border-line py-4 pr-4 pl-16">{children}</div>
           </motion.div>
         )}
       </AnimatePresence>

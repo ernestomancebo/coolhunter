@@ -60,10 +60,7 @@ export function ComboList<T>({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2">
-      <label
-        htmlFor={`${id}-input`}
-        className="text-sm font-medium text-neutral-800 dark:text-neutral-200"
-      >
+      <label htmlFor={`${id}-input`} className="text-sm font-medium text-fg">
         {label}
       </label>
       <input
@@ -82,13 +79,13 @@ export function ComboList<T>({
           setMoved(null);
         }}
         onKeyDown={onKeyDown}
-        className="rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:focus-visible:outline-neutral-100"
+        className="min-h-11 rounded-tile border border-line-strong bg-surface px-3 text-sm text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg"
       />
       <ul
         id={`${id}-list`}
         role="listbox"
         aria-label={label}
-        className="max-h-64 overflow-y-auto rounded-xl border border-neutral-200 dark:border-neutral-800"
+        className="max-h-64 overflow-y-auto rounded-tile border border-line"
       >
         {items.map((item, index) => {
           const isSelected = keyOf(item) === selected;
@@ -100,21 +97,15 @@ export function ComboList<T>({
               aria-selected={isSelected}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onSelect(item)}
-              className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-sm ${
-                isSelected
-                  ? "bg-neutral-800 text-white dark:bg-neutral-100 dark:text-neutral-900"
-                  : index === active
-                    ? "bg-neutral-100 dark:bg-neutral-800"
-                    : ""
+              className={`flex min-h-11 cursor-pointer items-center gap-2 px-3 text-sm ${
+                isSelected ? "bg-fg text-bg" : index === active ? "bg-raised" : ""
               }`}
             >
               {children(item)}
             </li>
           );
         })}
-        {items.length === 0 && (
-          <li className="px-3 py-2 text-sm text-neutral-600 dark:text-neutral-400">No match</li>
-        )}
+        {items.length === 0 && <li className="px-3 py-2 text-sm text-muted">No match</li>}
       </ul>
     </div>
   );

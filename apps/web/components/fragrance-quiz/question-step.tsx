@@ -1,3 +1,4 @@
+import { Tile } from "@/components/ui/tile";
 import type { FragranceQuestion } from "@/lib/fragrance-quiz";
 import type { FragranceQuizController, FragranceState } from "@/lib/fragrance-quiz-controller";
 import { ScentIcon } from "./fragrance-icons";
@@ -17,10 +18,7 @@ export function FragranceOptions({
     : question.options;
   return (
     <div className="w-full space-y-4">
-      <p
-        role="status"
-        className="text-center text-sm font-medium text-neutral-600 dark:text-neutral-300"
-      >
+      <p role="status" className="text-center text-sm font-medium text-muted">
         {picks.includes("unsure")
           ? "Not sure selected"
           : picks.includes("no-fragrance")
@@ -41,38 +39,46 @@ export function FragranceOptions({
             !picks.some((p) => p === "unsure" || p === "no-fragrance") &&
             picks.length >= question.max_choices;
           return (
-            <button
+            <Tile
               key={option.id}
-              type="button"
-              aria-pressed={selected}
+              label={option.label}
+              selected={selected}
               disabled={state.busy || locked || capped}
               onClick={() => controller.toggle(question.id, option.id)}
-              className={`flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border p-3 text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40 ${selected ? "border-neutral-900 bg-neutral-100 dark:border-neutral-100 dark:bg-neutral-800" : "border-neutral-300 hover:border-neutral-500 dark:border-neutral-700"} ${special ? "col-span-full min-h-12 flex-row" : ""}`}
-            >
-              {question.id === "projection" && !special ? (
-                <span aria-hidden="true" className="relative grid size-10 place-items-center">
-                  {Array.from(
-                    { length: option.id === "close" ? 1 : option.id === "moderate" ? 2 : 3 },
-                    (_, i) => (
-                      <span
-                        key={i}
-                        className="absolute rounded-full border border-current"
-                        style={{ width: 12 + i * 12, height: 12 + i * 12 }}
-                      />
-                    ),
+              className={`min-h-24 p-3 ${special ? "col-span-full min-h-12 flex-row" : ""}`}
+              icon={
+                <>
+                  {question.id === "projection" && !special ? (
+                    <span aria-hidden="true" className="relative grid size-10 place-items-center">
+                      {Array.from(
+                        { length: option.id === "close" ? 1 : option.id === "moderate" ? 2 : 3 },
+                        (_, i) => (
+                          <span
+                            key={i}
+                            className="absolute rounded-full border border-current"
+                            style={{ width: 12 + i * 12, height: 12 + i * 12 }}
+                          />
+                        ),
+                      )}
+                    </span>
+                  ) : (
+                    <ScentIcon id={option.id} className={special ? "size-5" : "size-9"} />
                   )}
-                </span>
-              ) : (
-                <ScentIcon id={option.id} className={special ? "size-5" : "size-9"} />
-              )}
-              <span className="font-medium">{option.label}</span>
-              {option.description && (
-                <span className="text-xs text-neutral-600 dark:text-neutral-400">
-                  {option.description}
-                </span>
-              )}
-              {locked && <span className="text-xs">Already liked</span>}
-            </button>
+                  <span className="font-medium">{option.label}</span>
+                  {option.description && (
+                    <span className="text-xs opacity-70">{option.description}</span>
+                  )}
+                </>
+              }
+              description={
+                <>
+                  {option.description && (
+                    <span className="text-xs opacity-70">{option.description}</span>
+                  )}
+                  {locked && <span className="text-xs">Already liked</span>}
+                </>
+              }
+            />
           );
         })}
       </div>

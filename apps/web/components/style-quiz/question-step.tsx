@@ -1,12 +1,10 @@
 "use client";
 
 import { motion } from "motion/react";
+import { Tile } from "@/components/ui/tile";
 import { transitions } from "@/lib/motion";
 import type { QuizAnswers, QuizQuestion } from "@/lib/style-quiz";
 import { hasTile, QuizImage } from "./quiz-image";
-
-const focus =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:focus-visible:outline-neutral-100";
 
 /** "Pick 1 to 3" for a required question, "Optional. Pick up to 3" for the others. */
 export function hintFor(question: QuizQuestion): string {
@@ -45,7 +43,7 @@ export function QuestionStep({
   const chips = question.id === "avoid";
   return (
     <>
-      <div className="flex flex-col items-center gap-1 text-sm text-neutral-600 dark:text-neutral-400">
+      <div className="flex flex-col items-center gap-1 text-sm text-muted">
         <p>{hintFor(question)}</p>
         <p aria-live="polite">
           {picks.length} of {question.max_choices} selected
@@ -57,7 +55,7 @@ export function QuestionStep({
             const options = question.options.filter((o) => o.id.startsWith(`${prefix}.`));
             return (
               <div key={prefix} role="group" aria-label={title}>
-                <p className="mb-2 text-xs font-medium uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
+                <p className="mb-2 text-xs font-medium uppercase tracking-wider text-muted">
                   {title}
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -74,10 +72,8 @@ export function QuestionStep({
                         onClick={() => onToggle(option.id)}
                         animate={{ y: picked ? -2 : 0 }}
                         transition={transitions.card}
-                        className={`rounded-full px-3.5 py-1.5 text-sm ${focus} ${
-                          picked
-                            ? "bg-neutral-800 text-white dark:bg-neutral-100 dark:text-neutral-900"
-                            : "bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+                        className={`min-h-11 rounded-full px-4 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg ${
+                          picked ? "bg-fg text-bg" : "bg-raised text-fg"
                         } ${locked ? "line-through opacity-40" : off ? "opacity-40" : ""}`}
                       >
                         {option.label}
@@ -97,25 +93,16 @@ export function QuestionStep({
             const off = !picked && (full || disabled);
             const tile = hasTile(option.id, option.label);
             return (
-              <motion.button
+              <Tile
                 key={option.id}
-                type="button"
-                aria-pressed={picked}
-                aria-disabled={off || undefined}
-                onClick={() => (off ? undefined : onToggle(option.id))}
-                animate={{ y: picked ? -6 : 0, scale: picked ? 1.04 : 1 }}
-                whileHover={off ? undefined : { y: picked ? -6 : -3 }}
-                whileTap={off ? undefined : { scale: 0.97 }}
-                transition={transitions.card}
-                className={`flex ${tile ? "w-28 sm:w-32" : "min-h-16 w-40 justify-center"} flex-col items-center gap-2 rounded-2xl p-2 text-sm shadow-md ${focus} ${
-                  picked
-                    ? "bg-neutral-800 text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
-                    : "bg-neutral-200 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
-                } ${off ? "cursor-not-allowed opacity-40" : ""}`}
-              >
-                <QuizImage optionId={option.id} label={option.label} />
-                <span className="px-1 pb-1 text-center leading-tight">{option.label}</span>
-              </motion.button>
+                label={option.label}
+                selected={picked}
+                disabled={off}
+                elevated
+                onClick={() => onToggle(option.id)}
+                className={`w-28 sm:w-32 ${tile ? "" : "min-h-16"}`}
+                icon={<QuizImage optionId={option.id} label={option.label} />}
+              />
             );
           })}
         </div>
