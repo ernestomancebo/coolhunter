@@ -1,9 +1,69 @@
 @import "tailwindcss";
 
+/*
+ * Design tokens. Components use these names (bg-surface, text-muted, border-line, rounded-card)
+ * instead of raw neutral-* shades, so every screen shares one palette and one set of radii.
+ *   spacing: 4 8 12 16 24 32 (Tailwind 1 2 3 4 6 8)    type: 12 14 16 20 28 40
+ *   radius:  pill (buttons, chips) · card 16 · tile 12 (inner tiles, inputs, notices)
+ */
 :root {
   color-scheme: light dark;
+  --ch-bg: #ffffff;
+  --ch-fg: #171717;
+  --ch-surface: #ffffff;
+  --ch-raised: #f5f5f5;
+  --ch-line: #e5e5e5;
+  --ch-line-strong: #a3a3a3;
+  --ch-muted: #525252;
+  --ch-match: #047857;
+  --ch-match-soft: #ecfdf5;
+  --ch-signal: #f59e0b;
+  --ch-warning: #b45309;
+  --ch-warning-soft: #fffbeb;
+  --ch-danger: #b91c1c;
+  --ch-danger-soft: #fef2f2;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ch-bg: #0a0a0a;
+    --ch-fg: #f5f5f5;
+    --ch-surface: #0a0a0a;
+    --ch-raised: #1f1f1f;
+    --ch-line: #2a2a2a;
+    --ch-line-strong: #737373;
+    --ch-muted: #a3a3a3;
+    --ch-match: #6ee7b7;
+    --ch-match-soft: #052e22;
+    --ch-signal: #fbbf24;
+    --ch-warning: #fbbf24;
+    --ch-warning-soft: #2a1c04;
+    --ch-danger: #fca5a5;
+    --ch-danger-soft: #2d0c0c;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--ch-bg);
+  --color-fg: var(--ch-fg);
+  --color-surface: var(--ch-surface);
+  --color-raised: var(--ch-raised);
+  --color-line: var(--ch-line);
+  --color-line-strong: var(--ch-line-strong);
+  --color-muted: var(--ch-muted);
+  --color-match: var(--ch-match);
+  --color-match-soft: var(--ch-match-soft);
+  --color-signal: var(--ch-signal);
+  --color-warning: var(--ch-warning);
+  --color-warning-soft: var(--ch-warning-soft);
+  --color-danger: var(--ch-danger);
+  --color-danger-soft: var(--ch-danger-soft);
+  --radius-card: 1rem;
+  --radius-tile: 0.75rem;
 }
 
 body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--ch-bg);
+  color: var(--ch-fg);
 }

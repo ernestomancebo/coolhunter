@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import {
   type FragranceDetail,
@@ -9,8 +8,10 @@ import {
   fetchFragranceDetails,
   noteLine,
 } from "@/lib/fragrances";
-import { staggerDelay, transitions, variants } from "@/lib/motion";
 import { FragranceCredit } from "./fragrance-quiz/favorite-search";
+import { PerfumeIcon, ScentIcon } from "./fragrance-quiz/fragrance-icons";
+import { buttonClass } from "./ui/button";
+import { ResultCard } from "./ui/result-card";
 
 export type FragranceDetails = FragranceDetail[] | null | "loading";
 
@@ -31,6 +32,42 @@ export function useFragranceDetails(part: FragrancesPartData): FragranceDetails 
   return state?.key === key ? state.details : "loading";
 }
 
+const GLYPH_BY_ACCORD: Record<string, string> = {
+  citrus: "citrus",
+  green: "green",
+  aromatic: "green",
+  herbal: "green",
+  aquatic: "water",
+  marine: "water",
+  water: "water",
+  floral: "floral",
+  woody: "woods",
+  woods: "woods",
+  mossy: "moss",
+  spicy: "spice",
+  warm: "spice",
+  smoky: "smoke",
+  leather: "smoke",
+  musky: "musk",
+  musk: "musk",
+  fresh: "fresh",
+};
+
+/** The scent family drawn as a glyph, from the first accord we know; a bottle otherwise. */
+function Glyph({ accords }: { accords: string[] }) {
+  const id = accords.map((a) => GLYPH_BY_ACCORD[a.toLowerCase()]).find(Boolean);
+  const size = "size-12 text-muted";
+  return (
+    <div className="flex h-full items-center justify-center">
+      {id ? (
+        <ScentIcon id={id} className={size} />
+      ) : (
+        <PerfumeIcon aria-hidden="true" className={size} />
+      )}
+    </div>
+  );
+}
+
 function Card({
   item,
   details,
@@ -43,57 +80,45 @@ function Card({
   const detail = Array.isArray(details) ? details.find((d) => d.id === item.id) : undefined;
   const meta = [item.house, item.concentration].filter(Boolean).join(" · ");
   return (
-    <motion.li
-      variants={variants.reveal}
-      initial="hidden"
-      animate="show"
-      transition={{ ...transitions.row, delay: staggerDelay(index) }}
-      className="flex flex-col gap-1 rounded-xl border border-neutral-200 p-3 text-sm dark:border-neutral-700"
+    <ResultCard
+      index={index}
+      ratio="wide"
+      media={<Glyph accords={detail?.accords ?? []} />}
+      eyebrow={meta}
+      title={item.name}
+      reasons={item.reasons}
+      action={
+        detail?.url ? (
+          <a
+            href={detail.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`${buttonClass("secondary", "sm")} w-full`}
+          >
+            Explore on 10ML
+          </a>
+        ) : undefined
+      }
     >
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">{meta}</p>
-      <h3 className="font-semibold">{item.name}</h3>
       {item.status === "assumed_concentration" && (
-        <p className="text-xs text-neutral-600 dark:text-neutral-400">Concentration assumed</p>
+        <p className="text-xs text-muted">Concentration assumed</p>
       )}
       {details === "loading" && (
-        <div aria-hidden="true" className="space-y-1">
-          <div className="h-4 w-3/4 animate-pulse rounded bg-neutral-100 motion-reduce:animate-none dark:bg-neutral-800" />
-        </div>
+        <div
+          aria-hidden="true"
+          className="h-4 w-3/4 animate-pulse rounded bg-raised motion-reduce:animate-none"
+        />
       )}
-      {detail && detail.notes.length > 0 && <p>{noteLine(detail.notes)}</p>}
-      {detail?.projectionLabel && (
-        <p className="text-neutral-600 dark:text-neutral-400">{detail.projectionLabel}</p>
+      {detail && detail.notes.length > 0 && (
+        <p className="line-clamp-2 text-sm">{noteLine(detail.notes)}</p>
       )}
-      {item.reasons.length > 0 ? (
-        <ul aria-label="Why it fits" className="mt-1 flex flex-wrap gap-1">
-          {item.reasons.map((reason) => (
-            <li
-              key={reason}
-              className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
-            >
-              {reason}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-xs text-neutral-600 dark:text-neutral-400">Also in the index</p>
-      )}
-      {detail?.url && (
-        <a
-          href={detail.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-auto pt-1 underline"
-        >
-          Explore on 10ML
-        </a>
-      )}
-    </motion.li>
+      {detail?.projectionLabel && <p className="text-xs text-muted">{detail.projectionLabel}</p>}
+      {item.reasons.length === 0 && <p className="text-xs text-muted">Also in the index</p>}
+    </ResultCard>
   );
 }
 
-const note =
-  "rounded-lg bg-neutral-100 px-3 py-2 text-sm text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300";
+const note = "rounded-tile bg-raised px-3 py-2 text-sm text-muted";
 
 /** The cards of one fragrance search; the shell, header and criteria chips belong to the panel. */
 export function FragranceResultsView({
@@ -110,7 +135,7 @@ export function FragranceResultsView({
       )}
       {part.generic && <p className={note}>Not tailored yet, tell me what you like</p>}
       {part.relaxed && <p className={note}>I widened the search to find these.</p>}
-      <ul aria-label="Fragrances" className="grid grid-cols-2 gap-3 xl:grid-cols-3">
+      <ul aria-label="Fragrances" className="grid grid-cols-2 gap-4 xl:grid-cols-3">
         {part.items.map((item, index) => (
           <Card key={item.id} item={item} details={details} index={index} />
         ))}
