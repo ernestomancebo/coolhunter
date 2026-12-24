@@ -72,6 +72,14 @@ describe("dashboard shell", () => {
     expect(html).toContain("page body");
   });
 
+  it("offers a Chats button for small screens when there are conversations, and none otherwise", () => {
+    expect(shell(null)).toContain(">Chats<");
+    const without = renderToStaticMarkup(
+      createElement(DashboardShell, { active: "profile", incomplete: null }),
+    );
+    expect(without).not.toContain(">Chats<");
+  });
+
   it("marks the active item", () => {
     const anchor = (html: string, href: string) =>
       html.match(new RegExp(`<a [^>]*href="${href}"[^>]*>`))![0];

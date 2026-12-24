@@ -1,13 +1,63 @@
 "use client";
 
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { type ReactNode, useId, useState } from "react";
+import { Modal } from "@/components/modal";
 import { AttentionDot } from "@/components/ui/attention-dot";
+import { Button } from "@/components/ui/button";
 import { type Gap, missingLabel } from "@/lib/dashboard";
 
 const link =
   "relative flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 aria-[current=page]:bg-neutral-100 aria-[current=page]:font-semibold dark:text-neutral-200 dark:hover:bg-neutral-800 dark:aria-[current=page]:bg-neutral-800 dark:focus-visible:outline-neutral-100";
+
+/**
+ * Existing conversations on small screens, where the sidebar column is a single row: a Chats
+ * button opens them in a dialog, and picking, starting or leaving one closes it. Deleting stays open.
+ */
+function MobileConversations({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const titleId = useId();
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-haspopup="dialog"
+        className={`${link} md:hidden`}
+      >
+        Chats
+      </button>
+      <AnimatePresence>
+        {open && (
+          <Modal labelledBy={titleId} onClose={() => setOpen(false)}>
+            <div className="flex max-h-[80dvh] flex-col gap-4 p-4">
+              <div className="flex items-center justify-between gap-4">
+                <h2 id={titleId} className="text-xl font-semibold">
+                  Conversations
+                </h2>
+                <Button size="sm" onClick={() => setOpen(false)}>
+                  Close
+                </Button>
+              </div>
+              {/* biome-ignore lint/a11y/useKeyWithClickEvents: the buttons inside carry the keyboard path */}
+              <div
+                className="min-h-0 overflow-y-auto"
+                onClick={(event) => {
+                  const button = (event.target as HTMLElement).closest("button");
+                  if (button && !button.getAttribute("aria-label")?.startsWith("Delete"))
+                    setOpen(false);
+                }}
+              >
+                {children}
+              </div>
+            </div>
+          </Modal>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}
 
 /**
  * The sign on My Profile when something is waiting: a thin ring that pulses out from the item's
@@ -68,6 +118,7 @@ export function DashboardShell({
             My Profile
             {missing && <IncompleteSign />}
           </Link>
+          {conversations && <MobileConversations>{conversations}</MobileConversations>}
         </div>
         {conversations && (
           <div role="group" aria-label="Conversations" className="mt-3 hidden md:block">
