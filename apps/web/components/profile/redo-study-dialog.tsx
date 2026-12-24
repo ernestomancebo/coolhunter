@@ -69,7 +69,7 @@ export function RedoStudyAction({
         onClick={() => setOpen(true)}
         className={
           saved
-            ? "rounded-xl border border-neutral-700 px-4 py-2 text-sm font-medium text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:border-neutral-300 dark:text-neutral-100 dark:focus-visible:outline-neutral-100"
+            ? "rounded-tile border border-line-strong px-4 py-2 text-sm font-medium text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg"
             : buttonClass("primary")
         }
       >

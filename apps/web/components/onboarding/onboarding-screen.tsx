@@ -1,14 +1,13 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { STEPS } from "@/lib/onboarding";
 import type { FlowActions, FlowState } from "@/lib/onboarding-controller";
 import { transitions, variants } from "@/lib/motion";
 import { HEADINGS, StepBody } from "./onboarding-steps";
-
-const button =
-  "rounded-xl px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:opacity-40 dark:focus-visible:outline-neutral-100";
 
 /** The full-screen frame: progress, a heading and body that slide between steps, Back, Next and Skip. */
 export function OnboardingScreen({
@@ -30,21 +29,22 @@ export function OnboardingScreen({
     mounted.current = true;
   }, [state.step]);
   const last = index === STEPS.length - 1;
+  const [confirmingSkip, setConfirmingSkip] = useState(false);
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="flex flex-col gap-3 px-4 pt-4 sm:px-8">
         <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-neutral-700 dark:text-neutral-300">
+          <p className="text-sm text-muted">
             Step {index + 1} of {STEPS.length}
           </p>
-          <button
-            type="button"
+          <Button
+            variant="quiet"
+            size="sm"
             disabled={state.recording !== null}
-            onClick={actions.skip}
-            className={`${button} text-neutral-700 underline dark:text-neutral-300`}
+            onClick={() => setConfirmingSkip(true)}
           >
             Skip to dashboard
-          </button>
+          </Button>
         </div>
         <div
           role="progressbar"
@@ -53,10 +53,10 @@ export function OnboardingScreen({
           aria-valuemax={100}
           aria-valuenow={percent}
           aria-valuetext={`Step ${index + 1} of ${STEPS.length}`}
-          className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800"
+          className="h-1.5 w-full overflow-hidden rounded-full bg-raised"
         >
           <motion.div
-            className="h-full rounded-full bg-neutral-800 dark:bg-neutral-100"
+            className="h-full rounded-full bg-fg"
             initial={false}
             animate={{ width: `${percent}%` }}
             transition={transitions.step}
@@ -96,35 +96,42 @@ export function OnboardingScreen({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 16 }}
               transition={transitions.dialog}
-              className="fixed bottom-24 left-1/2 z-10 -translate-x-1/2 rounded-xl bg-neutral-900 px-5 py-3 text-sm font-medium text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
+              className="fixed bottom-24 left-1/2 z-10 -translate-x-1/2 rounded-tile bg-fg px-5 py-3 text-sm font-medium text-bg shadow-lg"
             >
               {state.notice}
             </motion.p>
           )}
         </AnimatePresence>
         {state.error && (
-          <p role="alert" className="mt-6 text-center text-sm text-red-700 dark:text-red-400">
+          <p role="alert" className="mt-6 text-center text-sm text-danger">
             {state.error}
           </p>
         )}
       </main>
       <footer className="flex items-center justify-between px-4 pb-6 sm:px-8">
-        <button
-          type="button"
-          disabled={index === 0}
-          onClick={actions.back}
-          className={`${button} border border-neutral-300 dark:border-neutral-700`}
-        >
+        <Button disabled={index === 0} onClick={actions.back}>
           Back
-        </button>
-        <button
-          type="button"
-          onClick={actions.next}
-          className={`${button} bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900`}
-        >
+        </Button>
+        <Button variant="primary" onClick={actions.next}>
           {last ? "Finish" : "Next"}
-        </button>
+        </Button>
       </footer>
+      {confirmingSkip && (
+        <ConfirmDialog
+          title="Skip setting up your profile?"
+          detail={`You are on step ${index + 1} of ${STEPS.length}.`}
+          confirmLabel="Skip for now"
+          cancelLabel="Keep setting up"
+          onCancel={() => setConfirmingSkip(false)}
+          onConfirm={() => {
+            setConfirmingSkip(false);
+            actions.skip();
+          }}
+        >
+          Nothing you have entered is lost. You can finish the rest any time from My Profile, and
+          the shopper will ask for what it needs in the chat.
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

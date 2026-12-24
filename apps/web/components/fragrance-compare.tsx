@@ -3,8 +3,8 @@ import type { FragranceDetail, FragranceItem, FragrancesPartData } from "@/lib/f
 import { FragranceCredit } from "./fragrance-quiz/favorite-search";
 import type { FragranceDetails } from "./fragrance-results";
 
-const muted = "text-neutral-600 dark:text-neutral-400";
-const border = "border-neutral-200 dark:border-neutral-700";
+const muted = "text-muted";
+const border = "border-line";
 
 const list = (terms: string[]): string => (terms.length > 0 ? terms.join(" · ") : "None");
 
@@ -51,7 +51,7 @@ export function FragranceCompareView({
   const header = (
     <ul aria-label="Fragrances compared" className="flex flex-col gap-3">
       {items.map((item) => (
-        <li key={item.id} className={`rounded-xl border p-3 text-sm ${border}`}>
+        <li key={item.id} className={`rounded-tile border p-3 text-sm ${border}`}>
           <Name item={item} />
         </li>
       ))}
@@ -63,8 +63,8 @@ export function FragranceCompareView({
       <div className="flex flex-col gap-3">
         {header}
         <div aria-hidden="true" className="space-y-2">
-          <div className="h-4 w-3/4 animate-pulse rounded bg-neutral-100 motion-reduce:animate-none dark:bg-neutral-800" />
-          <div className="h-4 w-1/2 animate-pulse rounded bg-neutral-100 motion-reduce:animate-none dark:bg-neutral-800" />
+          <div className="h-4 w-3/4 animate-pulse rounded bg-raised motion-reduce:animate-none" />
+          <div className="h-4 w-1/2 animate-pulse rounded bg-raised motion-reduce:animate-none" />
         </div>
         <FragranceCredit />
       </div>
@@ -75,7 +75,7 @@ export function FragranceCompareView({
     return (
       <div className="flex flex-col gap-3">
         {header}
-        <p className="rounded-lg bg-neutral-100 px-3 py-2 text-sm text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+        <p className="rounded-tile bg-raised px-3 py-2 text-sm text-muted">
           Details are not available right now
         </p>
         <FragranceCredit />
@@ -131,7 +131,7 @@ export function FragranceCompareView({
       )}
       <div className="flex flex-col gap-3 md:hidden">
         {items.map((item) => (
-          <section key={item.id} className={`rounded-xl border p-3 text-sm ${border}`}>
+          <section key={item.id} className={`rounded-tile border p-3 text-sm ${border}`}>
             <h3 className="mb-2">
               <Name item={item} />
             </h3>

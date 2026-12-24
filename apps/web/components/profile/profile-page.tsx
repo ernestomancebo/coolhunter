@@ -56,10 +56,7 @@ function LocationSummary({ country, currency }: ReturnType<typeof locationSummar
 /** A section label inside a row, one level under the row's own heading. */
 function StyleLabel({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <h3
-      id={id}
-      className="text-xs font-semibold tracking-wide text-neutral-600 uppercase dark:text-neutral-400"
-    >
+    <h3 id={id} className="text-xs font-semibold tracking-wide text-muted uppercase">
       {children}
     </h3>
   );
@@ -76,7 +73,7 @@ function StyleTags({ label, tags }: { label: string; tags: string[] }) {
         {tags.map((tag) => (
           <li
             key={tag}
-            className="rounded-full border border-neutral-400 px-2.5 py-0.5 text-xs text-neutral-800 dark:border-neutral-500 dark:text-neutral-200"
+            className="rounded-full border border-line-strong px-2.5 py-0.5 text-xs text-fg"
           >
             {tag}
           </li>
@@ -125,13 +122,13 @@ export function ProfileBody({
       {error && (
         <p
           role="alert"
-          className="rounded-lg border border-red-800 bg-red-50 px-3 py-2 text-sm text-red-900 dark:border-red-400 dark:bg-red-950 dark:text-red-200"
+          className="rounded-tile border border-danger bg-danger-soft px-3 py-2 text-sm text-danger"
         >
           {error}
         </p>
       )}
       <ProfileProgressStrip progress={progress} />
-      <div className="overflow-hidden rounded-2xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-950">
+      <div className="overflow-hidden rounded-card border border-line bg-surface">
         <ProfileRow
           title="Gender"
           anchor="profile-gender"
@@ -166,7 +163,7 @@ export function ProfileBody({
                 <Swatches label="Your neutrals" names={profile.colour.neutrals} align="start" />
               </>
             ) : (
-              <p className="text-sm text-neutral-600 italic dark:text-neutral-400">None</p>
+              <p className="text-sm text-muted italic">None</p>
             )}
             <div>{colourAction}</div>
           </div>
@@ -187,7 +184,7 @@ export function ProfileBody({
                   <p className="text-lg font-semibold">{styleLine}</p>
                   <ul
                     aria-labelledby="style-primary-label"
-                    className="flex flex-col gap-0.5 text-sm text-neutral-700 dark:text-neutral-300"
+                    className="flex flex-col gap-0.5 text-sm text-muted"
                   >
                     {style.primary.map((p) => (
                       <li key={p.name}>
@@ -219,9 +216,7 @@ export function ProfileBody({
               <>
                 <p className="text-lg font-semibold">{fragrance.title}</p>
                 {fragrance.projection && (
-                  <p className="text-sm text-neutral-700 dark:text-neutral-300">
-                    Preferred presence: {fragrance.projection}
-                  </p>
+                  <p className="text-sm text-muted">Preferred presence: {fragrance.projection}</p>
                 )}
                 {fragrance.title !== "Fragrance-free" && (
                   <>
@@ -230,7 +225,7 @@ export function ProfileBody({
                     <StyleTags label="Scents you avoid" tags={fragrance.avoids} />
                     {fragrance.favourites.length > 0 && (
                       <div className="space-y-1">
-                        <h3 className="text-xs font-semibold tracking-wide text-neutral-600 uppercase dark:text-neutral-400">
+                        <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">
                           Fragrances you enjoy
                         </h3>
                         <ul className="space-y-1 text-sm">
@@ -250,7 +245,7 @@ export function ProfileBody({
             ) : profile.scents ? (
               <StatedScents scents={profile.scents} refresh={refresh} />
             ) : (
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              <p className="text-sm text-muted">
                 Discover the scent families and notes you gravitate towards.
               </p>
             )}
@@ -283,12 +278,12 @@ export function ProfilePage({ initial }: { initial: ProfileView }) {
   return (
     <DashboardShell active="profile" incomplete={incompleteFor(state.profile)}>
       <main className="h-full overflow-y-auto">
-        <header className="flex items-center justify-between border-b border-neutral-200 px-4 py-2 dark:border-neutral-800">
+        <header className="flex items-center justify-between border-b border-line px-4 py-2">
           <h1 className="text-lg font-semibold">My Profile</h1>
           <UserButton />
         </header>
         <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
-          <p className="text-sm text-neutral-700 dark:text-neutral-300">
+          <p className="text-sm text-muted">
             What the shopper knows about you. Change anything here, or just tell the shopper in the
             chat.
           </p>

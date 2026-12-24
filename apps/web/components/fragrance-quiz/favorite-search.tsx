@@ -1,4 +1,5 @@
 "use client";
+import { buttonClass } from "@/components/ui/button";
 import { useEffect, useRef } from "react";
 import type { FragranceQuizController, FragranceState } from "@/lib/fragrance-quiz-controller";
 import { DATA_CREDIT, DATA_CREDIT_URL } from "@/lib/fragrance-quiz";
@@ -7,7 +8,7 @@ import { PerfumeIcon } from "./fragrance-icons";
 export function FragranceCredit() {
   return (
     <a
-      className="text-xs text-neutral-600 underline dark:text-neutral-400"
+      className="text-xs text-muted underline"
       href={DATA_CREDIT_URL}
       target="_blank"
       rel="noreferrer"
@@ -46,10 +47,7 @@ export function FavoriteSearch({
       : "";
   return (
     <div className="w-full space-y-4">
-      <p
-        role="status"
-        className="text-center text-sm font-medium text-neutral-600 dark:text-neutral-300"
-      >
+      <p role="status" className="text-center text-sm font-medium text-muted">
         {count} of 3 selected{full ? ". Remove one to add another." : ""}
       </p>
       <div className="flex gap-2">
@@ -61,7 +59,7 @@ export function FavoriteSearch({
           aria-label="Search fragrances"
           placeholder="Search brand or perfume…"
           onChange={(event) => controller.search(event.target.value)}
-          className="min-w-0 flex-1 rounded-xl border border-neutral-400 bg-white px-3 py-2 dark:border-neutral-600 dark:bg-neutral-900 dark:text-neutral-100"
+          className="min-w-0 flex-1 rounded-tile border border-line-strong bg-surface px-3 py-2"
         />
         <button
           type="button"
@@ -70,7 +68,7 @@ export function FavoriteSearch({
             controller.addCustomFavorite();
             input.current?.focus();
           }}
-          className="rounded-xl border border-neutral-400 px-3 text-sm disabled:opacity-40 dark:border-neutral-600"
+          className={buttonClass("secondary", "sm")}
         >
           Add name
         </button>
@@ -80,14 +78,12 @@ export function FavoriteSearch({
           {state.answers.favourites.map((favorite, i) => (
             <li
               key={favorite.provider_id ?? favorite.label}
-              className="flex items-center gap-3 rounded-xl border border-neutral-300 p-3 dark:border-neutral-700"
+              className="flex items-center gap-3 rounded-tile border border-line p-3"
             >
               <PerfumeIcon className="size-8 shrink-0" />
               <div className="min-w-0 flex-1">
                 <p className="font-medium break-words">{favorite.label}</p>
-                {!favorite.provider_id && (
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400">Unverified name</p>
-                )}
+                {!favorite.provider_id && <p className="text-xs text-muted">Unverified name</p>}
               </div>
               <button
                 ref={(node) => {
@@ -108,7 +104,7 @@ export function FavoriteSearch({
         </ul>
       )}
       {count > 0 && (state.searching || state.searched || state.searchResults.length > 0) && (
-        <hr className="mx-auto w-3/4 border-neutral-200 dark:border-neutral-800" />
+        <hr className="mx-auto w-3/4 border-line" />
       )}
       {state.searching && (
         <p role="status" className="text-sm">
@@ -126,9 +122,7 @@ export function FavoriteSearch({
         </div>
       )}
       {state.searched && !state.searchError && state.searchResults.length === 0 && (
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          No fragrances found. Add the name if you know it.
-        </p>
+        <p className="text-sm text-muted">No fragrances found. Add the name if you know it.</p>
       )}
       <p role="status" className="sr-only">
         {resultStatus}
@@ -145,13 +139,11 @@ export function FavoriteSearch({
                   controller.selectFavorite(perfume);
                   input.current?.focus();
                 }}
-                className="flex w-full items-center gap-3 rounded-xl border border-neutral-300 p-3 text-left hover:border-neutral-600 disabled:opacity-50 dark:border-neutral-700"
+                className="flex w-full items-center gap-3 rounded-tile border border-line p-3 text-left hover:border-fg disabled:opacity-50"
               >
                 <PerfumeIcon className="size-10 shrink-0" />
                 <span className="flex-1">
-                  <span className="block text-xs text-neutral-600 dark:text-neutral-400">
-                    {perfume.house}
-                  </span>
+                  <span className="block text-xs text-muted">{perfume.house}</span>
                   <span className="block font-medium">{perfume.name}</span>
                   {perfume.concentration && (
                     <span className="block text-sm">{perfume.concentration}</span>
@@ -166,9 +158,7 @@ export function FavoriteSearch({
       {(state.searchResults.length > 0 || state.answers.favourites.some((f) => f.provider_id)) && (
         <FragranceCredit />
       )}
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">
-        Search terms are sent to 10ML to find fragrances.
-      </p>
+      <p className="text-xs text-muted">Search terms are sent to 10ML to find fragrances.</p>
     </div>
   );
 }

@@ -79,7 +79,7 @@ export function Modal({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 12, scale: 0.98 }}
         transition={transitions.dialog}
-        className="w-full max-w-xl rounded-2xl bg-white text-neutral-900 shadow-2xl outline-none dark:bg-neutral-900 dark:text-neutral-100"
+        className="w-full max-w-xl rounded-card bg-surface text-fg shadow-2xl outline-none"
       >
         {children}
       </motion.div>

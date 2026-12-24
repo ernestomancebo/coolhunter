@@ -1,5 +1,6 @@
 "use client";
 
+import { buttonClass } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { DashboardShell } from "@/components/dashboard-shell";
@@ -16,14 +17,14 @@ export function ProfileLoadError({
     <DashboardShell active="profile" incomplete={null}>
       <main className="mx-auto flex max-w-xl flex-col items-start gap-4 px-4 py-10">
         <h1 className="text-lg font-semibold">My Profile</h1>
-        <p role="alert" className="text-sm text-neutral-800 dark:text-neutral-200">
+        <p role="alert" className="text-sm text-fg">
           We couldn&apos;t load your profile. Check your connection and try again.
         </p>
         <button
           type="button"
           disabled={pending}
           onClick={onRetry}
-          className="rounded-xl bg-neutral-900 px-4 py-2 text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:focus-visible:outline-neutral-100"
+          className={buttonClass("primary")}
         >
           {pending ? "Retrying..." : "Try again"}
         </button>

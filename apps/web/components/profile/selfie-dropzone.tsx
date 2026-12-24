@@ -1,5 +1,6 @@
 "use client";
 
+import { buttonClass } from "@/components/ui/button";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { SELFIE_CONTENT_TYPES } from "@/lib/selfie";
@@ -11,15 +12,14 @@ type IconType = ComponentType<{ className?: string }>;
 type Tone = "neutral" | "error" | "warning";
 
 const BOX: Record<Tone, string> = {
-  neutral:
-    "border-dashed border-neutral-400 bg-neutral-100 dark:border-neutral-600 dark:bg-neutral-900",
-  error: "border-dashed border-red-800 bg-red-50 dark:border-red-400 dark:bg-red-950",
-  warning: "border-dashed border-amber-700 bg-amber-50 dark:border-amber-400 dark:bg-amber-950",
+  neutral: "border-dashed border-line-strong bg-raised",
+  error: "border-dashed border-danger bg-danger-soft",
+  warning: "border-dashed border-warning bg-warning-soft",
 };
 const ICON_TONE: Record<Tone, string> = {
-  neutral: "text-neutral-800 dark:text-neutral-100",
-  error: "text-red-800 dark:text-red-300",
-  warning: "text-amber-800 dark:text-amber-300",
+  neutral: "text-fg",
+  error: "text-danger",
+  warning: "text-warning",
 };
 const ERROR_ICON: Record<string, IconType> = {
   "too-dark": Moon,
@@ -28,10 +28,8 @@ const ERROR_ICON: Record<string, IconType> = {
   "photo-too-large": ImageSquare,
 };
 
-const button =
-  "rounded-xl px-4 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:focus-visible:outline-neutral-100";
-const primary = `${button} bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900`;
-const secondary = `${button} border border-neutral-700 text-neutral-900 dark:border-neutral-300 dark:text-neutral-100`;
+const primary = buttonClass("primary", "sm");
+const secondary = buttonClass("secondary", "sm");
 
 type ScreenProps = {
   tone: Tone;
@@ -48,8 +46,8 @@ function Screen({ tone, Icon, spin, title, hint, children }: ScreenProps) {
       <Icon
         className={`size-14 ${ICON_TONE[tone]} ${spin ? "animate-spin motion-reduce:animate-none" : ""}`}
       />
-      <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">{title}</h3>
-      <p className="max-w-xs text-sm text-neutral-700 dark:text-neutral-300">{hint}</p>
+      <h3 className="text-base font-semibold text-fg">{title}</h3>
+      <p className="max-w-xs text-sm text-muted">{hint}</p>
       {children}
     </>
   );
@@ -60,10 +58,10 @@ function Progress() {
     <div
       role="progressbar"
       aria-label="Measuring"
-      className="h-2 w-2/3 overflow-hidden rounded bg-neutral-300 dark:bg-neutral-700"
+      className="h-2 w-2/3 overflow-hidden rounded bg-raised"
     >
       <motion.i
-        className="block h-full w-1/3 bg-neutral-900 dark:bg-neutral-100"
+        className="block h-full w-1/3 bg-fg"
         animate={{ x: ["-100%", "300%"] }}
         transition={{ duration: 1.2, ease: "linear", repeat: Infinity }}
       />
@@ -130,9 +128,7 @@ export function SelfieDropzone({
           <button type="button" className={primary} onClick={onRetake}>
             Try another photo
           </button>
-          <span className="text-xs text-neutral-600 dark:text-neutral-400">
-            The photo was deleted.
-          </span>
+          <span className="text-xs text-muted">The photo was deleted.</span>
         </Screen>
       );
       break;
@@ -188,10 +184,8 @@ export function SelfieDropzone({
               Use the camera
             </button>
           </span>
-          <span className="text-xs text-neutral-600 dark:text-neutral-400">
-            JPEG, PNG, WebP or HEIC, up to 10 MB
-          </span>
-          <span className="text-xs text-neutral-600 dark:text-neutral-400">
+          <span className="text-xs text-muted">JPEG, PNG, WebP or HEIC, up to 10 MB</span>
+          <span className="text-xs text-muted">
             Measured, then deleted right away. Never sent to an AI model.
           </span>
         </Screen>
@@ -212,7 +206,7 @@ export function SelfieDropzone({
         setOver(false);
         take(e.dataTransfer.files);
       }}
-      className={`flex min-h-60 flex-col items-center justify-center rounded-2xl border-2 p-5 text-center ${BOX[tone]} ${over ? "ring-2 ring-neutral-900 dark:ring-neutral-100" : ""}`}
+      className={`flex min-h-60 flex-col items-center justify-center rounded-card border-2 p-5 text-center ${BOX[tone]} ${over ? "ring-2 ring-fg" : ""}`}
     >
       <input
         ref={pick}

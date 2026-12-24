@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useId } from "react";
+import { type ReactNode, type RefObject, useId } from "react";
 import { Modal } from "@/components/modal";
 import { Button } from "./button";
 
@@ -31,6 +31,27 @@ const badge: Record<ConfirmTone, { box: string; glyph: ReactNode }> = {
 
 const confirmVariant = { warning: "warning", danger: "danger", neutral: "primary" } as const;
 
+/** The round sign at the top of a confirm: amber for lost progress, red for permanent. */
+export function ConfirmSign({ tone }: { tone: ConfirmTone }) {
+  const { box, glyph } = badge[tone];
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex size-12 items-center justify-center rounded-full ${box}`}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        className="size-6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+      >
+        {glyph}
+      </svg>
+    </span>
+  );
+}
+
 /**
  * The one way to ask "are you sure?" before leaving, skipping or discarding something.
  * The safe choice ("keep going") comes first, so it has focus and answers Escape; the
@@ -44,6 +65,7 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel = "Keep going",
   busy = false,
+  returnFocus,
   onConfirm,
   onCancel,
 }: {
@@ -56,34 +78,22 @@ export function ConfirmDialog({
   confirmLabel: string;
   cancelLabel?: string;
   busy?: boolean;
+  /** Where focus goes back to; else whatever had it when the dialog opened. */
+  returnFocus?: RefObject<HTMLElement | null>;
   onConfirm(): void;
   onCancel(): void;
 }) {
   const titleId = useId();
-  const { box, glyph } = badge[tone];
   return (
-    <Modal labelledBy={titleId} onClose={onCancel}>
+    <Modal labelledBy={titleId} onClose={onCancel} returnFocus={returnFocus}>
       <div className="flex flex-col items-center gap-4 p-6 text-center">
-        <span
-          aria-hidden="true"
-          className={`flex size-12 items-center justify-center rounded-full ${box}`}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className="size-6"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-          >
-            {glyph}
-          </svg>
-        </span>
+        <ConfirmSign tone={tone} />
         <h2 id={titleId} className="text-xl font-semibold">
           {title}
         </h2>
         <div className="max-w-sm space-y-2 text-sm text-muted">
           {detail && <p className="font-medium text-fg">{detail}</p>}
-          <p>{children}</p>
+          <div>{children}</div>
         </div>
         <div className="mt-2 flex w-full flex-col-reverse gap-3 sm:flex-row sm:justify-center">
           <Button variant="secondary" onClick={onCancel} disabled={busy}>

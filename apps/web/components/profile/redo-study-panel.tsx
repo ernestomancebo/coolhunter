@@ -1,5 +1,6 @@
 "use client";
 
+import { buttonClass } from "@/components/ui/button";
 import { useId, useState, type RefObject } from "react";
 import { Modal } from "@/components/modal";
 import { REDO_STEPS, redoStep } from "@/lib/redo-session";
@@ -37,7 +38,7 @@ export function RedoStudyPanel({
   };
   return (
     <Modal labelledBy={titleId} onClose={onClose} returnFocus={returnFocus}>
-      <div className="flex items-center border-b border-neutral-200 px-5 py-4 dark:border-neutral-800">
+      <div className="flex items-center border-b border-line px-5 py-4">
         <h2 id={titleId} className="text-base font-semibold">
           {saved ? "Redo colour study" : "Start colour study"}
         </h2>
@@ -45,24 +46,24 @@ export function RedoStudyPanel({
           type="button"
           aria-label="Close"
           onClick={onClose}
-          className="ml-auto rounded-lg p-1 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          className="ml-auto rounded-tile p-1 hover:bg-raised"
         >
           <Close aria-hidden="true" className="size-4" />
         </button>
       </div>
-      <ol className="flex gap-2 border-b border-neutral-100 px-5 py-2.5 text-xs dark:border-neutral-800">
+      <ol className="flex gap-2 border-b border-line px-5 py-2.5 text-xs">
         {REDO_STEPS.map(({ id, label }) => (
           <li
             key={id}
             aria-current={id === step ? "step" : undefined}
-            className={`rounded-full px-3 py-0.5 ${id === step ? "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900" : "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"}`}
+            className={`rounded-full px-3 py-0.5 ${id === step ? "bg-fg text-bg" : "bg-raised text-muted"}`}
           >
             {label}
           </li>
         ))}
       </ol>
       <div className="flex min-h-64 flex-col gap-3 px-5 py-4">
-        <p className="text-sm text-neutral-700 dark:text-neutral-300">
+        <p className="text-sm text-muted">
           {saved
             ? `Your current season, ${saved.season}, stays until you confirm a new one.`
             : "Nothing is saved until you confirm."}
@@ -85,7 +86,7 @@ export function RedoStudyPanel({
             onKeep={saved ? onClose : undefined}
           />
         ) : state.kind === "confirmed" ? (
-          <p role="status" className="text-center text-sm text-neutral-700 dark:text-neutral-300">
+          <p role="status" className="text-center text-sm text-muted">
             Saving your season...
           </p>
         ) : (
@@ -97,12 +98,8 @@ export function RedoStudyPanel({
           />
         )}
       </div>
-      <div className="flex justify-end border-t border-neutral-200 px-5 py-3 dark:border-neutral-800">
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-xl border border-neutral-600 px-4 py-2 text-sm"
-        >
+      <div className="flex justify-end border-t border-line px-5 py-3">
+        <button type="button" onClick={onClose} className={buttonClass("secondary")}>
           Cancel
         </button>
       </div>

@@ -32,10 +32,7 @@ function ScentGroup({
   if (notes.length === 0) return null;
   return (
     <div className="flex flex-col gap-1.5">
-      <h3
-        id={labelId}
-        className="text-xs font-semibold tracking-wide text-neutral-600 uppercase dark:text-neutral-400"
-      >
+      <h3 id={labelId} className="text-xs font-semibold tracking-wide text-muted uppercase">
         {label}
       </h3>
       <ul aria-labelledby={labelId} className="flex flex-wrap gap-2">
@@ -45,11 +42,11 @@ function ScentGroup({
           return (
             <li
               key={n.note}
-              className="flex items-center gap-1 rounded-full border border-neutral-400 py-0.5 pr-0.5 pl-2.5 text-xs text-neutral-800 dark:border-neutral-500 dark:text-neutral-200"
+              className="flex items-center gap-1 rounded-full border border-line-strong py-0.5 pr-0.5 pl-2.5 text-xs text-fg"
             >
               <span>{n.note}</span>
               {cls && cls.toLowerCase() !== n.note.toLowerCase() && (
-                <span className="text-neutral-600 dark:text-neutral-400">· {cls}</span>
+                <span className="text-muted">· {cls}</span>
               )}
               <button
                 type="button"
@@ -57,7 +54,7 @@ function ScentGroup({
                 aria-label={`Remove ${n.note}`}
                 disabled={busy}
                 onClick={() => onRemove(kind, n.note)}
-                className="flex min-h-6 min-w-6 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900 disabled:opacity-40 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:focus-visible:outline-neutral-100"
+                className="flex min-h-6 min-w-6 items-center justify-center rounded-full text-muted hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fg disabled:opacity-40"
               >
                 <span aria-hidden="true">×</span>
               </button>
@@ -127,7 +124,7 @@ export function StatedScents({
         />
       ))}
       {error && (
-        <p role="alert" className="text-sm text-red-800 dark:text-red-300">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}

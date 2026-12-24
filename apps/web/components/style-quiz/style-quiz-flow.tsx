@@ -2,15 +2,14 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { transitions, variants } from "@/lib/motion";
 import type { QuizDefinition } from "@/lib/style-quiz";
 import { useStyleQuiz } from "@/lib/use-style-quiz";
 import { QuestionStep } from "./question-step";
 import { ResultReveal } from "./result-reveal";
-
-const button =
-  "rounded-xl px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:opacity-40 dark:focus-visible:outline-neutral-100";
 
 /** How long "Style saved" shows before the profile replaces the quiz. */
 const SAVED_MS = 1200;
@@ -25,6 +24,11 @@ export function StyleQuizFlow({ definition }: { definition: QuizDefinition }) {
   const percent = result ? 100 : ((state.index + 1) / total) * 100;
   const label = result ? "Your result" : `Question ${state.index + 1} of ${total}`;
   const key = result ? "result" : question.id;
+
+  // Leaving with answers given loses them, so it asks first; with none given there is nothing to lose.
+  const [confirmingExit, setConfirmingExit] = useState(false);
+  const hasAnswers = Object.values(state.answers).some((picks) => picks.length > 0);
+  const requestExit = () => (hasAnswers ? setConfirmingExit(true) : controller.exit());
 
   // Focus follows the step: the new heading takes it on a change, never on first mount.
   const heading = useRef<HTMLHeadingElement | null>(null);
@@ -48,15 +52,15 @@ export function StyleQuizFlow({ definition }: { definition: QuizDefinition }) {
     <div className="flex min-h-dvh flex-col">
       <header className="flex flex-col gap-3 px-4 pt-4 sm:px-8">
         <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-neutral-700 dark:text-neutral-300">{label}</p>
-          <button
-            type="button"
+          <p className="text-sm text-muted">{label}</p>
+          <Button
+            variant="quiet"
+            size="sm"
             disabled={state.busy && state.phase === "result"}
-            onClick={controller.exit}
-            className={`${button} text-neutral-700 underline disabled:opacity-40 dark:text-neutral-300`}
+            onClick={requestExit}
           >
             Exit
-          </button>
+          </Button>
         </div>
         <div
           role="progressbar"
@@ -65,10 +69,10 @@ export function StyleQuizFlow({ definition }: { definition: QuizDefinition }) {
           aria-valuemax={100}
           aria-valuenow={percent}
           aria-valuetext={label}
-          className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800"
+          className="h-1.5 w-full overflow-hidden rounded-full bg-raised"
         >
           <motion.div
-            className="h-full rounded-full bg-neutral-800 dark:bg-neutral-100"
+            className="h-full rounded-full bg-fg"
             initial={false}
             animate={{ width: `${percent}%` }}
             transition={transitions.step}
@@ -103,7 +107,7 @@ export function StyleQuizFlow({ definition }: { definition: QuizDefinition }) {
                 busy={state.busy || state.phase === "saved"}
                 onReview={controller.review}
                 onConfirm={controller.confirm}
-                onExit={controller.exit}
+                onExit={requestExit}
               />
             ) : (
               <QuestionStep
@@ -124,37 +128,44 @@ export function StyleQuizFlow({ definition }: { definition: QuizDefinition }) {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 16 }}
               transition={transitions.dialog}
-              className="fixed bottom-24 left-1/2 z-10 -translate-x-1/2 rounded-xl bg-neutral-900 px-5 py-3 text-sm font-medium text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
+              className="fixed bottom-24 left-1/2 z-10 -translate-x-1/2 rounded-tile bg-fg px-5 py-3 text-sm font-medium text-bg shadow-lg"
             >
               {state.notice}
             </motion.p>
           )}
         </AnimatePresence>
         {state.error && (
-          <p role="alert" className="mt-6 text-center text-sm text-red-700 dark:text-red-400">
+          <p role="alert" className="mt-6 text-center text-sm text-danger">
             {state.error}
           </p>
         )}
       </main>
       {!result && (
         <footer className="flex items-center justify-between px-4 pb-6 sm:px-8">
-          <button
-            type="button"
-            disabled={state.index === 0 || state.busy}
-            onClick={controller.back}
-            className={`${button} border border-neutral-300 dark:border-neutral-700`}
-          >
+          <Button disabled={state.index === 0 || state.busy} onClick={controller.back}>
             Back
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
             disabled={!controller.canNext() || state.busy}
             onClick={controller.next}
-            className={`${button} bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900`}
           >
             {state.busy ? "Working..." : controller.nextLabel()}
-          </button>
+          </Button>
         </footer>
+      )}
+      {confirmingExit && (
+        <ConfirmDialog
+          title="Exit the style quiz?"
+          detail={
+            result ? "You have your result." : `You are on question ${state.index + 1} of ${total}.`
+          }
+          confirmLabel="Exit quiz"
+          onCancel={() => setConfirmingExit(false)}
+          onConfirm={controller.exit}
+        >
+          Your answers will be discarded. Your saved style, if you have one, is kept.
+        </ConfirmDialog>
       )}
     </div>
   );

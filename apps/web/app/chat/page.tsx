@@ -22,7 +22,7 @@ export default async function Home() {
         conversations={<ConversationList />}
       >
         <main className="flex h-full min-h-0 flex-col">
-          <header className="flex items-center justify-between border-b border-neutral-200 px-4 py-2 dark:border-neutral-800">
+          <header className="flex items-center justify-between border-b border-line px-4 py-2">
             <h1 className="font-semibold">Coolhunter shopper</h1>
             <UserButton />
           </header>

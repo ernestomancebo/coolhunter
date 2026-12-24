@@ -1,6 +1,12 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 
-export type ButtonVariant = "primary" | "secondary" | "quiet" | "warning" | "danger";
+export type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "quiet"
+  | "warning"
+  | "danger"
+  | "danger-quiet";
 export type ButtonSize = "md" | "sm";
 
 const base =
@@ -12,6 +18,7 @@ const variants: Record<ButtonVariant, string> = {
   quiet: "text-fg underline underline-offset-4 hover:bg-raised",
   warning: "bg-warning text-bg hover:opacity-90",
   danger: "bg-danger text-bg hover:opacity-90",
+  "danger-quiet": "border border-danger text-danger hover:bg-danger-soft",
 };
 
 const sizes: Record<ButtonSize, string> = {
@@ -29,8 +36,15 @@ export function Button({
   size = "md",
   className,
   type = "button",
+  ref,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: ButtonSize }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  ref?: Ref<HTMLButtonElement>;
+}) {
   const own = buttonClass(variant, size);
-  return <button type={type} className={className ? `${own} ${className}` : own} {...props} />;
+  return (
+    <button ref={ref} type={type} className={className ? `${own} ${className}` : own} {...props} />
+  );
 }

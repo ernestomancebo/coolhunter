@@ -37,7 +37,7 @@ export function FragranceQuizFlow({ definition }: { definition: FragranceDefinit
     <div className="flex min-h-dvh flex-col">
       <header className="space-y-3 px-4 pt-4 sm:px-8">
         <div className="flex justify-between">
-          <p className="text-sm text-neutral-700 dark:text-neutral-300">{label}</p>
+          <p className="text-sm text-muted">{label}</p>
           <Button variant="quiet" size="sm" disabled={state.busy} onClick={() => setExitOpen(true)}>
             Exit
           </Button>
@@ -49,10 +49,10 @@ export function FragranceQuizFlow({ definition }: { definition: FragranceDefinit
           aria-valuemax={100}
           aria-valuenow={percent}
           aria-valuetext={label}
-          className="h-1.5 rounded-full bg-neutral-200 dark:bg-neutral-800"
+          className="h-1.5 rounded-full bg-raised"
         >
           <motion.div
-            className="h-full rounded-full bg-neutral-800 dark:bg-neutral-100"
+            className="h-full rounded-full bg-fg"
             initial={false}
             animate={{ width: `${percent}%` }}
             transition={transitions.step}
@@ -75,7 +75,7 @@ export function FragranceQuizFlow({ definition }: { definition: FragranceDefinit
               <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none">
                 {result ? "Your scent preferences" : question.title}
               </h1>
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              <p className="text-sm text-muted">
                 {result
                   ? "Discover fragrances that align with the notes and experiences you enjoy."
                   : question.hint}
@@ -97,7 +97,7 @@ export function FragranceQuizFlow({ definition }: { definition: FragranceDefinit
           </motion.section>
         </AnimatePresence>
         {state.error && (
-          <p role="alert" className="mt-5 text-center text-sm text-red-700 dark:text-red-400">
+          <p role="alert" className="mt-5 text-center text-sm text-danger">
             {state.error}
           </p>
         )}

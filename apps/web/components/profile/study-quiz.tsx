@@ -1,5 +1,6 @@
 "use client";
 
+import { buttonClass } from "@/components/ui/button";
 import { motion } from "motion/react";
 import type { ComponentType } from "react";
 import { transitions } from "@/lib/motion";
@@ -10,8 +11,8 @@ export type QuizValue = { jewellery: Jewellery | null; tan: Tan | null };
 type IconType = ComponentType<{ className?: string }>;
 
 const JEWELLERY: { value: Jewellery; label: string; Icon: IconType; tint: string }[] = [
-  { value: "gold", label: "Gold", Icon: Medal, tint: "text-amber-600" },
-  { value: "silver", label: "Silver", Icon: Medal, tint: "text-neutral-400" },
+  { value: "gold", label: "Gold", Icon: Medal, tint: "text-warning" },
+  { value: "silver", label: "Silver", Icon: Medal, tint: "text-muted" },
   { value: "both", label: "Both", Icon: Diamond, tint: "" },
   { value: "unsure", label: "Not sure", Icon: Question, tint: "" },
 ];
@@ -36,8 +37,8 @@ function Row<T extends string>({
   onPick(next: T | null): void;
 }) {
   return (
-    <div className="flex flex-col gap-2 border-t border-dashed border-neutral-300 py-3 first:border-t-0 dark:border-neutral-700">
-      <div className="font-semibold text-neutral-900 dark:text-neutral-100">{question}</div>
+    <div className="flex flex-col gap-2 border-t border-dashed border-line py-3 first:border-t-0">
+      <div className="font-semibold text-fg">{question}</div>
       <div data-row={row} role="group" aria-label={question} className="flex flex-wrap gap-3">
         {cards.map(({ value, label, Icon, tint }) => {
           const on = picked === value;
@@ -50,10 +51,8 @@ function Row<T extends string>({
               animate={{ y: on ? -4 : 0, scale: on ? 1.04 : 1 }}
               whileTap={{ scale: 0.97 }}
               transition={transitions.card}
-              className={`flex h-24 w-28 flex-col items-center justify-center gap-1.5 rounded-2xl text-sm shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:focus-visible:outline-neutral-100 ${
-                on
-                  ? "bg-neutral-800 font-semibold text-white dark:bg-neutral-100 dark:text-neutral-900"
-                  : "bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+              className={`flex h-24 w-28 flex-col items-center justify-center gap-1.5 rounded-card text-sm shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg ${
+                on ? "bg-fg font-semibold text-bg" : "bg-raised text-muted"
               }`}
             >
               <Icon className={`size-9 ${tint}`} />
@@ -97,22 +96,13 @@ export function StudyQuiz({
       />
       <div className="mt-3 flex items-center justify-between gap-3">
         {onRetake ? (
-          <button
-            type="button"
-            onClick={onRetake}
-            className="text-sm text-neutral-700 underline dark:text-neutral-300"
-          >
+          <button type="button" onClick={onRetake} className={buttonClass("quiet", "sm")}>
             Retake photo
           </button>
         ) : (
           <span />
         )}
-        <button
-          type="button"
-          disabled={!ready}
-          onClick={onDone}
-          className="rounded-xl bg-neutral-900 px-4 py-2 text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:focus-visible:outline-neutral-100"
-        >
+        <button type="button" disabled={!ready} onClick={onDone} className={buttonClass("primary")}>
           See my colours
         </button>
       </div>
