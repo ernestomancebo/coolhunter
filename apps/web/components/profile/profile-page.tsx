@@ -8,6 +8,7 @@ import { FragranceCredit } from "@/components/fragrance-quiz/favorite-search";
 import { PerfumeIcon } from "@/components/fragrance-quiz/fragrance-icons";
 import { flagUrl } from "@/lib/countries";
 import { incompleteFor } from "@/lib/dashboard";
+import { profileProgress } from "@/lib/profile-progress";
 import type { ProfileView } from "@/lib/profile";
 import type { ProfileController, ProfileState } from "@/lib/profile-controller";
 import {
@@ -24,6 +25,7 @@ import { DangerZone } from "./danger-zone";
 import { FragranceRowActions } from "./fragrance-row-actions";
 import { GenderCards } from "./gender-cards";
 import { CoatHanger, Globe, Palette, Pants, UserCircle } from "./icons";
+import { ProfileProgressStrip } from "./profile-progress";
 import { ProfileRow } from "./profile-row";
 import { StatedScents } from "./stated-scents";
 import { RedoStudyAction } from "./redo-study-dialog";
@@ -110,6 +112,14 @@ export function ProfileBody({
   const styleLine = styleSummary(profile.personal_style);
   const style = profile.personal_style ? styleLabels(profile.personal_style) : null;
   const fragrance = profile.fragrance ? fragranceLabels(profile.fragrance) : null;
+  const progress = profileProgress({
+    gender: gender !== null,
+    sizes: sizeLine !== null,
+    colour: profile.colour !== null,
+    style: profile.personal_style !== null,
+    fragrance: profile.fragrance !== null,
+    location: place !== null,
+  });
   return (
     <div className="flex flex-col gap-6">
       {error && (
@@ -120,12 +130,20 @@ export function ProfileBody({
           {error}
         </p>
       )}
+      <ProfileProgressStrip progress={progress} />
       <div className="overflow-hidden rounded-2xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-950">
-        <ProfileRow title="Gender" Icon={UserCircle} summary={gender} empty={gender === null}>
+        <ProfileRow
+          title="Gender"
+          anchor="profile-gender"
+          Icon={UserCircle}
+          summary={gender}
+          empty={gender === null}
+        >
           <GenderCards value={profile.gender} onChange={actions.pickGender} />
         </ProfileRow>
         <ProfileRow
           title="Sizes"
+          anchor="profile-sizes"
           Icon={Pants}
           summary={<span className="truncate">{sizeLine}</span>}
           empty={sizeLine === null}
@@ -134,6 +152,8 @@ export function ProfileBody({
         </ProfileRow>
         <ProfileRow
           title="Colour palette"
+          anchor="profile-colour"
+          todo={profile.colour === null ? "One selfie, deleted right after" : undefined}
           Icon={Palette}
           summary={profile.colour?.season}
           empty={profile.colour === null}
@@ -153,6 +173,8 @@ export function ProfileBody({
         </ProfileRow>
         <ProfileRow
           title="My Style"
+          anchor="profile-style"
+          todo={profile.personal_style === null ? "A short quiz" : undefined}
           Icon={CoatHanger}
           summary={<span className="truncate">{styleLine}</span>}
           empty={styleLine === null}
@@ -184,6 +206,8 @@ export function ProfileBody({
         </ProfileRow>
         <ProfileRow
           title="My Fragrance"
+          anchor="profile-fragrance"
+          todo={profile.fragrance === null ? "A short quiz" : undefined}
           Icon={PerfumeIcon}
           summary={
             <span className="truncate">{fragrance ? fragrance.title : "Still exploring"}</span>
@@ -235,6 +259,7 @@ export function ProfileBody({
         </ProfileRow>
         <ProfileRow
           title="Country and currency"
+          anchor="profile-location"
           Icon={Globe}
           summary={place && <LocationSummary {...place} />}
           empty={place === null}

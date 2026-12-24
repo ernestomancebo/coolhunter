@@ -138,7 +138,7 @@ export function SizeCards({
     // room left, the row scrolls sideways (and the picker is brought into view as it opens).
     <div
       data-size-scroll
-      className="mx-auto max-w-full overflow-x-auto pb-2 [scrollbar-width:thin]"
+      className="mx-auto max-w-full overflow-x-auto px-2 pt-2 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       <div data-size-row className="flex w-max flex-nowrap items-start gap-3">
         {UI_CLASSES.map((cls) => {
@@ -206,7 +206,7 @@ export function SizeCards({
                       // Keep the newest picker; one animating out must not clear it on unmount.
                       if (el) pickerRef.current = el;
                     }}
-                    className="flex shrink-0 gap-3 overflow-hidden whitespace-nowrap rounded-xl bg-neutral-100 p-2 dark:bg-neutral-900"
+                    className="flex h-64 shrink-0 gap-3 overflow-hidden whitespace-nowrap rounded-xl bg-neutral-100 p-2 dark:bg-neutral-900"
                   >
                     <Columns cls={cls} gender={gender} value={value} onChange={onChange} />
                   </motion.div>

@@ -3,24 +3,30 @@
 import { motion } from "motion/react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { missingLabel } from "@/lib/dashboard";
-import { transitions } from "@/lib/motion";
-import type { OnboardingStep } from "@/lib/profile";
+import { AttentionDot } from "@/components/ui/attention-dot";
+import { type Gap, missingLabel } from "@/lib/dashboard";
 
 const link =
   "relative flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 aria-[current=page]:bg-neutral-100 aria-[current=page]:font-semibold dark:text-neutral-200 dark:hover:bg-neutral-800 dark:aria-[current=page]:bg-neutral-800 dark:focus-visible:outline-neutral-100";
 
-/** A small dot that pulses once when it first appears; reduced motion (MotionConfig) turns the pulse off. */
-function IncompleteDot() {
+/**
+ * The sign on My Profile when something is waiting: a thin ring that pulses out from the item's
+ * border three times, and the amber dot beside the label, which stays. Reduced motion
+ * (MotionConfig) turns the pulse off; the dot remains.
+ */
+function IncompleteSign() {
   return (
-    <motion.span
-      data-incomplete-dot=""
-      aria-hidden="true"
-      initial={{ scale: 0.5 }}
-      animate={{ scale: [0.5, 1.5, 1] }}
-      transition={transitions.card}
-      className="size-2 rounded-full bg-amber-500"
-    />
+    <>
+      <motion.span
+        data-incomplete-ring=""
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-lg border border-signal"
+        initial={{ opacity: 0.9, scale: 1 }}
+        animate={{ opacity: 0, scale: 1.06 }}
+        transition={{ duration: 1.6, ease: "easeOut", repeat: 2, repeatDelay: 0.4 }}
+      />
+      <AttentionDot data-incomplete-dot="" />
+    </>
   );
 }
 
@@ -38,7 +44,7 @@ export function DashboardShell({
   children,
 }: {
   active: "chat" | "profile";
-  incomplete: OnboardingStep[] | null;
+  incomplete: Gap[] | null;
   conversations?: ReactNode;
   children?: ReactNode;
 }) {
@@ -60,7 +66,7 @@ export function DashboardShell({
             aria-label={missing ? `My Profile, incomplete: ${missingLabel(missing)}` : undefined}
           >
             My Profile
-            {missing && <IncompleteDot />}
+            {missing && <IncompleteSign />}
           </Link>
         </div>
         {conversations && (

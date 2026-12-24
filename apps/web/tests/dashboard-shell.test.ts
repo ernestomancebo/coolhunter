@@ -2,11 +2,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DashboardShell } from "@/components/dashboard-shell";
-import { incompleteFor, missingLabel } from "@/lib/dashboard";
-import type { OnboardingStep } from "@/lib/profile";
+import { type Gap, incompleteFor, missingLabel } from "@/lib/dashboard";
+import type { OnboardingStep, ProfileView } from "@/lib/profile";
 import { profile } from "./profile-fixture";
 
-const shell = (incomplete: OnboardingStep[] | null, active: "chat" | "profile" = "chat") =>
+const shell = (incomplete: Gap[] | null, active: "chat" | "profile" = "chat") =>
   renderToStaticMarkup(
     createElement(
       DashboardShell,
@@ -16,8 +16,17 @@ const shell = (incomplete: OnboardingStep[] | null, active: "chat" | "profile" =
   );
 
 const onboarded = { outcome: "skipped" as const, at: "2026-12-18T10:00:00Z" };
-const view = (incomplete: OnboardingStep[], signal: boolean, record = onboarded) =>
-  profile({ onboarding: { needed: false, onboarded: record, incomplete, signal } });
+// Both quizzes taken unless a test says otherwise; only their being null or not matters here.
+const taken = {
+  personal_style: {} as NonNullable<ProfileView["personal_style"]>,
+  fragrance: {} as NonNullable<ProfileView["fragrance"]>,
+};
+const view = (
+  incomplete: OnboardingStep[],
+  signal: boolean,
+  record = onboarded,
+  over: Partial<ProfileView> = taken,
+) => profile({ onboarding: { needed: false, onboarded: record, incomplete, signal }, ...over });
 
 describe("missingLabel", () => {
   it("names the items in words, in the order gender, sizes, colour, country", () => {
@@ -37,6 +46,20 @@ describe("incompleteFor", () => {
     expect(incompleteFor(view([], true))).toBeNull();
     expect(incompleteFor(profile())).toBeNull();
     expect(incompleteFor(null)).toBeNull();
+  });
+  it("flags a style or fragrance quiz not taken once the user has onboarded, even with nothing else missing", () => {
+    expect(incompleteFor(view([], false, onboarded, {}))).toEqual(["style", "fragrance"]);
+    expect(incompleteFor(view([], false, onboarded, { fragrance: taken.fragrance }))).toEqual([
+      "style",
+    ]);
+    expect(incompleteFor(view(["colour"], true, onboarded, {}))).toEqual([
+      "colour",
+      "style",
+      "fragrance",
+    ]);
+  });
+  it("flags no quiz for a user who has not onboarded", () => {
+    expect(incompleteFor(profile())).toBeNull();
   });
 });
 
@@ -71,6 +94,12 @@ describe("dashboard shell", () => {
     const html = shell(["colour", "shopping"]);
     expect(html).toContain("data-incomplete-dot");
     expect(html).toContain('aria-label="My Profile, incomplete: colour palette, country"');
+  });
+
+  it("names the quizzes in the label", () => {
+    expect(missingLabel(["fragrance", "style", "colour"])).toBe(
+      "colour palette, style quiz, fragrance quiz",
+    );
   });
 
   it("shows no dot for an empty list", () => {

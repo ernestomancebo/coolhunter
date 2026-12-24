@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useState, type ComponentType, type ReactNode } from "react";
 import { transitions } from "@/lib/motion";
+import { AttentionDot } from "@/components/ui/attention-dot";
 import { CaretDown } from "./icons";
 
 /**
@@ -14,6 +15,8 @@ export function ProfileRow({
   Icon,
   summary,
   empty,
+  anchor,
+  todo,
   children,
 }: {
   title: string;
@@ -21,12 +24,19 @@ export function ProfileRow({
   /** The right-hand summary; ignored while `empty`. */
   summary: ReactNode;
   empty: boolean;
+  /** The row's id, so the progress strip can link to it. */
+  anchor?: string;
+  /** A quiz or study still waiting: a pulsing dot by the title, and (while the row is empty) this hook instead of "None / Add". */
+  todo?: string;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(true);
   const bodyId = useId();
   return (
-    <section className="border-t border-neutral-200 first:border-t-0 dark:border-neutral-800">
+    <section
+      id={anchor}
+      className="scroll-mt-4 border-t border-neutral-200 first:border-t-0 dark:border-neutral-800"
+    >
       <h2>
         <button
           type="button"
@@ -42,9 +52,16 @@ export function ProfileRow({
           >
             <Icon className="size-6" />
           </span>
-          <span className="font-semibold text-neutral-900 dark:text-neutral-100">{title}</span>
+          <span className="flex items-center gap-2 font-semibold text-neutral-900 dark:text-neutral-100">
+            {title}
+            {todo && <AttentionDot data-todo-dot="" />}
+          </span>
           <span className="ml-auto flex min-w-0 items-center gap-2 text-sm text-neutral-700 dark:text-neutral-300">
-            {empty ? (
+            {empty && todo ? (
+              <span data-todo-hook="" className="text-warning">
+                {todo}
+              </span>
+            ) : empty ? (
               <>
                 <span className="text-neutral-500 italic">None</span>
                 <span

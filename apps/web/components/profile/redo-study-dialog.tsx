@@ -3,6 +3,7 @@
 import { AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { ColourView } from "@/lib/profile";
+import { buttonClass } from "@/components/ui/button";
 import { RedoSession } from "@/lib/redo-session";
 import { useColourStudy } from "@/lib/use-colour-study";
 import { RedoStudyPanel } from "./redo-study-panel";
@@ -66,7 +67,11 @@ export function RedoStudyAction({
         ref={trigger}
         type="button"
         onClick={() => setOpen(true)}
-        className="rounded-xl border border-neutral-700 px-4 py-2 text-sm font-medium text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:border-neutral-300 dark:text-neutral-100 dark:focus-visible:outline-neutral-100"
+        className={
+          saved
+            ? "rounded-xl border border-neutral-700 px-4 py-2 text-sm font-medium text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:border-neutral-300 dark:text-neutral-100 dark:focus-visible:outline-neutral-100"
+            : buttonClass("primary")
+        }
       >
         {saved ? "Redo colour study" : "Start colour study"}
       </button>

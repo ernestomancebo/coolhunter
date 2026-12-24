@@ -78,11 +78,25 @@ describe("My Profile page body", () => {
     expect(html).not.toContain("My Measures");
   });
 
-  it("shows None and an Add tag on every empty row", () => {
+  it("shows None and an Add tag on the empty plain rows", () => {
     const html = render();
-    expect(html.match(/data-add-tag/g)).toHaveLength(6);
-    expect(html.match(/>None</g)!.length).toBeGreaterThanOrEqual(5);
+    expect(html.match(/data-add-tag/g)).toHaveLength(3);
+    expect(html.match(/>None</g)!.length).toBeGreaterThanOrEqual(3);
     expect(html).toContain(">Add<");
+  });
+
+  it("calls the missing colour study and both quizzes with a dot and a hook, not an Add tag", () => {
+    const html = render();
+    expect(html.match(/data-todo-dot/g)).toHaveLength(3);
+    expect(html.match(/data-todo-hook/g)).toHaveLength(3);
+    expect(html).toContain("One selfie, deleted right after");
+    expect(html).toContain("0 of 6 done");
+  });
+
+  it("shows no dots and a complete strip when everything is filled", () => {
+    const html = render(filled);
+    expect(html).not.toContain("data-todo-dot");
+    expect(html).toContain("Profile complete");
   });
 
   it("shows no Add tag and the values on filled rows", () => {
@@ -105,9 +119,10 @@ describe("My Profile page body", () => {
     expect(html).toContain("Spain");
   });
 
-  it("marks only the missing rows with Add", () => {
+  it("marks only the missing rows", () => {
     const html = render(profile({ gender: "male", country: "ES", currency: "EUR" }));
-    expect(html.match(/data-add-tag/g)).toHaveLength(4);
+    expect(html.match(/data-add-tag/g)).toHaveLength(1);
+    expect(html.match(/data-todo-hook/g)).toHaveLength(3);
   });
 
   it("has the slots for the colour action and the danger zone", () => {
@@ -187,7 +202,10 @@ describe("My Fragrance row", () => {
       expect(html).toContain("tuberose");
       expect(html).toContain("patchouli");
       expect(html).not.toContain("Occasions");
-      expect(html.match(/data-add-tag/g)).toHaveLength(5);
+      expect(html.match(/data-add-tag/g)).toHaveLength(3);
+      // the quiz itself is still missing, so the dot stays; the hook only replaces an empty row
+      expect(html.match(/data-todo-dot/g)).toHaveLength(3);
+      expect(html.match(/data-todo-hook/g)).toHaveLength(2);
     });
 
     it("says Still exploring in the summary", () => {
