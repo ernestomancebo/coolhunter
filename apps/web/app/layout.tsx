@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body className="bg-white text-neutral-900 antialiased dark:bg-neutral-950 dark:text-neutral-100">
+      <body className="bg-bg text-fg antialiased">
         <ClerkProvider
           publishableKey={clerkPublishableKey}
           signInUrl="/sign-in"

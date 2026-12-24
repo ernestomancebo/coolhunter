@@ -41,8 +41,8 @@ const PROCESSORS = [
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-12">
-      <h2 className="text-xl font-semibold">{title}</h2>
-      <div className="mt-4 space-y-4 text-neutral-700 dark:text-neutral-300">{children}</div>
+      <h2 className="text-xl font-semibold text-fg">{title}</h2>
+      <div className="mt-4 space-y-4 text-base text-muted">{children}</div>
     </section>
   );
 }
@@ -51,14 +51,14 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export default function Privacy() {
   return (
     <>
-      <main className="mx-auto max-w-3xl px-6 py-16">
+      <main className="mx-auto max-w-[65ch] px-6 py-12">
         <p>
-          <Link href="/" className="text-sm text-neutral-600 hover:underline dark:text-neutral-400">
+          <Link href="/" className="text-sm text-muted hover:underline">
             ← Coolhunter
           </Link>
         </p>
-        <h1 className="mt-6 text-3xl font-semibold sm:text-4xl">Privacy</h1>
-        <p className="mt-4 text-lg text-neutral-700 dark:text-neutral-300">
+        <h1 className="mt-6 text-[28px] leading-tight font-semibold">Privacy</h1>
+        <p className="mt-4 text-base text-muted">
           Coolhunter is a personal shopper you chat with. Here is what it keeps, what it never does,
           and who helps us run it.
         </p>
@@ -172,7 +172,7 @@ export default function Privacy() {
           <dl className="space-y-3">
             {PROCESSORS.map(([name, what]) => (
               <div key={name}>
-                <dt className="font-medium text-neutral-900 dark:text-neutral-100">{name}</dt>
+                <dt className="font-medium text-fg">{name}</dt>
                 <dd>{what}</dd>
               </div>
             ))}
@@ -181,7 +181,7 @@ export default function Privacy() {
 
         {LANDING_IMAGES.length > 0 && (
           <Section title="Photo credits">
-            <ul className="space-y-1 text-sm">
+            <ul className="space-y-1 text-xs text-muted">
               {LANDING_IMAGES.map((image) => (
                 <li key={image.src}>
                   Photo by{" "}
