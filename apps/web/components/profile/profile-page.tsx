@@ -134,6 +134,7 @@ export function ProfileBody({
           anchor="profile-gender"
           Icon={UserCircle}
           summary={gender}
+          summaryKey={gender ?? undefined}
           empty={gender === null}
         >
           <GenderCards value={profile.gender} onChange={actions.pickGender} />
@@ -143,6 +144,7 @@ export function ProfileBody({
           anchor="profile-sizes"
           Icon={Pants}
           summary={<span className="truncate">{sizeLine}</span>}
+          summaryKey={sizeLine ?? undefined}
           empty={sizeLine === null}
         >
           <SizeCards gender={profile.gender} value={sizes} onChange={actions.setSizes} />
@@ -153,6 +155,7 @@ export function ProfileBody({
           todo={profile.colour === null ? "One selfie, deleted right after" : undefined}
           Icon={Palette}
           summary={profile.colour?.season}
+          summaryKey={profile.colour?.season}
           empty={profile.colour === null}
         >
           <div className="flex flex-col gap-4">
@@ -174,6 +177,7 @@ export function ProfileBody({
           todo={profile.personal_style === null ? "A short quiz" : undefined}
           Icon={CoatHanger}
           summary={<span className="truncate">{styleLine}</span>}
+          summaryKey={styleLine ?? undefined}
           empty={styleLine === null}
         >
           <div className="flex flex-col gap-4">
@@ -209,6 +213,7 @@ export function ProfileBody({
           summary={
             <span className="truncate">{fragrance ? fragrance.title : "Still exploring"}</span>
           }
+          summaryKey={fragrance ? fragrance.title : "Still exploring"}
           empty={fragrance === null && profile.scents === null}
         >
           <div className="flex flex-col gap-4">
@@ -257,6 +262,7 @@ export function ProfileBody({
           anchor="profile-location"
           Icon={Globe}
           summary={place && <LocationSummary {...place} />}
+          summaryKey={place ? `${place.country}-${place.currency}` : undefined}
           empty={place === null}
         >
           <CountryCurrency

@@ -1,10 +1,50 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useState, type ComponentType, type ReactNode } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import { transitions } from "@/lib/motion";
 import { AttentionDot } from "@/components/ui/attention-dot";
 import { CaretDown } from "./icons";
+
+/**
+ * The open row's body. It opens and closes by height, and keeps animating when its content changes
+ * height (a result replacing "None", a picker growing), which a plain `height: auto` would snap.
+ */
+function RowBody({ id, children }: { id: string; children: ReactNode }) {
+  const inner = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el) return;
+    const measure = () => setHeight(el.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <motion.div
+      id={id}
+      key="body"
+      initial={{ height: 0, opacity: 0 }}
+      animate={{ height: height ?? "auto", opacity: 1 }}
+      exit={{ height: 0, opacity: 0 }}
+      transition={transitions.row}
+      className="overflow-hidden"
+    >
+      <div ref={inner} className="border-t border-dashed border-line py-4 pr-4 pl-16">
+        {children}
+      </div>
+    </motion.div>
+  );
+}
 
 /**
  * One row of the grouped list: an icon, a title, a one-line summary on the right and a chevron.
@@ -14,6 +54,7 @@ export function ProfileRow({
   title,
   Icon,
   summary,
+  summaryKey,
   empty,
   anchor,
   todo,
@@ -23,6 +64,8 @@ export function ProfileRow({
   Icon: ComponentType<{ className?: string }>;
   /** The right-hand summary; ignored while `empty`. */
   summary: ReactNode;
+  /** What the summary says, as a string: when it changes the summary fades to the new one. */
+  summaryKey?: string;
   empty: boolean;
   /** The row's id, so the progress strip can link to it. */
   anchor?: string;
@@ -54,27 +97,38 @@ export function ProfileRow({
             {todo && <AttentionDot data-todo-dot="" />}
           </span>
           <span className="ml-auto flex min-w-0 items-center gap-2 text-sm text-muted">
-            {empty && todo ? (
-              <span data-todo-hook="" className="text-warning">
-                {todo}
-              </span>
-            ) : empty ? (
-              <>
-                <span className="italic">None</span>
-                <span
-                  data-add-tag=""
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setOpen(true);
-                  }}
-                  className="rounded-full border border-line-strong px-2 py-1 text-xs text-fg"
-                >
-                  Add
-                </span>
-              </>
-            ) : (
-              summary
-            )}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={empty ? "empty" : (summaryKey ?? "summary")}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={transitions.step}
+                className="flex min-w-0 items-center gap-2"
+              >
+                {empty && todo ? (
+                  <span data-todo-hook="" className="text-warning">
+                    {todo}
+                  </span>
+                ) : empty ? (
+                  <>
+                    <span className="italic">None</span>
+                    <span
+                      data-add-tag=""
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setOpen(true);
+                      }}
+                      className="rounded-full border border-line-strong px-2 py-1 text-xs text-fg"
+                    >
+                      Add
+                    </span>
+                  </>
+                ) : (
+                  summary
+                )}
+              </motion.span>
+            </AnimatePresence>
             <CaretDown
               aria-hidden="true"
               className={`size-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`}
@@ -83,19 +137,7 @@ export function ProfileRow({
         </button>
       </h2>
       <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            id={bodyId}
-            key="body"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={transitions.row}
-            className="overflow-hidden"
-          >
-            <div className="border-t border-dashed border-line py-4 pr-4 pl-16">{children}</div>
-          </motion.div>
-        )}
+        {open && <RowBody id={bodyId}>{children}</RowBody>}
       </AnimatePresence>
     </section>
   );
