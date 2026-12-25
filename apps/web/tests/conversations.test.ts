@@ -2,6 +2,8 @@ import type { ThreadMessage } from "@assistant-ui/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   shopperConversationList,
+  normalizeTitle,
+  shouldRefocusPencil,
   shopperHistory,
   titleFrom,
   toMetadata,
@@ -83,5 +85,42 @@ describe("conversations", () => {
     });
     expect(await history.load()).toEqual({ messages: [] });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("normalizeTitle", () => {
+  it("collapses extra spaces and newlines and trims", () => {
+    expect(normalizeTitle("  red   jacket \n for  winter ", "old")).toBe("red jacket for winter");
+  });
+  it("clips to 60 characters without an ellipsis", () => {
+    expect(normalizeTitle("a".repeat(100), "old")).toBe("a".repeat(60));
+  });
+  it("returns null for empty or whitespace-only input", () => {
+    expect(normalizeTitle("", "old")).toBeNull();
+    expect(normalizeTitle("  \n\t ", "old")).toBeNull();
+  });
+  it("returns null when unchanged, ignoring spacing", () => {
+    expect(normalizeTitle("old", "old")).toBeNull();
+    expect(normalizeTitle("  old  ", "old")).toBeNull();
+  });
+});
+
+describe("normalizeTitle clipping edge cases", () => {
+  it("trims a space left at the clip point", () => {
+    expect(normalizeTitle(`${"a".repeat(59)} bbb`, "old")).toBe("a".repeat(59));
+  });
+  it("returns null when the clipped result equals the current title", () => {
+    expect(normalizeTitle("a".repeat(100), "a".repeat(60))).toBeNull();
+  });
+});
+
+describe("shouldRefocusPencil", () => {
+  it("always refocuses after Enter or Escape", () => {
+    expect(shouldRefocusPencil("enter", false)).toBe(true);
+    expect(shouldRefocusPencil("escape", false)).toBe(true);
+  });
+  it("after blur only refocuses when nothing took focus", () => {
+    expect(shouldRefocusPencil("blur", true)).toBe(true);
+    expect(shouldRefocusPencil("blur", false)).toBe(false);
   });
 });

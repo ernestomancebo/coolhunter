@@ -49,7 +49,7 @@ export function ResultCard({
         {children}
         {reasons.length > 0 && (
           <ul aria-label="Why it fits" className="flex flex-col gap-1">
-            {reasons.map((reason) => (
+            {reasons.slice(0, 3).map((reason) => (
               <li key={reason} className="flex gap-2 text-xs text-muted">
                 <span
                   aria-hidden="true"

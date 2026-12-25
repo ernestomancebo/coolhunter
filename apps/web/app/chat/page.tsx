@@ -28,9 +28,7 @@ export default async function Home() {
         newChat={<NewChatButton />}
       >
         <main className="flex h-full min-h-0 flex-col">
-          <header className="flex items-center justify-between border-b border-line px-4 py-2">
-            <h1 className="font-semibold">Coolhunter shopper</h1>
-          </header>
+          <h1 className="sr-only">Coolhunter shopper</h1>
           <div className="min-h-0 flex-1">
             <Conversation {...chatEmptyProps(profile)} />
           </div>

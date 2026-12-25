@@ -58,6 +58,24 @@ export function titleFrom(messages: readonly ThreadMessage[]): string | undefine
   return undefined;
 }
 
+/**
+ * The title a user typed, ready to store: whitespace collapsed, trimmed, clipped to TITLE_MAX
+ * (no ellipsis). Null when there is nothing to save: empty, or the same as the current title.
+ */
+export function normalizeTitle(input: string, current: string): string | null {
+  const title = input.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX).trimEnd();
+  if (!title || title === current) return null;
+  return title;
+}
+
+/** Whether closing the title editor should put focus back on the pencil. */
+export function shouldRefocusPencil(
+  how: "enter" | "escape" | "blur",
+  focusIsOnBody: boolean,
+): boolean {
+  return how === "blur" ? focusIsOnBody : true;
+}
+
 function conversationUrl(id: string, suffix = ""): string {
   return `/api/conversations/${encodeURIComponent(id)}${suffix}`;
 }
