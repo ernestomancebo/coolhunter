@@ -7,6 +7,7 @@ import {
   MessagePartPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
+  useAuiState,
 } from "@assistant-ui/react";
 import type { TextMessagePartComponent } from "@assistant-ui/react";
 import { ChatEmptyState } from "./chat/chat-empty-state";
@@ -15,6 +16,7 @@ import { SearchResultsProvider } from "./search-results-context";
 import { SearchResultsPanel } from "./search-results-panel";
 import type { ProfileProgress } from "@/lib/profile-progress";
 import { buttonClass } from "./ui/button";
+import { ImageSquare } from "./profile/icons";
 import { Markdown } from "./ui/markdown";
 
 function Text() {
@@ -81,6 +83,7 @@ function Composer() {
           className={buttonClass("secondary", "sm")}
           aria-label="Add a photo"
         >
+          <ImageSquare size={20} className="shrink-0" />
           Photo
         </ComposerPrimitive.AddAttachment>
         <ComposerPrimitive.Input
@@ -127,9 +130,17 @@ export function Conversation({
   );
 }
 
+/** The current conversation's title, one quiet line; nothing for a new conversation. */
+function ThreadTitle() {
+  const title = useAuiState((s) => s.threadListItem.title);
+  if (!title) return null;
+  return <p className="truncate px-4 pt-3 text-sm text-muted">{title}</p>;
+}
+
 function Thread({ progress, prompts }: { progress: ProfileProgress | null; prompts: string[] }) {
   return (
     <ThreadPrimitive.Root className="flex h-full min-w-0 flex-1 flex-col">
+      <ThreadTitle />
       <ThreadPrimitive.Viewport
         className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-6"
         aria-live="polite"
