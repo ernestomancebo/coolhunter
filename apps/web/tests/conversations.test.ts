@@ -2,6 +2,7 @@ import type { ThreadMessage } from "@assistant-ui/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   shopperConversationList,
+  normalizeTitle,
   shopperHistory,
   titleFrom,
   toMetadata,
@@ -83,5 +84,22 @@ describe("conversations", () => {
     });
     expect(await history.load()).toEqual({ messages: [] });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("normalizeTitle", () => {
+  it("collapses extra spaces and newlines and trims", () => {
+    expect(normalizeTitle("  red   jacket \n for  winter ", "old")).toBe("red jacket for winter");
+  });
+  it("clips to 60 characters without an ellipsis", () => {
+    expect(normalizeTitle("a".repeat(100), "old")).toBe("a".repeat(60));
+  });
+  it("returns null for empty or whitespace-only input", () => {
+    expect(normalizeTitle("", "old")).toBeNull();
+    expect(normalizeTitle("  \n\t ", "old")).toBeNull();
+  });
+  it("returns null when unchanged, ignoring spacing", () => {
+    expect(normalizeTitle("old", "old")).toBeNull();
+    expect(normalizeTitle("  old  ", "old")).toBeNull();
   });
 });

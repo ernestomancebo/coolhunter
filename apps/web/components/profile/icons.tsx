@@ -11,6 +11,7 @@ import {
   Medal as PhosphorMedal,
   Moon as PhosphorMoon,
   Palette as PhosphorPalette,
+  PencilSimple as PhosphorPencilSimple,
   Plus as PhosphorPlus,
   Pants as PhosphorPants,
   Question as PhosphorQuestion,
@@ -58,6 +59,9 @@ export const SunHorizon = (props: IconProps) => <PhosphorSunHorizon weight="duot
 // My Profile's row icons, its chevron and the dialogs' close mark.
 export const UserCircle = (props: IconProps) => <PhosphorUserCircle weight="duotone" {...props} />;
 export const Palette = (props: IconProps) => <PhosphorPalette weight="duotone" {...props} />;
+export const PencilSimple = (props: IconProps) => (
+  <PhosphorPencilSimple weight="duotone" {...props} />
+);
 export const Globe = (props: IconProps) => <PhosphorGlobe weight="duotone" {...props} />;
 export const CaretDown = (props: IconProps) => <PhosphorCaretDown weight="bold" {...props} />;
 export const Plus = (props: IconProps) => <PhosphorPlus weight="bold" {...props} />;

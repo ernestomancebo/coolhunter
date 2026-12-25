@@ -7,16 +7,19 @@ import {
   MessagePartPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
+  useAui,
   useAuiState,
 } from "@assistant-ui/react";
 import type { TextMessagePartComponent } from "@assistant-ui/react";
+import { useEffect, useRef, useState } from "react";
 import { ChatEmptyState } from "./chat/chat-empty-state";
 import { DATA_PARTS } from "./data-parts";
 import { SearchResultsProvider } from "./search-results-context";
 import { SearchResultsPanel } from "./search-results-panel";
 import type { ProfileProgress } from "@/lib/profile-progress";
 import { buttonClass } from "./ui/button";
-import { ImageSquare } from "./profile/icons";
+import { ImageSquare, PencilSimple } from "./profile/icons";
+import { TITLE_MAX, normalizeTitle } from "@/lib/conversations";
 import { Markdown } from "./ui/markdown";
 
 function Text() {
@@ -130,11 +133,99 @@ export function Conversation({
   );
 }
 
-/** The current conversation's title, one quiet line; nothing for a new conversation. */
+const TITLE_CLASS = "min-w-0 flex-1 text-base font-medium text-muted";
+
+/**
+ * The current conversation's title as a muted subheader with a pencil that renames it inline;
+ * nothing for a new conversation. Saving goes through the thread list runtime, which calls the
+ * adapter's rename (optimistic, rolled back and rethrown on failure) so the sidebar follows.
+ */
 function ThreadTitle() {
+  const aui = useAui();
   const title = useAuiState((s) => s.threadListItem.title);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [pending, setPending] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const pencil = useRef<HTMLButtonElement>(null);
+  const done = useRef(false);
+
+  useEffect(() => {
+    if (editing) input.current?.select();
+  }, [editing]);
+
   if (!title) return null;
-  return <p className="truncate px-4 pt-3 text-sm text-muted">{title}</p>;
+  const shown = pending ?? title;
+
+  const finish = async (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    const next = save ? normalizeTitle(draft, title) : null;
+    setEditing(false);
+    requestAnimationFrame(() => pencil.current?.focus());
+    if (!next) return;
+    setPending(next);
+    try {
+      await aui.threadListItem().rename(next);
+    } catch {
+      setFailed(true);
+    } finally {
+      setPending(null);
+    }
+  };
+
+  return (
+    <div className="px-4 pt-3">
+      <div className="flex items-center gap-1">
+        {editing ? (
+          <input
+            ref={input}
+            aria-label="Conversation title"
+            className={`${TITLE_CLASS} rounded-tile border border-line-strong bg-transparent px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg`}
+            value={draft}
+            maxLength={TITLE_MAX}
+            autoFocus
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={() => void finish(true)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void finish(true);
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                void finish(false);
+              }
+            }}
+          />
+        ) : (
+          <>
+            <h2 className={`${TITLE_CLASS} truncate`}>{shown}</h2>
+            <button
+              ref={pencil}
+              type="button"
+              aria-label="Rename conversation"
+              disabled={pending !== null}
+              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-tile text-muted hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg disabled:opacity-50"
+              onClick={() => {
+                done.current = false;
+                setFailed(false);
+                setDraft(title);
+                setEditing(true);
+              }}
+            >
+              <PencilSimple size={20} className="shrink-0" aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </div>
+      {failed ? (
+        <p role="alert" className="text-sm text-danger">
+          Couldn&apos;t rename. Try again.
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 function Thread({ progress, prompts }: { progress: ProfileProgress | null; prompts: string[] }) {
