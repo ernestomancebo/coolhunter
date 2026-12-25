@@ -41,3 +41,16 @@ export function profileDone(view: ProfileView): Record<ProfilePartKey, boolean> 
 
 export const progressFor = (view: ProfileView): ProfileProgress =>
   profileProgress(profileDone(view));
+
+/** Where to go to fill in a part: the quizzes have their own pages, the rest are rows on My Profile. */
+export function partHref(key: ProfilePartKey): string {
+  if (key === "style") return "/profile/style-quiz";
+  if (key === "fragrance") return "/profile/fragrance-quiz";
+  const part = PROFILE_PARTS.find((p) => p.key === key);
+  return `/profile#${part?.anchor}`;
+}
+
+/** The first part still to do, or null when the profile is complete. */
+export function nextMove(progress: ProfileProgress): ProfileProgress["parts"][number] | null {
+  return progress.parts.find((part) => !part.done) ?? null;
+}

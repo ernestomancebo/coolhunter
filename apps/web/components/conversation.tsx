@@ -9,9 +9,11 @@ import {
   ThreadPrimitive,
 } from "@assistant-ui/react";
 import type { TextMessagePartComponent } from "@assistant-ui/react";
+import { ChatEmptyState } from "./chat/chat-empty-state";
 import { DATA_PARTS } from "./data-parts";
 import { SearchResultsProvider } from "./search-results-context";
 import { SearchResultsPanel } from "./search-results-panel";
+import type { ProfileProgress } from "@/lib/profile-progress";
 import { buttonClass } from "./ui/button";
 import { Markdown } from "./ui/markdown";
 
@@ -108,18 +110,24 @@ function Composer() {
  * The chat and, beside it on desktop (over it on mobile), the results workspace. The chat keeps
  * its own scroll and the composer while the panel is open.
  */
-export function Conversation() {
+export function Conversation({
+  progress,
+  prompts,
+}: {
+  progress: ProfileProgress | null;
+  prompts: string[];
+}) {
   return (
     <SearchResultsProvider>
       <div className="flex h-full min-h-0">
-        <Thread />
+        <Thread progress={progress} prompts={prompts} />
         <SearchResultsPanel />
       </div>
     </SearchResultsProvider>
   );
 }
 
-function Thread() {
+function Thread({ progress, prompts }: { progress: ProfileProgress | null; prompts: string[] }) {
   return (
     <ThreadPrimitive.Root className="flex h-full min-w-0 flex-1 flex-col">
       <ThreadPrimitive.Viewport
@@ -127,13 +135,7 @@ function Thread() {
         aria-live="polite"
       >
         <ThreadPrimitive.Empty>
-          <div className="m-auto max-w-md text-center text-muted">
-            <h2 className="mb-2 text-xl font-semibold text-fg">Your personal shopper</h2>
-            <p>
-              Tell me your sizes and budget, or ask for a colour study to find your season. Say
-              &ldquo;forget me&rdquo; to delete everything.
-            </p>
-          </div>
+          <ChatEmptyState progress={progress} prompts={prompts} />
         </ThreadPrimitive.Empty>
         <ThreadPrimitive.Messages>
           {({ message }) => (message.role === "user" ? <UserMessage /> : <AssistantMessage />)}
