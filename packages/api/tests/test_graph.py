@@ -1,8 +1,8 @@
 import asyncio
-import logging
 from datetime import UTC, datetime
 
 import pytest
+import structlog.testing
 from coolhunter_api.application.cache_keys import crop_hash
 from coolhunter_api.application.describe_garment import DescribeGarment
 from coolhunter_api.application.describe_people import DescribePeople
@@ -283,17 +283,17 @@ def test_scenarios_exercise_notes(fake):
     assert "garment 0: describer-failed" in report.notes
 
 
-def test_unexpected_error_logs_type_and_id_only(fake, caplog):
+def test_unexpected_error_logs_type_and_id_only(fake):
     finding, options = _unexpected_describer_error(fake)
     listings = tuple(fake_listing(fake, i) for i in range(1, 4))
-    with caplog.at_level(logging.DEBUG):
+    with structlog.testing.capture_logs() as logs:
         report = asyncio.run(
             _run_graph(World(finding, listings, **options), fake_photo(fake))
         )
     assert "garment 1: internal-error" in report.notes
-    assert "RuntimeError" in caplog.text
-    assert "boom" not in caplog.text
-    assert all(record.exc_info is None for record in caplog.records)
+    assert [log["event"] for log in logs] == ["garment_failed"]
+    assert logs[0]["error_type"] == "RuntimeError"
+    assert "boom" not in repr(logs)
 
 
 def test_zero_quota_raises_search_cap_exhausted(fake):

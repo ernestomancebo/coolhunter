@@ -1,0 +1,13 @@
+{
+  "name": "Coolhunter | Slow production requests or turns",
+  "description": "At least one production request or shopper agent turn takes 10 seconds or more in the preceding 30 minutes. Initial conservative threshold informed by the observed latency baseline.",
+  "query": "SELECT count(DISTINCT trace_id) AS slow_traces, round(max(duration),2) AS worst_seconds FROM records WHERE service_name = 'coolhunter-shopper-api' AND deployment_environment = 'production' AND kind = 'span' AND (otel_span_kind = 'SERVER' OR attributes->>'gen_ai.operation.name' = 'invoke_agent') AND duration >= 10 HAVING count(DISTINCT trace_id) >= 1",
+  "time_window": "PT30M",
+  "frequency": "PT10M",
+  "watermark": "PT1M",
+  "environments": [],
+  "channels": [],
+  "channel_assignments": [],
+  "notify_when": "starts_having_matches",
+  "active": true
+}

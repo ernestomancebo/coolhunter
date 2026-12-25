@@ -1,8 +1,8 @@
 import asyncio
-import logging
 from datetime import UTC, datetime
 
 import pytest
+import structlog.testing
 from coolhunter_api.application.cache_keys import crop_hash
 from coolhunter_api.application.describe_garment import DescribeGarment
 from coolhunter_api.application.find_garments import FindGarments
@@ -147,17 +147,14 @@ def test_describer_failure_is_one_note(fake):
 SECRET = "leaked-internal-detail"
 
 
-def _assert_no_leak(report, caplog, finding):
-    text = " ".join(report.notes) + caplog.text
+def _assert_no_leak(report, logs, finding):
+    text = " ".join(report.notes) + repr(logs)
     assert SECRET not in text
-    for record in caplog.records:
-        assert SECRET not in record.getMessage()
-        assert record.exc_info is None
-    assert "item " not in caplog.text
+    assert "item " not in repr(logs)
     assert len(report.people) == len(finding.people)
 
 
-def test_unexpected_describer_error_keeps_the_photo_and_leaks_nothing(fake, caplog):
+def test_unexpected_describer_error_keeps_the_photo_and_leaks_nothing(fake):
     finding = fake_finding(fake, 2, 3, 2)
     bad = finding.garments[0]
 
@@ -174,7 +171,7 @@ def test_unexpected_describer_error_keeps_the_photo_and_leaks_nothing(fake, capl
 
     rig = Rig(fake, finding=finding, max_garments=8)
     rig.describer = Broken(rig.texts)
-    with caplog.at_level(logging.DEBUG):
+    with structlog.testing.capture_logs() as logs:
         report = rig.run()
     assert [n for n in report.notes if n.startswith("garment 0:")] == [
         "garment 0: internal-error"
@@ -182,11 +179,12 @@ def test_unexpected_describer_error_keeps_the_photo_and_leaks_nothing(fake, capl
     assert len(results(report)) == 8
     assert by_id(report)["0"].description is None
     assert all(r.matches for i, r in by_id(report).items() if i != "0")
-    assert "RuntimeError" in caplog.text and "0" in caplog.text
-    _assert_no_leak(report, caplog, finding)
+    assert [log["event"] for log in logs] == ["garment_failed"]
+    assert logs[0]["error_type"] == "RuntimeError"
+    _assert_no_leak(report, logs, finding)
 
 
-def test_unexpected_embedder_error_keeps_the_photo_and_leaks_nothing(fake, caplog):
+def test_unexpected_embedder_error_keeps_the_photo_and_leaks_nothing(fake):
     finding = fake_finding(fake, 2, 3, 2)
     bad = finding.garments[3]
 
@@ -197,7 +195,7 @@ def test_unexpected_embedder_error_keeps_the_photo_and_leaks_nothing(fake, caplo
             return await super().embed(images)
 
     rig = Rig(fake, finding=finding, max_garments=8, embedder=Broken())
-    with caplog.at_level(logging.DEBUG):
+    with structlog.testing.capture_logs() as logs:
         report = rig.run()
     assert [n for n in report.notes if n.startswith("garment 3:")] == [
         "garment 3: internal-error"
@@ -206,7 +204,7 @@ def test_unexpected_embedder_error_keeps_the_photo_and_leaks_nothing(fake, caplo
     assert by_id(report)["3"].matches == ()
     assert by_id(report)["3"].description is not None
     assert all(r.matches for i, r in by_id(report).items() if i != "3")
-    _assert_no_leak(report, caplog, finding)
+    _assert_no_leak(report, logs, finding)
 
 
 def test_thumbnail_failure_gives_no_matches_and_no_note(fake):

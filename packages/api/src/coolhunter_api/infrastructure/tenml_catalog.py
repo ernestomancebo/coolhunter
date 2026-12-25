@@ -353,12 +353,16 @@ class TenMLCatalog:
                         )
                 except Exception:
                     _log.debug(
-                        "tenml_request", status=None, latency_seconds=_now() - started
+                        "tenml_request",
+                        status=None,
+                        latency_ms=round((_now() - started) * 1000),
                     )
                     raise
                 status = response.status_code
                 _log.debug(
-                    "tenml_request", status=status, latency_seconds=_now() - started
+                    "tenml_request",
+                    status=status,
+                    latency_ms=round((_now() - started) * 1000),
                 )
                 if status in _TRANSIENT:
                     retry_after = (

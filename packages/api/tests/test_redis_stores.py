@@ -1,11 +1,11 @@
 """RedisCache and RedisCropStore on fakeredis: round trips, expiry, prefixes and failure handling."""
 
 import asyncio
-import logging
 import time
 
 import pytest
 import redis
+import structlog
 from coolhunter_api.infrastructure.redis_stores import RedisCache, RedisCropStore
 from coolhunter_api.platform.errors import UpstreamError
 from fakeredis import FakeAsyncRedis
@@ -103,7 +103,7 @@ def test_cache_set_on_redis_error_is_dropped(error):
     assert run(RedisCache(Broken(error)).set("k", "v", 60)) is None
 
 
-def test_cache_failure_logs_only_the_type(caplog):
+def test_cache_failure_logs_only_the_type():
     secret = "s3cret-key-and-value"
     cache = RedisCache(Broken(redis.RedisError(secret)))
 
@@ -111,10 +111,13 @@ def test_cache_failure_logs_only_the_type(caplog):
         await cache.get(secret)
         await cache.set(secret, secret, 60)
 
-    with caplog.at_level(logging.WARNING):
+    with structlog.testing.capture_logs() as logs:
         run(go())
-    assert "RedisError" in caplog.text
-    assert secret not in caplog.text
+    assert [(e["event"], e["operation"], e["error_type"]) for e in logs] == [
+        ("redis_failed", "get", "RedisError"),
+        ("redis_failed", "set", "RedisError"),
+    ]
+    assert secret not in str(logs)
 
 
 def test_crop_round_trip_and_unknown_ref_is_none(client):

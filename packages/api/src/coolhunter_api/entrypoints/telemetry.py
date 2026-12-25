@@ -113,6 +113,20 @@ def request_attributes(
     }
 
 
+def configure_logfire(settings: Settings, environ: MutableMapping[str, str]) -> None:
+    """Configure the SDK for this service: the token (or the .logfire/ file), the
+    Vercel environment label, nothing sent without a credential, no console output.
+    The web app and the migration process both configure it this way."""
+    token = settings.logfire_token
+    logfire.configure(
+        token=token.get_secret_value() if token is not None else None,
+        service_name=SERVICE,
+        environment=environ.get("VERCEL_ENV", "local"),
+        send_to_logfire="if-token-present",
+        console=False,
+    )
+
+
 def instrument(
     app: FastAPI,
     settings: Settings,
@@ -125,14 +139,7 @@ def instrument(
     env.setdefault("LANGSMITH_HIDE_INPUTS", "false" if shown else "true")
     if shown:
         env.setdefault("LANGSMITH_HIDE_OUTPUTS", "false")
-    token = settings.logfire_token
-    logfire.configure(
-        token=token.get_secret_value() if token is not None else None,
-        service_name=SERVICE,
-        environment=env.get("VERCEL_ENV", "local"),
-        send_to_logfire="if-token-present",
-        console=False,
-    )
+    configure_logfire(settings, env)
     if not shown and "LANGSMITH_HIDE_OUTPUTS" not in env:
         # Hidden, but the token counts stay (see keep_token_counts). After Logfire is
         # configured: LangSmith's OpenTelemetry exporter binds to the provider that

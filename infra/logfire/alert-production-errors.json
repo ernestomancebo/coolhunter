@@ -1,0 +1,13 @@
+{
+  "name": "Coolhunter | Production errors",
+  "description": "Production HTTP 5xx, error-level structured logs, or shopper turn failures. Count distinct traces to avoid counting a correlated request and log twice.",
+  "query": "SELECT count(DISTINCT trace_id) AS affected_traces, max(start_timestamp) AS latest FROM records WHERE service_name = 'coolhunter-shopper-api' AND deployment_environment = 'production' AND ((kind = 'span' AND otel_span_kind = 'SERVER' AND http_response_status_code >= 500) OR (kind = 'log' AND otel_scope_name LIKE '%structlog%' AND (level >= 'error' OR span_name = 'shopper_turn_failed'))) HAVING count(DISTINCT trace_id) >= 1",
+  "time_window": "PT15M",
+  "frequency": "PT10M",
+  "watermark": "PT1M",
+  "environments": [],
+  "channels": [],
+  "channel_assignments": [],
+  "notify_when": "starts_having_matches",
+  "active": true
+}

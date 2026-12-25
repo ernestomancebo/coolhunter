@@ -87,7 +87,6 @@ forbidden_modules = [
     "sqlalchemy",
     "aiosqlite",
     "pydantic_settings",
-    "structlog",
     "dependency_injector",
     "tenacity",
     "httpx",
@@ -97,6 +96,14 @@ forbidden_modules = [
     "coolhunter_core",
     "coolhunter_api.container",
 ]
+
+# Application logs with structlog (static event names, allowlisted fields only); the
+# domain stays free of it.
+[[tool.importlinter.contracts]]
+name = "Domain imports no structlog"
+type = "forbidden"
+source_modules = ["coolhunter_api.domain"]
+forbidden_modules = ["structlog"]
 
 [[tool.importlinter.contracts]]
 name = "Domain and application use platform only for errors"

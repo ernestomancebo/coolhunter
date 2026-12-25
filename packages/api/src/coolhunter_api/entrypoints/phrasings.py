@@ -89,7 +89,7 @@ async def refresh(
         kept = [] if everything else usable(phrase, current.get(phrase.text, ()), count)
         if not kept:
             kept = usable(phrase, await write(phrase, count), count)
-            _log.info("phrasings_written", kept=len(kept), asked=count)
+            _log.info("phrasings_written", kept=len(kept))
         if kept:
             out[phrase.text] = kept
     return dict(sorted(out.items()))

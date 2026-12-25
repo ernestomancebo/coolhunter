@@ -266,6 +266,11 @@ class Settings(BaseSettings):
     logfire_api_key: SecretStr | None = Field(
         None, validation_alias=_env("LOGFIRE_API_KEY")
     )
+    # Send the shopper's structlog events to Logfire too (platform/logging.py). Also
+    # needs a write credential; the JSON stream on the console stays either way.
+    logfire_export_logs: bool = False
+    # Longest the shutdown flush of the Logfire exporter may take (platform/flush.py)
+    logfire_flush_timeout_seconds: float = Field(5.0, gt=0, le=60)
 
     @field_validator("clerk_publishable_key")
     @classmethod

@@ -8,14 +8,15 @@ registered: whoever supplied them closes them.
 """
 
 import asyncio
-import logging
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from datetime import timedelta
 
+import structlog
+
 from coolhunter_api.container import ApplicationContainer
 
-logger = logging.getLogger(__name__)
+_log = structlog.get_logger()
 
 _PURGE_INTERVAL_SECONDS = 24 * 60 * 60
 
@@ -26,7 +27,7 @@ async def _purge_once(container: ApplicationContainer) -> None:
         days=settings.conversation_retention_days
     )
     removed = await container.adapters.conversation_store().purge(cutoff)
-    logger.info("purged %d stale conversations", removed)
+    _log.info("conversations_purged", removed=removed)
 
 
 async def _purge_daily(container: ApplicationContainer) -> None:
@@ -35,7 +36,7 @@ async def _purge_daily(container: ApplicationContainer) -> None:
         try:
             await _purge_once(container)
         except Exception as error:  # noqa: BLE001
-            logger.warning("conversation purge failed: %s", type(error).__name__)
+            _log.warning("conversation_purge_failed", error_type=type(error).__name__)
         await asyncio.sleep(_PURGE_INTERVAL_SECONDS)
 
 

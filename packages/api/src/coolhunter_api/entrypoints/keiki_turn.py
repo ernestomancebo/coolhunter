@@ -52,8 +52,6 @@ _log = structlog.get_logger()
 
 _DEDUPE_TTL_SECONDS = 3600
 _CLOSE_SECONDS = 30
-_MIME_CLAMP = 40
-_MIME_LIST_MAX = 5
 _IMAGE_TYPES = frozenset(
     {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
 )
@@ -248,7 +246,7 @@ class TurnProcessor:
 
     @staticmethod
     def _ignored(reason: str) -> bool:
-        _log.info("keiki_turn", outcome="ignored", reason=reason)
+        _log.info("keiki_turn", outcome=f"ignored-{reason}")
         return False
 
     async def process(self, turn: KeikiTurn, token: str) -> None:
@@ -281,7 +279,7 @@ class TurnProcessor:
     async def _run(self, turn: KeikiTurn, token: str) -> None:
         attachments = [a for m in turn.messages for a in m.attachments]
         if len(attachments) != 1 or attachments[0].mime_type not in _IMAGE_TYPES:
-            self._log_help(turn, attachments)
+            self._log_help(self._help_reason(attachments))
             if not await self._send(turn, token, HELP, "result"):
                 raise _Failure("error", "error")
             return
@@ -298,25 +296,15 @@ class TurnProcessor:
             raise _Failure("error", "error")
 
     @staticmethod
-    def _log_help(
-        turn: KeikiTurn, attachments: list[Attachment], reason: str | None = None
-    ) -> None:
-        _log.info(
-            "keiki_help",
-            messages=len(turn.messages),
-            attachments=len(attachments),
-            mime_types=sorted(
-                (a.mime_type or "none")[:_MIME_CLAMP] for a in attachments
-            )[:_MIME_LIST_MAX],
-            reason=reason
-            or (
-                "no-attachment"
-                if not attachments
-                else "several-attachments"
-                if len(attachments) > 1
-                else "unsupported-type"
-            ),
-        )
+    def _help_reason(attachments: list[Attachment]) -> str:
+        if not attachments:
+            return "no-attachment"
+        return "several-attachments" if len(attachments) > 1 else "unsupported-type"
+
+    @staticmethod
+    def _log_help(reason: str) -> None:
+        # the reason is a bounded code; counts and MIME types stay out of the log
+        _log.info("keiki_help", outcome=reason)
 
     async def _photo(self, attachment: Attachment) -> Photo:
         limit = self._settings.upload_max_bytes
@@ -338,7 +326,7 @@ class TurnProcessor:
             note = _FIRST_PHOTO if len(images) > 1 else None
             return await self._photo_turn(turn, token, chat, key, images[0], text, note)
         if attachments or text is None:
-            self._log_help(turn, attachments, None if attachments else "no-text")
+            self._log_help(self._help_reason(attachments) if attachments else "no-text")
             await self._send_chat(turn, token, HELP)
             return "help"
         return await self._text_turn(turn, token, chat, key, text)
@@ -413,7 +401,7 @@ class TurnProcessor:
                 state = await chat.store.load(key)
                 if state is None or not state.garments:
                     deadline.reschedule(None)
-                    self._log_help(turn, [], "no-memory")
+                    self._log_help("no-memory")
                     await self._send_chat(turn, token, HELP)
                     return "help"
                 await self._store_person(chat, key, text)

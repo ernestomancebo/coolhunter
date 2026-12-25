@@ -186,53 +186,33 @@ def _att(mime, i="a"):
 
 
 @pytest.mark.parametrize(
-    ("attachments", "expected"),
+    ("attachments", "reason"),
     [
-        ([], {"attachments": 0, "mime_types": [], "reason": "no-attachment"}),
-        (
-            [_att("image/png", "a"), _att("image/jpeg", "b")],
-            {
-                "attachments": 2,
-                "mime_types": ["image/jpeg", "image/png"],
-                "reason": "several-attachments",
-            },
-        ),
-        (
-            [_att("image/heic-sequence")],
-            {
-                "attachments": 1,
-                "mime_types": ["image/heic-sequence"],
-                "reason": "unsupported-type",
-            },
-        ),
-        (
-            [{"id": "a", "size": 1, "url": ATTACHMENT_URL}],
-            {"attachments": 1, "mime_types": ["none"], "reason": "unsupported-type"},
-        ),
+        ([], "no-attachment"),
+        ([_att("image/png", "a"), _att("image/jpeg", "b")], "several-attachments"),
+        ([_att("image/heic-sequence")], "unsupported-type"),
+        ([{"id": "a", "size": 1, "url": ATTACHMENT_URL}], "unsupported-type"),
     ],
 )
-def test_help_turn_logs_a_slug_only_diagnostic(attachments, expected):
+def test_help_turn_logs_a_slug_only_diagnostic(attachments, reason):
     _, proc = make()
     with structlog.testing.capture_logs() as logs:
         process(proc, turn(attachments))
     events = [e for e in logs if e["event"] == "keiki_help"]
-    assert events == [
-        {"event": "keiki_help", "log_level": "info", "messages": 1} | expected
-    ]
+    assert events == [{"event": "keiki_help", "log_level": "info", "outcome": reason}]
     for secret in (TOKEN, CONVERSATION, ATTACHMENT_URL, TURN_URL):
         assert secret not in str(events)
 
 
-def test_help_diagnostic_clamps_mime_strings_and_list():
+def test_help_diagnostic_carries_no_counts_or_mime_strings():
     long = "x" * 100
     attachments = [_att(f"m{i}") for i in range(7)] + [_att(long)]
     _, proc = make()
     with structlog.testing.capture_logs() as logs:
         process(proc, turn(attachments))
     (event,) = [e for e in logs if e["event"] == "keiki_help"]
-    assert event["attachments"] == 8
-    assert len(event["mime_types"]) == 5
-    assert all(len(m) <= 40 for m in event["mime_types"])
+    assert set(event) == {"event", "log_level", "outcome"}
+    assert long not in str(event)
 
 
 def test_image_turn_logs_no_help_diagnostic():
@@ -560,8 +540,7 @@ def test_every_refusal_logs_one_slug_only_line():
         last = logs[-1]
         assert {k: v for k, v in last.items() if k != "log_level"} == {
             "event": "keiki_turn",
-            "outcome": "ignored",
-            "reason": reason,
+            "outcome": f"ignored-{reason}",
         }
         assert len(logs) == 1
         for secret in (CONVERSATION, "someone-else", TURN_URL, "evil.test", "t1"):

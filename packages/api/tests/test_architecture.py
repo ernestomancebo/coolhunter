@@ -14,6 +14,7 @@ LAYERS = ("entrypoints", "infrastructure", "application", "domain")
 
 LAYERS_RULE = "Layers point inward"
 FRAMEWORKS_RULE = "Domain and application import no framework"
+DOMAIN_LOGGING_RULE = "Domain imports no structlog"
 PLATFORM_ERRORS_RULE = "Domain and application use platform only for errors"
 PLATFORM_ISOLATED_RULE = "Platform depends on no layer"
 CATALOG_RULE = "The API never loads the catalog index"
@@ -29,9 +30,9 @@ PLANTS = {
         "domain/planted.py",
         "import pydantic_settings\n",
     ),
-    "application_imports_structlog": (
-        FRAMEWORKS_RULE,
-        "application/planted.py",
+    "domain_imports_structlog": (
+        DOMAIN_LOGGING_RULE,
+        "domain/planted.py",
         "import structlog\n",
     ),
     "application_imports_langgraph": (
@@ -147,3 +148,14 @@ def test_planted_forbidden_import_breaks_its_contract(tree_copy, name):
 
     assert planted.returncode != 0, planted.stdout
     assert f"{contract} BROKEN" in planted.stdout, planted.stdout
+
+
+def test_application_may_log_with_structlog(tree_copy):
+    # application logs through structlog by design; only the domain is kept from it
+    src = tree_copy / "src"
+    target = src / "coolhunter_api" / "application" / "planted.py"
+    target.write_text("import structlog\n")
+    planted = _lint(tree_copy, src)
+    assert planted.returncode == 0, planted.stdout + planted.stderr
+    assert f"{DOMAIN_LOGGING_RULE} KEPT" in planted.stdout
+    assert f"{FRAMEWORKS_RULE} KEPT" in planted.stdout

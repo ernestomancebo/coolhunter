@@ -654,10 +654,8 @@ def main(
     if args.push:
         key = settings.logfire_api_key
         if key is None:
-            _log.error(
-                "logfire_datasets_not_configured",
-                detail="set LOGFIRE_API_KEY to a key with the datasets scopes",
-            )
+            # the setup hint lives in the CLI help; the event carries no free text
+            _log.error("logfire_datasets_not_configured")
             return 2
         try:
             push_datasets(args.suite, every_row, key.get_secret_value())
@@ -667,8 +665,8 @@ def main(
             return 2
     try:
         sections = asyncio.run(_run(args, settings, rows, http))
-    except GatewayNotConfigured as missing:
-        _log.error("gateway_not_configured", detail=str(missing))
+    except GatewayNotConfigured:
+        _log.error("gateway_not_configured")
         return 2
     print("\n\n".join(text for text, _ in sections))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
