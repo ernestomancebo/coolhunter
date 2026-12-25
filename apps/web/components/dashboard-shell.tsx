@@ -161,7 +161,7 @@ export function DashboardShell({
           <SidebarSimple
             size={20}
             aria-hidden="true"
-            className={`motion-safe:transition-transform motion-safe:duration-[250ms] ${collapsed ? "rotate-180" : ""}`}
+            className={`shrink-0 motion-safe:transition-transform motion-safe:duration-[250ms] ${collapsed ? "rotate-180" : ""}`}
           />
         </button>
         <div className="flex gap-1 md:flex-col">
@@ -177,9 +177,9 @@ export function DashboardShell({
                 aria-current={active === key ? "page" : undefined}
                 aria-label={flagged ? `${label}, incomplete: ${missingLabel(missing)}` : undefined}
               >
-                <Icon size={20} aria-hidden="true" />
+                <Icon size={20} aria-hidden="true" className="shrink-0" />
                 <span
-                  className={`whitespace-nowrap motion-safe:transition-opacity motion-safe:duration-[250ms] ${collapsed ? "md:opacity-0" : ""}`}
+                  className={`min-w-0 overflow-hidden whitespace-nowrap motion-safe:transition-opacity motion-safe:duration-[250ms] ${collapsed ? "md:opacity-0" : ""}`}
                 >
                   {label}
                 </span>
@@ -192,7 +192,7 @@ export function DashboardShell({
             <div className="max-md:hidden">
               {newChat ?? (
                 <Link href="/chat" aria-label="New chat" title="New chat" className={link}>
-                  <Plus size={20} aria-hidden="true" />
+                  <Plus size={20} aria-hidden="true" className="shrink-0" />
                 </Link>
               )}
             </div>

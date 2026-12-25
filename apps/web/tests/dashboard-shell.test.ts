@@ -138,6 +138,15 @@ describe("dashboard shell, collapsed", () => {
     expect(toggle(collapsed())).toContain('aria-expanded="false"');
   });
 
+  it("keeps every rail icon from shrinking in both states, and lets only the label give way", () => {
+    for (const html of [shell(["colour"]), collapsed()]) {
+      const svgs = html.match(/<svg [^>]*>/g)!;
+      expect(svgs.length).toBeGreaterThanOrEqual(3);
+      for (const svg of svgs) expect(svg).toMatch(/class="[^"]*shrink-0/);
+      expect(html).toMatch(/<span class="min-w-0 overflow-hidden whitespace-nowrap/);
+    }
+  });
+
   it("turns the toggle icon only when collapsed", () => {
     const icon = (html: string) => html.match(/<svg [^>]*>/)![0];
     expect(icon(collapsed())).toContain("rotate-180");

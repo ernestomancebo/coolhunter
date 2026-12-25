@@ -12,7 +12,7 @@ export function NewChatButton() {
         title="New chat"
         className="flex min-h-11 w-full items-center rounded-tile px-[13.5px] text-sm text-fg hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg"
       >
-        <Plus size={20} aria-hidden="true" />
+        <Plus size={20} aria-hidden="true" className="shrink-0" />
       </ThreadListPrimitive.New>
     </ThreadListPrimitive.Root>
   );
