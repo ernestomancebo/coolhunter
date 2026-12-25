@@ -71,6 +71,16 @@ export function ChatDemo() {
                 <div className="flex min-w-0 flex-col gap-1.5 p-3">
                   <p className="truncate text-xs text-muted">{card.sub}</p>
                   <h3 className="text-sm leading-snug font-semibold">{card.name}</h3>
+                  {card.shade !== card.name && (
+                    <p className="flex w-fit items-center gap-1.5 rounded-full border border-line bg-surface py-0.5 pr-3 pl-0.5 text-xs text-fg">
+                      <span
+                        aria-hidden="true"
+                        className="size-4 rounded-full border border-black/15"
+                        style={{ backgroundColor: card.tint }}
+                      />
+                      {card.shade}
+                    </p>
+                  )}
                   <ul aria-label="Why it fits" className="flex flex-col gap-1">
                     {card.why.map((reason) => (
                       <li key={reason} className="flex gap-2 text-xs text-muted">
