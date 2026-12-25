@@ -3,7 +3,7 @@
 import { motion } from "motion/react";
 import type { MouseEvent } from "react";
 import { staggerDelay, transitions } from "@/lib/motion";
-import type { ProfileProgress } from "@/lib/profile-progress";
+import { nextMove, type ProfileProgress } from "@/lib/profile-progress";
 import { scrollParent, scrollTo } from "@/lib/smooth-scroll";
 
 /**
@@ -47,7 +47,7 @@ export function ProgressSegments({
       aria-valuemin={0}
       aria-valuemax={progress.total}
       aria-valuenow={progress.done}
-      aria-valuetext={`${progress.done} of ${progress.total} done`}
+      aria-valuetext={`${progress.done} of ${progress.total}`}
       className={`flex gap-1 ${className}`}
     >
       {progress.parts.map((part, index) => (
@@ -68,14 +68,29 @@ export function ProgressSegments({
 /** A segmented line and the parts still to do, each a link down to its row. Quiet once complete. */
 export function ProfileProgressStrip({ progress }: { progress: ProfileProgress }) {
   const todo = progress.parts.filter((part) => !part.done);
+  const next = nextMove(progress);
   return (
     <section aria-label="Profile progress" className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-4 text-sm">
         <p className="font-medium">
-          {progress.complete ? "Profile complete" : `${progress.done} of ${progress.total} done`}
+          {progress.complete
+            ? "Your profile · complete"
+            : `Your profile · ${progress.done} of ${progress.total}`}
         </p>
         <ProgressSegments progress={progress} />
       </div>
+      {next && (
+        <motion.a
+          href={`#${next.anchor}`}
+          onClick={(event) => glideToAnchor(event, next.anchor)}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ ...transitions.step, delay: staggerDelay(progress.total) + 0.1 }}
+          className="inline-flex min-h-11 w-fit items-center text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg"
+        >
+          Next: {next.label}
+        </motion.a>
+      )}
       {todo.length > 0 && (
         <ul aria-label="Still to do" className="flex flex-wrap gap-2">
           {todo.map((part) => (

@@ -93,13 +93,13 @@ describe("My Profile page body", () => {
     expect(html.match(/data-todo-dot/g)).toHaveLength(3);
     expect(html.match(/data-todo-hook/g)).toHaveLength(3);
     expect(html).toContain("One selfie, deleted right after");
-    expect(html).toContain("0 of 6 done");
+    expect(html).toContain("Your profile · 0 of 6");
   });
 
   it("shows no dots and a complete strip when everything is filled", () => {
     const html = render(filled);
     expect(html).not.toContain("data-todo-dot");
-    expect(html).toContain("Profile complete");
+    expect(html).toContain("Your profile · complete");
   });
 
   it("shows no Add tag and the values on filled rows", () => {
