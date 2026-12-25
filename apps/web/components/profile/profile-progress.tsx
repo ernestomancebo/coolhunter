@@ -1,20 +1,8 @@
 "use client";
 
-import { animate } from "motion/react";
 import type { MouseEvent } from "react";
 import type { ProfileProgress } from "@/lib/profile-progress";
-
-/** The nearest ancestor that scrolls on y; the profile scrolls inside its own `<main>`, not the window. */
-function scrollParent(el: HTMLElement): HTMLElement | null {
-  for (let node = el.parentElement; node; node = node.parentElement) {
-    if (
-      /(auto|scroll)/.test(getComputedStyle(node).overflowY) &&
-      node.scrollHeight > node.clientHeight
-    )
-      return node;
-  }
-  return null;
-}
+import { scrollParent, scrollTo } from "@/lib/smooth-scroll";
 
 /**
  * Glides to the row an in-page link names instead of jumping. Reduced motion, a missing target or a
@@ -24,28 +12,21 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
 export function glideToAnchor(event: MouseEvent<HTMLAnchorElement>, anchor: string) {
   const target = document.getElementById(anchor);
   if (!target || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const parent = scrollParent(target);
-  if (reduced || !parent) return;
+  if (!parent || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   event.preventDefault();
   const margin = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
-  const to =
+  scrollTo(
+    parent,
     parent.scrollTop +
-    target.getBoundingClientRect().top -
-    parent.getBoundingClientRect().top -
-    margin;
-  const max = parent.scrollHeight - parent.clientHeight;
-  animate(parent.scrollTop, Math.min(Math.max(to, 0), max), {
-    duration: 0.6,
-    ease: [0.32, 0.72, 0, 1],
-    onUpdate: (y) => {
-      parent.scrollTop = y;
-    },
-    onComplete: () => {
+      target.getBoundingClientRect().top -
+      parent.getBoundingClientRect().top -
+      margin,
+    () => {
       target.tabIndex = -1;
       target.focus({ preventScroll: true });
     },
-  });
+  );
   history.replaceState(null, "", `#${anchor}`);
 }
 

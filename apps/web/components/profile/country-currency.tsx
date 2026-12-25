@@ -5,6 +5,7 @@ import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { COUNTRIES, CURRENCIES, flagUrl } from "@/lib/countries";
 import { filterCountries, filterCurrencies, pickCountry } from "@/lib/country-picker";
 import { transitions } from "@/lib/motion";
+import { revealInView } from "@/lib/smooth-scroll";
 import { ComboList } from "./combo-list";
 import { CaretDown } from "./icons";
 
@@ -25,17 +26,23 @@ function Flag({ code }: { code: string }) {
   );
 }
 
-/** The searchable list, opening below its trigger by height. */
+/** The searchable list, opening below its trigger by height, then easing the page so all of it shows. */
 function Panel({ show, children }: { show: boolean; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
   return (
     <AnimatePresence initial={false}>
       {show && (
         <motion.div
           key="panel"
-          initial={{ height: 0, opacity: 0 }}
-          animate={{ height: "auto", opacity: 1 }}
-          exit={{ height: 0, opacity: 0 }}
+          ref={box}
+          variants={{ closed: { height: 0, opacity: 0 }, open: { height: "auto", opacity: 1 } }}
+          initial="closed"
+          animate="open"
+          exit="closed"
           transition={transitions.row}
+          onAnimationComplete={(definition) => {
+            if (definition === "open" && box.current) revealInView(box.current);
+          }}
           className="-m-1 overflow-hidden"
         >
           <div className="p-1">{children}</div>

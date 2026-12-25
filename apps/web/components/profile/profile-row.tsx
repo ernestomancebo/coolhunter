@@ -20,6 +20,9 @@ import { CaretDown } from "./icons";
 function RowBody({ id, children }: { id: string; children: ReactNode }) {
   const inner = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number | null>(null);
+  // After it has opened, follow the content closely: a child growing (a list opening) would otherwise
+  // be clipped by a body still catching up.
+  const [settled, setSettled] = useState(false);
   useLayoutEffect(() => {
     const el = inner.current;
     if (!el) return;
@@ -36,7 +39,8 @@ function RowBody({ id, children }: { id: string; children: ReactNode }) {
       initial={{ height: 0, opacity: 0 }}
       animate={{ height: height ?? "auto", opacity: 1 }}
       exit={{ height: 0, opacity: 0 }}
-      transition={transitions.row}
+      transition={settled ? { duration: 0.1, ease: "easeOut" } : transitions.row}
+      onAnimationComplete={() => setSettled(true)}
       className="overflow-hidden"
     >
       <div ref={inner} className="border-t border-dashed border-line py-4 pr-4 pl-16">
