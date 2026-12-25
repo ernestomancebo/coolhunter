@@ -1,6 +1,7 @@
 "use client";
 
-import { LayoutGroup, motion } from "motion/react";
+import { animate, LayoutGroup, motion } from "motion/react";
+import { useEffect, useRef } from "react";
 import { transitions } from "@/lib/motion";
 import { pickedValue } from "@/lib/size-pickers";
 
@@ -9,6 +10,7 @@ function Option({ label, selected, onPick }: { label: string; selected: boolean;
   return (
     <button
       type="button"
+      data-none={label === "None" ? "" : undefined}
       aria-pressed={selected}
       onClick={onPick}
       className="relative rounded-full px-3 py-1 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg"
@@ -48,12 +50,33 @@ export function PickerColumn({
   selected: string | undefined;
   onPick(value: string | undefined): void;
 }) {
+  const column = useRef<HTMLDivElement>(null);
+  // Open on the selection: a value near the bottom of a long list would otherwise sit out of sight.
+  // Only on mount; picking inside the list must not move it under the pointer.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll once, when the column opens
+  useEffect(() => {
+    const list = column.current;
+    const picked = list?.querySelector<HTMLElement>('button[aria-pressed="true"]:not([data-none])');
+    if (!list || !picked) return;
+    const top = picked.offsetTop - (list.clientHeight - picked.offsetHeight) / 2;
+    const to = Math.max(0, Math.min(top, list.scrollHeight - list.clientHeight));
+    if (to <= 0) return;
+    const controls = animate(0, to, {
+      duration: 0.3,
+      ease: "easeOut",
+      onUpdate: (y) => {
+        list.scrollTop = y;
+      },
+    });
+    return () => controls.stop();
+  }, []);
   return (
     <LayoutGroup id={id}>
       <div
+        ref={column}
         role="group"
         aria-label={title}
-        className="flex max-h-60 flex-col gap-1 overflow-y-auto pr-1"
+        className="relative flex max-h-60 flex-col gap-1 overflow-y-auto pr-1"
       >
         <h3 className="px-3 pb-1 text-xs font-medium uppercase tracking-wide text-muted">
           {title}
