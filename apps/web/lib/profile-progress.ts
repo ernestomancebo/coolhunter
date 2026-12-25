@@ -1,3 +1,7 @@
+import type { ProfileView } from "./profile";
+import { genderLabel, locationSummary, sizesSummary } from "./profile-summary";
+import { fromProfile } from "./sizes";
+
 /** What My Profile still lacks, for the progress strip. Each part is done or not; nothing is scored. */
 export const PROFILE_PARTS = [
   { key: "gender", label: "Gender", anchor: "profile-gender" },
@@ -22,3 +26,18 @@ export function profileProgress(done: Record<ProfilePartKey, boolean>): ProfileP
   const count = parts.filter((part) => part.done).length;
   return { done: count, total: parts.length, complete: count === parts.length, parts };
 }
+
+/** Which parts of the profile are filled in, from the facts themselves. */
+export function profileDone(view: ProfileView): Record<ProfilePartKey, boolean> {
+  return {
+    gender: genderLabel(view.gender) !== null,
+    sizes: sizesSummary(fromProfile(view.sizes)) !== null,
+    colour: view.colour !== null,
+    style: view.personal_style !== null,
+    fragrance: view.fragrance !== null,
+    location: locationSummary(view.country, view.currency) !== null,
+  };
+}
+
+export const progressFor = (view: ProfileView): ProfileProgress =>
+  profileProgress(profileDone(view));

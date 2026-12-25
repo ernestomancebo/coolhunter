@@ -1,5 +1,6 @@
 /** What the dashboard sidebar shows about the profile: the incomplete signal and its words. */
 import { STEPS } from "./onboarding";
+import { profileDone } from "./profile-progress";
 import type { OnboardingStep, ProfileView } from "./profile";
 
 /** What the sidebar can flag: the API's onboarding steps, plus the two quizzes the API does not track. */
@@ -25,18 +26,24 @@ export function missingLabel(missing: readonly Gap[]): string {
 }
 
 /**
- * The items to flag on My Profile: the API's `incomplete` when its `signal` is true, plus a style or
- * fragrance quiz not taken yet once the user has onboarded or skipped onboarding (a user still to be
- * onboarded gets no flag). Null means no signal.
+ * The items to flag on My Profile, from what the profile holds: gender, sizes, colour and location
+ * once the API's `signal` is true, plus a style or fragrance quiz not taken yet once the user has
+ * onboarded or skipped onboarding (a user still to be onboarded gets no flag). Null means no signal.
  */
 export function incompleteFor(view: ProfileView | null): Gap[] | null {
   if (!view) return null;
-  const steps: Gap[] = view.onboarding.signal ? [...view.onboarding.incomplete] : [];
-  const quizzes: Gap[] = [];
-  if (view.onboarding.onboarded) {
-    if (view.personal_style === null) quizzes.push("style");
-    if (view.fragrance === null) quizzes.push("fragrance");
+  const done = profileDone(view);
+  const gaps: Gap[] = [];
+  if (view.onboarding.signal) {
+    if (!done.gender) gaps.push("gender");
+    if (!done.sizes) gaps.push("sizes");
+    if (!done.colour) gaps.push("colour");
+    if (!done.location) gaps.push("shopping");
   }
-  const missing = inOrder([...steps, ...quizzes]);
+  if (view.onboarding.onboarded) {
+    if (!done.style) gaps.push("style");
+    if (!done.fragrance) gaps.push("fragrance");
+  }
+  const missing = inOrder(gaps);
   return missing.length > 0 ? missing : null;
 }

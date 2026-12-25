@@ -2,7 +2,16 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ProfileProgressStrip } from "@/components/profile/profile-progress";
-import { type ProfilePartKey, profileProgress } from "@/lib/profile-progress";
+import type { ProfileView } from "@/lib/profile";
+import { genderLabel, locationSummary, sizesSummary } from "@/lib/profile-summary";
+import {
+  type ProfilePartKey,
+  profileDone,
+  profileProgress,
+  progressFor,
+} from "@/lib/profile-progress";
+import { fromProfile } from "@/lib/sizes";
+import { profile } from "./profile-fixture";
 
 const all = (done: boolean): Record<ProfilePartKey, boolean> => ({
   gender: done,
@@ -28,6 +37,58 @@ describe("profileProgress", () => {
   it("is complete only when all six are done", () => {
     expect(profileProgress(all(true)).complete).toBe(true);
     expect(profileProgress({ ...all(true), style: false }).complete).toBe(false);
+  });
+});
+
+const full = () =>
+  profile({
+    gender: "female",
+    sizes: [{ garment_class: "top", notation: "letter", value: "M" }],
+    colour: { season: "Soft Autumn", palette: ["olive"], neutrals: ["cream"] },
+    country: "ES",
+    currency: "EUR",
+    personal_style: {} as NonNullable<ProfileView["personal_style"]>,
+    fragrance: {} as NonNullable<ProfileView["fragrance"]>,
+  });
+
+// What ProfileBody computed inline before the helper existed.
+const oldInline = (view: ProfileView) =>
+  profileProgress({
+    gender: genderLabel(view.gender) !== null,
+    sizes: sizesSummary(fromProfile(view.sizes)) !== null,
+    colour: view.colour !== null,
+    style: view.personal_style !== null,
+    fragrance: view.fragrance !== null,
+    location: locationSummary(view.country, view.currency) !== null,
+  });
+
+describe("profileDone", () => {
+  it("is all false for a new profile", () => {
+    expect(profileDone(profile())).toEqual(all(false));
+  });
+
+  it("marks gender, sizes, colour and location from the facts", () => {
+    const view = full();
+    expect(profileDone({ ...view, personal_style: null, fragrance: null })).toEqual({
+      ...all(false),
+      gender: true,
+      sizes: true,
+      colour: true,
+      location: true,
+    });
+  });
+});
+
+describe("progressFor", () => {
+  it("is complete for a fully filled profile", () => {
+    expect(progressFor(full()).complete).toBe(true);
+  });
+
+  it("matches the old inline map for an empty, a partial and a full profile", () => {
+    const partial = { ...full(), colour: null, fragrance: null, country: null };
+    for (const view of [profile(), partial, full()]) {
+      expect(progressFor(view)).toEqual(oldInline(view));
+    }
   });
 });
 
