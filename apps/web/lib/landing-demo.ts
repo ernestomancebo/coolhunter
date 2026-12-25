@@ -18,8 +18,6 @@ export type GarmentArt =
 export type DemoCard = {
   name: string;
   sub: string;
-  /** The shade shown as a swatch chip, like the real chat's palette. */
-  shade: string;
   /** The line drawing standing in for a product photo, and its colour. */
   art: GarmentArt;
   tint: string;
@@ -33,6 +31,8 @@ export type DemoScene = {
   ask: string;
   reply: string;
   cards: readonly DemoCard[];
+  /** Palette groups, shown like the real colour study; used instead of cards. */
+  swatches?: readonly { label: string; colours: readonly { name: string; hex: string }[] }[];
 };
 
 export const DEMO_SCENES: readonly DemoScene[] = [
@@ -45,7 +45,6 @@ export const DEMO_SCENES: readonly DemoScene[] = [
       {
         name: "Linen overshirt",
         sub: "Example product",
-        shade: "Khaki",
         art: "overshirt",
         tint: "#8a6a3f",
         why: ["Khaki is in your palette", "You like linen"],
@@ -53,7 +52,6 @@ export const DEMO_SCENES: readonly DemoScene[] = [
       {
         name: "Quilted vest",
         sub: "Example product",
-        shade: "Olive",
         art: "vest",
         tint: "#4b5a3c",
         why: ["Olive is in your palette", "Matches your Classic style"],
@@ -61,7 +59,6 @@ export const DEMO_SCENES: readonly DemoScene[] = [
       {
         name: "Rust jersey tee",
         sub: "Example product",
-        shade: "Rust",
         art: "polo",
         tint: "#7a4a2a",
         why: ["Rust is in your palette"],
@@ -73,30 +70,26 @@ export const DEMO_SCENES: readonly DemoScene[] = [
     chip: "Which colours suit me?",
     ask: "Which colours suit me best?",
     reply: "You are a Warm Autumn. These shades from your palette work best near your face.",
-    cards: [
+    cards: [],
+    swatches: [
       {
-        name: "Olive",
-        sub: "Your palette",
-        shade: "Olive",
-        art: "tee",
-        tint: "#5b6b3a",
-        why: ["Warm and muted"],
+        label: "Your colours",
+        colours: [
+          { name: "Olive", hex: "#5b6b3a" },
+          { name: "Terracotta", hex: "#b5603c" },
+          { name: "Mustard", hex: "#d9a441" },
+          { name: "Rust", hex: "#8a4a2a" },
+          { name: "Camel", hex: "#b88a54" },
+          { name: "Forest", hex: "#3f5a3a" },
+        ],
       },
       {
-        name: "Terracotta",
-        sub: "Your palette",
-        shade: "Terracotta",
-        art: "tee",
-        tint: "#b5603c",
-        why: ["Warm and deep"],
-      },
-      {
-        name: "Mustard",
-        sub: "Your palette",
-        shade: "Mustard",
-        art: "tee",
-        tint: "#d9a441",
-        why: ["Warm and rich"],
+        label: "Your neutrals",
+        colours: [
+          { name: "Cream", hex: "#f1e6d0" },
+          { name: "Khaki", hex: "#8a6a3f" },
+          { name: "Chocolate", hex: "#4a3326" },
+        ],
       },
     ],
   },
@@ -109,7 +102,6 @@ export const DEMO_SCENES: readonly DemoScene[] = [
       {
         name: "Amber & Cedar",
         sub: "Example house · EDP",
-        shade: "Amber",
         art: "bottle-square",
         tint: "#6b4a2b",
         why: ["Woody, like your favourites"],
@@ -117,7 +109,6 @@ export const DEMO_SCENES: readonly DemoScene[] = [
       {
         name: "Smoked Vetiver",
         sub: "Example house · EDP",
-        shade: "Smoke",
         art: "bottle-tall",
         tint: "#3f4a3a",
         why: ["Earthy and dry", "Suits evening"],
@@ -125,7 +116,6 @@ export const DEMO_SCENES: readonly DemoScene[] = [
       {
         name: "Cardamom Musk",
         sub: "Example house · EDT",
-        shade: "Sand",
         art: "bottle-round",
         tint: "#a8845a",
         why: ["Warm-spicy, a note you like"],

@@ -13,8 +13,8 @@ import { staggerDelay, transitions, variants } from "@/lib/motion";
  * composer. The products are invented and labelled "Example". Picking a prompt
  * swaps the conversation; the first paint is the plain settled state.
  */
-export function ChatDemo() {
-  const [index, setIndex] = useState(0);
+export function ChatDemo({ initial = 0 }: { initial?: number }) {
+  const [index, setIndex] = useState(initial);
   const [touched, setTouched] = useState(false);
   const scene = DEMO_SCENES[index];
   if (!scene) return null;
@@ -52,6 +52,32 @@ export function ChatDemo() {
           >
             {scene.reply}
           </motion.p>
+          {scene.swatches?.map((group) => (
+            <section key={group.label} className="flex flex-col gap-2">
+              <h3 className="text-xs font-medium tracking-wide text-muted uppercase">
+                {group.label}
+              </h3>
+              <ul className="flex flex-wrap gap-2">
+                {group.colours.map((colour, position) => (
+                  <motion.li
+                    key={colour.name}
+                    variants={variants.reveal}
+                    initial={touched ? "hidden" : false}
+                    animate="show"
+                    transition={{ ...transitions.row, delay: 0.3 + staggerDelay(position) }}
+                    className="flex items-center gap-1.5 rounded-full border border-line bg-surface py-0.5 pr-3 pl-0.5 text-xs text-fg"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="size-5 rounded-full border border-black/15"
+                      style={{ backgroundColor: colour.hex }}
+                    />
+                    <span>{colour.name}</span>
+                  </motion.li>
+                ))}
+              </ul>
+            </section>
+          ))}
           <ul className="grid gap-3 sm:grid-cols-3">
             {scene.cards.map((card, position) => (
               <motion.li
@@ -71,16 +97,6 @@ export function ChatDemo() {
                 <div className="flex min-w-0 flex-col gap-1.5 p-3">
                   <p className="truncate text-xs text-muted">{card.sub}</p>
                   <h3 className="text-sm leading-snug font-semibold">{card.name}</h3>
-                  {card.shade !== card.name && (
-                    <p className="flex w-fit items-center gap-1.5 rounded-full border border-line bg-surface py-0.5 pr-3 pl-0.5 text-xs text-fg">
-                      <span
-                        aria-hidden="true"
-                        className="size-4 rounded-full border border-black/15"
-                        style={{ backgroundColor: card.tint }}
-                      />
-                      {card.shade}
-                    </p>
-                  )}
                   <ul aria-label="Why it fits" className="flex flex-col gap-1">
                     {card.why.map((reason) => (
                       <li key={reason} className="flex gap-2 text-xs text-muted">

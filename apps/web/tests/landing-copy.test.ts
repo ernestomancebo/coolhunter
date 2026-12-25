@@ -36,7 +36,10 @@ describe("landing demo", () => {
 
   it("only shows reasons the app produces: at most three per card, never a price or a promise", () => {
     for (const scene of DEMO_SCENES) {
-      expect(scene.cards.length).toBeGreaterThan(0);
+      expect(scene.cards.length + (scene.swatches?.length ?? 0)).toBeGreaterThan(0);
+      for (const group of scene.swatches ?? []) {
+        for (const colour of group.colours) expect(colour.name).not.toMatch(FORBIDDEN);
+      }
       expect(scene.cards.length).toBeLessThanOrEqual(6);
       for (const text of [scene.chip, scene.ask, scene.reply]) expect(text).not.toMatch(FORBIDDEN);
       for (const card of scene.cards) {
