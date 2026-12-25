@@ -1161,7 +1161,7 @@ def test_a_page_continues_the_recorded_search_without_the_model(clean_env, monke
     assert len(rig.router.calls) == routed
     # telemetry: count, duration and outcome only
     [entry] = [e for e in logs if e["event"] == "search_page"]
-    assert set(entry) == {"event", "outcome", "count", "duration_ms"}
+    assert set(entry) == {"event", "outcome", "count", "latency_ms"}
     assert entry["outcome"] == "page" and entry["count"] == 1
 
 

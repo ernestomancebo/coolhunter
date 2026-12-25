@@ -544,7 +544,7 @@ def v1_router() -> APIRouter:
                 "search_page",
                 outcome=outcome,
                 count=count,
-                duration_ms=round((time.perf_counter() - started) * 1000),
+                latency_ms=round((time.perf_counter() - started) * 1000),
             )
         return _page_json(page)
 

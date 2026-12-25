@@ -40,6 +40,7 @@ ALLOWED_FIELDS = frozenset(
         "cost",
         "dataset",
         "cases",
+        "count",
         "kept",
         "lines",
         "removed",

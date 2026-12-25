@@ -95,6 +95,18 @@ def test_numbers_and_booleans_are_kept():
     assert record["status"] == 200
 
 
+def test_the_search_page_event_keeps_its_telemetry_after_redaction():
+    # search_page reports how many, how long and how it ended; a field off the allowlist would vanish
+    stream = io.StringIO()
+    configure_logging("INFO", stream)
+    structlog.get_logger().info("search_page", outcome="page", count=3, latency_ms=41)
+    record = json.loads(stream.getvalue())
+    assert record["outcome"] == "page"
+    assert record["count"] == 3
+    assert record["latency_ms"] == 41
+    assert "duration_ms" not in record
+
+
 def test_nested_bytes_and_secrets_never_leak():
     stream = io.StringIO()
     configure_logging("INFO", stream)

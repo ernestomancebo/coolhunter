@@ -4,6 +4,7 @@ check the Shopify catalog."""
 import argparse
 import asyncio
 import json
+import logging
 import os
 import re
 import sys
