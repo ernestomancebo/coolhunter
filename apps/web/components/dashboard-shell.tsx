@@ -12,12 +12,12 @@ import { type Gap, missingLabel } from "@/lib/dashboard";
 import { NAV_ITEMS, type NavKey } from "@/lib/nav";
 import { sidebarCookie } from "@/lib/sidebar";
 
-// Clerk lays the name out before the avatar; flex-row (important, to beat Clerk's own style) puts the
+// Clerk lays the name out before the avatar; flex-row-reverse (important, to beat Clerk's own style; the DOM is name then avatar and Clerk's direction is already row) puts the
 // avatar first so it keeps its x when the rail expands. The name never shows on phones, where the
 // collapsed flag means nothing and the row must fit at 320px.
 const USER_BUTTON_APPEARANCE = {
   elements: {
-    userButtonBox: "flex-row!",
+    userButtonBox: "flex-row-reverse! gap-2!",
     userButtonOuterIdentifier: "max-md:hidden!",
   },
 };

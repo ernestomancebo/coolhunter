@@ -243,7 +243,7 @@ describe("dashboard shell, New chat and user menu", () => {
   it("puts the avatar first and hides the name on phones, in both states", () => {
     for (const c of [true, false]) {
       const html = render(c).replace(/&quot;/g, '"');
-      expect(html).toContain('"userButtonBox":"flex-row!"');
+      expect(html).toContain('"userButtonBox":"flex-row-reverse! gap-2!"');
       expect(html).toContain('"userButtonOuterIdentifier":"max-md:hidden!"');
     }
   });
