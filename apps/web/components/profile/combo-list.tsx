@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { nextIndex } from "@/lib/country-picker";
 
 /**
- * A filter box over a list that is always open (combobox and listbox pattern): type to filter, the
- * arrows move the active option, Enter picks it, Escape clears the filter, Home and End jump.
+ * A filter box over a list (combobox and listbox pattern): type to filter, the arrows move the active
+ * option, Enter picks it, Escape clears the filter (or, with nothing typed, calls `onEscape`), Home and
+ * End jump. The list opens scrolled to the picked option; `autoFocus` puts the cursor in the filter.
  */
 export function ComboList<T>({
   label,
@@ -13,6 +14,8 @@ export function ComboList<T>({
   keyOf,
   selected,
   onSelect,
+  onEscape,
+  autoFocus,
   children,
 }: {
   label: string;
@@ -20,6 +23,8 @@ export function ComboList<T>({
   keyOf(item: T): string;
   selected: string | null;
   onSelect(item: T): void;
+  onEscape?(): void;
+  autoFocus?: boolean;
   children(item: T): ReactNode;
 }) {
   const id = useId();
@@ -31,6 +36,18 @@ export function ComboList<T>({
   const active =
     items.length === 0 ? -1 : Math.min(moved ?? (picked >= 0 ? picked : 0), items.length - 1);
   const optionId = (index: number) => `${id}-option-${index}`;
+
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (autoFocus) input.current?.focus({ preventScroll: true });
+    const box = list.current;
+    const picked = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (box && picked)
+      box.scrollTop = Math.max(0, picked.offsetTop - (box.clientHeight - picked.offsetHeight) / 2);
+    // once, when the list opens: the filter is not a reason to move it again
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (moved !== null)
@@ -48,6 +65,7 @@ export function ComboList<T>({
         if (item !== undefined) onSelect(item);
       },
       Escape: () => {
+        if (query === "" && onEscape) return onEscape();
         setQuery("");
         setMoved(null);
       },
@@ -64,6 +82,7 @@ export function ComboList<T>({
         {label}
       </label>
       <input
+        ref={input}
         id={`${id}-input`}
         type="text"
         role="combobox"
@@ -82,10 +101,11 @@ export function ComboList<T>({
         className="min-h-11 rounded-tile border border-line-strong bg-surface px-3 text-sm text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg"
       />
       <ul
+        ref={list}
         id={`${id}-list`}
         role="listbox"
         aria-label={label}
-        className="max-h-64 overflow-y-auto rounded-tile border border-line"
+        className="relative max-h-64 overflow-y-auto rounded-tile border border-line"
       >
         {items.map((item, index) => {
           const isSelected = keyOf(item) === selected;
