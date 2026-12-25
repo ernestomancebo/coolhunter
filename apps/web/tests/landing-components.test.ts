@@ -8,11 +8,13 @@ import { TasteTest } from "@/components/landing/taste-test";
 describe("landing components", () => {
   it("renders the example chat labelled as an example, with the first conversation settled", () => {
     const html = renderToStaticMarkup(createElement(ChatDemo));
-    expect(html).toContain("Example conversation");
+    expect(html).toContain("Example");
+    expect(html).toContain("conversation</span>");
     expect(html).toContain("Show me a jacket in my size.");
     expect(html).toContain("You like linen");
     // visible on first paint: nothing starts hidden
     expect(html).not.toContain("opacity:0");
+    expect(html).toContain("Tell me your sizes, or ask for a colour study");
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
   });
 

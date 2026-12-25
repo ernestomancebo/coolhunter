@@ -35,20 +35,14 @@ export default async function Landing() {
 
   return (
     <>
-      <section className="relative isolate flex flex-col gap-10 bg-black px-6 pt-24 pb-16 text-white xl:min-h-dvh xl:flex-row xl:items-center xl:gap-0 xl:px-0">
-        <HeroCarousel placement="max-xl:h-[70dvh] xl:left-[34%] xl:right-[36%]" />
-        <Link
-          href="/sign-in"
-          className={`${buttonClass("quiet")} absolute top-5 right-4 text-white! hover:bg-white/10! sm:right-6`}
-        >
-          Already in? Sign in
-        </Link>
-        {/* from xl: text, a portrait photo strip, then the chat on its own panel, so nothing covers a person */}
-        <div className="mx-auto flex w-full max-w-5xl flex-col justify-end max-xl:min-h-[calc(70dvh-6rem)] max-xl:pb-14 xl:mx-0 xl:block xl:w-[34%] xl:max-w-none xl:px-12">
+      <section className="relative isolate flex min-h-dvh flex-col justify-end px-6 pt-24 pb-20 text-white sm:justify-center sm:pb-24 lg:bg-black lg:px-0">
+        <HeroCarousel />
+        {/* from lg the photo takes the right 58%, so the text never covers a face */}
+        <div className="mx-auto w-full max-w-5xl lg:mx-0 lg:w-[42%] lg:max-w-none lg:px-12 xl:px-16">
           <p className="mb-4 text-sm font-medium tracking-[0.2em] text-white/80 uppercase">
             Coolhunter
           </p>
-          <h1 className="max-w-3xl text-[40px] leading-tight font-semibold text-balance sm:text-5xl xl:text-[44px]">
+          <h1 className="max-w-3xl text-[40px] leading-tight font-semibold text-balance">
             Tell it once. Shop like it knows you.
           </h1>
           <p className="mt-4 max-w-xl text-base text-white/90">
@@ -62,21 +56,32 @@ export default async function Landing() {
             >
               Join the waitlist
             </Link>
-            <a href="#learns" className={`${buttonClass("quiet")} text-white! hover:bg-white/10!`}>
-              See how it learns you
-            </a>
+            <Link
+              href="/sign-in"
+              className={`${buttonClass("quiet")} text-white! hover:bg-white/10!`}
+            >
+              Already in? Sign in
+            </Link>
           </div>
-          <p className="mt-5 max-w-xl text-sm text-white/80">
-            We never train AI on your data. Skip any step, change anything, any time.
-          </p>
-        </div>
-        <div aria-hidden="true" className="hidden xl:block xl:w-[30%]" />
-        <div className="mx-auto w-full max-w-xl xl:mx-0 xl:w-[36%] xl:max-w-none xl:px-8">
-          <ChatDemo />
         </div>
       </section>
 
       <main>
+        <section aria-labelledby="ask" className="px-6 py-16">
+          <div className="mx-auto max-w-5xl">
+            <h2 id="ask" className="text-[28px] leading-tight font-semibold">
+              Ask it in your own words
+            </h2>
+            <p className="mt-3 max-w-[60ch] text-base text-muted">
+              No filters and no forms. Pick an example to see how it answers, and why each piece
+              fits.
+            </p>
+            <div className="mt-8">
+              <ChatDemo />
+            </div>
+          </div>
+        </section>
+
         <section
           id="learns"
           aria-labelledby="learns-title"
