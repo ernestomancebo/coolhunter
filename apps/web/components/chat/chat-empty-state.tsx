@@ -42,14 +42,14 @@ export function ChatEmptyState({
               href={partHref(move.key)}
               className="inline-flex min-h-11 items-center justify-center gap-2 self-center rounded-tile bg-fg px-4 py-2 text-sm text-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg"
             >
-              <span className="opacity-70">Today&apos;s move</span>
+              <span className="opacity-70">Today&apos;s move</span>{" "}
               <span className="font-medium">{move.label}</span>
             </a>
           )}
           {!progress.complete && <ProfileCards progress={progress} />}
         </section>
       )}
-      {progress && <StarterPrompts prompts={prompts} />}
+      <StarterPrompts prompts={prompts} />
     </div>
   );
 }

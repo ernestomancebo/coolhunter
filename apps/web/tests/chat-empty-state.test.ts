@@ -38,6 +38,14 @@ describe("ChatEmptyState", () => {
       ),
     );
     expect(cards.map((m) => m[2])).toEqual(["done", "done", "done", "next", "todo", "done"]);
+    expect(html.match(/aria-current="step"/g)).toHaveLength(1);
+    expect(html).toMatch(
+      /aria-current="step"[^>]*data-state="next"|data-state="next"[^>]*aria-current="step"/,
+    );
+    expect(html).toContain(">Next<");
+    expect(html.match(/<span class="sr-only">Done<\/span>/g)).toHaveLength(4);
+    expect(html).not.toContain('role="img"');
+    expect(html).toContain("<path");
   });
 
   it("collapses to one line when complete", () => {
@@ -45,6 +53,7 @@ describe("ChatEmptyState", () => {
     expect(html).toContain("Your profile · complete");
     expect(html).not.toContain("Today");
     expect(html).not.toContain("data-state");
+    expect(html).not.toContain("aria-current");
     expect(html).not.toContain("progressbar");
   });
 });
