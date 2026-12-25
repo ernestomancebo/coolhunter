@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { type Gap, missingLabel } from "@/lib/dashboard";
 
 const link =
-  "relative flex items-center gap-2 rounded-tile px-3 py-2 text-sm text-fg hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg aria-[current=page]:bg-raised aria-[current=page]:font-semibold dark:aria-[current=page]:bg-fg";
+  "relative flex items-center gap-2 rounded-tile px-3 py-2 text-sm text-fg hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg aria-[current=page]:bg-fg aria-[current=page]:font-semibold aria-[current=page]:text-bg";
 
 /**
  * Existing conversations on small screens, where the sidebar column is a single row: a Chats
