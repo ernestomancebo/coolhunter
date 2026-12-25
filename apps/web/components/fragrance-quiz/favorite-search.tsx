@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { transitions } from "@/lib/motion";
+import { revealInView } from "@/lib/smooth-scroll";
+import { Plus } from "@/components/profile/icons";
 import type { FragranceQuizController, FragranceState } from "@/lib/fragrance-quiz-controller";
 import { DATA_CREDIT, DATA_CREDIT_URL } from "@/lib/fragrance-quiz";
 import { PerfumeIcon } from "./fragrance-icons";
@@ -30,6 +32,13 @@ export function FavoriteSearch({
   const input = useRef<HTMLInputElement>(null);
   const removeButtons = useRef<(HTMLButtonElement | null)[]>([]);
   const removedAt = useRef<number | null>(null);
+  // Focus without the browser's instant jump, then ease the page to it (the search box is above a long
+  // result list, so a plain focus() snaps from the list to the top).
+  const settleOn = (el: HTMLElement | null | undefined) => {
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    revealInView(el, 24);
+  };
   const count = state.answers.favourites.length;
   // Restore focus once the removed row is gone, so keyboard users keep their place.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the list length changes
@@ -38,7 +47,7 @@ export function FavoriteSearch({
     if (index === null) return;
     removedAt.current = null;
     const next = removeButtons.current[Math.min(index, count - 1)];
-    (count > 0 && next ? next : input.current)?.focus();
+    settleOn(count > 0 && next ? next : input.current);
   }, [count]);
   const resultStatus = state.searching
     ? ""
@@ -68,7 +77,7 @@ export function FavoriteSearch({
           disabled={full || state.query.trim().length < 2}
           onClick={() => {
             controller.addCustomFavorite();
-            input.current?.focus();
+            settleOn(input.current);
           }}
           className={buttonClass("secondary", "sm")}
         >
@@ -160,7 +169,7 @@ export function FavoriteSearch({
                 disabled={selected || full}
                 onClick={() => {
                   controller.selectFavorite(perfume);
-                  input.current?.focus();
+                  settleOn(input.current);
                 }}
                 className="flex min-h-11 w-full items-center gap-3 rounded-tile border border-line p-3 text-left hover:border-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg disabled:opacity-50"
               >
@@ -173,9 +182,16 @@ export function FavoriteSearch({
                   )}
                 </span>
                 <span
-                  className={`rounded-tile px-3 py-1 text-xs font-medium ${selected ? "bg-raised text-muted" : "border border-line-strong text-fg"}`}
+                  className={`flex shrink-0 items-center gap-1 text-xs font-medium ${selected ? "text-muted" : "text-fg"}`}
                 >
-                  {selected ? "Selected" : "Add"}
+                  {selected ? (
+                    "Selected"
+                  ) : (
+                    <>
+                      <Plus aria-hidden="true" className="size-3.5" />
+                      Add
+                    </>
+                  )}
                 </span>
               </button>
             </motion.li>
