@@ -9,8 +9,11 @@ import { profile } from "./profile-fixture";
 
 // The real UserButton needs Clerk context; the stub echoes showName.
 vi.mock("@clerk/nextjs", () => ({
-  UserButton: ({ showName }: { showName?: boolean }) =>
-    createElement("span", { "data-user-menu": String(Boolean(showName)) }),
+  UserButton: ({ showName, appearance }: { showName?: boolean; appearance?: unknown }) =>
+    createElement("span", {
+      "data-user-menu": String(Boolean(showName)),
+      "data-appearance": JSON.stringify(appearance),
+    }),
 }));
 
 const shell = (incomplete: Gap[] | null, active: "chat" | "profile" = "chat") =>
@@ -235,6 +238,14 @@ describe("dashboard shell, New chat and user menu", () => {
     const html = render(false, "slot new chat");
     expect(html).not.toContain("slot new chat");
     expect(html).not.toContain('aria-label="New chat"');
+  });
+
+  it("puts the avatar first and hides the name on phones, in both states", () => {
+    for (const c of [true, false]) {
+      const html = render(c).replace(/&quot;/g, '"');
+      expect(html).toContain('"userButtonBox":"flex-row!"');
+      expect(html).toContain('"userButtonOuterIdentifier":"max-md:hidden!"');
+    }
   });
 
   it("shows the user menu with the name only when expanded", () => {

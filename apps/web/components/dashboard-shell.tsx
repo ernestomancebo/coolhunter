@@ -12,6 +12,15 @@ import { type Gap, missingLabel } from "@/lib/dashboard";
 import { NAV_ITEMS, type NavKey } from "@/lib/nav";
 import { sidebarCookie } from "@/lib/sidebar";
 
+// Clerk lays the name out before the avatar; flex-row (important, to beat Clerk's own style) puts the
+// avatar first so it keeps its x when the rail expands. The name never shows on phones, where the
+// collapsed flag means nothing and the row must fit at 320px.
+const USER_BUTTON_APPEARANCE = {
+  elements: {
+    userButtonBox: "flex-row!",
+    userButtonOuterIdentifier: "max-md:hidden!",
+  },
+};
 const NAV_ID = "dashboard-sidebar";
 const NAV_ICONS = { chat: ChatCircle, profile: UserCircle } as const;
 
@@ -204,7 +213,7 @@ export function DashboardShell({
           </div>
         )}
         <div className="flex min-h-11 items-center whitespace-nowrap max-md:ml-auto max-md:px-0 md:mt-auto md:px-[9.5px]">
-          <UserButton showName={!collapsed} />
+          <UserButton showName={!collapsed} appearance={USER_BUTTON_APPEARANCE} />
         </div>
       </nav>
       <div className="min-h-0 min-w-0">{children}</div>
