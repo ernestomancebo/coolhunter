@@ -4,4 +4,6 @@ Vercel builds the shopper's container from `packages/api/shopper.Dockerfile` on 
 
 Amends ADR 0012: the migrate job pulls the image from VCR instead of building it.
 
+Amended by ADR 0021: images are pushed from master and by hand only, not for every branch.
+
 Amended by ADR 0014: the Release workflow described here is now the Deploy workflow (previews and staging) and a new Release workflow (production), and the migration of production runs from a release, not a merge to master.

@@ -1,16 +1,16 @@
-# Runs on every push, to master or any other branch, and by hand from the
-# Actions tab (Run workflow, on any branch) before a manual `vercel deploy`.
+# Runs on every push to master, and by hand from the Actions tab (Run workflow,
+# on any branch). Previews are in preview.yml.
 #
 # image: builds the shopper image and pushes it to Vercel Container Registry
-#   as shopper:<commit sha> (image.yml, ADR 0013).
-# preview: on every branch but master, deploys the pushed commit as a Vercel
-#   preview with the CLI, once its image is in the registry, and links it on
-#   the commit and pull request (GitHub environment "preview"). Previews use
-#   the test stack (ADR 0014).
+#   as shopper:<commit sha> (image.yml, ADR 0013). Only on master, and by hand,
+#   and only when the image's inputs changed: a branch or pull request pushes
+#   no image (ADR 0021).
 # migrate-staging, staging: on master, bring the staging database up to date
 #   from the image just pushed (ADR 0012), then deploy the commit to the
-#   "staging" Vercel environment (staging.coolhunter.app). Production is not
-#   touched: it deploys from a release (release.yml).
+#   "staging" Vercel environment (staging.coolhunter.app). Staging is skipped
+#   for a commit that changes nothing it serves (docs, tests, CI) and for a
+#   release commit, which production builds from the same tree right after.
+#   Production is not touched: it deploys from a release (release.yml).
 #
 # vercel.json turns off the Git integration's own deployments, so each push
 # deploys once, from here.
@@ -23,7 +23,7 @@
 name: Deploy
 on:
   push:
-    branches: ['**']
+    branches: [master]
   workflow_dispatch:
 concurrency:
   group: deploy-${{ github.ref }}
@@ -36,6 +36,8 @@ jobs:
     outputs:
       image: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.image == 'true' }}
       migrations: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.migrations == 'true' }}
+      # release-please's commits ("chore(master): release x.y.z") are built again for production by release.yml, so staging skips them
+      staging: ${{ github.event_name == 'workflow_dispatch' || (steps.filter.outputs.staging == 'true' && !startsWith(github.event.head_commit.message, 'chore(master)')) }}
     steps:
       - uses: actions/checkout@v7
       - id: filter
@@ -54,6 +56,16 @@ jobs:
               - .github/workflows/image.yml
             migrations:
               - packages/api/migrations/**
+              - .github/workflows/deploy.yml
+            staging:
+              - apps/web/**
+              - packages/**
+              - src/**
+              - pyproject.toml
+              - uv.lock
+              - .python-version
+              - .dockerignore
+              - vercel.json
               - .github/workflows/deploy.yml
   image:
     needs: changes
@@ -88,9 +100,9 @@ jobs:
           docker run --rm --platform linux/amd64 -e COOLHUNTER_DATABASE_URL_UNPOOLED "$IMAGE" \
             python -m coolhunter_api.entrypoints.migrate
   staging:
-    needs: [image, migrate-staging]
+    needs: [changes, image, migrate-staging]
     # also when the push left the image or the schema alone (skipped), never after a failure
-    if: always() && github.ref == 'refs/heads/master' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: always() && needs.changes.outputs.staging == 'true' && github.ref == 'refs/heads/master' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     environment:
       name: staging
@@ -121,38 +133,3 @@ jobs:
           case "$url" in http*) ;; *) url="https://$url" ;; esac
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Staging: $url" >> "$GITHUB_STEP_SUMMARY"
-  preview:
-    needs: image
-    # also when the push left the image alone (image skipped), never after a failed push
-    if: always() && github.ref != 'refs/heads/master' && (needs.image.result == 'success' || needs.image.result == 'skipped')
-    runs-on: ubuntu-latest
-    environment:
-      name: preview
-      url: ${{ steps.deploy.outputs.url }}
-    env:
-      VERCEL_ORG_ID: ${{ vars.VERCEL_TEAM_ID }}
-      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: Deploy a preview
-        id: deploy
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          BRANCH: ${{ github.ref_name }}
-        run: |
-          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
-            echo "::error::Set the VERCEL_TOKEN secret and the VERCEL_PROJECT_ID repository variable"
-            exit 1
-          fi
-          # Vercel builds remotely, from this checkout, as a Git push would; without --prod it is a preview
-          npx --yes vercel@69 deploy --yes --json --token="$VERCEL_TOKEN" \
-            --meta githubCommitRef="$BRANCH" --meta githubCommitSha="$GITHUB_SHA" > deployment.json
-          url=$(jq -r '.deployment.url // .url // empty' deployment.json)
-          if [ -z "$url" ]; then
-            echo "::error::vercel deploy returned no URL"
-            cat deployment.json
-            exit 1
-          fi
-          case "$url" in http*) ;; *) url="https://$url" ;; esac
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "Preview: $url" >> "$GITHUB_STEP_SUMMARY"
