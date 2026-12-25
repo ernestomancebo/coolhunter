@@ -61,7 +61,7 @@ function MobileConversations({ children }: { children: ReactNode }) {
 
 /**
  * The sign on My Profile when something is waiting: a thin ring that pulses out from the item's
- * border three times, and the amber dot beside the label, which stays. Reduced motion
+ * border for as long as something is missing, and the amber dot beside the label, which stays. Reduced motion
  * (MotionConfig) turns the pulse off; the dot remains.
  */
 function IncompleteSign() {
@@ -73,7 +73,12 @@ function IncompleteSign() {
         className="pointer-events-none absolute inset-0 rounded-tile border border-signal"
         initial={{ opacity: 0.9, scale: 1 }}
         animate={{ opacity: 0, scale: 1.06 }}
-        transition={{ duration: 1.6, ease: "easeOut", repeat: 2, repeatDelay: 0.4 }}
+        transition={{
+          duration: 1.6,
+          ease: "easeOut",
+          repeat: Number.POSITIVE_INFINITY,
+          repeatDelay: 0.8,
+        }}
       />
       <AttentionDot data-incomplete-dot="" />
     </>
