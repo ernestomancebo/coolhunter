@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { Modal } from "@/components/modal";
+import { buttonClass } from "@/components/ui/button";
 import { clearFragrance } from "@/lib/scents";
 
 const BUTTON =
@@ -105,7 +106,11 @@ export function FragranceRowActions({
   }, [cleared, open]);
   return (
     <div className="flex flex-wrap gap-3">
-      <Link ref={takeQuiz} href="/profile/fragrance-quiz" className={BUTTON}>
+      <Link
+        ref={takeQuiz}
+        href="/profile/fragrance-quiz"
+        className={hasQuiz ? BUTTON : buttonClass("primary")}
+      >
         {hasQuiz ? "Retake the quiz" : "Take the fragrance quiz"}
       </Link>
       {hasResult && (

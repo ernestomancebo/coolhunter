@@ -1,21 +1,19 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
-import { Modal } from "@/components/modal";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { FragranceDefinition } from "@/lib/fragrance-quiz";
 import { transitions, variants } from "@/lib/motion";
 import { useFragranceQuiz } from "@/lib/use-fragrance-quiz";
 import { FavoriteSearch } from "./favorite-search";
 import { FragranceOptions } from "./question-step";
 import { FragranceResult } from "./result-reveal";
-const button =
-  "rounded-xl px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40";
 export function FragranceQuizFlow({ definition }: { definition: FragranceDefinition }) {
   const router = useRouter();
   const { state, controller } = useFragranceQuiz(definition);
   const [exitOpen, setExitOpen] = useState(false);
-  const exitTitle = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(false);
   const result = state.phase === "result" || state.phase === "saved";
@@ -40,14 +38,9 @@ export function FragranceQuizFlow({ definition }: { definition: FragranceDefinit
       <header className="space-y-3 px-4 pt-4 sm:px-8">
         <div className="flex justify-between">
           <p className="text-sm text-neutral-700 dark:text-neutral-300">{label}</p>
-          <button
-            type="button"
-            disabled={state.busy}
-            onClick={() => setExitOpen(true)}
-            className={`${button} underline`}
-          >
+          <Button variant="quiet" size="sm" disabled={state.busy} onClick={() => setExitOpen(true)}>
             Exit
-          </button>
+          </Button>
         </div>
         <div
           role="progressbar"
@@ -112,51 +105,32 @@ export function FragranceQuizFlow({ definition }: { definition: FragranceDefinit
       </main>
       {!result && (
         <footer className="mx-auto flex w-full max-w-3xl justify-between px-4 pb-6 sm:px-8">
-          <button
-            type="button"
-            disabled={state.index === 0 || state.busy}
-            onClick={controller.back}
-            className={`${button} border border-neutral-400`}
-          >
+          <Button disabled={state.index === 0 || state.busy} onClick={controller.back}>
             Back
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
             disabled={!controller.canNext() || state.busy}
             onClick={controller.next}
-            className={`${button} bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900`}
           >
             {state.busy ? "Working…" : controller.nextLabel()}
-          </button>
+          </Button>
         </footer>
       )}
       {exitOpen && (
-        <Modal labelledBy={exitTitle} onClose={() => setExitOpen(false)}>
-          <div className="space-y-3 p-5">
-            <h2 id={exitTitle} className="font-semibold">
-              Exit the fragrance quiz?
-            </h2>
-            <p className="text-sm">
-              Your current quiz answers will be discarded. Your saved profile is retained.
-            </p>
-            <div className="flex justify-end gap-3">
-              <button
-                type="button"
-                className={`${button} border border-neutral-400 dark:border-neutral-600`}
-                onClick={() => setExitOpen(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className={`${button} bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900`}
-                onClick={controller.exit}
-              >
-                Exit quiz
-              </button>
-            </div>
-          </div>
-        </Modal>
+        <ConfirmDialog
+          title="Exit the fragrance quiz?"
+          detail={
+            state.index > 0
+              ? `You are on question ${state.index + 1} of ${definition.questions.length}.`
+              : undefined
+          }
+          confirmLabel="Exit quiz"
+          onCancel={() => setExitOpen(false)}
+          onConfirm={controller.exit}
+        >
+          Your current quiz answers will be discarded. Your saved profile is retained.
+        </ConfirmDialog>
       )}
     </div>
   );

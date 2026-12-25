@@ -23,10 +23,7 @@ export function StudyPart({ data }: DataMessagePartProps<StudyData>) {
   if (!isStudyStep(step)) return null;
   const current = STUDY_STEPS.indexOf(step);
   return (
-    <section
-      aria-label="Colour study"
-      className="my-2 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-700"
-    >
+    <section aria-label="Colour study" className="my-2 rounded-tile border border-line p-4 text-sm">
       <ol className="flex flex-wrap gap-2">
         {STUDY_STEPS.map((name, index) => (
           <li
@@ -34,19 +31,17 @@ export function StudyPart({ data }: DataMessagePartProps<StudyData>) {
             aria-current={index === current ? "step" : undefined}
             className={
               index === current
-                ? "rounded-full bg-neutral-900 px-2 py-0.5 text-white dark:bg-neutral-100 dark:text-neutral-900"
+                ? "rounded-full bg-fg px-3 py-1 text-bg"
                 : index < current
-                  ? "rounded-full px-2 py-0.5 text-neutral-500 line-through"
-                  : "rounded-full px-2 py-0.5 text-neutral-500"
+                  ? "rounded-full px-3 py-1 text-muted line-through"
+                  : "rounded-full px-3 py-1 text-muted"
             }
           >
             {STEP_LABELS[name]}
           </li>
         ))}
       </ol>
-      {step === "awaiting_selfie" && (
-        <p className="mt-2 text-neutral-700 dark:text-neutral-300">{SELFIE_HINT}</p>
-      )}
+      {step === "awaiting_selfie" && <p className="mt-2 text-muted">{SELFIE_HINT}</p>}
     </section>
   );
 }
@@ -62,13 +57,11 @@ export function PalettePart({ data }: DataMessagePartProps<PaletteData>) {
   return (
     <section
       aria-label={`Palette for ${season}`}
-      className="my-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-700"
+      className="my-2 rounded-tile border border-line p-4"
     >
       <header className="mb-2 flex items-baseline gap-2">
         <h3 className="font-semibold">{season}</h3>
-        <span className="text-xs text-neutral-500">
-          {confirmed ? "confirmed" : "not confirmed yet"}
-        </span>
+        <span className="text-xs text-muted">{confirmed ? "confirmed" : "not confirmed yet"}</span>
       </header>
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {colours.map((name) => (
@@ -90,14 +83,9 @@ export function PalettePart({ data }: DataMessagePartProps<PaletteData>) {
 export function ProfilePart({ data }: DataMessagePartProps<ProfileData>) {
   const { summary } = parseProfilePart(data);
   return (
-    <section
-      aria-label="Your profile"
-      className="my-2 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-700"
-    >
+    <section aria-label="Your profile" className="my-2 rounded-tile border border-line p-4 text-sm">
       <h3 className="mb-1 font-semibold">Your profile</h3>
-      <p className="whitespace-pre-line text-neutral-700 dark:text-neutral-300">
-        {summary || "Your profile is empty."}
-      </p>
+      <p className="whitespace-pre-line text-muted">{summary || "Your profile is empty."}</p>
     </section>
   );
 }
@@ -124,12 +112,12 @@ export function SearchReferenceButton({
       onClick={(event) => onOpen(event.currentTarget)}
       aria-controls={current ? RESULTS_PANEL_ID : undefined}
       aria-current={current ? "true" : undefined}
-      className="my-2 flex max-w-full items-center gap-3 rounded-xl border border-neutral-300 px-3 py-2 text-left text-sm hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 aria-[current=true]:border-neutral-900 dark:border-neutral-700 dark:hover:bg-neutral-900 dark:focus-visible:outline-neutral-100 dark:aria-[current=true]:border-neutral-100"
+      className="my-2 flex max-w-full items-center gap-3 rounded-tile border border-line-strong px-4 py-3 text-left text-sm hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg aria-[current=true]:border-fg"
     >
       <span className="font-semibold">{empty ? "No matches" : "View results"}</span>
       <span className="min-w-0 truncate">{part.title}</span>
       {!empty && (
-        <span className="shrink-0 text-neutral-500">
+        <span className="shrink-0 text-muted">
           {count === 1 ? "1 product" : `${count} products`}
         </span>
       )}
@@ -183,7 +171,7 @@ export function FragrancesReferenceButton({
       onClick={(event) => onOpen(event.currentTarget)}
       aria-controls={current ? RESULTS_PANEL_ID : undefined}
       aria-current={current ? "true" : undefined}
-      className="my-2 flex max-w-full items-center gap-3 rounded-xl border border-neutral-300 px-3 py-2 text-left text-sm hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 aria-[current=true]:border-neutral-900 dark:border-neutral-700 dark:hover:bg-neutral-900 dark:focus-visible:outline-neutral-100 dark:aria-[current=true]:border-neutral-100"
+      className="my-2 flex max-w-full items-center gap-3 rounded-tile border border-line-strong px-4 py-3 text-left text-sm hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg aria-[current=true]:border-fg"
     >
       {compare ? (
         <span className="font-semibold">Compare {noun}</span>
@@ -191,7 +179,7 @@ export function FragrancesReferenceButton({
         <>
           <span className="font-semibold">View results</span>
           <span className="min-w-0 truncate">{part.title}</span>
-          <span className="shrink-0 text-neutral-500">{noun}</span>
+          <span className="shrink-0 text-muted">{noun}</span>
         </>
       )}
     </button>

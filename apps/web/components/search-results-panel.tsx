@@ -4,27 +4,27 @@ import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
 import { wrapFocus } from "@/lib/focus-trap";
 import { type FragrancesPartData } from "@/lib/fragrances";
-import { staggerDelay, transitions, variants } from "@/lib/motion";
+import { transitions, variants } from "@/lib/motion";
 import { filterSummary, type ProductCard, type ProductMatch } from "@/lib/products";
 import { referenceKey, type SearchResultsSnapshot } from "@/lib/search-results-controller";
 import { FragranceCompareView } from "./fragrance-compare";
 import { FragranceResultsView, useFragranceDetails } from "./fragrance-results";
 import { RESULTS_PANEL_ID, useIsDesktop, useSearchResults } from "./search-results-context";
+import { Button, buttonClass } from "./ui/button";
+import { Chip } from "./ui/chip";
+import { ResultCard } from "./ui/result-card";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-const button =
-  "rounded-lg border border-neutral-300 px-3 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:opacity-40 dark:border-neutral-700 dark:focus-visible:outline-neutral-100";
-
 function Notice({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg bg-neutral-100 px-3 py-2 text-sm text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+    <div className="flex flex-wrap items-center gap-3 rounded-tile bg-raised px-4 py-3 text-sm text-muted">
       <p>{children}</p>
       {onRetry && (
-        <button type="button" onClick={onRetry} className={button}>
+        <Button size="sm" onClick={onRetry}>
           Try again
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -39,57 +39,46 @@ function Card({
   match: ProductMatch | undefined;
   index: number;
 }) {
+  if (card.kind === "gone") {
+    return (
+      <li className="rounded-card border border-line p-4 text-sm text-muted">
+        No longer available
+      </li>
+    );
+  }
+  const stock = card.available === null ? null : card.available ? "In stock" : "Out of stock";
+  const details = [card.size ? `Size ${card.size}` : null, stock].filter(Boolean).join(" · ");
   return (
-    <motion.li
-      variants={variants.reveal}
-      initial="hidden"
-      animate="show"
-      transition={{ ...transitions.row, delay: staggerDelay(index) }}
-      className="flex flex-col gap-1 rounded-xl border border-neutral-200 p-3 text-sm dark:border-neutral-700"
+    <ResultCard
+      index={index}
+      eyebrow={card.seller}
+      title={card.title}
+      reasons={match?.reasons ?? []}
+      media={
+        card.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- Shopify CDN hosts are not configured for next/image
+          <img
+            src={card.imageUrl}
+            alt={card.title}
+            loading="lazy"
+            className="size-full object-cover"
+          />
+        ) : undefined
+      }
+      action={
+        <a
+          href={card.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`${buttonClass("secondary", "sm")} w-full`}
+        >
+          Open in shop
+        </a>
+      }
     >
-      {card.kind === "gone" ? (
-        <p className="text-neutral-500">No longer available</p>
-      ) : (
-        <>
-          {card.imageUrl && (
-            // eslint-disable-next-line @next/next/no-img-element -- Shopify CDN hosts are not configured for next/image
-            <img
-              src={card.imageUrl}
-              alt={card.title}
-              loading="lazy"
-              className="mb-1 aspect-square w-full rounded-lg object-cover"
-            />
-          )}
-          <h3 className="font-semibold">{card.title}</h3>
-          {card.price && <p>{card.price}</p>}
-          {card.seller && <p className="text-neutral-500">{card.seller}</p>}
-          {card.size && <p className="text-neutral-500">Size {card.size}</p>}
-          {card.available !== null && (
-            <p className="text-neutral-500">{card.available ? "In stock" : "Out of stock"}</p>
-          )}
-          {match && match.reasons.length > 0 && (
-            <ul aria-label="Why it fits" className="mt-1 flex flex-wrap gap-1">
-              {match.reasons.map((reason) => (
-                <li
-                  key={reason}
-                  className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
-                >
-                  {reason}
-                </li>
-              ))}
-            </ul>
-          )}
-          <a
-            href={card.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-auto pt-1 underline"
-          >
-            Open in shop
-          </a>
-        </>
-      )}
-    </motion.li>
+      {card.price && <p className="text-base">{card.price}</p>}
+      {details && <p className="text-xs text-muted">{details}</p>}
+    </ResultCard>
   );
 }
 
@@ -99,11 +88,11 @@ function Products({ snapshot, onRetry }: { snapshot: SearchResultsSnapshot; onRe
     return (
       <div aria-busy="true">
         <p className="sr-only">Loading products…</p>
-        <ul aria-hidden="true" className="grid grid-cols-2 gap-3 xl:grid-cols-3">
+        <ul aria-hidden="true" className="grid grid-cols-2 gap-4 xl:grid-cols-3">
           {pageRefs.map((ref) => (
             <li
               key={ref.product_id}
-              className="aspect-[3/4] animate-pulse rounded-xl bg-neutral-100 motion-reduce:animate-none dark:bg-neutral-800"
+              className="aspect-[3/4] animate-pulse rounded-card bg-raised motion-reduce:animate-none"
             />
           ))}
         </ul>
@@ -127,7 +116,7 @@ function Products({ snapshot, onRetry }: { snapshot: SearchResultsSnapshot; onRe
     );
   }
   return (
-    <ul aria-label="Products" className="grid grid-cols-2 gap-3 xl:grid-cols-3">
+    <ul aria-label="Products" className="grid grid-cols-2 gap-4 xl:grid-cols-3">
       {cards.cards.map((card, index) => (
         <Card
           key={`${page}:${pageRefs[index]?.product_id ?? index}`}
@@ -166,6 +155,37 @@ function StepNotice({ snapshot, onRetry }: { snapshot: SearchResultsSnapshot; on
   return null;
 }
 
+const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The panel title is always a sentence, whatever the search was typed as. */
+function PanelHeader({
+  title,
+  titleId,
+  headingRef,
+  onClose,
+}: {
+  title: string;
+  titleId: string;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+  onClose(): void;
+}) {
+  return (
+    <header className="flex items-start justify-between gap-4">
+      <h2
+        id={titleId}
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-xl font-semibold outline-none"
+      >
+        {sentence(title)}
+      </h2>
+      <Button size="sm" aria-label="Close results" onClick={onClose}>
+        Close
+      </Button>
+    </header>
+  );
+}
+
 /** A fragrance reference in the panel shell: header, criteria, then the cards (or the compare view). */
 function FragranceReferenceView({
   part,
@@ -182,20 +202,8 @@ function FragranceReferenceView({
 }) {
   const details = useFragranceDetails(part);
   return (
-    <div className="flex min-h-full flex-col gap-4 p-4">
-      <header className="flex items-start justify-between gap-3">
-        <h2
-          id={titleId}
-          ref={headingRef}
-          tabIndex={-1}
-          className="text-lg font-semibold outline-none"
-        >
-          {title}
-        </h2>
-        <button type="button" aria-label="Close results" onClick={onClose} className={button}>
-          Close
-        </button>
-      </header>
+    <div className="flex min-h-full flex-col gap-4 p-6">
+      <PanelHeader title={title} titleId={titleId} headingRef={headingRef} onClose={onClose} />
       <p aria-live="polite" className="sr-only">
         {details === "loading"
           ? "Loading fragrance details"
@@ -207,13 +215,10 @@ function FragranceReferenceView({
       {part.kind === "results" && (
         <>
           {part.tasteUsed.length > 0 && (
-            <ul aria-label="Search criteria" className="flex flex-wrap gap-1.5 text-xs">
+            <ul aria-label="Search criteria" className="flex flex-wrap gap-2">
               {part.tasteUsed.map((term) => (
-                <li
-                  key={term}
-                  className="rounded-full border border-neutral-300 px-2 py-0.5 dark:border-neutral-700"
-                >
-                  {term}
+                <li key={term} className="max-w-full">
+                  <Chip>{term}</Chip>
                 </li>
               ))}
             </ul>
@@ -258,27 +263,12 @@ export function ResultsView({
   }
   const shown = snapshot.cards.status === "ready" ? snapshot.cards.cards.length : 0;
   return (
-    <div className="flex min-h-full flex-col gap-4 p-4">
-      <header className="flex items-start justify-between gap-3">
-        <h2
-          id={titleId}
-          ref={headingRef}
-          tabIndex={-1}
-          className="text-lg font-semibold outline-none"
-        >
-          {ref.title}
-        </h2>
-        <button type="button" aria-label="Close results" onClick={onClose} className={button}>
-          Close
-        </button>
-      </header>
-      <ul aria-label="Search criteria" className="flex flex-wrap gap-1.5 text-xs">
+    <div className="flex min-h-full flex-col gap-4 p-6">
+      <PanelHeader title={ref.title} titleId={titleId} headingRef={headingRef} onClose={onClose} />
+      <ul aria-label="Search criteria" className="flex flex-wrap gap-2">
         {filterSummary(ref.filters).map((label) => (
-          <li
-            key={label}
-            className="rounded-full border border-neutral-300 px-2 py-0.5 dark:border-neutral-700"
-          >
-            {label}
+          <li key={label} className="max-w-full">
+            <Chip>{label}</Chip>
           </li>
         ))}
       </ul>
@@ -291,31 +281,23 @@ export function ResultsView({
       <StepNotice snapshot={snapshot} onRetry={onRetry} />
       <nav
         aria-label="Result pages"
-        className="mt-auto flex items-center justify-between gap-3 border-t border-neutral-200 pt-3 text-sm dark:border-neutral-800"
+        className="mt-auto flex items-center justify-between gap-4 border-t border-line pt-4 text-sm"
       >
-        <button
-          type="button"
-          onClick={onPrevious}
-          disabled={!snapshot.hasPrevious}
-          className={button}
-        >
+        <Button size="sm" onClick={onPrevious} disabled={!snapshot.hasPrevious}>
           Previous
-        </button>
-        <p aria-live="polite" className="text-center text-neutral-600 dark:text-neutral-400">
-          <span className="font-medium text-neutral-900 dark:text-neutral-100">
-            Page {snapshot.page}
-          </span>
+        </Button>
+        <p aria-live="polite" className="text-center text-muted">
+          <span className="font-medium text-fg">Page {snapshot.page}</span>
           {shown > 0 && <span> · {shown === 1 ? "1 product" : `${shown} products`} shown</span>}
           {snapshot.loaded > 0 && <span> · {snapshot.loaded} products loaded</span>}
         </p>
-        <button
-          type="button"
+        <Button
+          size="sm"
           onClick={onNext}
           disabled={!snapshot.hasNext || snapshot.step.status === "loading"}
-          className={button}
         >
           Next
-        </button>
+        </Button>
       </nav>
     </div>
   );
@@ -352,7 +334,7 @@ function DesktopPane({
           close();
         }
       }}
-      className="h-full shrink-0 overflow-hidden border-l border-neutral-200 dark:border-neutral-800"
+      className="h-full shrink-0 overflow-hidden border-l border-line"
     >
       <div className="h-full w-[26rem] overflow-y-auto xl:w-[36rem]">{children}</div>
     </motion.aside>
@@ -419,7 +401,7 @@ function MobileSheet({ children, titleId }: { children: ReactNode; titleId: stri
       animate="open"
       exit="closed"
       transition={transitions.panel}
-      className="fixed inset-0 z-50 overflow-y-auto bg-white text-neutral-900 outline-none dark:bg-neutral-950 dark:text-neutral-100"
+      className="fixed inset-0 z-50 overflow-y-auto bg-bg text-fg outline-none"
     >
       {children}
     </motion.div>
