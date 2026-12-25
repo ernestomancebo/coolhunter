@@ -1,6 +1,5 @@
 "use client";
 
-import { UserButton } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useId } from "react";
 import { DashboardShell } from "@/components/dashboard-shell";
@@ -289,7 +288,6 @@ export function ProfilePage({
       <main className="h-full overflow-y-auto">
         <header className="flex items-center justify-between border-b border-line px-4 py-2">
           <h1 className="text-lg font-semibold">My Profile</h1>
-          <UserButton />
         </header>
         <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
           <p className="text-sm text-muted">

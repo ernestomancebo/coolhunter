@@ -1,11 +1,17 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { NAV_ITEMS } from "@/lib/nav";
 import { type Gap, incompleteFor, missingLabel } from "@/lib/dashboard";
 import type { ProfileView } from "@/lib/profile";
 import { profile } from "./profile-fixture";
+
+// The real UserButton needs Clerk context; the stub echoes showName.
+vi.mock("@clerk/nextjs", () => ({
+  UserButton: ({ showName }: { showName?: boolean }) =>
+    createElement("span", { "data-user-menu": String(Boolean(showName)) }),
+}));
 
 const shell = (incomplete: Gap[] | null, active: "chat" | "profile" = "chat") =>
   renderToStaticMarkup(
@@ -139,6 +145,42 @@ describe("dashboard shell, collapsed", () => {
     expect(html).toContain('data-collapsed="false"');
     expect(html).toContain("list slot");
     expect(html).toContain('aria-label="Collapse sidebar"');
+  });
+});
+
+describe("dashboard shell, New chat and user menu", () => {
+  const render = (collapsed: boolean, newChat?: string) =>
+    renderToStaticMarkup(
+      createElement(DashboardShell, {
+        active: "chat",
+        incomplete: null,
+        collapsed,
+        newChat: newChat ? createElement("i", null, newChat) : undefined,
+      }),
+    );
+
+  it("collapsed without a slot falls back to a link to /chat labelled New chat", () => {
+    const html = render(true);
+    const a = html.match(/<a [^>]*aria-label="New chat"[^>]*>/)![0];
+    expect(a).toContain('href="/chat"');
+    expect(a).toContain('title="New chat"');
+  });
+
+  it("collapsed with a slot renders the slot instead of the link", () => {
+    const html = render(true, "slot new chat");
+    expect(html).toContain("slot new chat");
+    expect(html).not.toContain('aria-label="New chat"');
+  });
+
+  it("open renders neither", () => {
+    const html = render(false, "slot new chat");
+    expect(html).not.toContain("slot new chat");
+    expect(html).not.toContain('aria-label="New chat"');
+  });
+
+  it("shows the user menu with the name only when expanded", () => {
+    expect(render(false)).toContain('data-user-menu="true"');
+    expect(render(true)).toContain('data-user-menu="false"');
   });
 });
 

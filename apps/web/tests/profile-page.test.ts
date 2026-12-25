@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FragranceRowActions } from "@/components/profile/fragrance-row-actions";
 import { StatedScents } from "@/components/profile/stated-scents";
 import { ProfileBody } from "@/components/profile/profile-page";
@@ -10,6 +10,9 @@ import { fromProfile } from "@/lib/sizes";
 import { result } from "./fragrance-quiz-fixture";
 import type { ScentsView } from "@/lib/scents";
 import { profile } from "./profile-fixture";
+
+// The shell's UserButton needs Clerk context, which a static render has none of.
+vi.mock("@clerk/nextjs", () => ({ UserButton: () => null }));
 
 const noop = () => {};
 const actions = {

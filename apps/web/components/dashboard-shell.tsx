@@ -1,11 +1,12 @@
 "use client";
 
+import { UserButton } from "@clerk/nextjs";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { type ReactNode, useId, useState } from "react";
 import { Modal } from "@/components/modal";
 import { AttentionDot } from "@/components/ui/attention-dot";
-import { ChatCircle, SidebarSimple, UserCircle } from "@/components/profile/icons";
+import { ChatCircle, Plus, SidebarSimple, UserCircle } from "@/components/profile/icons";
 import { Button } from "@/components/ui/button";
 import { type Gap, missingLabel } from "@/lib/dashboard";
 import { NAV_ITEMS, type NavKey } from "@/lib/nav";
@@ -104,12 +105,15 @@ export function DashboardShell({
   active,
   incomplete,
   conversations,
+  newChat,
   collapsed: initiallyCollapsed = false,
   children,
 }: {
   active: NavKey;
   incomplete: Gap[] | null;
   conversations?: ReactNode;
+  /** New chat for the collapsed rail; needs the chat runtime, so the chat page passes it. Without it the rail links to /chat. */
+  newChat?: ReactNode;
   /** The stored state, read from the cookie by the server page; the toggle changes it from there. */
   collapsed?: boolean;
   children?: ReactNode;
@@ -126,7 +130,7 @@ export function DashboardShell({
       <nav
         aria-label="Dashboard"
         data-collapsed={collapsed ? "true" : "false"}
-        className={`flex flex-col gap-1 overflow-x-hidden overflow-y-auto border-b border-line p-3 md:border-r md:border-b-0 md:transition-[width] md:duration-[250ms] md:ease-in-out motion-reduce:transition-none ${collapsed ? "md:w-16" : "md:w-64"}`}
+        className={`flex gap-1 max-md:items-center md:flex-col overflow-x-hidden overflow-y-auto border-b border-line p-3 md:border-r md:border-b-0 md:transition-[width] md:duration-[250ms] md:ease-in-out motion-reduce:transition-none ${collapsed ? "md:w-16" : "md:w-64"}`}
       >
         <button
           type="button"
@@ -160,12 +164,31 @@ export function DashboardShell({
             );
           })}
           {conversations && <MobileConversations>{conversations}</MobileConversations>}
+          {collapsed && (
+            <div className="max-md:hidden">
+              {newChat ?? (
+                <Link
+                  href="/chat"
+                  aria-label="New chat"
+                  title="New chat"
+                  className={`${link} md:justify-center md:px-0`}
+                >
+                  <Plus size={20} aria-hidden="true" />
+                </Link>
+              )}
+            </div>
+          )}
         </div>
         {conversations && !collapsed && (
           <div role="group" aria-label="Conversations" className="mt-3 hidden md:block">
             {conversations}
           </div>
         )}
+        <div
+          className={`flex min-h-11 items-center px-3 max-md:ml-auto md:mt-auto ${collapsed ? "md:justify-center md:px-0" : ""}`}
+        >
+          <UserButton showName={!collapsed} />
+        </div>
       </nav>
       <div className="min-h-0 min-w-0">{children}</div>
     </div>
