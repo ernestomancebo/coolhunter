@@ -1,6 +1,8 @@
 "use client";
 
+import { motion } from "motion/react";
 import type { MouseEvent } from "react";
+import { staggerDelay, transitions } from "@/lib/motion";
 import type { ProfileProgress } from "@/lib/profile-progress";
 import { scrollParent, scrollTo } from "@/lib/smooth-scroll";
 
@@ -30,6 +32,39 @@ export function glideToAnchor(event: MouseEvent<HTMLAnchorElement>, anchor: stri
   history.replaceState(null, "", `#${anchor}`);
 }
 
+/** The segmented bar: one segment per part, filling left to right on mount. Shared with the chat empty state. */
+export function ProgressSegments({
+  progress,
+  className = "w-40",
+}: {
+  progress: ProfileProgress;
+  className?: string;
+}) {
+  return (
+    <ol
+      role="progressbar"
+      aria-label="Profile progress"
+      aria-valuemin={0}
+      aria-valuemax={progress.total}
+      aria-valuenow={progress.done}
+      aria-valuetext={`${progress.done} of ${progress.total} done`}
+      className={`flex gap-1 ${className}`}
+    >
+      {progress.parts.map((part, index) => (
+        <motion.li
+          key={part.key}
+          data-done={part.done}
+          initial={{ scaleX: 0 }}
+          animate={{ scaleX: 1 }}
+          transition={{ ...transitions.step, delay: staggerDelay(index) }}
+          style={{ originX: 0 }}
+          className={`h-1.5 flex-1 rounded-full ${part.done ? "bg-fg" : "bg-raised"}`}
+        />
+      ))}
+    </ol>
+  );
+}
+
 /** A segmented line and the parts still to do, each a link down to its row. Quiet once complete. */
 export function ProfileProgressStrip({ progress }: { progress: ProfileProgress }) {
   const todo = progress.parts.filter((part) => !part.done);
@@ -39,23 +74,7 @@ export function ProfileProgressStrip({ progress }: { progress: ProfileProgress }
         <p className="font-medium">
           {progress.complete ? "Profile complete" : `${progress.done} of ${progress.total} done`}
         </p>
-        <ol
-          role="progressbar"
-          aria-label="Profile progress"
-          aria-valuemin={0}
-          aria-valuemax={progress.total}
-          aria-valuenow={progress.done}
-          aria-valuetext={`${progress.done} of ${progress.total} done`}
-          className="flex w-40 gap-1"
-        >
-          {progress.parts.map((part) => (
-            <li
-              key={part.key}
-              data-done={part.done}
-              className={`h-1.5 flex-1 rounded-full ${part.done ? "bg-fg" : "bg-raised"}`}
-            />
-          ))}
-        </ol>
+        <ProgressSegments progress={progress} />
       </div>
       {todo.length > 0 && (
         <ul aria-label="Still to do" className="flex flex-wrap gap-2">
