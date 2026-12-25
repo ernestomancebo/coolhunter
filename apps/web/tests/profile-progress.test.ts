@@ -101,17 +101,31 @@ describe("ProfileProgressStrip", () => {
         progress: profileProgress({ ...all(true), colour: false }),
       }),
     );
-    expect(html).toContain("5 of 6 done");
+    expect(html).toContain("Your profile · 5 of 6");
     expect(html).toContain('href="#profile-colour"');
     expect(html).not.toContain('href="#profile-style"');
     expect(html).toContain('aria-valuenow="5"');
+  });
+
+  it("links Next to the first undone part and is absent when complete", () => {
+    const progress = profileProgress({ ...all(true), colour: false, style: false });
+    const next = nextMove(progress)!;
+    const html = renderToStaticMarkup(createElement(ProfileProgressStrip, { progress }));
+    expect(html).toContain(`href="#${next.anchor}"`);
+    expect(html).toMatch(
+      new RegExp(`<a[^>]*href="#${next.anchor}"[^>]*>Next: (<!-- -->)?${next.label}</a>`),
+    );
+    const done = renderToStaticMarkup(
+      createElement(ProfileProgressStrip, { progress: profileProgress(all(true)) }),
+    );
+    expect(done).not.toContain("Next:");
   });
 
   it("goes quiet, with no to-do list, when complete", () => {
     const html = renderToStaticMarkup(
       createElement(ProfileProgressStrip, { progress: profileProgress(all(true)) }),
     );
-    expect(html).toContain("Profile complete");
+    expect(html).toContain("Your profile · complete");
     expect(html).not.toContain("Still to do");
   });
 });
