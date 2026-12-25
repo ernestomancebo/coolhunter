@@ -134,7 +134,7 @@ export function DashboardShell({
           aria-expanded={!collapsed}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className={`${link} hidden md:flex md:justify-center md:px-0`}
+          className={`${link} max-md:hidden md:justify-center md:px-0`}
         >
           <SidebarSimple size={20} aria-hidden="true" />
         </button>
@@ -152,9 +152,7 @@ export function DashboardShell({
                 aria-label={flagged ? `${label}, incomplete: ${missingLabel(missing)}` : undefined}
               >
                 <Icon size={20} aria-hidden="true" />
-                <span
-                  className={`whitespace-nowrap transition-opacity md:duration-[250ms] ${collapsed ? "md:sr-only" : ""}`}
-                >
+                <span className={`whitespace-nowrap ${collapsed ? "md:sr-only" : ""}`}>
                   {label}
                 </span>
                 {flagged && <IncompleteSign collapsed={collapsed} />}

@@ -120,6 +120,20 @@ describe("dashboard shell, collapsed", () => {
     expect(html).toContain('aria-label="Expand sidebar"');
   });
 
+  it("keeps the amber dot's size and colour in the rail", () => {
+    const html = renderToStaticMarkup(
+      createElement(DashboardShell, { active: "chat", incomplete: ["colour"], collapsed: true }),
+    );
+    const dot = html.match(/<span [^>]*data-incomplete-dot[^>]*>/)![0];
+    expect(dot).toContain("size-2");
+    expect(dot).toContain("bg-signal");
+  });
+
+  it("hides the toggle on phones whatever the link's own display class", () => {
+    const toggle = shell(null).match(/<button [^>]*aria-expanded[^>]*>/)![0];
+    expect(toggle).toContain("max-md:hidden");
+  });
+
   it("renders the open sidebar by default, with the list", () => {
     const html = shell(null);
     expect(html).toContain('data-collapsed="false"');
