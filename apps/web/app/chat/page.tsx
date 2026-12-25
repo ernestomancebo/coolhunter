@@ -9,6 +9,7 @@ import { incompleteFor } from "@/lib/dashboard";
 import { shouldOnboard } from "@/lib/onboarding";
 import { currentProfile } from "@/lib/profile-server";
 import { SIDEBAR_COOKIE, isCollapsed } from "@/lib/sidebar";
+import { chatEmptyProps } from "@/lib/starter-prompts";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export default async function Home() {
             <h1 className="font-semibold">Coolhunter shopper</h1>
           </header>
           <div className="min-h-0 flex-1">
-            <Conversation />
+            <Conversation {...chatEmptyProps(profile)} />
           </div>
         </main>
       </DashboardShell>

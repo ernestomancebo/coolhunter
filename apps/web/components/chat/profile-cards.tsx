@@ -1,11 +1,12 @@
 "use client";
 
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { staggerDelay, transitions, variants } from "@/lib/motion";
 import { type ProfileProgress, nextMove, partHref } from "@/lib/profile-progress";
 
 /** The six profile parts as links: done (check), next (first undone, signal border), to do. */
 export function ProfileCards({ progress }: { progress: ProfileProgress }) {
+  const reduced = useReducedMotion();
   const next = nextMove(progress)?.key;
   return (
     <ul aria-label="Profile parts" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -38,7 +39,7 @@ export function ProfileCards({ progress }: { progress: ProfileProgress }) {
                       strokeWidth={1.8}
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      initial={{ pathLength: 0 }}
+                      initial={{ pathLength: reduced ? 1 : 0 }}
                       animate={{ pathLength: 1 }}
                       transition={transitions.step}
                     />
