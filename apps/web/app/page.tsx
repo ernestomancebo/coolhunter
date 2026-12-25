@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { HeroCarousel } from "@/components/landing/hero-carousel";
+import { buttonClass } from "@/components/ui/button";
 import { SiteFooter } from "@/components/landing/site-footer";
 import { LANDING_IMAGES } from "@/lib/landing-images";
 
@@ -45,29 +46,29 @@ export default async function Landing() {
 
   return (
     <>
-      <section className="relative isolate flex min-h-dvh flex-col justify-end px-6 pt-24 pb-20 text-white sm:justify-center sm:pb-24 lg:bg-neutral-950 lg:px-0">
+      <section className="relative isolate flex min-h-dvh flex-col justify-end px-6 pt-24 pb-20 text-white sm:justify-center sm:pb-24 lg:bg-black lg:px-0">
         <HeroCarousel />
         {/* from lg the photo takes the right 58%, so the text never covers a face */}
         <div className="mx-auto w-full max-w-5xl lg:mx-0 lg:w-[42%] lg:max-w-none lg:px-12 xl:px-16">
-          <p className="mb-4 text-sm font-medium tracking-[0.2em] uppercase text-white/80">
+          <p className="mb-4 text-sm font-medium tracking-[0.2em] text-white/80 uppercase">
             Coolhunter
           </p>
-          <h1 className="max-w-3xl text-4xl leading-tight font-semibold text-balance sm:text-6xl lg:text-5xl xl:text-6xl">
+          <h1 className="max-w-3xl text-[40px] leading-tight font-semibold text-balance">
             Coolhunter, your personal shopper and stylist.
           </h1>
-          <p className="mt-5 max-w-xl text-lg text-white/90 sm:text-xl">
+          <p className="mt-4 max-w-xl text-base text-white/90">
             Get results that match you, always.
           </p>
-          <div className="mt-10 flex flex-wrap items-center gap-6">
+          <div className="mt-8 flex flex-wrap items-center gap-4">
             <Link
               href="/waitlist"
-              className="rounded-full bg-white px-7 py-3 text-base font-semibold text-neutral-900 shadow-sm transition hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+              className={`${buttonClass("primary")} bg-white! text-neutral-900! focus-visible:outline-white!`}
             >
               Join the waitlist
             </Link>
             <Link
               href="/sign-in"
-              className="text-sm text-white/90 underline-offset-4 hover:underline"
+              className={`${buttonClass("quiet")} text-white! hover:bg-white/10!`}
             >
               Already in? Sign in
             </Link>
@@ -76,31 +77,28 @@ export default async function Landing() {
       </section>
 
       <main>
-        <section aria-labelledby="expect" className="px-6 py-20">
+        <section aria-labelledby="expect" className="px-6 py-12">
           <div className="mx-auto max-w-5xl">
-            <h2 id="expect" className="text-2xl font-semibold sm:text-3xl">
+            <h2 id="expect" className="text-[28px] leading-tight font-semibold">
               What to expect
             </h2>
-            <ul className="mt-10 grid gap-10 sm:grid-cols-3">
+            <ul className="mt-8 grid gap-8 sm:grid-cols-3">
               {EXPECT.map((item) => (
                 <li key={item.title}>
-                  <h3 className="font-semibold">{item.title}</h3>
-                  <p className="mt-2 text-neutral-600 dark:text-neutral-400">{item.body}</p>
+                  <h3 className="text-base font-semibold">{item.title}</h3>
+                  <p className="mt-2 text-sm text-muted">{item.body}</p>
                 </li>
               ))}
             </ul>
           </div>
         </section>
 
-        <section
-          aria-labelledby="privacy"
-          className="bg-neutral-100 px-6 py-20 dark:bg-neutral-900"
-        >
-          <div className="mx-auto max-w-3xl">
-            <h2 id="privacy" className="text-2xl font-semibold sm:text-3xl">
+        <section aria-labelledby="privacy" className="bg-surface px-6 py-12">
+          <div className="mx-auto max-w-5xl">
+            <h2 id="privacy" className="text-[28px] leading-tight font-semibold">
               Your data stays yours
             </h2>
-            <ul className="mt-8 space-y-4 text-neutral-700 dark:text-neutral-300">
+            <ul className="mt-8 max-w-[65ch] space-y-4 text-base text-muted">
               <li>
                 <strong>We never train AI on your data,</strong> and we never sell it.
               </li>

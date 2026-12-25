@@ -78,37 +78,71 @@ describe("country picker data", () => {
 });
 
 describe("country and currency markup", () => {
-  const html = render("DE", "EUR");
+  const renderOpen = (initialOpen: "country" | "currency" | null) =>
+    renderToStaticMarkup(
+      createElement(CountryCurrency, {
+        country: "DE",
+        currency: "EUR",
+        onChange: () => {},
+        initialOpen,
+      }),
+    );
 
-  it("renders a combobox with a listbox and options for each list", () => {
-    expect(html.match(/role="combobox"/g)).toHaveLength(2);
-    expect(html.match(/role="listbox"/g)).toHaveLength(2);
-    expect(html).toContain('role="option"');
-    expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain("aria-activedescendant");
-    expect(html).toContain('aria-autocomplete="list"');
+  it("starts closed: the country as a field, the currency as a line with a Change link", () => {
+    const html = render("DE", "EUR");
+    expect(html).not.toContain('role="listbox"');
+    expect(html).not.toContain('role="combobox"');
+    expect(html).toContain("Germany");
+    expect(html).toMatch(/EUR €/);
+    expect(html).toMatch(/aria-expanded="false"[^>]*>Change</);
+    expect(html).toMatch(/aria-haspopup="listbox"[^>]*aria-expanded="false"/);
   });
 
-  it("marks the picked country and currency selected", () => {
-    expect(html).toMatch(/role="option"[^>]*aria-selected="true"[^>]*>(?:(?!<\/li>).)*Germany/);
-    expect(html).toMatch(/aria-selected="true"[^>]*>(?:(?!<\/li>).)*EUR/);
+  it("offers Choose instead of Change, and a placeholder, while nothing is set", () => {
+    const html = render();
+    expect(html).toContain("Choose a country");
+    expect(html).toContain("Not set");
+    expect(html).toMatch(/>Choose</);
+  });
+
+  it("opens one searchable list at a time", () => {
+    const country = renderOpen("country");
+    expect(country.match(/role="combobox"/g)).toHaveLength(1);
+    expect(country.match(/role="listbox"/g)).toHaveLength(1);
+    expect(country).toContain('role="option"');
+    expect(country).toContain('aria-autocomplete="list"');
+    expect(country).toContain("aria-activedescendant");
+    const currency = renderOpen("currency");
+    expect(currency.match(/role="listbox"/g)).toHaveLength(1);
+    expect(currency).toContain(">Close<");
+    expect(currency).toContain('aria-label="Search currencies"');
+  });
+
+  it("marks the picked country and currency selected in their list", () => {
+    expect(renderOpen("country")).toMatch(
+      /role="option"[^>]*aria-selected="true"[^>]*>(?:(?!<\/li>).)*Germany/,
+    );
+    expect(renderOpen("currency")).toMatch(/aria-selected="true"[^>]*>(?:(?!<\/li>).)*EUR/);
   });
 
   it("shows flags only as decorative images", () => {
+    const html = renderOpen("country");
     expect(html).toContain('<img src="/flags/de.svg" alt=""');
-    expect(html).not.toMatch(/<svg/);
+    expect(html).not.toMatch(/<svg[^>]*role="img"/);
   });
 
-  it("shows the currency code beside its symbol", () => {
-    expect(html).toMatch(/EUR[^<]*<\/span>[^<]*<span[^>]*>€/);
+  it("shows the currency code beside its symbol in the list", () => {
+    expect(renderOpen("currency")).toMatch(/EUR[^<]*<\/span>[^<]*<span[^>]*>€/);
   });
 
   it("lists countries in sorted order", () => {
-    expect(html.indexOf("Albania")).toBeLessThan(html.indexOf("Germany"));
+    const html = renderOpen("country");
+    expect(html.indexOf("<span>Albania</span>")).toBeLessThan(html.indexOf("<span>Germany</span>"));
     expect(html.indexOf("Åland Islands")).toBeLessThan(html.indexOf("Albania"));
   });
 
-  it("has two labelled filters and no emoji or the word ship", () => {
+  it("has labels and no emoji or the word ship", () => {
+    const html = render("DE", "EUR");
     expect(html).toContain("Country");
     expect(html).toContain("Currency");
     expect(html).not.toMatch(/\p{Extended_Pictographic}/u);

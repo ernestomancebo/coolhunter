@@ -2,9 +2,10 @@
 
 import { useEffect, useId, useState, useSyncExternalStore, type RefObject } from "react";
 import { Modal } from "@/components/modal";
+import { Button } from "@/components/ui/button";
+import { ConfirmSign } from "@/components/ui/confirm-dialog";
 import { canForget, ForgetAction, FORGET_PHRASE } from "@/lib/forget";
 import { deleteProfile } from "@/lib/profile";
-import { Close } from "./icons";
 
 const DELETED = [
   "Your gender, sizes, colour season and palette, country and currency",
@@ -51,28 +52,20 @@ export function ForgetDialog({
           void action.submit(text);
         }}
       >
-        <div className="flex items-center border-b border-neutral-200 px-5 py-4 dark:border-neutral-800">
-          <h2 id={titleId} className="text-base font-semibold">
+        <div className="flex flex-col items-center gap-3 px-6 pt-6 text-center">
+          <ConfirmSign tone="danger" />
+          <h2 id={titleId} className="text-xl font-semibold">
             Forget my profile
           </h2>
-          <button
-            type="button"
-            aria-label="Close"
-            disabled={busy}
-            onClick={close}
-            className="ml-auto rounded-lg p-1 hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-neutral-800"
-          >
-            <Close aria-hidden="true" className="size-4" />
-          </button>
         </div>
-        <div className="flex flex-col gap-4 px-5 py-4 text-sm">
+        <div className="flex flex-col gap-4 px-6 py-4 text-sm">
           <p>This deletes everything the shopper keeps about you:</p>
           <ul className="list-disc pl-5">
             {DELETED.map((item) => (
               <li key={item}>{item}</li>
             ))}
           </ul>
-          <p className="font-semibold text-red-800 dark:text-red-300">This cannot be undone.</p>
+          <p className="font-semibold text-danger">This cannot be undone.</p>
           <label htmlFor={inputId} className="flex flex-col gap-1">
             <span>
               Type <b>{FORGET_PHRASE}</b> to confirm
@@ -85,31 +78,22 @@ export function ForgetDialog({
               autoCapitalize="none"
               spellCheck={false}
               disabled={busy}
-              className="rounded-lg border border-neutral-400 bg-white px-3 py-2 text-neutral-900 dark:border-neutral-600 dark:bg-neutral-950 dark:text-neutral-100"
+              className="min-h-11 rounded-tile border border-line-strong bg-surface px-3 py-2 text-fg"
             />
           </label>
           {error && (
-            <p role="alert" className="text-red-800 dark:text-red-300">
+            <p role="alert" className="text-danger">
               {error}
             </p>
           )}
         </div>
-        <div className="flex justify-end gap-3 border-t border-neutral-200 px-5 py-3 dark:border-neutral-800">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={close}
-            className="rounded-xl border border-neutral-600 px-4 py-2 text-sm disabled:opacity-40"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={busy || !canForget(text)}
-            className="rounded-xl bg-red-800 px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
-          >
+        <div className="flex flex-col-reverse gap-3 px-6 pb-6 sm:flex-row sm:justify-center">
+          <Button disabled={busy} onClick={close}>
+            Keep my profile
+          </Button>
+          <Button type="submit" variant="danger" disabled={busy || !canForget(text)}>
             {phase === "idle" ? "Forget my profile" : "Forgetting..."}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

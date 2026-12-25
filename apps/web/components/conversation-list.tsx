@@ -1,28 +1,60 @@
 "use client";
 
 import { ThreadListItemPrimitive, ThreadListPrimitive } from "@assistant-ui/react";
+import { AnimatePresence } from "motion/react";
+import { useRef, useState } from "react";
+import { buttonClass } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+
+/** One conversation. Delete asks first; the primitive's own button does the work once confirmed. */
+function Item() {
+  const [asking, setAsking] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const remove = useRef<HTMLButtonElement>(null);
+  return (
+    <ThreadListItemPrimitive.Root className="group flex items-center gap-1 rounded-tile text-sm data-[active]:bg-raised">
+      <ThreadListItemPrimitive.Trigger className="min-h-11 flex-1 truncate rounded-tile px-3 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg">
+        <ThreadListItemPrimitive.Title fallback="New conversation" />
+      </ThreadListItemPrimitive.Trigger>
+      <button
+        ref={trigger}
+        type="button"
+        aria-label="Delete this conversation"
+        onClick={() => setAsking(true)}
+        className="min-h-11 rounded-tile px-3 py-2 text-muted hover:text-danger focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg"
+      >
+        Delete
+      </button>
+      <ThreadListItemPrimitive.Delete ref={remove} hidden tabIndex={-1} aria-hidden="true" />
+      <AnimatePresence>
+        {asking && (
+          <ConfirmDialog
+            tone="danger"
+            title="Delete this conversation?"
+            confirmLabel="Delete"
+            cancelLabel="Keep it"
+            returnFocus={trigger}
+            onCancel={() => setAsking(false)}
+            onConfirm={() => {
+              setAsking(false);
+              remove.current?.click();
+            }}
+          >
+            The messages and the searches in it are removed. This cannot be undone.
+          </ConfirmDialog>
+        )}
+      </AnimatePresence>
+    </ThreadListItemPrimitive.Root>
+  );
+}
 
 export function ConversationList() {
   return (
     <ThreadListPrimitive.Root className="flex flex-col gap-1">
-      <ThreadListPrimitive.New className="mb-2 rounded-lg border border-neutral-300 px-3 py-2 text-left text-sm dark:border-neutral-700">
+      <ThreadListPrimitive.New className={`${buttonClass("secondary")} mb-2 w-full justify-start`}>
         New conversation
       </ThreadListPrimitive.New>
-      <ThreadListPrimitive.Items>
-        {() => (
-          <ThreadListItemPrimitive.Root className="group flex items-center gap-1 rounded-lg text-sm data-[active]:bg-neutral-100 dark:data-[active]:bg-neutral-800">
-            <ThreadListItemPrimitive.Trigger className="flex-1 truncate px-3 py-2 text-left">
-              <ThreadListItemPrimitive.Title fallback="New conversation" />
-            </ThreadListItemPrimitive.Trigger>
-            <ThreadListItemPrimitive.Delete
-              className="px-2 py-2 text-neutral-500 hover:text-red-700"
-              aria-label="Delete this conversation"
-            >
-              Delete
-            </ThreadListItemPrimitive.Delete>
-          </ThreadListItemPrimitive.Root>
-        )}
-      </ThreadListPrimitive.Items>
+      <ThreadListPrimitive.Items>{() => <Item />}</ThreadListPrimitive.Items>
     </ThreadListPrimitive.Root>
   );
 }

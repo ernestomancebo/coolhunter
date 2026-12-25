@@ -103,7 +103,7 @@ export function ColourStep({
       );
     case "confirmed":
       return (
-        <p role="status" className="text-center text-sm text-neutral-700 dark:text-neutral-300">
+        <p role="status" className="text-center text-sm text-muted">
           {stayed ? "Your season is saved. Press Next to continue." : "Saving your season..."}
         </p>
       );

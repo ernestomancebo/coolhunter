@@ -4,7 +4,7 @@
  * Design tokens. Components use these names (bg-surface, text-muted, border-line, rounded-card)
  * instead of raw neutral-* shades, so every screen shares one palette and one set of radii.
  *   spacing: 4 8 12 16 24 32 (Tailwind 1 2 3 4 6 8)    type: 12 14 16 20 28 40
- *   radius:  pill (buttons, chips) · card 16 · tile 12 (inner tiles, inputs, notices)
+ *   radius:  tile 12 (buttons, inner tiles, inputs, notices) · card 16 · pill (chips, labels, display only)
  */
 :root {
   color-scheme: light dark;

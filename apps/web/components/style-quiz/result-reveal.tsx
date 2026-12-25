@@ -1,11 +1,9 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { motion } from "motion/react";
 import { staggerDelay, transitions, variants } from "@/lib/motion";
 import type { QuizDefinition, StyleResult } from "@/lib/style-quiz";
-
-const button =
-  "rounded-xl px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:opacity-40 dark:focus-visible:outline-neutral-100";
 
 const cap = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
@@ -36,7 +34,7 @@ export function ResultReveal({
         initial="hidden"
         animate="show"
         transition={transitions.card}
-        className="rounded-2xl bg-neutral-800 px-8 py-4 text-center text-neutral-50 dark:bg-neutral-100 dark:text-neutral-900"
+        className="rounded-card bg-fg px-8 py-4 text-center text-bg"
       >
         <p className="text-2xl font-semibold tracking-wide">
           {result.primary.map(cap).join(" + ")}
@@ -60,16 +58,16 @@ export function ResultReveal({
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={percent}
-              className="h-3 overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800"
+              className="h-3 overflow-hidden rounded-full bg-raised"
             >
               <motion.span
-                className="block h-full rounded-full bg-neutral-800 dark:bg-neutral-100"
+                className="block h-full rounded-full bg-fg"
                 initial={{ width: 0 }}
                 animate={{ width: `${percent}%` }}
                 transition={{ ...transitions.step, delay: staggerDelay(i) }}
               />
             </span>
-            <span className="text-right text-neutral-600 dark:text-neutral-400">{percent}%</span>
+            <span className="text-right text-muted">{percent}%</span>
           </li>
         ))}
       </ul>
@@ -77,41 +75,26 @@ export function ResultReveal({
         {result.liked.length > 0 && (
           <>
             <dt className="font-medium">Likes</dt>
-            <dd className="text-neutral-700 dark:text-neutral-300">{names(result.liked)}</dd>
+            <dd className="text-muted">{names(result.liked)}</dd>
           </>
         )}
         {result.avoided.length > 0 && (
           <>
             <dt className="font-medium">Avoids</dt>
-            <dd className="text-neutral-700 dark:text-neutral-300">{names(result.avoided)}</dd>
+            <dd className="text-muted">{names(result.avoided)}</dd>
           </>
         )}
       </dl>
       <div className="flex flex-wrap justify-center gap-3">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onReview}
-          className={`${button} border border-neutral-300 dark:border-neutral-700`}
-        >
+        <Button disabled={busy} onClick={onReview}>
           Review answers
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onConfirm}
-          className={`${button} bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900`}
-        >
+        </Button>
+        <Button variant="primary" disabled={busy} onClick={onConfirm}>
           {busy ? "Saving..." : "Confirm"}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onExit}
-          className={`${button} text-neutral-700 underline disabled:opacity-40 dark:text-neutral-300`}
-        >
+        </Button>
+        <Button variant="quiet" disabled={busy} onClick={onExit}>
           Exit
-        </button>
+        </Button>
       </div>
     </div>
   );

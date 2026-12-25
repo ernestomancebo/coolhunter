@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { type Gap, missingLabel } from "@/lib/dashboard";
 
 const link =
-  "relative flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 aria-[current=page]:bg-neutral-100 aria-[current=page]:font-semibold dark:text-neutral-200 dark:hover:bg-neutral-800 dark:aria-[current=page]:bg-neutral-800 dark:focus-visible:outline-neutral-100";
+  "relative flex items-center gap-2 rounded-tile px-3 py-2 text-sm text-fg hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg aria-[current=page]:bg-fg aria-[current=page]:font-semibold aria-[current=page]:text-bg";
 
 /**
  * Existing conversations on small screens, where the sidebar column is a single row: a Chats
@@ -61,7 +61,7 @@ function MobileConversations({ children }: { children: ReactNode }) {
 
 /**
  * The sign on My Profile when something is waiting: a thin ring that pulses out from the item's
- * border three times, and the amber dot beside the label, which stays. Reduced motion
+ * border for as long as something is missing, and the amber dot beside the label, which stays. Reduced motion
  * (MotionConfig) turns the pulse off; the dot remains.
  */
 function IncompleteSign() {
@@ -70,10 +70,15 @@ function IncompleteSign() {
       <motion.span
         data-incomplete-ring=""
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-lg border border-signal"
+        className="pointer-events-none absolute inset-0 rounded-tile border border-signal"
         initial={{ opacity: 0.9, scale: 1 }}
         animate={{ opacity: 0, scale: 1.06 }}
-        transition={{ duration: 1.6, ease: "easeOut", repeat: 2, repeatDelay: 0.4 }}
+        transition={{
+          duration: 1.6,
+          ease: "easeOut",
+          repeat: Number.POSITIVE_INFINITY,
+          repeatDelay: 0.8,
+        }}
       />
       <AttentionDot data-incomplete-dot="" />
     </>
@@ -103,7 +108,7 @@ export function DashboardShell({
     <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[16rem_minmax(0,1fr)] md:grid-rows-1">
       <nav
         aria-label="Dashboard"
-        className="flex flex-col gap-1 overflow-y-auto border-b border-neutral-200 p-3 md:border-r md:border-b-0 dark:border-neutral-800"
+        className="flex flex-col gap-1 overflow-y-auto border-b border-line p-3 md:border-r md:border-b-0"
       >
         <div className="flex gap-1 md:flex-col">
           <Link href="/chat" className={link} aria-current={active === "chat" ? "page" : undefined}>

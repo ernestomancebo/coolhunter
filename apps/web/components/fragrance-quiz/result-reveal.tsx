@@ -1,3 +1,4 @@
+import { buttonClass } from "@/components/ui/button";
 import type {
   Family,
   FragranceDefinition,
@@ -45,9 +46,9 @@ export function FragranceResult({
   const hasFamily = preferences.affinities.some((a) => a.percent > 0);
   return (
     <div className="w-full space-y-5">
-      <section className="rounded-2xl border border-neutral-300 bg-neutral-50 p-5 text-center dark:border-neutral-700 dark:bg-neutral-900">
+      <section className="rounded-card border border-line bg-raised p-5 text-center">
         <h2 className="text-xl font-semibold">{preferences.title}</h2>
-        <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+        <p className="mt-1 text-sm text-muted">
           {fragranceFree
             ? "No fragrance suggestions. You can save this preference in My Profile."
             : hasFamily
@@ -60,7 +61,7 @@ export function FragranceResult({
           {preferences.affinities.map((a) => (
             <li key={a.family} className="flex items-center gap-3">
               <span className="w-16 capitalize">{a.family}</span>
-              <span className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
+              <span className="h-2 flex-1 overflow-hidden rounded-full bg-raised">
                 <span
                   className="block h-full rounded-full"
                   style={{ width: `${a.percent}%`, backgroundColor: colours[a.family] }}
@@ -71,7 +72,7 @@ export function FragranceResult({
           ))}
         </ul>
       )}
-      <section className="space-y-3 rounded-2xl border border-neutral-300 p-4 dark:border-neutral-700">
+      <section className="space-y-3 rounded-card border border-line p-4">
         {answers.favourites.length > 0 && (
           <div className="space-y-2">
             <p className="text-sm font-semibold">Fragrances you enjoy</p>
@@ -99,10 +100,7 @@ export function FragranceResult({
                   {key === "avoids" ? "Avoid" : key}
                 </span>
                 {ids.map((id) => (
-                  <span
-                    key={id}
-                    className="rounded-full bg-neutral-100 px-3 py-1 text-sm dark:bg-neutral-800"
-                  >
+                  <span key={id} className="rounded-full bg-raised px-3 py-1 text-sm">
                     {label(definition, key, id)}
                   </span>
                 ))}
@@ -126,7 +124,7 @@ export function FragranceResult({
             </p>
           )}
           {availability === "ready" && !matches.length && (
-            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="text-sm text-muted">
               No matching fragrances yet. Discover scents as you build your preferences.
             </p>
           )}
@@ -134,30 +132,25 @@ export function FragranceResult({
             const notes = mergedNotes(f.key_notes, f.pyramid);
             const url = sampleLink(f.source_url);
             return (
-              <article
-                key={f.id}
-                className="flex gap-4 rounded-2xl border border-neutral-300 p-4 dark:border-neutral-700"
-              >
-                <span className="grid size-16 shrink-0 place-items-center rounded-xl bg-neutral-100 dark:bg-neutral-800">
+              <article key={f.id} className="flex gap-4 rounded-card border border-line p-4">
+                <span className="grid size-16 shrink-0 place-items-center rounded-tile bg-raised">
                   <PerfumeIcon className="size-12" />
                 </span>
                 <div className="space-y-1">
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                  <p className="text-xs text-muted">
                     {[f.house, f.concentration].filter(Boolean).join(" · ")}
                   </p>
                   <h3 className="font-semibold">{f.name}</h3>
                   {notes.length > 0 && <p className="text-sm">{noteLine(notes)}</p>}
                   {reasons.length > 0 && (
-                    <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                      {reasons.join(" · ")}
-                    </p>
+                    <p className="text-sm text-muted">{reasons.join(" · ")}</p>
                   )}
                   {url && (
                     <a
                       href={url}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-sm font-medium underline"
+                      className={`${buttonClass("secondary", "sm")} mt-1 w-fit`}
                     >
                       Explore fragrance ↗
                     </a>
@@ -167,7 +160,7 @@ export function FragranceResult({
             );
           })}
           {matches.length > 0 && <FragranceCredit />}
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          <p className="text-xs text-muted">
             Try a sample on your skin to discover how the fragrance develops and whether it suits
             you.
           </p>
@@ -178,7 +171,7 @@ export function FragranceResult({
           type="button"
           disabled={busy}
           onClick={onReview}
-          className="rounded-xl border border-neutral-400 px-4 py-3 text-sm disabled:opacity-40"
+          className={buttonClass("secondary")}
         >
           Review answers
         </button>
@@ -186,7 +179,7 @@ export function FragranceResult({
           type="button"
           disabled={busy}
           onClick={onConfirm}
-          className="rounded-xl bg-neutral-900 px-4 py-3 text-sm font-medium text-white disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900"
+          className={buttonClass("primary")}
         >
           {busy ? "Saving…" : "Confirm and save"}
         </button>

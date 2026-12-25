@@ -37,10 +37,9 @@ describe("size cards", () => {
     expect(html.match(/>None</g)!.length).toBeGreaterThanOrEqual(3);
   });
 
-  it("opens the Top class by default and renders only the open class's picker", () => {
-    const html = render({});
-    expect(html.match(/data-picker="/g)).toHaveLength(1);
-    expect(html).toContain('data-picker="top"');
+  it("opens no class by default and renders only the open class's picker", () => {
+    expect(render({})).not.toContain("data-picker=");
+    expect(render({ initialOpen: "top" }).match(/data-picker="/g)).toHaveLength(1);
     expect(render({ initialOpen: "feet" })).toContain('data-picker="feet"');
     expect(render({ initialOpen: "feet" })).not.toContain('data-picker="top"');
     expect(render({ initialOpen: null })).not.toContain("data-picker=");
@@ -131,6 +130,15 @@ describe("size cards", () => {
 });
 
 describe("setSlot", () => {
+  it("keeps a footwear size picked in the same step as its scale, but drops one from another scale", () => {
+    expect(setSlot({}, "feet", { scale: "EU", size: "43" })).toEqual({
+      feet: { scale: "EU", size: "43" },
+    });
+    expect(setSlot({ feet: { scale: "EU", size: "43" } }, "feet", { scale: "US" })).toEqual({
+      feet: { scale: "US" },
+    });
+  });
+
   it("sets a value and keeps the other slots", () => {
     expect(
       setSlot({ top: { letter: "M" }, feet: { scale: "EU", size: "43" } }, "top", { number: "18" }),

@@ -45,7 +45,9 @@ export function outsideOwnTable(
  */
 export function setSlot(value: UiSizes, cls: UiClass, patch: Partial<UiSize>): UiSizes {
   const next: UiSize = { ...value[cls], ...patch };
-  if (cls === "feet" && "scale" in patch && patch.scale !== value.feet?.scale) delete next.size;
+  // A new scale drops the old size, which belonged to another scale; no old scale, nothing to drop.
+  if (cls === "feet" && value.feet?.scale && "scale" in patch && patch.scale !== value.feet.scale)
+    delete next.size;
   if (cls === "feet" && !next.scale) return withClass(value, cls, undefined);
   const entries = Object.entries(next).filter(([, v]) => v !== undefined);
   return withClass(

@@ -2,13 +2,10 @@
 
 import Link from "next/link";
 import { AnimatePresence } from "motion/react";
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
-import { Modal } from "@/components/modal";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { buttonClass } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { clearFragrance } from "@/lib/scents";
-
-const BUTTON =
-  "rounded-xl border border-neutral-700 px-4 py-2 text-sm font-medium text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:border-neutral-300 dark:text-neutral-100 dark:focus-visible:outline-neutral-100";
 
 /** Confirms clearing fragrance preferences; only Clear deletes, then the page refreshes. A failure stays in the dialog. */
 function ClearFragranceDialog({
@@ -23,7 +20,6 @@ function ClearFragranceDialog({
   onCleared(): void;
   returnFocus: RefObject<HTMLElement | null>;
 }) {
-  const titleId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const close = () => {
@@ -47,40 +43,26 @@ function ClearFragranceDialog({
     }
   };
   return (
-    <Modal labelledBy={titleId} onClose={close} returnFocus={returnFocus}>
-      <div className="flex flex-col gap-2 px-5 py-4">
-        <h2 id={titleId} className="text-base font-semibold">
-          Clear your fragrance profile?
-        </h2>
-        <p className="text-sm">
-          This clears your saved fragrance preferences and the scents you have told the shopper
-          about. You can retake the quiz any time.
+    <ConfirmDialog
+      tone="danger"
+      title="Clear your fragrance profile?"
+      confirmLabel={busy ? "Clearing..." : "Clear"}
+      cancelLabel="Keep my profile"
+      busy={busy}
+      returnFocus={returnFocus}
+      onCancel={close}
+      onConfirm={() => void clear()}
+    >
+      <p>
+        This clears your saved fragrance preferences and the scents you have told the shopper about.
+        You can retake the quiz any time.
+      </p>
+      {error && (
+        <p role="alert" className="mt-2 text-danger">
+          {error}
         </p>
-        {error && (
-          <p role="alert" className="text-sm text-red-800 dark:text-red-300">
-            {error}
-          </p>
-        )}
-      </div>
-      <div className="flex justify-end gap-3 border-t border-neutral-200 px-5 py-3 dark:border-neutral-800">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={close}
-          className="rounded-xl border border-neutral-600 px-4 py-2 text-sm disabled:opacity-40"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void clear()}
-          className="rounded-xl bg-red-800 px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
-        >
-          {busy ? "Clearing..." : "Clear"}
-        </button>
-      </div>
-    </Modal>
+      )}
+    </ConfirmDialog>
   );
 }
 
@@ -109,13 +91,18 @@ export function FragranceRowActions({
       <Link
         ref={takeQuiz}
         href="/profile/fragrance-quiz"
-        className={hasQuiz ? BUTTON : buttonClass("primary")}
+        className={buttonClass(hasQuiz ? "secondary" : "primary")}
       >
         {hasQuiz ? "Retake the quiz" : "Take the fragrance quiz"}
       </Link>
       {hasResult && (
         <>
-          <button ref={trigger} type="button" onClick={() => setOpen(true)} className={BUTTON}>
+          <button
+            ref={trigger}
+            type="button"
+            onClick={() => setOpen(true)}
+            className={buttonClass("secondary")}
+          >
             Clear my fragrance
           </button>
           <AnimatePresence>

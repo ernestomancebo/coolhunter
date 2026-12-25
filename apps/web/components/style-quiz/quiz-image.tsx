@@ -112,7 +112,7 @@ export function QuizImage({ optionId, label }: { optionId: string; label: string
   return (
     <div
       aria-hidden="true"
-      className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl bg-neutral-300/70 dark:bg-neutral-700/70"
+      className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl bg-current/10"
       style={"background" in art ? { background: art.background } : undefined}
     >
       {"icon" in art && art.icon("size-3/5")}

@@ -68,7 +68,7 @@ export function PalettePart({ data }: DataMessagePartProps<PaletteData>) {
           <li key={name} className="flex items-center gap-2 text-sm">
             <span
               aria-hidden="true"
-              className="inline-block h-5 w-5 shrink-0 rounded border border-neutral-300"
+              className="inline-block h-5 w-5 shrink-0 rounded border border-line"
               style={{ backgroundColor: swatch(name) }}
             />
             {name}

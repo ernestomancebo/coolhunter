@@ -10,6 +10,7 @@ import {
   Medal as PhosphorMedal,
   Moon as PhosphorMoon,
   Palette as PhosphorPalette,
+  Plus as PhosphorPlus,
   Pants as PhosphorPants,
   Question as PhosphorQuestion,
   Sneaker as PhosphorSneaker,
@@ -57,6 +58,7 @@ export const UserCircle = (props: IconProps) => <PhosphorUserCircle weight="duot
 export const Palette = (props: IconProps) => <PhosphorPalette weight="duotone" {...props} />;
 export const Globe = (props: IconProps) => <PhosphorGlobe weight="duotone" {...props} />;
 export const CaretDown = (props: IconProps) => <PhosphorCaretDown weight="bold" {...props} />;
+export const Plus = (props: IconProps) => <PhosphorPlus weight="bold" {...props} />;
 export const Close = (props: IconProps) => <PhosphorX weight="bold" {...props} />;
 export const Question = (props: IconProps) => <PhosphorQuestion weight="duotone" {...props} />;
 
