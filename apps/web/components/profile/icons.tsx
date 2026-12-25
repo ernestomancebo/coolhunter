@@ -1,5 +1,6 @@
 import {
   CaretDown as PhosphorCaretDown,
+  ChatCircle as PhosphorChatCircle,
   CheckCircle as PhosphorCheckCircle,
   CircleNotch as PhosphorCircleNotch,
   CoatHanger as PhosphorCoatHanger,
@@ -13,6 +14,7 @@ import {
   Plus as PhosphorPlus,
   Pants as PhosphorPants,
   Question as PhosphorQuestion,
+  SidebarSimple as PhosphorSidebarSimple,
   Sneaker as PhosphorSneaker,
   Sun as PhosphorSun,
   SunHorizon as PhosphorSunHorizon,
@@ -60,6 +62,10 @@ export const Globe = (props: IconProps) => <PhosphorGlobe weight="duotone" {...p
 export const CaretDown = (props: IconProps) => <PhosphorCaretDown weight="bold" {...props} />;
 export const Plus = (props: IconProps) => <PhosphorPlus weight="bold" {...props} />;
 export const Close = (props: IconProps) => <PhosphorX weight="bold" {...props} />;
+export const ChatCircle = (props: IconProps) => <PhosphorChatCircle weight="duotone" {...props} />;
+export const SidebarSimple = (props: IconProps) => (
+  <PhosphorSidebarSimple weight="bold" {...props} />
+);
 export const Question = (props: IconProps) => <PhosphorQuestion weight="duotone" {...props} />;
 
 /**

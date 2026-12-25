@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DashboardShell } from "@/components/dashboard-shell";
+import { NAV_ITEMS } from "@/lib/nav";
 import { type Gap, incompleteFor, missingLabel } from "@/lib/dashboard";
 import type { ProfileView } from "@/lib/profile";
 import { profile } from "./profile-fixture";
@@ -83,7 +84,27 @@ describe("incompleteFor", () => {
   });
 });
 
+describe("NAV_ITEMS", () => {
+  it("lists Chat and My Profile with their hrefs", () => {
+    expect(NAV_ITEMS.map((i) => [i.key, i.href])).toEqual([
+      ["chat", "/chat"],
+      ["profile", "/profile"],
+    ]);
+  });
+});
+
 describe("dashboard shell", () => {
+  it("renders one 44px link per nav item, the active one current", () => {
+    const html = shell(null, "profile");
+    const anchors = html.match(/<a [^>]*>/g)!;
+    expect(anchors).toHaveLength(NAV_ITEMS.length);
+    for (const item of NAV_ITEMS) {
+      const a = anchors.find((x) => x.includes(`href="${item.href}"`))!;
+      expect(a).toContain("min-h-11");
+      expect(a.includes('aria-current="page"')).toBe(item.key === "profile");
+    }
+  });
+
   it("has Chat, My Profile and the conversation slot, with the page body", () => {
     const html = shell(null);
     expect(html).toContain('href="/chat"');

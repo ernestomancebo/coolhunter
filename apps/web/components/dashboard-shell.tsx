@@ -5,11 +5,15 @@ import Link from "next/link";
 import { type ReactNode, useId, useState } from "react";
 import { Modal } from "@/components/modal";
 import { AttentionDot } from "@/components/ui/attention-dot";
+import { ChatCircle, UserCircle } from "@/components/profile/icons";
 import { Button } from "@/components/ui/button";
 import { type Gap, missingLabel } from "@/lib/dashboard";
+import { NAV_ITEMS, type NavKey } from "@/lib/nav";
+
+const NAV_ICONS = { chat: ChatCircle, profile: UserCircle } as const;
 
 const link =
-  "relative flex items-center gap-2 rounded-tile px-3 py-2 text-sm text-fg hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg aria-[current=page]:bg-fg aria-[current=page]:font-semibold aria-[current=page]:text-bg";
+  "relative flex min-h-11 items-center gap-2 rounded-tile px-3 py-2 text-sm text-fg hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg aria-[current=page]:bg-fg aria-[current=page]:font-semibold aria-[current=page]:text-bg";
 
 /**
  * Existing conversations on small screens, where the sidebar column is a single row: a Chats
@@ -98,7 +102,7 @@ export function DashboardShell({
   conversations,
   children,
 }: {
-  active: "chat" | "profile";
+  active: NavKey;
   incomplete: Gap[] | null;
   conversations?: ReactNode;
   children?: ReactNode;
@@ -111,18 +115,23 @@ export function DashboardShell({
         className="flex flex-col gap-1 overflow-y-auto border-b border-line p-3 md:border-r md:border-b-0"
       >
         <div className="flex gap-1 md:flex-col">
-          <Link href="/chat" className={link} aria-current={active === "chat" ? "page" : undefined}>
-            Chat
-          </Link>
-          <Link
-            href="/profile"
-            className={link}
-            aria-current={active === "profile" ? "page" : undefined}
-            aria-label={missing ? `My Profile, incomplete: ${missingLabel(missing)}` : undefined}
-          >
-            My Profile
-            {missing && <IncompleteSign />}
-          </Link>
+          {NAV_ITEMS.map(({ key, label, href }) => {
+            const Icon = NAV_ICONS[key];
+            const flagged = key === "profile" && missing;
+            return (
+              <Link
+                key={key}
+                href={href}
+                className={link}
+                aria-current={active === key ? "page" : undefined}
+                aria-label={flagged ? `${label}, incomplete: ${missingLabel(missing)}` : undefined}
+              >
+                <Icon size={20} aria-hidden="true" />
+                {label}
+                {flagged && <IncompleteSign />}
+              </Link>
+            );
+          })}
           {conversations && <MobileConversations>{conversations}</MobileConversations>}
         </div>
         {conversations && (
