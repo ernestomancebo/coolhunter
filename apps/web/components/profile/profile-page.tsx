@@ -286,7 +286,7 @@ export function ProfilePage({
       collapsed={collapsed}
     >
       <main className="h-full overflow-y-auto">
-        <header className="flex items-center justify-between border-b border-line px-4 py-2">
+        <header className="flex items-center border-b border-line px-4 py-2">
           <h1 className="text-lg font-semibold">My Profile</h1>
         </header>
         <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">

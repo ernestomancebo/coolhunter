@@ -10,7 +10,7 @@ export function NewChatButton() {
       <ThreadListPrimitive.New
         aria-label="New chat"
         title="New chat"
-        className="relative flex min-h-11 w-full items-center justify-center rounded-tile text-sm text-fg hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg"
+        className="flex min-h-11 w-full items-center rounded-tile px-[13.5px] text-sm text-fg hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg"
       >
         <Plus size={20} aria-hidden="true" />
       </ThreadListPrimitive.New>

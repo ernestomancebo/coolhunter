@@ -3,7 +3,7 @@
 import { UserButton } from "@clerk/nextjs";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Modal } from "@/components/modal";
 import { AttentionDot } from "@/components/ui/attention-dot";
 import { ChatCircle, Plus, SidebarSimple, UserCircle } from "@/components/profile/icons";
@@ -12,10 +12,15 @@ import { type Gap, missingLabel } from "@/lib/dashboard";
 import { NAV_ITEMS, type NavKey } from "@/lib/nav";
 import { sidebarCookie } from "@/lib/sidebar";
 
+const NAV_ID = "dashboard-sidebar";
 const NAV_ICONS = { chat: ChatCircle, profile: UserCircle } as const;
 
+// Same horizontal padding in both states: on desktop the nav is p-2 inside a 64px rail with a 1px
+// border, so the content box is 47px and px-[13.5px] centres a 20px icon in it (13.5 + 20 + 13.5).
+// Nothing moves when the rail narrows; the label fades and is clipped. Phones use tighter padding
+// so the single row fits at 320px.
 const link =
-  "relative flex min-h-11 items-center gap-2 rounded-tile px-3 py-2 text-sm text-fg hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg aria-[current=page]:bg-fg aria-[current=page]:font-semibold aria-[current=page]:text-bg";
+  "relative flex min-h-11 items-center gap-1.5 rounded-tile px-2 py-2 text-sm md:gap-2 md:px-[13.5px] text-sm text-fg hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg aria-[current=page]:bg-fg aria-[current=page]:font-semibold aria-[current=page]:text-bg";
 
 /**
  * Existing conversations on small screens, where the sidebar column is a single row: a Chats
@@ -88,7 +93,7 @@ function IncompleteSign({ collapsed }: { collapsed: boolean }) {
       />
       <AttentionDot
         data-incomplete-dot=""
-        className={collapsed ? "md:absolute md:top-2 md:right-3" : undefined}
+        className={collapsed ? "md:absolute md:top-2 md:left-7" : undefined}
       />
     </>
   );
@@ -119,28 +124,45 @@ export function DashboardShell({
   children?: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
+  // The conversation list is mounted only once the rail has finished widening, so it is never
+  // squeezed into a column that is still growing; it leaves at once on collapse.
+  const [listShown, setListShown] = useState(!initiallyCollapsed);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const toggle = () => {
     const next = !collapsed;
     setCollapsed(next);
     document.cookie = sidebarCookie(next);
+    clearTimeout(timer.current);
+    if (next) setListShown(false);
+    else {
+      const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      timer.current = setTimeout(() => setListShown(true), still ? 0 : 250);
+    }
   };
   const missing = incomplete && incomplete.length > 0 ? incomplete : null;
   return (
     <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)] md:grid-rows-1">
       <nav
         aria-label="Dashboard"
+        id={NAV_ID}
         data-collapsed={collapsed ? "true" : "false"}
-        className={`flex gap-1 max-md:items-center md:flex-col overflow-x-hidden overflow-y-auto border-b border-line p-3 md:border-r md:border-b-0 md:transition-[width] md:duration-[250ms] md:ease-in-out motion-reduce:transition-none ${collapsed ? "md:w-16" : "md:w-64"}`}
+        className={`flex gap-1 max-md:items-center md:flex-col overflow-y-auto border-b border-line p-2 md:overflow-x-hidden md:border-r md:border-b-0 md:motion-safe:transition-[width] md:motion-safe:duration-[250ms] md:motion-safe:ease-in-out ${collapsed ? "md:w-16" : "md:w-64"}`}
       >
         <button
           type="button"
           onClick={toggle}
           aria-expanded={!collapsed}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className={`${link} max-md:hidden md:justify-center md:px-0`}
+          aria-controls={NAV_ID}
+          aria-label="Sidebar"
+          title="Sidebar"
+          className={`${link} max-md:hidden`}
         >
-          <SidebarSimple size={20} aria-hidden="true" />
+          <SidebarSimple
+            size={20}
+            aria-hidden="true"
+            className={`motion-safe:transition-transform motion-safe:duration-[250ms] ${collapsed ? "rotate-180" : ""}`}
+          />
         </button>
         <div className="flex gap-1 md:flex-col">
           {NAV_ITEMS.map(({ key, label, href }) => {
@@ -150,13 +172,15 @@ export function DashboardShell({
               <Link
                 key={key}
                 href={href}
-                className={`${link} ${collapsed ? "md:justify-center md:px-0" : ""}`}
+                className={link}
                 title={collapsed ? label : undefined}
                 aria-current={active === key ? "page" : undefined}
                 aria-label={flagged ? `${label}, incomplete: ${missingLabel(missing)}` : undefined}
               >
                 <Icon size={20} aria-hidden="true" />
-                <span className={`whitespace-nowrap ${collapsed ? "md:sr-only" : ""}`}>
+                <span
+                  className={`whitespace-nowrap motion-safe:transition-opacity motion-safe:duration-[250ms] ${collapsed ? "md:opacity-0" : ""}`}
+                >
                   {label}
                 </span>
                 {flagged && <IncompleteSign collapsed={collapsed} />}
@@ -167,26 +191,19 @@ export function DashboardShell({
           {collapsed && (
             <div className="max-md:hidden">
               {newChat ?? (
-                <Link
-                  href="/chat"
-                  aria-label="New chat"
-                  title="New chat"
-                  className={`${link} md:justify-center md:px-0`}
-                >
+                <Link href="/chat" aria-label="New chat" title="New chat" className={link}>
                   <Plus size={20} aria-hidden="true" />
                 </Link>
               )}
             </div>
           )}
         </div>
-        {conversations && !collapsed && (
+        {conversations && listShown && !collapsed && (
           <div role="group" aria-label="Conversations" className="mt-3 hidden md:block">
             {conversations}
           </div>
         )}
-        <div
-          className={`flex min-h-11 items-center px-3 max-md:ml-auto md:mt-auto ${collapsed ? "md:justify-center md:px-0" : ""}`}
-        >
+        <div className="flex min-h-11 items-center whitespace-nowrap max-md:ml-auto max-md:px-0 md:mt-auto md:px-[9.5px]">
           <UserButton showName={!collapsed} />
         </div>
       </nav>

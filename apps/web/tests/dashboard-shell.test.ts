@@ -114,16 +114,67 @@ describe("dashboard shell, collapsed", () => {
       ),
     );
 
-  it("renders the rail: data-collapsed, a title and an sr-only label on each link, no list", () => {
+  it("renders the rail: data-collapsed, a title and a faded (still named) label on each link, no list", () => {
     const html = collapsed();
     expect(html).toContain('data-collapsed="true"');
     for (const item of NAV_ITEMS) {
       const a = html.match(new RegExp(`<a [^>]*href="${item.href}"[^>]*>`))![0];
       expect(a).toContain(`title="${item.label}"`);
-      expect(html).toMatch(new RegExp(`<span class="[^"]*sr-only[^"]*">${item.label}</span>`));
+      expect(html).toMatch(new RegExp(`<span class="[^"]*md:opacity-0[^"]*">${item.label}</span>`));
     }
     expect(html).not.toContain("list slot");
-    expect(html).toContain('aria-label="Expand sidebar"');
+    expect(html).not.toContain("sr-only");
+  });
+
+  it("names the toggle once: a static label, aria-expanded and aria-controls the nav", () => {
+    const toggle = (html: string) => html.match(/<button [^>]*aria-expanded[^>]*>/)![0];
+    const open = shell(null);
+    const nav = open.match(/<nav [^>]*>/)![0];
+    const id = nav.match(/ id="([^"]+)"/)![1];
+    expect(toggle(open)).toContain('aria-label="Sidebar"');
+    expect(toggle(open)).toContain('aria-expanded="true"');
+    expect(toggle(open)).toContain(`aria-controls="${id}"`);
+    expect(toggle(collapsed())).toContain('aria-label="Sidebar"');
+    expect(toggle(collapsed())).toContain('aria-expanded="false"');
+  });
+
+  it("turns the toggle icon only when collapsed", () => {
+    const icon = (html: string) => html.match(/<svg [^>]*>/)![0];
+    expect(icon(collapsed())).toContain("rotate-180");
+    expect(icon(collapsed())).toContain("motion-safe:transition-transform");
+    expect(icon(shell(null))).not.toContain("rotate-180");
+  });
+
+  it("uses the same padding in both states so icons and the avatar never move", () => {
+    for (const html of [shell(null), collapsed()]) {
+      for (const href of ["/chat", "/profile"]) {
+        const a = html.match(new RegExp(`<a [^>]*href="${href}"[^>]*>`))![0];
+        expect(a).toContain("md:px-[13.5px]");
+        expect(a).not.toContain("md:px-0");
+        expect(a).not.toContain("md:justify-center");
+      }
+      expect(html).toContain("md:px-[9.5px]");
+    }
+  });
+
+  it("runs the rail's transitions only without reduced motion, and clips only on desktop", () => {
+    const html = collapsed();
+    const nav = html.match(/<nav [^>]*>/)![0];
+    expect(nav).toContain("md:motion-safe:transition-[width]");
+    expect(nav).toContain("md:overflow-x-hidden");
+    expect(nav).not.toMatch(/(?<![:\w-])overflow-x-hidden/);
+    expect(nav).not.toMatch(/(?<!motion-safe:)transition-\[width\]/);
+    expect(html).toContain("motion-safe:transition-opacity");
+    expect(html).not.toMatch(/(?<![:\w-])transition-(opacity|transform|\[width\])/);
+  });
+
+  it("fits the phone row: no avatar padding, a tight link padding, 44px height", () => {
+    const html = shell(["colour"]);
+    expect(html).toContain("max-md:px-0");
+    const a = html.match(/<a [^>]*href="\/profile"[^>]*>/)![0];
+    expect(a).toContain("px-2");
+    expect(a).toContain("min-h-11");
+    expect(html.match(/<nav [^>]*>/)![0]).toContain(" p-2 ");
   });
 
   it("keeps the amber dot's size and colour in the rail", () => {
@@ -144,7 +195,6 @@ describe("dashboard shell, collapsed", () => {
     const html = shell(null);
     expect(html).toContain('data-collapsed="false"');
     expect(html).toContain("list slot");
-    expect(html).toContain('aria-label="Collapse sidebar"');
   });
 });
 
