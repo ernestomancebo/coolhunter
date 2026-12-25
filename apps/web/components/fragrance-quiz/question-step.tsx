@@ -13,6 +13,7 @@ export function FragranceOptions({
   state: FragranceState;
 }) {
   const picks = controller.picks(question.id);
+  const wide = question.id === "projection" || question.id === "occasions";
   const options = question.unsure
     ? [...question.options, { id: "unsure", label: "Not sure yet", description: "" }]
     : question.options;
@@ -25,9 +26,8 @@ export function FragranceOptions({
             ? "Fragrance-free selected"
             : `${picks.length} of ${question.max_choices} selected`}
       </p>
-      <div
-        className={`grid gap-3 ${question.id === "projection" || question.id === "occasions" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2 sm:grid-cols-3"}`}
-      >
+      {/* Flex with fixed shares, not a grid, so a short last row is centred like the style quiz. */}
+      <div className="flex flex-wrap justify-center gap-3">
         {options.map((option) => {
           const selected = picks.includes(option.id);
           const special = option.id === "unsure" || option.id === "no-fragrance";
@@ -45,7 +45,7 @@ export function FragranceOptions({
               selected={selected}
               disabled={state.busy || locked || capped}
               onClick={() => controller.toggle(question.id, option.id)}
-              className={`min-h-24 p-3 ${special ? "col-span-full min-h-12 flex-row" : ""}`}
+              className={`p-3 ${special ? "min-h-12 w-full flex-row" : `min-h-24 ${wide ? "w-full sm:w-[calc((100%-0.75rem)/2)]" : "w-[calc((100%-0.75rem)/2)] sm:w-[calc((100%-1.5rem)/3)]"}`}`}
               icon={
                 <>
                   {question.id === "projection" && !special ? (
