@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.4.1](https://github.com/ernestomancebo/coolhunter/compare/v0.4.0...v0.4.1) (2026-12-25)
+
+
+### Features
+
+* bridge structlog events to Logfire behind an allowlist ([#95](https://github.com/ernestomancebo/coolhunter/issues/95)) ([012c382](https://github.com/ernestomancebo/coolhunter/commit/012c3824b8b8a6a7c0011683f302dcb29b169c07))
+* **web:** confirm steps, one Tile, profile rows and landing on the design tokens ([#97](https://github.com/ernestomancebo/coolhunter/issues/97)) ([f37fda2](https://github.com/ernestomancebo/coolhunter/commit/f37fda21624c865fc1a47af7712047b597c381d3))
+* **web:** design tokens, unified result cards, confirm dialog and missing-quiz signal ([#96](https://github.com/ernestomancebo/coolhunter/issues/96)) ([dc4fc03](https://github.com/ernestomancebo/coolhunter/commit/dc4fc03a0575d7dba0a8e31ffdb8d5bcb2a84f50))
+
+
+### Chores
+
+* release 0.4.1 as a patch ([#109](https://github.com/ernestomancebo/coolhunter/issues/109)) ([ec717fa](https://github.com/ernestomancebo/coolhunter/commit/ec717fa46d735e89e1a73e3cba72eae9e30fba35))
+
+
+### Continuous Integration
+
+* deploy previews on request and push images from master only ([#99](https://github.com/ernestomancebo/coolhunter/issues/99)) ([cb37bf3](https://github.com/ernestomancebo/coolhunter/commit/cb37bf32662fd4468cd21b7f8a10ca9a285f1c47))
+
 ## [0.4.0](https://github.com/ernestomancebo/coolhunter/compare/v0.3.0...v0.4.0) (2026-12-23)
 
 
