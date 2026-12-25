@@ -150,7 +150,7 @@ export function FragranceResult({
                       href={url}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-sm font-medium underline"
+                      className={`${buttonClass("secondary", "sm")} mt-1 w-fit`}
                     >
                       Explore fragrance ↗
                     </a>

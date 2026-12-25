@@ -1,6 +1,8 @@
 "use client";
-import { buttonClass } from "@/components/ui/button";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef } from "react";
+import { Button, buttonClass } from "@/components/ui/button";
+import { transitions } from "@/lib/motion";
 import type { FragranceQuizController, FragranceState } from "@/lib/fragrance-quiz-controller";
 import { DATA_CREDIT, DATA_CREDIT_URL } from "@/lib/fragrance-quiz";
 import { PerfumeIcon } from "./fragrance-icons";
@@ -59,7 +61,7 @@ export function FavoriteSearch({
           aria-label="Search fragrances"
           placeholder="Search brand or perfume…"
           onChange={(event) => controller.search(event.target.value)}
-          className="min-w-0 flex-1 rounded-tile border border-line-strong bg-surface px-3 py-2"
+          className="min-h-11 min-w-0 flex-1 rounded-tile border border-line-strong bg-surface px-3 text-sm text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg"
         />
         <button
           type="button"
@@ -75,50 +77,66 @@ export function FavoriteSearch({
       </div>
       {state.answers.favourites.length > 0 && (
         <ul aria-label="Selected fragrances" className="space-y-2">
-          {state.answers.favourites.map((favorite, i) => (
-            <li
-              key={favorite.provider_id ?? favorite.label}
-              className="flex items-center gap-3 rounded-tile border border-line p-3"
-            >
-              <PerfumeIcon className="size-8 shrink-0" />
-              <div className="min-w-0 flex-1">
-                <p className="font-medium break-words">{favorite.label}</p>
-                {!favorite.provider_id && <p className="text-xs text-muted">Unverified name</p>}
-              </div>
-              <button
-                ref={(node) => {
-                  removeButtons.current[i] = node;
-                }}
-                aria-label={`Remove ${favorite.label}`}
-                type="button"
-                onClick={() => {
-                  removedAt.current = i;
-                  controller.removeFavorite(i);
-                }}
-                className="text-sm underline"
+          <AnimatePresence initial={false}>
+            {state.answers.favourites.map((favorite, i) => (
+              <motion.li
+                key={favorite.provider_id ?? favorite.label}
+                layout
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={transitions.row}
+                className="overflow-hidden"
               >
-                Remove
-              </button>
-            </li>
-          ))}
+                <div className="flex items-center gap-3 rounded-tile border border-line p-3">
+                  <PerfumeIcon className="size-8 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium break-words">{favorite.label}</p>
+                    {!favorite.provider_id && <p className="text-xs text-muted">Unverified name</p>}
+                  </div>
+                  <Button
+                    ref={(node) => {
+                      removeButtons.current[i] = node;
+                    }}
+                    aria-label={`Remove ${favorite.label}`}
+                    variant="quiet"
+                    size="sm"
+                    onClick={() => {
+                      removedAt.current = i;
+                      controller.removeFavorite(i);
+                    }}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              </motion.li>
+            ))}
+          </AnimatePresence>
         </ul>
       )}
       {count > 0 && (state.searching || state.searched || state.searchResults.length > 0) && (
         <hr className="mx-auto w-3/4 border-line" />
       )}
       {state.searching && (
-        <p role="status" className="text-sm">
-          Searching fragrances…
-        </p>
+        <div role="status" className="space-y-2">
+          <span className="sr-only">Searching fragrances…</span>
+          {[0, 1, 2].map((n) => (
+            <div
+              key={n}
+              aria-hidden="true"
+              className="h-[4.25rem] rounded-tile bg-raised motion-safe:animate-pulse"
+            />
+          ))}
+        </div>
       )}
       {state.searchError && (
         <div className="space-y-1">
           <p role="alert" className="text-sm">
             {state.searchError}
           </p>
-          <button type="button" onClick={controller.retrySearch} className="text-sm underline">
+          <Button size="sm" onClick={controller.retrySearch}>
             Try again
-          </button>
+          </Button>
         </div>
       )}
       {state.searched && !state.searchError && state.searchResults.length === 0 && (
@@ -131,7 +149,12 @@ export function FavoriteSearch({
         {state.searchResults.map((perfume) => {
           const selected = state.answers.favourites.some((f) => f.provider_id === perfume.id);
           return (
-            <li key={perfume.id}>
+            <motion.li
+              key={perfume.id}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={transitions.step}
+            >
               <button
                 type="button"
                 disabled={selected || full}
@@ -139,7 +162,7 @@ export function FavoriteSearch({
                   controller.selectFavorite(perfume);
                   input.current?.focus();
                 }}
-                className="flex w-full items-center gap-3 rounded-tile border border-line p-3 text-left hover:border-fg disabled:opacity-50"
+                className="flex min-h-11 w-full items-center gap-3 rounded-tile border border-line p-3 text-left hover:border-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg disabled:opacity-50"
               >
                 <PerfumeIcon className="size-10 shrink-0" />
                 <span className="flex-1">
@@ -149,9 +172,13 @@ export function FavoriteSearch({
                     <span className="block text-sm">{perfume.concentration}</span>
                   )}
                 </span>
-                <span className="text-sm">{selected ? "Selected" : "Add"}</span>
+                <span
+                  className={`rounded-tile px-3 py-1 text-xs font-medium ${selected ? "bg-raised text-muted" : "border border-line-strong text-fg"}`}
+                >
+                  {selected ? "Selected" : "Add"}
+                </span>
               </button>
-            </li>
+            </motion.li>
           );
         })}
       </ul>

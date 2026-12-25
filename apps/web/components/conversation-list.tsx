@@ -13,7 +13,7 @@ function Item() {
   const remove = useRef<HTMLButtonElement>(null);
   return (
     <ThreadListItemPrimitive.Root className="group flex items-center gap-1 rounded-tile text-sm data-[active]:bg-raised">
-      <ThreadListItemPrimitive.Trigger className="min-h-11 flex-1 truncate px-3 py-2 text-left">
+      <ThreadListItemPrimitive.Trigger className="min-h-11 flex-1 truncate rounded-tile px-3 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg">
         <ThreadListItemPrimitive.Title fallback="New conversation" />
       </ThreadListItemPrimitive.Trigger>
       <button
@@ -21,7 +21,7 @@ function Item() {
         type="button"
         aria-label="Delete this conversation"
         onClick={() => setAsking(true)}
-        className="min-h-11 px-3 py-2 text-muted hover:text-danger"
+        className="min-h-11 rounded-tile px-3 py-2 text-muted hover:text-danger focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg"
       >
         Delete
       </button>

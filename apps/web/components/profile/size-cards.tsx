@@ -7,6 +7,7 @@ import { transitions, variants } from "@/lib/motion";
 import { canWiden, numberGroups, outsideOwnTable, pickerGender, setSlot } from "@/lib/size-pickers";
 import { footwearOptions, sizeOptions } from "@/lib/size-systems";
 import { summary, UI_CLASSES, type FootwearScale, type UiClass, type UiSizes } from "@/lib/sizes";
+import { buttonClass } from "@/components/ui/button";
 import { Tile } from "@/components/ui/tile";
 import { OuterIcon, Pants, Sneaker, TShirt } from "./icons";
 import { PickerColumn, type PickerGroup } from "./size-picker";
@@ -54,7 +55,7 @@ function Columns({
       type="button"
       aria-expanded={widened}
       onClick={() => setChosen({ ...chosen, [cls]: !widened })}
-      className="self-start min-h-9 rounded-tile px-3 text-xs text-muted underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg"
+      className={`${buttonClass("quiet", "sm")} self-start text-xs text-muted`}
     >
       {widened ? "Show fewer sizes" : "Show all sizes"}
     </button>

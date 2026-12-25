@@ -1,6 +1,9 @@
 "use client";
 
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useRef, useState } from "react";
+import { transitions } from "@/lib/motion";
+import { Close } from "./icons";
 import { scentClassLabel } from "@/lib/profile-summary";
 import {
   removeScent,
@@ -36,31 +39,38 @@ function ScentGroup({
         {label}
       </h3>
       <ul aria-labelledby={labelId} className="flex flex-wrap gap-2">
-        {notes.map((n) => {
-          // A guessed or missing class is not shown: only a class the quiz's own table found.
-          const cls = n.guessed ? null : scentClassLabel(n.scent_class);
-          return (
-            <li
-              key={n.note}
-              className="flex items-center gap-1 rounded-full border border-line-strong py-0.5 pr-0.5 pl-2.5 text-xs text-fg"
-            >
-              <span>{n.note}</span>
-              {cls && cls.toLowerCase() !== n.note.toLowerCase() && (
-                <span className="text-muted">· {cls}</span>
-              )}
-              <button
-                type="button"
-                data-remove-scent=""
-                aria-label={`Remove ${n.note}`}
-                disabled={busy}
-                onClick={() => onRemove(kind, n.note)}
-                className="flex min-h-6 min-w-6 items-center justify-center rounded-full text-muted hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fg disabled:opacity-40"
+        <AnimatePresence initial={false}>
+          {notes.map((n) => {
+            // A guessed or missing class is not shown: only a class the quiz's own table found.
+            const cls = n.guessed ? null : scentClassLabel(n.scent_class);
+            return (
+              <motion.li
+                key={n.note}
+                layout
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                transition={transitions.step}
+                className="flex items-center gap-1 rounded-full border border-line-strong py-0.5 pr-0.5 pl-2.5 text-xs text-fg"
               >
-                <span aria-hidden="true">×</span>
-              </button>
-            </li>
-          );
-        })}
+                <span>{n.note}</span>
+                {cls && cls.toLowerCase() !== n.note.toLowerCase() && (
+                  <span className="text-muted">· {cls}</span>
+                )}
+                <button
+                  type="button"
+                  data-remove-scent=""
+                  aria-label={`Remove ${n.note}`}
+                  disabled={busy}
+                  onClick={() => onRemove(kind, n.note)}
+                  className="-my-1 flex size-9 items-center justify-center rounded-full text-muted hover:bg-raised hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg disabled:opacity-40"
+                >
+                  <Close aria-hidden="true" className="size-3" />
+                </button>
+              </motion.li>
+            );
+          })}
+        </AnimatePresence>
       </ul>
     </div>
   );

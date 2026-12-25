@@ -13,13 +13,13 @@ function Option({ label, selected, onPick }: { label: string; selected: boolean;
       data-none={label === "None" ? "" : undefined}
       aria-pressed={selected}
       onClick={onPick}
-      className="relative rounded-full px-3 py-1 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg"
+      className="relative min-h-9 rounded-tile px-3 py-1 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg"
     >
       {selected && (
         <motion.span
           layoutId="highlight"
           transition={transitions.card}
-          className="absolute inset-0 rounded-full bg-fg"
+          className="absolute inset-0 rounded-tile bg-fg"
         />
       )}
       <span

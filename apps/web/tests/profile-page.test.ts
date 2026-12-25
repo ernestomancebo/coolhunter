@@ -219,12 +219,16 @@ describe("My Fragrance row", () => {
       expect(html).not.toContain("Flowers");
     });
 
-    it("gives each tag a remove button of at least 24px named after the note", () => {
+    it("gives each tag a remove button of at least 36px named after the note", () => {
       const html = render(stated);
       expect(html).toContain('aria-label="Remove oud"');
       expect(html).toContain('aria-label="Remove tuberose"');
       expect(html).toContain('aria-label="Remove patchouli"');
-      expect(html.match(/min-h-6 min-w-6/g)).toHaveLength(3);
+      expect(
+        html.match(/data-remove-scent[^>]*>|class="-my-1 flex size-9/g)?.length,
+      ).toBeGreaterThanOrEqual(3);
+      expect(html.match(/flex size-9 items-center/g)).toHaveLength(3);
+      expect(html).not.toContain("×");
     });
 
     it("has no input field: adding is by chat", () => {

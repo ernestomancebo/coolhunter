@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { buttonClass } from "@/components/ui/button";
 import { COUNTRIES, CURRENCIES, flagUrl } from "@/lib/countries";
 import { filterCountries, filterCurrencies, pickCountry } from "@/lib/country-picker";
 import { transitions } from "@/lib/motion";
@@ -136,7 +137,7 @@ export function CountryCurrency({
             aria-haspopup="listbox"
             aria-expanded={open === "currency"}
             onClick={() => setOpen(open === "currency" ? null : "currency")}
-            className="min-h-9 rounded-tile px-2 text-muted underline hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg"
+            className={`${buttonClass("quiet", "sm")} px-2 text-muted`}
           >
             {open === "currency" ? "Close" : money ? "Change" : "Choose"}
           </button>

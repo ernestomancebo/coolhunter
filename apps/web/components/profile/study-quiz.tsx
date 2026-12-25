@@ -1,9 +1,8 @@
 "use client";
 
 import { buttonClass } from "@/components/ui/button";
-import { motion } from "motion/react";
+import { Tile } from "@/components/ui/tile";
 import type { ComponentType } from "react";
-import { transitions } from "@/lib/motion";
 import type { Jewellery, Tan } from "@/lib/study-flow";
 import { Diamond, Fire, Medal, Question, Sun, SunHorizon } from "./icons";
 
@@ -43,21 +42,15 @@ function Row<T extends string>({
         {cards.map(({ value, label, Icon, tint }) => {
           const on = picked === value;
           return (
-            <motion.button
+            <Tile
               key={value}
-              type="button"
-              aria-pressed={on}
+              label={label}
+              icon={<Icon className={`size-9 ${tint}`} />}
+              selected={on}
+              elevated
               onClick={() => onPick(on ? null : value)}
-              animate={{ y: on ? -4 : 0, scale: on ? 1.04 : 1 }}
-              whileTap={{ scale: 0.97 }}
-              transition={transitions.card}
-              className={`flex h-24 w-28 flex-col items-center justify-center gap-1.5 rounded-card text-sm shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg ${
-                on ? "bg-fg font-semibold text-bg" : "bg-raised text-muted"
-              }`}
-            >
-              <Icon className={`size-9 ${tint}`} />
-              <span>{label}</span>
-            </motion.button>
+              className="h-24 w-28"
+            />
           );
         })}
       </div>
