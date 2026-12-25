@@ -36,14 +36,18 @@ function usePageVisible(): boolean {
   );
 }
 
-type Props = { images?: readonly LandingImage[] };
+type Props = {
+  images?: readonly LandingImage[];
+  /** Where the photo sits from its breakpoint up; the default is the right 58%. */
+  placement?: string;
+};
 
 /**
  * Full-bleed background photos that crossfade every 6 seconds. Decorative: the
  * photos carry no alt text. A pause button stops the motion (WCAG 2.2.2); with
  * reduced motion, or a hidden tab, it rests on the current photo.
  */
-export function HeroCarousel({ images = LANDING_IMAGES }: Props) {
+export function HeroCarousel({ images = LANDING_IMAGES, placement = "lg:left-[42%]" }: Props) {
   const count = images.length > 0 ? images.length : PLACEHOLDER_GRADIENTS.length;
   const [current, setCurrent] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -61,7 +65,7 @@ export function HeroCarousel({ images = LANDING_IMAGES }: Props) {
   }, [moving, count]);
 
   return (
-    <div className="absolute inset-0 -z-10 overflow-hidden bg-black lg:left-[42%]">
+    <div className={`absolute inset-0 -z-10 overflow-hidden bg-black ${placement}`}>
       {images.length > 0
         ? images.map((image, index) => (
             <Image

@@ -17,7 +17,7 @@ export function ChatDemo() {
   if (!scene) return null;
 
   return (
-    <div className="flex flex-col gap-4 rounded-card border border-white/15 bg-black/65 p-5 text-white backdrop-blur-md">
+    <div className="flex flex-col gap-4 rounded-card border border-white/15 bg-neutral-950 p-5 text-white">
       <div className="flex items-center justify-between gap-3">
         <span className="text-sm font-semibold">Your personal shopper</span>
         <span className="rounded-full border border-white/25 px-2.5 py-1 text-xs text-white/80">
@@ -40,7 +40,7 @@ export function ChatDemo() {
           {scene.cards.map((card) => (
             <li
               key={card.name}
-              className="flex min-w-0 flex-col gap-2 rounded-tile border border-white/15 bg-black/40 p-2.5"
+              className="flex min-w-0 flex-col gap-2 rounded-tile border border-white/15 bg-neutral-900 p-2.5"
             >
               <div
                 aria-hidden="true"

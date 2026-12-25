@@ -35,20 +35,20 @@ export default async function Landing() {
 
   return (
     <>
-      <section className="relative isolate flex min-h-dvh flex-col justify-center gap-10 px-6 pt-24 pb-16 text-white lg:flex-row lg:items-center lg:gap-10 lg:bg-black lg:px-0">
-        <HeroCarousel />
+      <section className="relative isolate flex flex-col gap-10 bg-black px-6 pt-24 pb-16 text-white xl:min-h-dvh xl:flex-row xl:items-center xl:gap-0 xl:px-0">
+        <HeroCarousel placement="max-xl:h-[70dvh] xl:left-[34%] xl:right-[36%]" />
         <Link
           href="/sign-in"
           className={`${buttonClass("quiet")} absolute top-5 right-4 text-white! hover:bg-white/10! sm:right-6`}
         >
           Already in? Sign in
         </Link>
-        {/* from lg the photo takes the right 58%: the example chat floats over it, off the faces */}
-        <div className="mx-auto w-full max-w-5xl lg:mx-0 lg:w-[42%] lg:max-w-none lg:px-12 xl:px-16">
+        {/* from xl: text, a portrait photo strip, then the chat on its own panel, so nothing covers a person */}
+        <div className="mx-auto flex w-full max-w-5xl flex-col justify-end max-xl:min-h-[calc(70dvh-6rem)] max-xl:pb-14 xl:mx-0 xl:block xl:w-[34%] xl:max-w-none xl:px-12">
           <p className="mb-4 text-sm font-medium tracking-[0.2em] text-white/80 uppercase">
             Coolhunter
           </p>
-          <h1 className="max-w-3xl text-[40px] leading-tight font-semibold text-balance sm:text-5xl">
+          <h1 className="max-w-3xl text-[40px] leading-tight font-semibold text-balance sm:text-5xl xl:text-[44px]">
             Tell it once. Shop like it knows you.
           </h1>
           <p className="mt-4 max-w-xl text-base text-white/90">
@@ -70,7 +70,8 @@ export default async function Landing() {
             We never train AI on your data. Skip any step, change anything, any time.
           </p>
         </div>
-        <div className="mx-auto w-full max-w-xl lg:mx-0 lg:w-[46%] lg:max-w-none lg:self-end lg:pr-12 lg:pb-4 xl:pr-16">
+        <div aria-hidden="true" className="hidden xl:block xl:w-[30%]" />
+        <div className="mx-auto w-full max-w-xl xl:mx-0 xl:w-[36%] xl:max-w-none xl:px-8">
           <ChatDemo />
         </div>
       </section>
