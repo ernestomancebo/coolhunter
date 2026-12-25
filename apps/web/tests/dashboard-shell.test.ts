@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { type Gap, incompleteFor, missingLabel } from "@/lib/dashboard";
-import type { OnboardingStep, ProfileView } from "@/lib/profile";
+import type { ProfileView } from "@/lib/profile";
 import { profile } from "./profile-fixture";
 
 const shell = (incomplete: Gap[] | null, active: "chat" | "profile" = "chat") =>
@@ -16,17 +16,30 @@ const shell = (incomplete: Gap[] | null, active: "chat" | "profile" = "chat") =>
   );
 
 const onboarded = { outcome: "skipped" as const, at: "2026-12-18T10:00:00Z" };
+const facts = {
+  gender: "female" as const,
+  sizes: [{ garment_class: "top", notation: "letter" as const, value: "M" }],
+  colour: { season: "Soft Autumn", palette: ["olive"], neutrals: ["cream"] },
+  country: "ES",
+  currency: "EUR",
+};
 // Both quizzes taken unless a test says otherwise; only their being null or not matters here.
 const taken = {
   personal_style: {} as NonNullable<ProfileView["personal_style"]>,
   fragrance: {} as NonNullable<ProfileView["fragrance"]>,
 };
+// A profile with every fact and both quizzes, minus what `over` overrides.
 const view = (
-  incomplete: OnboardingStep[],
   signal: boolean,
-  record = onboarded,
-  over: Partial<ProfileView> = taken,
-) => profile({ onboarding: { needed: false, onboarded: record, incomplete, signal }, ...over });
+  over: Partial<ProfileView> = {},
+  record: typeof onboarded | null = onboarded,
+) =>
+  profile({
+    ...facts,
+    ...taken,
+    onboarding: { needed: false, onboarded: record, incomplete: [], signal },
+    ...over,
+  });
 
 describe("missingLabel", () => {
   it("names the items in words, in the order gender, sizes, colour, country", () => {
@@ -38,25 +51,32 @@ describe("missingLabel", () => {
 });
 
 describe("incompleteFor", () => {
-  it("passes the API's incomplete list, ordered, only when the API signals", () => {
-    expect(incompleteFor(view(["shopping", "colour"], true))).toEqual(["colour", "shopping"]);
+  it("derives the gaps from the profile's facts, ordered, only when the API signals", () => {
+    expect(incompleteFor(view(true, { country: null, currency: null, colour: null }))).toEqual([
+      "colour",
+      "shopping",
+    ]);
+    expect(incompleteFor(view(true, { gender: null, sizes: [] }))).toEqual(["gender", "sizes"]);
+  });
+  it("counts the location as set when either the country or the currency is", () => {
+    expect(incompleteFor(view(true, { currency: null }))).toBeNull();
+    expect(incompleteFor(view(true, { country: null }))).toBeNull();
   });
   it("is null when the API does not signal (never onboarded) or nothing is missing or the profile is unknown", () => {
-    expect(incompleteFor(view(["colour"], false))).toBeNull();
-    expect(incompleteFor(view([], true))).toBeNull();
+    expect(incompleteFor(view(false, { colour: null }, null))).toBeNull();
+    expect(incompleteFor(view(true))).toBeNull();
     expect(incompleteFor(profile())).toBeNull();
     expect(incompleteFor(null)).toBeNull();
   });
   it("flags a style or fragrance quiz not taken once the user has onboarded, even with nothing else missing", () => {
-    expect(incompleteFor(view([], false, onboarded, {}))).toEqual(["style", "fragrance"]);
-    expect(incompleteFor(view([], false, onboarded, { fragrance: taken.fragrance }))).toEqual([
-      "style",
-    ]);
-    expect(incompleteFor(view(["colour"], true, onboarded, {}))).toEqual([
-      "colour",
+    expect(incompleteFor(view(false, { personal_style: null, fragrance: null }))).toEqual([
       "style",
       "fragrance",
     ]);
+    expect(incompleteFor(view(false, { personal_style: null }))).toEqual(["style"]);
+    expect(
+      incompleteFor(view(true, { colour: null, personal_style: null, fragrance: null })),
+    ).toEqual(["colour", "style", "fragrance"]);
   });
   it("flags no quiz for a user who has not onboarded", () => {
     expect(incompleteFor(profile())).toBeNull();

@@ -8,7 +8,7 @@ import { FragranceCredit } from "@/components/fragrance-quiz/favorite-search";
 import { PerfumeIcon } from "@/components/fragrance-quiz/fragrance-icons";
 import { flagUrl } from "@/lib/countries";
 import { incompleteFor } from "@/lib/dashboard";
-import { profileProgress } from "@/lib/profile-progress";
+import { progressFor } from "@/lib/profile-progress";
 import type { ProfileView } from "@/lib/profile";
 import type { ProfileController, ProfileState } from "@/lib/profile-controller";
 import {
@@ -109,14 +109,7 @@ export function ProfileBody({
   const styleLine = styleSummary(profile.personal_style);
   const style = profile.personal_style ? styleLabels(profile.personal_style) : null;
   const fragrance = profile.fragrance ? fragranceLabels(profile.fragrance) : null;
-  const progress = profileProgress({
-    gender: gender !== null,
-    sizes: sizeLine !== null,
-    colour: profile.colour !== null,
-    style: profile.personal_style !== null,
-    fragrance: profile.fragrance !== null,
-    location: place !== null,
-  });
+  const progress = progressFor(profile);
   return (
     <div className="flex flex-col gap-6">
       {error && (
