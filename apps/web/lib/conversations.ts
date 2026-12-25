@@ -68,6 +68,14 @@ export function normalizeTitle(input: string, current: string): string | null {
   return title;
 }
 
+/** Whether closing the title editor should put focus back on the pencil. */
+export function shouldRefocusPencil(
+  how: "enter" | "escape" | "blur",
+  focusIsOnBody: boolean,
+): boolean {
+  return how === "blur" ? focusIsOnBody : true;
+}
+
 function conversationUrl(id: string, suffix = ""): string {
   return `/api/conversations/${encodeURIComponent(id)}${suffix}`;
 }

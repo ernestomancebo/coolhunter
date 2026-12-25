@@ -19,7 +19,7 @@ import { SearchResultsPanel } from "./search-results-panel";
 import type { ProfileProgress } from "@/lib/profile-progress";
 import { buttonClass } from "./ui/button";
 import { ImageSquare, PencilSimple } from "./profile/icons";
-import { TITLE_MAX, normalizeTitle } from "@/lib/conversations";
+import { TITLE_MAX, normalizeTitle, shouldRefocusPencil } from "@/lib/conversations";
 import { Markdown } from "./ui/markdown";
 
 function Text() {
@@ -141,6 +141,13 @@ const TITLE_CLASS = "min-w-0 flex-1 text-base font-medium text-muted";
  * adapter's rename (optimistic, rolled back and rethrown on failure) so the sidebar follows.
  */
 function ThreadTitle() {
+  const id = useAuiState((s) => s.threadListItem.id);
+  return <ThreadTitleEditor key={id} />;
+}
+
+const RENAME_TIMEOUT_MS = 15000;
+
+function ThreadTitleEditor() {
   const aui = useAui();
   const title = useAuiState((s) => s.threadListItem.title);
   const [editing, setEditing] = useState(false);
@@ -158,19 +165,30 @@ function ThreadTitle() {
   if (!title) return null;
   const shown = pending ?? title;
 
-  const finish = async (save: boolean) => {
+  const finish = async (how: "enter" | "escape" | "blur") => {
     if (done.current) return;
     done.current = true;
-    const next = save ? normalizeTitle(draft, title) : null;
+    const next = how === "escape" ? null : normalizeTitle(draft, title);
     setEditing(false);
-    requestAnimationFrame(() => pencil.current?.focus());
+    requestAnimationFrame(() => {
+      const body = !document.activeElement || document.activeElement === document.body;
+      if (shouldRefocusPencil(how, body)) pencil.current?.focus();
+    });
     if (!next) return;
     setPending(next);
+    // A request that never answers must not strand the pencil: give up after a while.
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await aui.threadListItem().rename(next);
+      await Promise.race([
+        aui.threadListItem().rename(next),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout")), RENAME_TIMEOUT_MS);
+        }),
+      ]);
     } catch {
       setFailed(true);
     } finally {
+      clearTimeout(timer);
       setPending(null);
     }
   };
@@ -187,14 +205,15 @@ function ThreadTitle() {
             maxLength={TITLE_MAX}
             autoFocus
             onChange={(event) => setDraft(event.target.value)}
-            onBlur={() => void finish(true)}
+            onBlur={() => void finish("blur")}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
+                if (event.nativeEvent.isComposing) return;
                 event.preventDefault();
-                void finish(true);
+                void finish("enter");
               } else if (event.key === "Escape") {
                 event.preventDefault();
-                void finish(false);
+                void finish("escape");
               }
             }}
           />
@@ -205,9 +224,10 @@ function ThreadTitle() {
               ref={pencil}
               type="button"
               aria-label="Rename conversation"
-              disabled={pending !== null}
-              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-tile text-muted hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg disabled:opacity-50"
+              aria-disabled={pending !== null}
+              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-tile text-muted hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg aria-disabled:opacity-50"
               onClick={() => {
+                if (pending !== null) return;
                 done.current = false;
                 setFailed(false);
                 setDraft(title);
