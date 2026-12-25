@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { transitions } from "@/lib/motion";
 import { revealInView } from "@/lib/smooth-scroll";
-import { Plus } from "@/components/profile/icons";
+import { CheckCircle, Plus } from "@/components/profile/icons";
 import type { FragranceQuizController, FragranceState } from "@/lib/fragrance-quiz-controller";
 import { DATA_CREDIT, DATA_CREDIT_URL } from "@/lib/fragrance-quiz";
 import { PerfumeIcon } from "./fragrance-icons";
@@ -164,14 +164,15 @@ export function FavoriteSearch({
               animate={{ opacity: 1, y: 0 }}
               transition={transitions.step}
             >
-              <button
+              <motion.button
                 type="button"
+                whileTap={selected || full ? undefined : { scale: 0.98 }}
                 disabled={selected || full}
                 onClick={() => {
                   controller.selectFavorite(perfume);
                   settleOn(input.current);
                 }}
-                className="flex min-h-11 w-full items-center gap-3 rounded-tile border border-line p-3 text-left hover:border-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg disabled:opacity-50"
+                className="group flex min-h-11 w-full items-center gap-3 rounded-tile border border-line p-3 text-left hover:border-fg hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg disabled:opacity-50"
               >
                 <PerfumeIcon className="size-10 shrink-0" />
                 <span className="flex-1">
@@ -181,19 +182,33 @@ export function FavoriteSearch({
                     <span className="block text-sm">{perfume.concentration}</span>
                   )}
                 </span>
-                <span
-                  className={`flex shrink-0 items-center gap-1 text-xs font-medium ${selected ? "text-muted" : "text-fg"}`}
-                >
-                  {selected ? (
-                    "Selected"
-                  ) : (
-                    <>
-                      <Plus aria-hidden="true" className="size-3.5" />
-                      Add
-                    </>
-                  )}
-                </span>
-              </button>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={selected ? "added" : "add"}
+                    initial={{ opacity: 0, scale: 0.7 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.7 }}
+                    transition={transitions.step}
+                    className={
+                      selected
+                        ? "flex shrink-0 items-center gap-1 text-xs font-medium text-match"
+                        : "flex shrink-0 items-center gap-1 rounded-tile border border-line-strong px-2.5 py-1 text-xs font-medium text-fg transition-colors group-hover:border-fg group-hover:bg-fg group-hover:text-bg group-disabled:border-transparent group-disabled:bg-transparent group-disabled:text-muted"
+                    }
+                  >
+                    {selected ? (
+                      <>
+                        <CheckCircle aria-hidden="true" className="size-4" />
+                        Added
+                      </>
+                    ) : (
+                      <>
+                        <Plus aria-hidden="true" className="size-3.5" />
+                        {full ? "Full" : "Add"}
+                      </>
+                    )}
+                  </motion.span>
+                </AnimatePresence>
+              </motion.button>
             </motion.li>
           );
         })}
