@@ -6,6 +6,8 @@ import type { ProfileView } from "@/lib/profile";
 import { genderLabel, locationSummary, sizesSummary } from "@/lib/profile-summary";
 import {
   type ProfilePartKey,
+  nextMove,
+  partHref,
   profileDone,
   profileProgress,
   progressFor,
@@ -111,5 +113,29 @@ describe("ProfileProgressStrip", () => {
     );
     expect(html).toContain("Profile complete");
     expect(html).not.toContain("Still to do");
+  });
+});
+
+describe("partHref", () => {
+  it("sends the quizzes to their pages and the rest to a profile anchor", () => {
+    expect(partHref("style")).toBe("/profile/style-quiz");
+    expect(partHref("fragrance")).toBe("/profile/fragrance-quiz");
+    expect(partHref("gender")).toBe("/profile#profile-gender");
+    expect(partHref("sizes")).toBe("/profile#profile-sizes");
+    expect(partHref("colour")).toBe("/profile#profile-colour");
+    expect(partHref("location")).toBe("/profile#profile-location");
+  });
+});
+
+describe("nextMove", () => {
+  it("is the first part not done", () => {
+    expect(nextMove(profileProgress({ ...all(true), colour: false, style: false }))?.key).toBe(
+      "colour",
+    );
+    expect(nextMove(profileProgress(all(false)))?.key).toBe("gender");
+  });
+
+  it("is null when complete", () => {
+    expect(nextMove(profileProgress(all(true)))).toBeNull();
   });
 });
