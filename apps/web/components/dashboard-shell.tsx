@@ -5,10 +5,11 @@ import Link from "next/link";
 import { type ReactNode, useId, useState } from "react";
 import { Modal } from "@/components/modal";
 import { AttentionDot } from "@/components/ui/attention-dot";
-import { ChatCircle, UserCircle } from "@/components/profile/icons";
+import { ChatCircle, SidebarSimple, UserCircle } from "@/components/profile/icons";
 import { Button } from "@/components/ui/button";
 import { type Gap, missingLabel } from "@/lib/dashboard";
 import { NAV_ITEMS, type NavKey } from "@/lib/nav";
+import { sidebarCookie } from "@/lib/sidebar";
 
 const NAV_ICONS = { chat: ChatCircle, profile: UserCircle } as const;
 
@@ -68,7 +69,7 @@ function MobileConversations({ children }: { children: ReactNode }) {
  * border for as long as something is missing, and the amber dot beside the label, which stays. Reduced motion
  * (MotionConfig) turns the pulse off; the dot remains.
  */
-function IncompleteSign() {
+function IncompleteSign({ collapsed }: { collapsed: boolean }) {
   return (
     <>
       <motion.span
@@ -84,7 +85,10 @@ function IncompleteSign() {
           repeatDelay: 0.8,
         }}
       />
-      <AttentionDot data-incomplete-dot="" />
+      <AttentionDot
+        data-incomplete-dot=""
+        className={collapsed ? "md:absolute md:top-2 md:right-3" : undefined}
+      />
     </>
   );
 }
@@ -100,20 +104,40 @@ export function DashboardShell({
   active,
   incomplete,
   conversations,
+  collapsed: initiallyCollapsed = false,
   children,
 }: {
   active: NavKey;
   incomplete: Gap[] | null;
   conversations?: ReactNode;
+  /** The stored state, read from the cookie by the server page; the toggle changes it from there. */
+  collapsed?: boolean;
   children?: ReactNode;
 }) {
+  const [collapsed, setCollapsed] = useState(initiallyCollapsed);
+  const toggle = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    document.cookie = sidebarCookie(next);
+  };
   const missing = incomplete && incomplete.length > 0 ? incomplete : null;
   return (
-    <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[16rem_minmax(0,1fr)] md:grid-rows-1">
+    <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)] md:grid-rows-1">
       <nav
         aria-label="Dashboard"
-        className="flex flex-col gap-1 overflow-y-auto border-b border-line p-3 md:border-r md:border-b-0"
+        data-collapsed={collapsed ? "true" : "false"}
+        className={`flex flex-col gap-1 overflow-x-hidden overflow-y-auto border-b border-line p-3 md:border-r md:border-b-0 md:transition-[width] md:duration-[250ms] md:ease-in-out motion-reduce:transition-none ${collapsed ? "md:w-16" : "md:w-64"}`}
       >
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className={`${link} hidden md:flex md:justify-center md:px-0`}
+        >
+          <SidebarSimple size={20} aria-hidden="true" />
+        </button>
         <div className="flex gap-1 md:flex-col">
           {NAV_ITEMS.map(({ key, label, href }) => {
             const Icon = NAV_ICONS[key];
@@ -122,19 +146,24 @@ export function DashboardShell({
               <Link
                 key={key}
                 href={href}
-                className={link}
+                className={`${link} ${collapsed ? "md:justify-center md:px-0" : ""}`}
+                title={collapsed ? label : undefined}
                 aria-current={active === key ? "page" : undefined}
                 aria-label={flagged ? `${label}, incomplete: ${missingLabel(missing)}` : undefined}
               >
                 <Icon size={20} aria-hidden="true" />
-                {label}
-                {flagged && <IncompleteSign />}
+                <span
+                  className={`whitespace-nowrap transition-opacity md:duration-[250ms] ${collapsed ? "md:sr-only" : ""}`}
+                >
+                  {label}
+                </span>
+                {flagged && <IncompleteSign collapsed={collapsed} />}
               </Link>
             );
           })}
           {conversations && <MobileConversations>{conversations}</MobileConversations>}
         </div>
-        {conversations && (
+        {conversations && !collapsed && (
           <div role="group" aria-label="Conversations" className="mt-3 hidden md:block">
             {conversations}
           </div>

@@ -1,4 +1,5 @@
 import { UserButton } from "@clerk/nextjs";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ShopperRuntime } from "@/components/shopper-runtime";
 import { Conversation } from "@/components/conversation";
@@ -7,6 +8,7 @@ import { DashboardShell } from "@/components/dashboard-shell";
 import { incompleteFor } from "@/lib/dashboard";
 import { shouldOnboard } from "@/lib/onboarding";
 import { currentProfile } from "@/lib/profile-server";
+import { SIDEBAR_COOKIE, isCollapsed } from "@/lib/sidebar";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +16,13 @@ export default async function Home() {
   // A failed profile read opens the chat: the onboarding never blocks it.
   const profile = await currentProfile();
   if (shouldOnboard(profile)) redirect("/onboarding");
+  const collapsed = isCollapsed((await cookies()).get(SIDEBAR_COOKIE)?.value);
   return (
     <ShopperRuntime>
       <DashboardShell
         active="chat"
         incomplete={incompleteFor(profile)}
+        collapsed={collapsed}
         conversations={<ConversationList />}
       >
         <main className="flex h-full min-h-0 flex-col">

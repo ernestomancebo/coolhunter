@@ -93,6 +93,41 @@ describe("NAV_ITEMS", () => {
   });
 });
 
+describe("dashboard shell, collapsed", () => {
+  const collapsed = () =>
+    renderToStaticMarkup(
+      createElement(
+        DashboardShell,
+        {
+          active: "chat",
+          incomplete: null,
+          collapsed: true,
+          conversations: createElement("p", null, "list slot"),
+        },
+        createElement("p", null, "page body"),
+      ),
+    );
+
+  it("renders the rail: data-collapsed, a title and an sr-only label on each link, no list", () => {
+    const html = collapsed();
+    expect(html).toContain('data-collapsed="true"');
+    for (const item of NAV_ITEMS) {
+      const a = html.match(new RegExp(`<a [^>]*href="${item.href}"[^>]*>`))![0];
+      expect(a).toContain(`title="${item.label}"`);
+      expect(html).toMatch(new RegExp(`<span class="[^"]*sr-only[^"]*">${item.label}</span>`));
+    }
+    expect(html).not.toContain("list slot");
+    expect(html).toContain('aria-label="Expand sidebar"');
+  });
+
+  it("renders the open sidebar by default, with the list", () => {
+    const html = shell(null);
+    expect(html).toContain('data-collapsed="false"');
+    expect(html).toContain("list slot");
+    expect(html).toContain('aria-label="Collapse sidebar"');
+  });
+});
+
 describe("dashboard shell", () => {
   it("renders one 44px link per nav item, the active one current", () => {
     const html = shell(null, "profile");

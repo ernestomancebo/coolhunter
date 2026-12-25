@@ -9,12 +9,14 @@ import { DashboardShell } from "@/components/dashboard-shell";
 export function ProfileLoadError({
   onRetry,
   pending = false,
+  collapsed = false,
 }: {
   onRetry(): void;
   pending?: boolean;
+  collapsed?: boolean;
 }) {
   return (
-    <DashboardShell active="profile" incomplete={null}>
+    <DashboardShell active="profile" incomplete={null} collapsed={collapsed}>
       <main className="mx-auto flex max-w-xl flex-col items-start gap-4 px-4 py-10">
         <h1 className="text-lg font-semibold">My Profile</h1>
         <p role="alert" className="text-sm text-fg">
@@ -34,8 +36,14 @@ export function ProfileLoadError({
 }
 
 /** The error with its retry wired to a fresh server render of the page. */
-export function ProfileLoadErrorPage() {
+export function ProfileLoadErrorPage({ collapsed = false }: { collapsed?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  return <ProfileLoadError pending={pending} onRetry={() => start(() => router.refresh())} />;
+  return (
+    <ProfileLoadError
+      pending={pending}
+      collapsed={collapsed}
+      onRetry={() => start(() => router.refresh())}
+    />
+  );
 }

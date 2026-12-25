@@ -271,11 +271,21 @@ export function ProfileBody({
 }
 
 /** My Profile inside the dashboard: what the shopper knows, editable here or in the chat. */
-export function ProfilePage({ initial }: { initial: ProfileView }) {
+export function ProfilePage({
+  initial,
+  collapsed = false,
+}: {
+  initial: ProfileView;
+  collapsed?: boolean;
+}) {
   const { state, actions, refresh } = useProfile(initial);
   const router = useRouter();
   return (
-    <DashboardShell active="profile" incomplete={incompleteFor(state.profile)}>
+    <DashboardShell
+      active="profile"
+      incomplete={incompleteFor(state.profile)}
+      collapsed={collapsed}
+    >
       <main className="h-full overflow-y-auto">
         <header className="flex items-center justify-between border-b border-line px-4 py-2">
           <h1 className="text-lg font-semibold">My Profile</h1>
