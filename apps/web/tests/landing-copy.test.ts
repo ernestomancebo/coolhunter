@@ -31,7 +31,7 @@ const FORBIDDEN = /€|\$|£|price|stock|budget|avoid|score|free|coming soon|out
 
 describe("landing demo", () => {
   it("has the three example conversations", () => {
-    expect(DEMO_SCENES.map((scene) => scene.id)).toEqual(["jacket", "colours", "perfume"]);
+    expect(DEMO_SCENES.map((scene) => scene.id)).toEqual(["tops", "colours", "perfume"]);
   });
 
   it("only shows reasons the app produces: at most three per card, never a price or a promise", () => {
@@ -40,6 +40,7 @@ describe("landing demo", () => {
       expect(scene.cards.length).toBeLessThanOrEqual(6);
       for (const text of [scene.chip, scene.ask, scene.reply]) expect(text).not.toMatch(FORBIDDEN);
       for (const card of scene.cards) {
+        expect(card.art).toBeTruthy();
         expect(card.why.length).toBeGreaterThanOrEqual(1);
         expect(card.why.length).toBeLessThanOrEqual(3);
         for (const text of [card.name, card.sub, ...card.why]) expect(text).not.toMatch(FORBIDDEN);

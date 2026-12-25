@@ -10,7 +10,7 @@ describe("landing components", () => {
     const html = renderToStaticMarkup(createElement(ChatDemo));
     expect(html).toContain("Example");
     expect(html).toContain("conversation</span>");
-    expect(html).toContain("Show me a jacket in my size.");
+    expect(html).toContain("Show me a top in my size.");
     expect(html).toContain("You like linen");
     // visible on first paint: nothing starts hidden
     expect(html).not.toContain("opacity:0");
