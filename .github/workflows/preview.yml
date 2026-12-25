@@ -1,0 +1,58 @@
+# Deploys a Vercel preview of a pull request, only when asked (ADR 0021).
+#
+# A preview is a full remote build of the web app and the API container, so it
+# runs when the pull request has the "preview" label, is not a draft, and comes
+# from this repository, on every push to it while the label stays. Remove the
+# label to stop. By hand: Run workflow from the Actions tab on any branch.
+# A newer push cancels a preview still building. Previews use the test stack
+# (ADR 0014) and push no image to the registry.
+#
+# Needs the repository variables and the VERCEL_TOKEN secret of deploy.yml.
+name: Preview
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, labeled]
+  workflow_dispatch:
+concurrency:
+  group: preview-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  preview:
+    # a label other than "preview" being added must not redeploy
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'preview') && (github.event.action != 'labeled' || github.event.label.name == 'preview') && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    environment:
+      name: preview
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_TEAM_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+      - name: Deploy a preview
+        id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "::error::Set the VERCEL_TOKEN secret and the VERCEL_PROJECT_ID repository variable"
+            exit 1
+          fi
+          # Vercel builds remotely, from this checkout, as a Git push would; without --prod it is a preview
+          npx --yes vercel@69 deploy --yes --json --token="$VERCEL_TOKEN" \
+            --meta githubCommitRef="$BRANCH" --meta githubCommitSha="$SHA" > deployment.json
+          url=$(jq -r '.deployment.url // .url // empty' deployment.json)
+          if [ -z "$url" ]; then
+            echo "::error::vercel deploy returned no URL"
+            cat deployment.json
+            exit 1
+          fi
+          case "$url" in http*) ;; *) url="https://$url" ;; esac
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Preview: $url" >> "$GITHUB_STEP_SUMMARY"
