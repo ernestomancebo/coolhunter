@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import type { Gender } from "@/lib/profile";
 import { transitions, variants } from "@/lib/motion";
 import { canWiden, numberGroups, outsideOwnTable, pickerGender, setSlot } from "@/lib/size-pickers";
@@ -27,13 +27,23 @@ function Columns({
   gender,
   value,
   onChange,
+  reveal,
 }: {
   cls: UiClass;
   gender: Gender | null;
   value: UiSizes;
   onChange(next: UiSizes): void;
+  /** Brings the picker into view after it grew (the Feet Size column appears past the right edge). */
+  reveal(): void;
 }) {
   const size = value[cls] ?? {};
+  // Footwear is stored as "EU 43": a scale alone is not saved, and the profile reloads without it.
+  // Keep the picked scale here until a size completes it, so the Size column stays up.
+  const [pendingScale, setPendingScale] = useState<FootwearScale | undefined>();
+  const scale = size.scale ?? pendingScale;
+  useEffect(() => {
+    if (cls === "feet" && scale) reveal();
+  }, [cls, scale, reveal]);
   const [chosen, setChosen] = useState<Partial<Record<UiClass, boolean>>>({});
   // A stored value only in the other table opens the class widened, so it shows highlighted.
   const widened = chosen[cls] ?? outsideOwnTable(gender, cls, value[cls]);
@@ -57,16 +67,19 @@ function Columns({
           id="feet-scale"
           title="Scale"
           groups={plain(SCALES)}
-          selected={size.scale}
-          onPick={(scale) => set({ scale: scale as FootwearScale | undefined })}
+          selected={scale}
+          onPick={(next) => {
+            setPendingScale(next as FootwearScale | undefined);
+            set({ scale: next as FootwearScale | undefined });
+          }}
         />
-        {size.scale && (
+        {scale && (
           <PickerColumn
             id="feet-size"
             title="Size"
-            groups={plain(footwearOptions(shown, size.scale))}
+            groups={plain(footwearOptions(shown, scale))}
             selected={size.size}
-            onPick={(next) => set({ size: next })}
+            onPick={(next) => set({ scale, size: next })}
           />
         )}
       </>
@@ -118,14 +131,14 @@ function Columns({
 
 /**
  * One row of class cards with the picked values under each. Clicking a card opens its pickers to the
- * right of the row, closing the one before. `initialOpen` is the class open on first render: Top by
- * default so the first screen is not empty; `null` opens none.
+ * right of the row, closing the one before. `initialOpen` is the class open on first render: none by
+ * default; a class name opens that one.
  */
 export function SizeCards({
   gender,
   value,
   onChange,
-  initialOpen = "top",
+  initialOpen = null,
 }: {
   gender: Gender | null;
   value: UiSizes;
@@ -134,17 +147,15 @@ export function SizeCards({
 }) {
   const [open, setOpen] = useState<UiClass | null>(initialOpen);
   const pickerRef = useRef<HTMLDivElement>(null);
-  // Feet grows a Size column once a scale is picked. That column opens past the right edge, and the
-  // row has no scrollbar, so bring it into view when the picker's width changes after it opened.
-  const feetScale = value.feet?.scale;
-  useEffect(() => {
-    if (open === "feet" && feetScale)
+  const reveal = useCallback(
+    () =>
       pickerRef.current?.scrollIntoView({
         inline: "nearest",
         block: "nearest",
         behavior: "smooth",
-      });
-  }, [open, feetScale]);
+      }),
+    [],
+  );
   return (
     // The cards and the open picker share one row. It never wraps; when the picker is wider than the
     // room left, the row scrolls sideways (and the picker is brought into view as it opens).
@@ -201,12 +212,7 @@ export function SizeCards({
                     exit="closed"
                     transition={transitions.picker}
                     onAnimationComplete={(definition) => {
-                      if (definition === "open")
-                        pickerRef.current?.scrollIntoView({
-                          inline: "nearest",
-                          block: "nearest",
-                          behavior: "smooth",
-                        });
+                      if (definition === "open") reveal();
                     }}
                     ref={(el) => {
                       // Keep the newest picker; one animating out must not clear it on unmount.
@@ -214,7 +220,13 @@ export function SizeCards({
                     }}
                     className="flex h-64 shrink-0 gap-3 overflow-hidden whitespace-nowrap rounded-tile bg-surface border border-line p-2"
                   >
-                    <Columns cls={cls} gender={gender} value={value} onChange={onChange} />
+                    <Columns
+                      cls={cls}
+                      gender={gender}
+                      value={value}
+                      onChange={onChange}
+                      reveal={reveal}
+                    />
                   </motion.div>
                 )}
               </AnimatePresence>
