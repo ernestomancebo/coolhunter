@@ -64,10 +64,6 @@ export function FragranceOptions({
                   ) : (
                     <ScentIcon id={option.id} className={special ? "size-5" : "size-9"} />
                   )}
-                  <span className="font-medium">{option.label}</span>
-                  {option.description && (
-                    <span className="text-xs opacity-70">{option.description}</span>
-                  )}
                 </>
               }
               description={
