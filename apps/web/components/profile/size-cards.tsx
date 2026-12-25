@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { Fragment, useRef, useState, type ComponentType } from "react";
+import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
 import type { Gender } from "@/lib/profile";
 import { transitions, variants } from "@/lib/motion";
 import { canWiden, numberGroups, outsideOwnTable, pickerGender, setSlot } from "@/lib/size-pickers";
@@ -134,6 +134,17 @@ export function SizeCards({
 }) {
   const [open, setOpen] = useState<UiClass | null>(initialOpen);
   const pickerRef = useRef<HTMLDivElement>(null);
+  // Feet grows a Size column once a scale is picked. That column opens past the right edge, and the
+  // row has no scrollbar, so bring it into view when the picker's width changes after it opened.
+  const feetScale = value.feet?.scale;
+  useEffect(() => {
+    if (open === "feet" && feetScale)
+      pickerRef.current?.scrollIntoView({
+        inline: "nearest",
+        block: "nearest",
+        behavior: "smooth",
+      });
+  }, [open, feetScale]);
   return (
     // The cards and the open picker share one row. It never wraps; when the picker is wider than the
     // room left, the row scrolls sideways (and the picker is brought into view as it opens).
