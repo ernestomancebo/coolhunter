@@ -72,7 +72,7 @@ export function QuestionStep({
                         onClick={() => onToggle(option.id)}
                         animate={{ y: picked ? -2 : 0 }}
                         transition={transitions.card}
-                        className={`min-h-11 rounded-full px-4 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg ${
+                        className={`min-h-11 rounded-tile px-4 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg ${
                           picked ? "bg-fg text-bg" : "bg-raised text-fg"
                         } ${locked ? "line-through opacity-40" : off ? "opacity-40" : ""}`}
                       >

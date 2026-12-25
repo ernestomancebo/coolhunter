@@ -44,7 +44,7 @@ function Columns({
       type="button"
       aria-expanded={widened}
       onClick={() => setChosen({ ...chosen, [cls]: !widened })}
-      className="self-start min-h-9 rounded-full px-3 text-xs text-muted underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg"
+      className="self-start min-h-9 rounded-tile px-3 text-xs text-muted underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg"
     >
       {widened ? "Show fewer sizes" : "Show all sizes"}
     </button>
