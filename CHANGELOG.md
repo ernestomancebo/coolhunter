@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.5.0](https://github.com/ernestomancebo/coolhunter/compare/v0.4.1...v0.5.0) (2026-12-25)
+
+
+### Features
+
+* **web:** chat empty state with progress, cards and starter prompts ([#111](https://github.com/ernestomancebo/coolhunter/issues/111)) ([513714e](https://github.com/ernestomancebo/coolhunter/commit/513714e388a892aa008783a1f1f5154649351c2e))
+* **web:** collapsible sidebar with the user menu at the bottom ([#110](https://github.com/ernestomancebo/coolhunter/issues/110)) ([d9effa6](https://github.com/ernestomancebo/coolhunter/commit/d9effa6c3a577515c07ed3d8f322ba1109ab4b82))
+* **web:** profile strip reads "Your profile · N of 6" with a next step ([#126](https://github.com/ernestomancebo/coolhunter/issues/126)) ([7687b88](https://github.com/ernestomancebo/coolhunter/commit/7687b88501c2aecf9eebc19818614a4c234b7348))
+* **web:** quieter chat header, renamable title and one result-card pattern ([#125](https://github.com/ernestomancebo/coolhunter/issues/125)) ([21eba20](https://github.com/ernestomancebo/coolhunter/commit/21eba20dab376cf4025a4adf418b4a41c136396c))
+
 ## [0.4.1](https://github.com/ernestomancebo/coolhunter/compare/v0.4.0...v0.4.1) (2026-12-25)
 
 
