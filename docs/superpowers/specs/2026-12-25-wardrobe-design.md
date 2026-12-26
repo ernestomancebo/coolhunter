@@ -21,6 +21,7 @@ It is a set of wizard screens in the style of the existing quizzes. It is not a 
 
 - A person can triage 40 garments in one sitting, answering two questions per garment through grids, not 80 separate prompts.
 - Every verdict shows its reason in plain words, and the person can overrule it.
+- Nobody waits for photo processing. Once the photos are uploaded, the person can close the app and come back.
 - It works without a colour study or style quiz. Those only improve the tips.
 - The rules are deterministic. The same closet and profile always give the same result.
 
@@ -76,6 +77,7 @@ This is what we store for each garment:
   "id": "0b6f…",
   "schema_version": 1,
   "status": "owned",
+  "reading": "ready",
   "kind": { "family": "shirt", "type": "overshirt" },
   "look": {
     "colors": [{ "name": "olive", "lab": [42, -8, 24], "share": 0.92 }],
@@ -95,6 +97,7 @@ This is what we store for each garment:
 ```
 
 - `status` is owned or candidate. A candidate is a piece they are thinking of buying. It never counts in verdicts, gaps or outfits, and the daily sweep deletes it once it is a day old.
+- `reading` is queued, ready, needs_retake or failed. Only a ready garment counts in verdicts, gaps or outfits.
 - `kind.type` comes from our own closed list of about 40 to 60 types. `family` groups them. The list starts from [Fashionpedia](https://fashionpedia.github.io/home/) names, trimmed to what the rules use. If the model cannot tell the type, `type` is null and `family` is still set.
 - `look.colors` holds up to three colours, each at least 10% of the garment.
 - `look.pattern` is one of: plain, striped, checked, dotted, floral, graphic, other.
@@ -128,20 +131,22 @@ flowchart LR
     builder([Outfit builder]) --> upload
     subgraph add [Add clothes]
         direction LR
-        upload[Upload] --> check[Check] --> worn[Still wear?] --> fits[Fits?] --> pictures[Pictures]
+        upload[Upload] --> worn[Still wear?] --> fits[Fits?] --> pictures[Pictures] --> check[Check]
     end
-    pictures -->|from cleanup| reveal([Reveal])
-    pictures -->|from My closet| back([My closet])
-    pictures -->|from the builder| outfits([Outfits])
+    check -->|from cleanup| reveal([Reveal])
+    check -->|from My closet| back([My closet])
+    check -->|from the builder| outfits([Outfits])
 ```
 
 It returns the person to where they came from. It handles one garment or forty.
 
-1. **Upload.** Up to 40 photos per session, 200 garments per closet **(call)**. Each photo is processed as it arrives, and its card fills in while others upload. The first time, a short intro explains how to take the photos and what we keep: "We keep a written description of each garment. We delete your photos unless you ask us to keep them." Photo advice: one garment per photo, on a plain surface whose colour differs from the garment.
-2. **Check.** A grid of what we found, each with its type and main colour. A tap opens a small editor for type, colour and pattern. Failed photos show a reason and a retake button.
-3. **Still wear?** The same grid: "Tap everything you still wear." A "These are new" button answers yes for all of them. Continuing with nothing selected asks for confirmation, since it is probably a mistake.
-4. **Fits?** "Tap anything that doesn't fit well." Untouched garments count as a good fit.
-5. **Pictures.** The consent question, asked only until it has been answered once.
+1. **Upload.** Up to 40 photos per session, 200 garments per closet **(call)**. The first time, a short intro explains how to take the photos and what we keep: "We keep a written description of each garment. We delete your photos unless you ask us to keep them." Photo advice: one garment per photo, on a plain surface whose colour differs from the garment. The app must stay open until the upload itself finishes, and the screen says so. After that it says: "All uploaded. You can close this, and we'll have your closet ready shortly."
+2. **Still wear?** A grid of the photos just taken, shown from the device, so it never waits for processing: "Tap everything you still wear." A "These are new" button answers yes for all of them. Continuing with nothing selected asks for confirmation, since it is probably a mistake.
+3. **Fits?** "Tap anything that doesn't fit well." Untouched garments count as a good fit.
+4. **Pictures.** The consent question, asked only until it has been answered once.
+5. **Check.** What we found, each with its type and main colour. A tap opens a small editor for type, colour and pattern. Failed photos show a reason and a retake button. Garments still being read show as "Working on it" and fill in as they finish. The person can go on with the ones that are ready.
+
+**Coming back later.** The Closet entry in the navigation shows a mark when garments are ready to check. There is no email or push message in this release **(call)**. Someone who left before answering the two questions gets them on their return, with the cutouts in place of their photos, or a plain card if they refused pictures.
 
 Leaving midway is safe. Coming back resumes at the first step with missing answers.
 
@@ -266,9 +271,9 @@ First set of roles **(call)**:
 
 ### Pictures and consent
 
-- The original photo is deleted as soon as the garment is cut out, in a `finally`, as the selfie is.
-- The cutout stays while the wizard is open. If the answer is no, it is deleted at once. If the person leaves before answering, the daily sweep removes it once it is a day old, so within two days.
-- The last step of the wizard asks: "Keep the pictures of your clothes? They make outfits easier to see. You can delete them any time." Both answers look the same, and nothing is preselected. Skipping means no.
+- The original photo is deleted as soon as it has been read, refused or has failed for good. It is kept in private storage only while it waits.
+- If the answer is no, cutouts are deleted at once and none are saved for photos still being read. If the person leaves before answering, the daily sweep removes cutouts once they are a day old, so within two days.
+- The wizard asks: "Keep the pictures of your clothes? They make outfits easier to see. You can delete them any time." Both answers look the same, and nothing is preselected. Skipping means no.
 - Consent is stored with its date and the version of its wording. With consent, cutouts stay until the person withdraws it, deletes the garment or says "forget me".
 - Without a picture, a garment shows as an outline icon for its type, tinted with its main colour.
 
@@ -328,31 +333,74 @@ Results are varied, so no garment other than the starting one appears in more th
 
 ## How it is built
 
-### Processing one photo
+### Reading the photos in the background
+
+```mermaid
+sequenceDiagram
+    actor P as Person
+    participant W as Web app
+    participant A as API
+    participant B as Private Blob
+    participant Q as Vercel Queue
+    P->>B: Upload the photos
+    P->>W: These are uploaded
+    W->>A: Create one garment per photo, state queued
+    W->>Q: One message per garment, holding only its id
+    W-->>P: All uploaded, you can close this
+    Note over P,W: The person answers the questions, or leaves
+    Q->>W: Deliver a message to a private route
+    W->>A: Read this garment
+    A->>B: Fetch the photo
+    A->>A: Read it (below)
+    A->>B: Save the cutout, delete the photo
+    A-->>W: Done, or try again
+    W-->>Q: Acknowledge, or retry later
+    P->>W: Come back, and check what was found
+```
+
+**Reading one photo**
 
 ```mermaid
 flowchart TD
-    browser([Browser]) -->|upload| blob[("Private Blob: closet/{owner}/{uuid}")]
-    browser -->|"POST /v1/closet/garments"| read["1. Read the photo, fix rotation, shrink"]
-    blob --> read
-    read --> person{"2. Face or bare skin?"}
-    person -->|yes| alone["Refuse: photograph the garment on its own"]
+    read["1. Fetch the photo, fix rotation, shrink"] --> person{"2. Face or bare skin?"}
+    person -->|yes| retake["needs_retake, with the reason"]
     person -->|no| cut["3. ISNet cutout"]
     cut --> cover{"Covers 5% to 95% of the photo?"}
-    cover -->|no| retake["Ask for a retake"]
+    cover -->|no| retake
     cover -->|yes| colours["4. Colours from the garment's pixels"]
     colours --> model["5. Cutout on plain grey to the hosted model: type, pattern, details, material"]
-    model --> store["6. Store the cutout and the record"]
-    store --> remove["Always: delete the original photo"]
-    alone --> remove
+    model --> store["6. Save the cutout and the record: ready"]
+    store --> remove["Delete the original photo"]
     retake --> remove
-    remove --> reply([Reply to the browser])
+    read -.->|temporary failure| again{"Tried 4 times?"}
+    cut -.->|temporary failure| again
+    again -->|no| later["Keep the photo, retry later"]
+    again -->|yes| failed["failed"]
+    failed --> remove
 ```
 
-- One request handles one photo, and the browser runs three at a time. There is no job queue. A failed photo fails alone and can be retried.
-- Step 2 reuses both MediaPipe models from the colour study: the face finder, and the segmenter's skin classes for headless mirror photos. A small hand holding a hanger is allowed. This is a strong filter but not a guarantee, and the ADR and privacy page must say so. A face printed on a tee may be refused, so the message offers "It's a print" to continue.
-- Step 5 uses structured output with closed lists. Anything outside the lists becomes null. It asks for zero data retention, as ADR 0010 does. If the model is unavailable, the garment is still saved with its colour, and the person picks the type.
-- Steps 1 to 4 run off the event loop, one photo at a time per container **(call)**, to cap memory.
+**Why a queue.** The API container stops when it is idle, so work started after a response could be lost.
+
+| Option | Verdict |
+|---|---|
+| [Vercel Queues](https://vercel.com/docs/queues) (proposed) | Keeps each job until it is done, retries it, and wakes the container. No new provider. Its trigger setting is still named "experimental" and "v2beta". |
+| A background task inside the API | No new parts, but jobs are lost when the container stops. |
+| Vercel Workflow | Made for long jobs with many steps. Each photo is one short step. |
+| The daily cron job | Too slow. |
+
+- One message is one photo, so one bad photo never blocks the rest.
+- A message can arrive twice. Reading is safe to repeat: a garment that is no longer queued is skipped.
+- Messages hold the garment id only: no account id, no file path and no picture.
+- The queue calls a private route in the web app, which calls an internal API route with a server secret, as the daily purge does.
+- At most three photos are read at once across everyone **(call)**, and one at a time in each container, to cap memory.
+- A garment still queued after 15 minutes shows "Try again", which sends a new message **(call)**. This also covers a message that was never sent.
+- Because a retry needs the photo, the original now lives until it has been read, refused or has failed for good. That is usually minutes. The daily sweep removes any older than a day and marks its garment failed.
+- Closing the account, deleting a garment or "forget me" while photos are queued deletes the photos and rows at once. A message that arrives later finds nothing and ends. A reading already under way checks the garment still exists before it saves anything.
+- Step 2 reuses both MediaPipe models from the colour study: the face finder, and the segmenter's skin classes for headless mirror photos. A small hand holding a hanger is allowed. This is a strong filter but not a guarantee, and the ADR and privacy page must say so. A face printed on a tee may be refused, so the person can answer "It's a print" and take the photo again without that check.
+- Step 5 uses structured output with closed lists. Anything outside the lists becomes null. It asks for zero data retention, as ADR 0010 does. If the model still fails on the last try, the garment is saved as ready with its colour, and the person picks the type.
+- Locally and in tests, an in-process queue behind the same port replaces Vercel's.
+
+**"Buy it or leave it" does not use the queue.** Someone in a shop wants one answer now, so that single photo is read during the request, by the same code.
 
 ### Reused
 
@@ -365,9 +413,10 @@ flowchart TD
 
 - `domain/closet.py`: the record and the type table.
 - `domain/closet_rules.py`: verdicts, roles, gaps and pairing tips. Pure functions, with no input or output.
-- Ports for the cutout, the garment reader, the closet store and closet pictures, with in-memory fakes as the other ports have.
+- Ports for the cutout, the garment reader, the reading queue, the closet store and closet pictures, with in-memory fakes as the other ports have.
 - An ONNX cutout adapter. It uses `onnxruntime` directly, since `rembg` brings many dependencies and the shopper image leaves PyTorch out.
 - Tables, in a new migration: `closet_garments` (one row per garment, record as JSON) and `closet_settings` (consent and dismissed roles). The closet does not live inside the profile, which is read on every chat turn.
+- A Vercel Queue topic with its private route in the web app, and the internal API route it calls.
 - Routes under `/v1/closet`, with signed-in web proxies, and pages under `/closet`.
 - A `closet_enabled` setting, off by default, and a list of account ids that have it while it is off for everyone else. Both also control the navigation entry.
 
@@ -397,7 +446,8 @@ The daily limit is 100 photos per person **(call)**.
 
 1. ISNet runs in the shopper container: memory, time per photo and cold start. If it does not fit, use the small U²-Net.
 2. `onnxruntime` has wheels for the image's Python 3.14.
-3. The licence covers both the model code and its trained weights, including any limits from the training data. If ISNet's weights are restricted, choose another model behind the same port.
+3. Vercel Queues is available on our plan, works with our web and container services, can cap how many run at once, and costs little per photo. If it does not fit, choose another queue behind the same port.
+4. The licence covers both the model code and its trained weights, including any limits from the training data. If ISNet's weights are restricted, choose another model behind the same port.
 
 **A test set** of about 60 photos: 30 from the [Clothing dataset](https://github.com/alexeygrigorev/clothing-dataset) (CC0), 20 from [Second-hand fashion](https://zenodo.org/records/13788681) (CC BY 4.0), and 10 taken by the owner on hangers. Labels are made by hand. The photos stay outside the repository and are never used for training.
 
@@ -409,9 +459,10 @@ Targets before turning it on in production **(call)**:
 | Right family | 90% |
 | Right type | 75% |
 | Right main colour name | 85% |
-| Time per photo, median | under 6 seconds |
+| Reading time per photo, median | under 6 seconds |
+| A 40-photo batch, from last upload to all ready | under 5 minutes |
 
-**Tests in code:** every row of both decision tables; missing profile; no answers; every role; pairing tips; deletion in every failure path; consent refused, granted and withdrawn; forget me; and one person never reaching another's closet.
+**Tests in code:** every row of both decision tables; missing profile; no answers; every role; pairing tips; deletion in every failure path; a message delivered twice, late or after "forget me"; retries running out; consent refused, granted and withdrawn; forget me; and one person never reaching another's closet.
 
 **Rollout:** staging first, then the owner's own closet in production, then everyone. The landing page in PR #128, not yet merged, lists "Closet cleanup" under "Next". It moves out only once the feature is on for everyone.
 
