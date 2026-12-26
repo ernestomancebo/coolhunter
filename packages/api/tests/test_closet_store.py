@@ -792,6 +792,31 @@ def test_purge_settings_removes_only_emptied_rows_from_before_today(store):
     )
 
 
+def test_purge_settings_takes_empty_to_mean_nothing_stored(store):
+    from coolhunter_api.application.ports import ClosetSettings
+
+    tomorrow = TODAY + timedelta(days=1)
+
+    async def scenario(closet):
+        # said, with every answer back at its default: still stored in full
+        for user_key in ("said", "also-said"):
+            await closet.change_settings(user_key, lambda s: s)
+        # said, then forgotten, with no count at all
+        await closet.change_settings(
+            "gone", lambda s: s.model_copy(update={"keep_pictures": True})
+        )
+        await closet.forget("gone")
+        # never seen
+        await closet.forget("nobody")
+        return (
+            await closet.purge_settings(tomorrow),
+            await closet.purge_settings(tomorrow),
+            await closet.settings("gone"),
+        )
+
+    assert run(store, scenario) == (1, 0, ClosetSettings())
+
+
 @pytest.mark.skipif(TEST_DATABASE_URL is None, reason=NO_DATABASE)
 def test_an_unreadable_record_says_nothing_about_itself(migrated_database):
     from coolhunter_api.infrastructure.pg_stores import create_engine

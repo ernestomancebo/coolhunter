@@ -319,10 +319,11 @@ async def _attempt[T](
 class ClosetSweep:
     """The closet's part of the daily purge.
 
-    A photo goes once it is a day old, by its upload or by its garment, and at once
-    when no garment is waiting for it. A cutout goes once it is a day old, unless
-    its owner consented and still has the garment. Younger ones are left, since a
-    reading may be writing them.
+    A photo goes once its upload is a day old, and at once when no garment is
+    waiting for it. A reservation or a queued garment that has waited a day is
+    removed or failed. A cutout goes once it is a day old, unless its owner
+    consented and a garment names it. Younger ones are left, since a reading may be
+    writing them.
 
     No failure stops the rest, and whatever is left is found again by the next run.
     """
@@ -405,9 +406,7 @@ class ClosetSweep:
                     "reserved",
                     "queued",
                 )
-                expired = (user_key, garment_id) in old or (
-                    garment is not None and garment.created_at < cutoff
-                )
+                expired = (user_key, garment_id) in old
                 # unreadable rows keep a young photo, never an old one
                 unwanted = rows is not None and not waiting
                 if not (expired or unwanted):
@@ -434,10 +433,11 @@ class ClosetSweep:
             consented = settings.keep_pictures is True
             rows = await self._rows(user_key)
             for garment_id in ids:
-                if consented and (rows is None or garment_id in rows):
-                    continue
                 garment = None if rows is None else rows.get(garment_id)
-                if rows is None or garment is not None and garment.cutout is not None:
+                named = garment is not None and garment.cutout is not None
+                if consented and (rows is None or named):
+                    continue
+                if rows is None or named:
                     await _attempt(
                         "closet_sweep_row_failed",
                         self._store.mutate(user_key, {garment_id: _without_cutout}),

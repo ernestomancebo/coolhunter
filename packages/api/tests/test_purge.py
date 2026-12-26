@@ -350,24 +350,33 @@ def test_sweep_fails_day_old_queued_garments_and_deletes_their_photos():
     assert set(closet.files.photos) == {upload_path(USER, TWO)}
 
 
-@pytest.mark.parametrize(
-    ("made", "uploaded"),
-    [(NOW, FRESH), (FRESH, NOW)],
-    ids=["old-garment", "old-upload"],
-)
-def test_sweep_deletes_a_photo_a_day_old_by_either_clock(made, uploaded):
+def test_sweep_deletes_a_day_old_upload_however_lately_it_was_queued():
     """Trying again restarts the wait, and must not keep the photo any longer."""
     closet = Closet()
 
     async def go():
-        await closet.add(USER, ONE, "queued", at=made)
-        closet.files.put_photo(USER, ONE, b"jpeg", uploaded_at=uploaded)
-        await closet.store.mark_queued(USER, [ONE], FRESH, timedelta())
+        await closet.add(USER, ONE, "queued", at=FRESH)
+        closet.files.put_photo(USER, ONE, b"jpeg")
         await closet.sweep(SWEEP_AT)
         return await closet.readings(USER)
 
     assert asyncio.run(go()) == {ONE: "failed"}
     assert closet.files.photos == {}
+
+
+def test_sweep_keeps_a_young_upload_of_a_day_old_garment():
+    """Reserved long ago, uploaded and queued just now: it is still to be read."""
+    closet = Closet()
+
+    async def go():
+        await closet.add(USER, ONE)
+        closet.files.put_photo(USER, ONE, b"jpeg", uploaded_at=FRESH)
+        await closet.store.mark_queued(USER, [ONE], FRESH, timedelta())
+        deleted = await closet.sweep(SWEEP_AT)
+        return deleted, await closet.readings(USER)
+
+    assert asyncio.run(go()) == (0, {ONE: "queued"})
+    assert set(closet.files.photos) == {upload_path(USER, ONE)}
 
 
 @pytest.mark.parametrize("reading", ["ready", "needs_retake", "failed"])
@@ -443,6 +452,24 @@ def test_sweep_deletes_day_old_cutouts_without_a_row_even_with_consent():
         cutout_path(USER, ONE),
         cutout_path(USER, THREE),
     }
+
+
+def test_sweep_deletes_a_consented_day_old_cutout_its_garment_does_not_name():
+    closet = Closet()
+
+    async def go():
+        await closet.consent(USER, True)
+        # a reading that died after saving, then gave up
+        await closet.add(USER, ONE, "failed")
+        closet.files.put_cutout(USER, ONE, b"webp")
+        # one that may still be recorded
+        await closet.add(USER, TWO, "queued", at=FRESH)
+        closet.files.put_cutout(USER, TWO, b"webp", uploaded_at=FRESH)
+        await closet.sweep(SWEEP_AT)
+
+    asyncio.run(go())
+
+    assert set(closet.files.cutouts) == {cutout_path(USER, TWO)}
 
 
 def test_sweep_removes_emptied_settings_once_their_day_is_over():

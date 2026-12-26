@@ -861,6 +861,8 @@ class InMemoryClosetStore:
         self._rows: dict[str, _ClosetRow] = {}
         self._settings: dict[str, ClosetSettings] = {}
         self._reserved: dict[str, tuple[date, int]] = {}
+        # whose settings row "forget" left holding {}
+        self._emptied: set[str] = set()
 
     def _owned(self, user_key: str, garment_id: str) -> _ClosetRow:
         row = self._rows.get(garment_id)
@@ -1012,19 +1014,20 @@ class InMemoryClosetStore:
         self._rows = {
             i: row for i, row in self._rows.items() if row.user_key != user_key
         }
+        if user_key in self._settings or user_key in self._reserved:
+            self._emptied.add(user_key)
         self._settings.pop(user_key, None)
 
     async def purge_settings(self, today: date) -> int:
-        # an empty settings object stands for the stored {}
-        users = {*self._settings, *self._reserved}
+        # SQL removes a row holding {}: one only a reservation made, or a forgotten
+        # one. Changed settings are stored in full, defaults included.
         gone = [
             user_key
-            for user_key in users
-            if self._settings.get(user_key, ClosetSettings()) == ClosetSettings()
-            and (user_key not in self._reserved or self._reserved[user_key][0] < today)
+            for user_key in {*self._reserved, *self._emptied} - set(self._settings)
+            if user_key not in self._reserved or self._reserved[user_key][0] < today
         ]
         for user_key in gone:
-            self._settings.pop(user_key, None)
+            self._emptied.discard(user_key)
             self._reserved.pop(user_key, None)
         return len(gone)
 

@@ -474,6 +474,20 @@ def test_picture(clean_env):
     assert response.headers["x-content-type-options"] == "nosniff"
 
 
+def test_a_cutout_whose_file_is_gone_is_not_found_and_the_closet_still_shows(
+    clean_env,
+):
+    rig = two_closets()
+    rig.files.cutouts.clear()
+
+    picture = rig.call("GET", f"/v1/closet/garments/{MINE}/picture", headers=bearer())
+    view = rig.call("GET", "/v1/closet", headers=bearer())
+
+    assert picture.status_code == 404
+    assert view.status_code == 200
+    assert [g["id"] for g in view.json()["garments"]] == [MINE]
+
+
 def test_pictures_and_roles(clean_env):
     rig = two_closets()
 
