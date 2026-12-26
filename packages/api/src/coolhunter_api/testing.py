@@ -872,17 +872,26 @@ class InMemoryClosetStore:
         *,
         daily: int,
         closet: int,
+        replaces: str | None = None,
     ) -> None:
+        if replaces is not None:
+            if len(garments) != 1:
+                raise ValueError("a retake replaces one garment with one")
+            self._owned(user_key, replaces)
         day, count = self._reserved.get(user_key, (today, 0))
         count = count if day == today else 0
         if count + len(garments) > daily:
             raise DailyLimitReached("no more photos today")
-        held = sum(row.user_key == user_key for row in self._rows.values())
+        held = sum(
+            row.user_key == user_key and i != replaces for i, row in self._rows.items()
+        )
         if held + len(garments) > closet:
             raise ClosetFull("the closet is full")
         ids = [garment.id for garment in garments]
         if len(set(ids)) < len(ids) or any(i in self._rows for i in ids):
             raise UpstreamError("")
+        if replaces is not None:
+            del self._rows[replaces]
         for garment in garments:
             self._rows[garment.id] = _ClosetRow(user_key, garment)
         self._reserved[user_key] = (today, count + len(garments))
@@ -985,7 +994,6 @@ class InMemoryClosetStore:
             i: row for i, row in self._rows.items() if row.user_key != user_key
         }
         self._settings.pop(user_key, None)
-        self._reserved.pop(user_key, None)
 
 
 class InMemoryHuntStore:

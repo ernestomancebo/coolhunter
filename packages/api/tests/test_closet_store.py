@@ -311,6 +311,94 @@ def test_two_reservations_at_once_cannot_pass_the_limit(store, limits):
     assert run(store, scenario) == (1, 3)
 
 
+async def _retake(closet, user_key, old_id, new_id, *, daily=1000, limit=200):
+    await closet.reserve(
+        user_key,
+        [_garment(new_id)],
+        TODAY,
+        daily=daily,
+        closet=limit,
+        replaces=old_id,
+    )
+
+
+def test_a_retake_fits_in_a_full_closet(store):
+    async def scenario(closet):
+        await _reserve(closet, "a", _many("x", 200), daily=1000)
+        await _retake(closet, "a", "x-000", "again")
+        return {g.id for g in await closet.garments("a")}
+
+    ids = run(store, scenario)
+    assert len(ids) == 200
+    assert "again" in ids and "x-000" not in ids
+
+
+def test_a_retake_counts_toward_the_daily_limit_and_refusal_keeps_the_old(store):
+    from coolhunter_api.platform.errors import DailyLimitReached
+
+    async def scenario(closet):
+        await _reserve(closet, "a", [_garment("old")], daily=2)
+        await _retake(closet, "a", "old", "second", daily=2)
+        refused = await _raises(
+            DailyLimitReached, _retake(closet, "a", "second", "third", daily=2)
+        )
+        return refused, [g.id for g in await closet.garments("a")]
+
+    assert run(store, scenario) == (True, ["second"])
+
+
+@pytest.mark.parametrize("old_id", ["theirs", "unknown"])
+def test_a_retake_of_a_garment_that_is_not_yours_is_refused(store, old_id):
+    from coolhunter_api.platform.errors import GarmentNotFound
+
+    async def scenario(closet):
+        await _reserve(closet, "a", [_garment("mine")])
+        await _reserve(closet, "b", [_garment("theirs")])
+        refused = await _raises(
+            GarmentNotFound, _retake(closet, "a", old_id, "new", daily=2)
+        )
+        # the refusal cost nothing
+        await _reserve(closet, "a", [_garment("later", minutes=1)], daily=2)
+        return (
+            refused,
+            [g.id for g in await closet.garments("a")],
+            [g.id for g in await closet.garments("b")],
+        )
+
+    assert run(store, scenario) == (True, ["mine", "later"], ["theirs"])
+
+
+def test_two_retakes_of_one_garment_at_once_do_not_both_succeed(store):
+    from coolhunter_api.platform.errors import GarmentNotFound
+
+    async def scenario(closet):
+        await _reserve(closet, "a", [_garment("old")])
+        results = await asyncio.gather(
+            _retake(closet, "a", "old", "one"),
+            _retake(closet, "a", "old", "two"),
+            return_exceptions=True,
+        )
+        refused = [r for r in results if isinstance(r, GarmentNotFound)]
+        return len(refused), len(await closet.garments("a"))
+
+    assert run(store, scenario) == (1, 1)
+
+
+@pytest.mark.parametrize("count", [0, 2])
+def test_a_retake_takes_exactly_one_new_garment(store, count):
+    async def scenario(closet):
+        await _reserve(closet, "a", [_garment("old")])
+        refused = await _raises(
+            ValueError,
+            closet.reserve(
+                "a", _many("n", count), TODAY, daily=100, closet=200, replaces="old"
+            ),
+        )
+        return refused, [g.id for g in await closet.garments("a")]
+
+    assert run(store, scenario) == (True, ["old"])
+
+
 def test_claim_once(store):
     async def scenario(closet):
         await _queued(closet, "a", "one")
@@ -525,6 +613,23 @@ def test_forget_removes_garments_and_settings(store):
         )
 
     assert run(store, scenario) == ((), ClosetSettings(), 1, True)
+
+
+def test_forgetting_does_not_reset_the_daily_count(store):
+    from coolhunter_api.platform.errors import DailyLimitReached
+
+    async def scenario(closet):
+        await _reserve(closet, "a", [_garment("one")], daily=1)
+        await closet.forget("a")
+        refused = await _raises(
+            DailyLimitReached, _reserve(closet, "a", [_garment("two")], daily=1)
+        )
+        await _reserve(
+            closet, "a", [_garment("next")], TODAY + timedelta(days=1), daily=1
+        )
+        return refused, [g.id for g in await closet.garments("a")]
+
+    assert run(store, scenario) == (True, ["next"])
 
 
 @pytest.mark.skipif(TEST_DATABASE_URL is None, reason=NO_DATABASE)

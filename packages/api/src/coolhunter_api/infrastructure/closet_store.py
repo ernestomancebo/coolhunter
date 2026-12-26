@@ -138,9 +138,18 @@ class SqlClosetStore:
         *,
         daily: int,
         closet: int,
+        replaces: str | None = None,
     ) -> None:
+        if replaces is not None and len(garments) != 1:
+            raise ValueError("a retake replaces one garment with one")
         async with _transaction(self._engine, "closet reserve") as connection:
             await _lock(connection, _PERSON_LOCK_NAMESPACE + user_key)
+            others = closet_garments.c.user_key == user_key
+            if replaces is not None:
+                found = await connection.execute(_owned(user_key, [replaces]))
+                if found.one_or_none() is None:
+                    raise GarmentNotFound("no such garment")
+                others &= closet_garments.c.id != replaces
             row = (
                 await connection.execute(
                     select(
@@ -152,14 +161,19 @@ class SqlClosetStore:
             if used + len(garments) > daily:
                 raise DailyLimitReached("no more photos today")
             held = await connection.scalar(
-                select(func.count())
-                .select_from(closet_garments)
-                .where(closet_garments.c.user_key == user_key)
+                select(func.count()).select_from(closet_garments).where(others)
             )
             if held + len(garments) > closet:
                 raise ClosetFull("the closet is full")
             if not garments:
                 return
+            if replaces is not None:
+                await connection.execute(
+                    delete(closet_garments).where(
+                        closet_garments.c.user_key == user_key,
+                        closet_garments.c.id == replaces,
+                    )
+                )
             await connection.execute(
                 insert(closet_garments),
                 [
@@ -375,7 +389,12 @@ class SqlClosetStore:
     async def forget(self, user_key: str) -> None:
         async with _transaction(self._engine, "closet forget") as connection:
             await _lock(connection, _PERSON_LOCK_NAMESPACE + user_key)
-            for table in (closet_garments, closet_settings):
-                await connection.execute(
-                    delete(table).where(table.c.user_key == user_key)
-                )
+            await connection.execute(
+                delete(closet_garments).where(closet_garments.c.user_key == user_key)
+            )
+            # the row stays for reserved_on and reserved_count
+            await connection.execute(
+                update(closet_settings)
+                .where(closet_settings.c.user_key == user_key)
+                .values(settings={}, updated_at=func.now())
+            )

@@ -1162,11 +1162,17 @@ class ClosetStore(Protocol):
         *,
         daily: int,
         closet: int,
+        replaces: str | None = None,
     ) -> None:
         """Add all of them or none. `daily` counts today's reservations, deleted
         ones included; `closet` counts the garments held now.
 
-        Raises DailyLimitReached, ClosetFull.
+        `replaces` is for a retake, with exactly one new garment: the old one is
+        deleted as the new one is added and does not count as held. A refusal
+        keeps it.
+
+        Raises DailyLimitReached, ClosetFull, GarmentNotFound for `replaces`, and
+        ValueError when `replaces` comes with another number of garments.
         """
         ...
 
@@ -1231,5 +1237,6 @@ class ClosetStore(Protocol):
         ...
 
     async def forget(self, user_key: str) -> None:
-        """Delete the user's garments and settings, today's count included."""
+        """Delete the user's garments and empty their settings. Today's count of
+        reservations stays, so forgetting does not renew the daily limit."""
         ...
