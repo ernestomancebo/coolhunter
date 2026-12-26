@@ -17,10 +17,19 @@ const RETAKE_COPY: Record<RetakeReason, string> = {
 };
 const FAILED_COPY = "We couldn't read this photo.";
 
-function Card({ picture, children }: { picture: ReactNode; children: ReactNode }) {
+function Card({
+  number,
+  picture,
+  children,
+}: {
+  number: number;
+  picture: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <li className="flex min-w-0 flex-col items-center gap-2 rounded-card bg-raised p-2 text-center text-sm">
       <span className="block aspect-square w-full">{picture}</span>
+      <span className="text-xs text-muted">Photo {number}</span>
       {children}
     </li>
   );
@@ -29,10 +38,12 @@ function Card({ picture, children }: { picture: ReactNode; children: ReactNode }
 /** A refused or failed garment: why, and a new photo for it. */
 function Refused({
   garment,
+  number,
   disabled,
   onRetake,
 }: {
   garment: GarmentView;
+  number: number;
   disabled: boolean;
   onRetake(file: File, isPrint: boolean): void;
 }) {
@@ -61,11 +72,20 @@ function Refused({
           e.target.value = "";
         }}
       />
-      <Button disabled={disabled} onClick={() => choose(false)}>
+      <Button
+        aria-label={`Retake, photo ${number}`}
+        disabled={disabled}
+        onClick={() => choose(false)}
+      >
         Retake
       </Button>
       {garment.retake_reason === "person" && (
-        <Button variant="quiet" disabled={disabled} onClick={() => choose(true)}>
+        <Button
+          variant="quiet"
+          aria-label={`It's a print, photo ${number}`}
+          disabled={disabled}
+          onClick={() => choose(true)}
+        >
           It&apos;s a print
         </Button>
       )}
@@ -93,19 +113,72 @@ export function CheckStep({
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const edited = garments.find((g) => g.id === editing);
-  const known = new Set(garments.map((g) => g.id));
+  // a card is numbered as its photo was in the grids; one with no photo here is numbered after them
   const fresh = garments.filter((g) => !g.owner.checked && g.reading !== "reserved");
+  let extra = items.length;
+  const found = fresh.map((garment) => {
+    const index = items.findIndex((item) => item.id === garment.id);
+    const number = index < 0 ? ++extra : index + 1;
+    return { number, garment, item: items[index] };
+  });
+  const known = new Set(garments.map((g) => g.id));
+  const coming = items.flatMap((item, index) =>
+    item.id && known.has(item.id) ? [] : [{ number: index + 1, garment: undefined, item }],
+  );
+  const cards = [...found, ...coming].sort((a, b) => a.number - b.number);
+  const reading =
+    fresh.filter((g) => g.reading === "queued").length +
+    coming.filter(({ item }) => item.upload === "sent").length;
   return (
     <>
+      <p role="status" className="text-sm text-muted">
+        {reading === 1 && "1 photo is still being read."}
+        {reading > 1 && `${reading} photos are still being read.`}
+      </p>
       <ul className="grid w-full grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        {fresh.map((garment) => {
-          const picture = <GarmentPicture garment={garment} />;
+        {cards.map(({ number, garment, item }) => {
+          const key = garment?.id ?? item?.id ?? item?.preview;
+          if (!garment) {
+            return (
+              <Card
+                key={key}
+                number={number}
+                picture={<PhotoPreview src={item?.preview ?? null} number={number} />}
+              >
+                {item?.upload === "failed" ? (
+                  <>
+                    <p>{item.error}</p>
+                    <Button
+                      aria-label={`Try again, photo ${number}`}
+                      onClick={() => onRetry(number - 1)}
+                    >
+                      Try again
+                    </Button>
+                  </>
+                ) : (
+                  <p>{item?.upload === "sent" ? "Working on it" : "Sending. Keep the app open."}</p>
+                )}
+              </Card>
+            );
+          }
+          const { type } = garment.kind;
+          // what was not made out is told apart by the person's own photo, while it is here
+          const picture =
+            item?.preview && (garment.reading !== "ready" || (!type && !garment.has_picture)) ? (
+              <PhotoPreview src={item.preview} number={number} />
+            ) : (
+              <GarmentPicture garment={garment} />
+            );
           if (garment.reading === "queued") {
             return (
-              <Card key={garment.id} picture={picture}>
+              <Card key={key} number={number} picture={picture}>
                 <p>Working on it</p>
                 {garment.stuck && (
-                  <Button disabled={disabled} onClick={() => onTryAgain(garment.id)}>
+                  <Button
+                    aria-label={`Try again, photo ${number}`}
+                    disabled={disabled}
+                    onClick={() => onTryAgain(garment.id)}
+                  >
                     Try again
                   </Button>
                 )}
@@ -114,48 +187,32 @@ export function CheckStep({
           }
           if (garment.reading !== "ready") {
             return (
-              <Card key={garment.id} picture={picture}>
+              <Card key={key} number={number} picture={picture}>
                 <Refused
                   garment={garment}
+                  number={number}
                   disabled={disabled}
                   onRetake={(file, isPrint) => onRetake(garment.id, file, isPrint)}
                 />
               </Card>
             );
           }
-          const { type } = garment.kind;
           const [main] = [...garment.look.colors].sort((a, b) => b.share - a.share);
+          const name = type ? typeLabel(type) : "What is this?";
           return (
-            <li key={garment.id} className="min-w-0">
+            <li key={key} className="min-w-0">
               <button
                 type="button"
+                aria-label={`Edit photo ${number}: ${name}${main ? `, ${main.name}` : ""}`}
                 onClick={() => setEditing(garment.id)}
                 className="flex size-full flex-col items-center gap-2 rounded-card bg-raised p-2 text-center text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg"
               >
                 <span className="block aspect-square w-full">{picture}</span>
-                <span className="font-medium">{type ? typeLabel(type) : "What is this?"}</span>
+                <span className="text-xs text-muted">Photo {number}</span>
+                <span className="font-medium">{name}</span>
                 {main && <span className="text-muted">{main.name}</span>}
-                <span className="sr-only">Edit</span>
               </button>
             </li>
-          );
-        })}
-        {items.map((item, index) => {
-          if (item.id && known.has(item.id)) return null;
-          return (
-            <Card
-              key={item.preview ?? item.id}
-              picture={<PhotoPreview src={item.preview} number={index + 1} />}
-            >
-              {item.upload === "failed" ? (
-                <>
-                  <p>{item.error}</p>
-                  <Button onClick={() => onRetry(index)}>Try again</Button>
-                </>
-              ) : (
-                <p>{item.upload === "sent" ? "Working on it" : "Sending. Keep the app open."}</p>
-              )}
-            </Card>
           );
         })}
       </ul>

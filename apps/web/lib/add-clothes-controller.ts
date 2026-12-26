@@ -75,8 +75,10 @@ export function firstUnfinishedStep(closet: ClosetView): Step {
   const asked = closet.garments.filter(askable);
   if (asked.some((g) => g.owner.still_wears === null)) return "worn";
   if (asked.some((g) => g.owner.fit === null)) return "fits";
-  // one still being read cannot be checked yet, and must not stand in the way of adding more
-  if (closet.garments.every((g) => g.reading === "queued" || g.owner.checked)) return "upload";
+  // one still being read cannot be checked yet, and must not stand in the way of adding more; a
+  // stuck one needs Check, where it can be sent again
+  const waiting = (g: GarmentView) => g.reading === "queued" && !g.stuck;
+  if (closet.garments.every((g) => waiting(g) || g.owner.checked)) return "upload";
   return closet.keep_pictures === null ? "pictures" : "check";
 }
 
@@ -450,6 +452,8 @@ export class AddClothesController {
       if (!this.state.confirmNoneWorn && !ids.some((id) => this.state.worn.has(id))) {
         return this.set({ confirmNoneWorn: true });
       }
+      // the question closes first, so that a failed save is not hidden behind it
+      this.set({ confirmNoneWorn: false });
       const still_wears = answers((id) => this.state.worn.has(id));
       void this.saveThen(() => this.deps.api.answer({ still_wears }), "fits");
     } else if (step === "fits") {

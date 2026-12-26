@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { AT_A_TIME, type Item } from "@/lib/add-clothes-controller";
 import { SELFIE_CONTENT_TYPES } from "@/lib/selfie";
@@ -12,6 +12,11 @@ const STATUS: Record<Item["upload"], string> = {
   sent: "Uploaded",
   failed: "Not sent",
 };
+
+/** Which photo takes focus after one is removed: the one now in its place, or the last. */
+export function focusAfterRemove(removed: number, remaining: number): number | null {
+  return remaining ? Math.min(removed, remaining - 1) : null;
+}
 
 /** Choosing the photos and watching them go. */
 export function UploadStep({
@@ -31,10 +36,27 @@ export function UploadStep({
   onRetry(index: number): void;
 }) {
   const pick = useRef<HTMLInputElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  // the button that had focus goes with its photo, so focus is handed on
+  const removed = useRef<number | null>(null);
+  useEffect(() => {
+    const index = removed.current;
+    removed.current = null;
+    if (index === null) return;
+    const next = focusAfterRemove(index, items.length);
+    const buttons = root.current?.querySelectorAll<HTMLButtonElement>("[data-remove]");
+    const add = root.current?.querySelector<HTMLButtonElement>("[data-add]");
+    const target = [next === null ? null : buttons?.[next], add].find((b) => b && !b.disabled);
+    (target ?? root.current)?.focus();
+  }, [items.length]);
   const sending = items.some((i) => i.upload === "waiting" || i.upload === "sending");
   const allSent = items.length > 0 && items.every((i) => i.upload === "sent");
   return (
-    <div className="flex w-full flex-col items-center gap-4 text-center">
+    <div
+      ref={root}
+      tabIndex={-1}
+      className="flex w-full flex-col items-center gap-4 text-center outline-none"
+    >
       {intro && (
         <p className="max-w-md rounded-tile bg-raised p-4 text-sm">
           We keep a written description of each garment. We delete your photos once we&apos;ve read
@@ -58,6 +80,7 @@ export function UploadStep({
         }}
       />
       <Button
+        data-add
         variant={items.length ? "secondary" : "primary"}
         disabled={disabled}
         onClick={() => pick.current?.click()}
@@ -91,10 +114,14 @@ export function UploadStep({
                   </Button>
                 )}
                 <Button
+                  data-remove
                   variant="quiet"
                   aria-label={`Remove photo ${index + 1}`}
                   disabled={disabled}
-                  onClick={() => onRemove(index)}
+                  onClick={() => {
+                    removed.current = index;
+                    onRemove(index);
+                  }}
                 >
                   Remove
                 </Button>

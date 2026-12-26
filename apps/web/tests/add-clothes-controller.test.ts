@@ -654,6 +654,31 @@ describe("coming back", () => {
     expect(firstUnfinishedStep(unread)).toBe("upload");
   });
 
+  it("opens Check, or first the pictures question, for a stuck garment", () => {
+    const stuck = (keep: boolean | null, checked = false) =>
+      firstUnfinishedStep(closet([garment("a", { stuck: true, owner: answered(checked) })], keep));
+    expect(stuck(false)).toBe("check");
+    expect(stuck(null)).toBe("pictures");
+    expect(stuck(false, true)).toBe("upload");
+    // one that is merely queued still lets more be added
+    const queued = closet([garment("a", { owner: answered(false) })], false);
+    expect(firstUnfinishedStep(queued)).toBe("upload");
+  });
+
+  it("closes the none-worn question before saving, so a failure can be seen", async () => {
+    const view = closet([garment("a", { reading: "ready" })]);
+    const f = fakes(view);
+    f.api.answer.mockRejectedValueOnce(new Error("down"));
+    const c = new AddClothesController(view, f.deps);
+    c.next();
+    expect(c.state.confirmNoneWorn).toBe(true);
+    c.next();
+    expect(c.state.confirmNoneWorn).toBe(false);
+    await settle();
+    expect(c.state).toMatchObject({ step: "worn", confirmNoneWorn: false });
+    expect(c.state.error).not.toBeNull();
+  });
+
   it("asks nothing about a photo that has to be retaken", () => {
     const view = closet([garment("a", { reading: "needs_retake" })], true);
     expect(firstUnfinishedStep(view)).toBe("check");

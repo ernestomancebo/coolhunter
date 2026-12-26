@@ -15,7 +15,7 @@ export default async function AddClothesPage({
   if (!userId) redirect("/sign-in");
   const closet = await currentCloset();
   if (closet === "off") notFound();
-  if (closet === null) return <ClosetLoadError />;
-  const { from } = await searchParams;
-  return <AddClothesFlow initial={closet} returnTo={returnPath(from)} />;
+  const returnTo = returnPath((await searchParams).from);
+  if (closet === null) return <ClosetLoadError returnTo={returnTo} />;
+  return <AddClothesFlow initial={closet} returnTo={returnTo} />;
 }

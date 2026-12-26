@@ -1,11 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 
 /** The closet could not be read: says so and offers a retry, never a redirect. */
-export function ClosetLoadError() {
+export function ClosetLoadError({ returnTo }: { returnTo: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   return (
@@ -17,6 +18,9 @@ export function ClosetLoadError() {
       <Button variant="primary" disabled={pending} onClick={() => start(() => router.refresh())}>
         {pending ? "Retrying..." : "Try again"}
       </Button>
+      <Link href={returnTo} className={buttonClass("quiet")}>
+        Go back
+      </Link>
     </main>
   );
 }

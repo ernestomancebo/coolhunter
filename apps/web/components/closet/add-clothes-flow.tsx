@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import type { Step } from "@/lib/add-clothes-controller";
+import type { Step, WizardState } from "@/lib/add-clothes-controller";
 import type { ClosetView } from "@/lib/closet";
 import { transitions, variants } from "@/lib/motion";
 import { useAddClothes } from "@/lib/use-add-clothes";
@@ -21,6 +21,23 @@ const HEADINGS: Record<Exclude<Step, "done">, string> = {
   pictures: "Keep the pictures of your clothes?",
   check: "Here is what we found",
 };
+
+/** Whether a grid holds taps the server has not been told of, on this step or an earlier one. */
+export function hasUnsavedTaps({
+  items,
+  worn,
+  poorFit,
+  closet,
+}: Pick<WizardState, "items" | "worn" | "poorFit" | "closet">): boolean {
+  return items.some(({ id }) => {
+    if (!id) return false;
+    const owner = closet.garments.find((g) => g.id === id)?.owner;
+    return (
+      worn.has(id) !== (owner?.still_wears?.value ?? false) ||
+      poorFit.has(id) !== (owner?.fit?.value === "poor")
+    );
+  });
+}
 
 /** The full-screen "Add clothes" wizard, framed like the style quiz. */
 export function AddClothesFlow({ initial, returnTo }: { initial: ClosetView; returnTo: string }) {
@@ -40,11 +57,9 @@ export function AddClothesFlow({ initial, returnTo }: { initial: ClosetView; ret
   const percent = (number / steps.length) * 100;
 
   const unsent = items.some((item) => item.upload !== "sent");
-  const tapped =
-    (step === "worn" && state.worn.size > 0) || (step === "fits" && state.poorFit.size > 0);
   const [confirmingExit, setConfirmingExit] = useState(false);
   const exit = () => router.replace(returnTo);
-  const requestExit = () => (unsent || tapped ? setConfirmingExit(true) : exit());
+  const requestExit = () => (unsent || hasUnsavedTaps(state) ? setConfirmingExit(true) : exit());
 
   // Focus follows the step: the new heading takes it on a change, never on first mount.
   const heading = useRef<HTMLHeadingElement | null>(null);
@@ -201,7 +216,7 @@ export function AddClothesFlow({ initial, returnTo }: { initial: ClosetView; ret
           onCancel={() => setConfirmingExit(false)}
           onConfirm={exit}
         >
-          Answers you have already moved past are saved. Taps on this screen, and photos still
+          Answers you have already moved past are saved. Taps not yet saved, and photos still
           uploading, are lost.
         </ConfirmDialog>
       )}

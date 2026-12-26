@@ -68,6 +68,7 @@ export function PhotoPreview({ src, number }: { src: string | null; number: numb
   return (
     <span
       data-card={number}
+      aria-hidden="true"
       className="flex size-full items-center justify-center rounded-tile bg-bg text-2xl font-semibold text-fg"
     >
       {number}

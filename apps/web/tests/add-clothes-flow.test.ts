@@ -2,19 +2,22 @@ import { readFileSync } from "node:fs";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { AddClothesFlow } from "@/components/closet/add-clothes-flow";
+import { AddClothesFlow, hasUnsavedTaps } from "@/components/closet/add-clothes-flow";
+import { ClosetLoadError } from "@/components/closet/closet-load-error";
 import { CheckStep } from "@/components/closet/check-step";
 import { GarmentGrid } from "@/components/closet/garment-grid";
 import { GarmentPicture } from "@/components/closet/garment-picture";
 import { changesFrom } from "@/components/closet/garment-editor";
 import { PicturesStep } from "@/components/closet/pictures-step";
-import { UploadStep } from "@/components/closet/upload-step";
+import { focusAfterRemove, UploadStep } from "@/components/closet/upload-step";
 import type { Item } from "@/lib/add-clothes-controller";
 import type { ClosetView, GarmentView } from "@/lib/closet";
 import { fetchCloset, returnPath } from "@/lib/closet-server";
 import { COLOUR_NAMES, GARMENT_TYPES } from "@/lib/closet-types";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: () => {} }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: () => {}, refresh: () => {} }),
+}));
 
 const noop = () => {};
 
@@ -257,6 +260,97 @@ describe("check step", () => {
     const out = check([garment("a", { owner })], [item("new", { upload: "sending" })]);
     expect(out).not.toContain("Overshirt");
     expect(out).toContain("Sending");
+  });
+});
+
+describe("telling the cards on Check apart", () => {
+  const refused = (id: string, over: Partial<GarmentView> = {}) =>
+    garment(id, { reading: "needs_retake", retake_reason: "person", ...over });
+  const names = (out: string) => [...out.matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]);
+
+  it("numbers every card and puts the number in the button names", () => {
+    const out = check(
+      [
+        refused("a"),
+        garment("b", { reading: "failed" }),
+        garment("c", { reading: "queued", stuck: true }),
+        garment("d"),
+      ],
+      [item("a"), item("b"), item("c"), item("d"), item("e", { upload: "failed", error: "No." })],
+    );
+    expect(names(out)).toEqual(
+      expect.arrayContaining([
+        "Retake, photo 1",
+        "It's a print, photo 1",
+        "Retake, photo 2",
+        "Try again, photo 3",
+        "Edit photo 4: Overshirt, olive",
+        "Try again, photo 5",
+      ]),
+    );
+    for (const n of [1, 2, 3, 4, 5]) expect(out).toContain(`>Photo ${n}<`);
+  });
+
+  it("shows the person's own photo for a garment that was not read", () => {
+    const out = check([refused("b")], [item("a"), item("b")]);
+    expect(out).toContain('src="blob:b"');
+    expect(out).toContain(">Photo 2<");
+  });
+
+  it("numbers a garment with no photo on the device after the ones that have one", () => {
+    const out = check([refused("old"), refused("a")], [item("a")]);
+    expect(out.indexOf(">Photo 1<")).toBeLessThan(out.indexOf(">Photo 2<"));
+    expect(names(out)).toContain("Retake, photo 2");
+  });
+
+  it("says how many are still being read", () => {
+    const queued = garment("a", { reading: "queued" });
+    expect(check([queued], [item("a"), item("b")])).toMatch(
+      /role="status"[^>]*>2 photos are still being read\.</,
+    );
+    expect(check([queued])).toContain("1 photo is still being read.");
+    expect(check([garment("a")])).toMatch(/role="status"[^>]*><\/p>/);
+  });
+});
+
+describe("leaving and removing", () => {
+  const owner = (worn: boolean, fit: "good" | "poor") => ({
+    still_wears: { value: worn, asked_on: "2026-12-26" },
+    fit: { value: fit, asked_on: "2026-12-26" },
+    keep_anyway: false,
+    checked: false,
+  });
+  const taps = (worn: string[], poorFit: string[], garments: GarmentView[] = []) =>
+    hasUnsavedTaps({
+      items: [item("a")],
+      worn: new Set(worn),
+      poorFit: new Set(poorFit),
+      closet: closet(garments),
+    });
+
+  it("knows taps that have not been saved, whatever the step", () => {
+    expect(taps([], [])).toBe(false);
+    expect(taps(["a"], [])).toBe(true);
+    expect(taps([], ["a"])).toBe(true);
+    const saved = garment("a", { owner: owner(true, "poor") });
+    expect(taps(["a"], ["a"], [saved])).toBe(false);
+    expect(taps([], ["a"], [saved])).toBe(true);
+  });
+
+  it("moves focus to the photo that took the removed one's place", () => {
+    expect(focusAfterRemove(0, 2)).toBe(0);
+    expect(focusAfterRemove(2, 2)).toBe(1);
+    expect(focusAfterRemove(0, 0)).toBeNull();
+  });
+
+  it("keeps the number on a card out of the tile's name", () => {
+    expect(grid([item("a", { preview: null })])).toMatch(/data-card="1" aria-hidden="true"/);
+  });
+
+  it("offers a way back when the closet cannot be loaded", () => {
+    const out = html(createElement(ClosetLoadError, { returnTo: "/closet/cleanup" }));
+    expect(out).toContain('href="/closet/cleanup"');
+    expect(out).toContain("Go back");
   });
 });
 
