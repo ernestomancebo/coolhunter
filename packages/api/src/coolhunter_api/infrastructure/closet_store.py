@@ -139,16 +139,26 @@ class SqlClosetStore:
         daily: int,
         closet: int,
         replaces: str | None = None,
+        carry: Callable[[Garment, Garment], Garment] | None = None,
     ) -> None:
         if replaces is not None and len(garments) != 1:
             raise ValueError("a retake replaces one garment with one")
+        if carry is not None and replaces is None:
+            raise ValueError("there is nothing to carry over without a retake")
         async with _transaction(self._engine, "closet reserve") as connection:
             await _lock(connection, _PERSON_LOCK_NAMESPACE + user_key)
             others = closet_garments.c.user_key == user_key
             if replaces is not None:
+                # the row stays locked until the delete below commits
                 found = await connection.execute(_owned(user_key, [replaces]))
-                if found.one_or_none() is None:
+                old = found.one_or_none()
+                if old is None:
                     raise GarmentNotFound("no such garment")
+                if carry is not None:
+                    carried = carry(_load(Garment, old.garment), garments[0])
+                    if carried.id != garments[0].id:
+                        raise ValueError("carry must keep the new garment's id")
+                    garments = [carried]
                 others &= closet_garments.c.id != replaces
             row = (
                 await connection.execute(

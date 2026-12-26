@@ -1,3 +1,4 @@
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -1163,6 +1164,7 @@ class ClosetStore(Protocol):
         daily: int,
         closet: int,
         replaces: str | None = None,
+        carry: Callable[[ClosetGarment, ClosetGarment], ClosetGarment] | None = None,
     ) -> None:
         """Add all of them or none. `daily` counts today's reservations, deleted
         ones included; `closet` counts the garments held now.
@@ -1171,8 +1173,14 @@ class ClosetStore(Protocol):
         deleted as the new one is added and does not count as held. A refusal
         keeps it.
 
+        `carry` also belongs to a retake: it gets the old garment as stored and the
+        new one, and returns what to add, under the new one's id. No change to the
+        old garment can land between that read and its deletion. What it raises
+        refuses the retake.
+
         Raises DailyLimitReached, ClosetFull, GarmentNotFound for `replaces`, and
-        ValueError when `replaces` comes with another number of garments.
+        ValueError when `replaces` comes with another number of garments, or
+        `carry` without `replaces` or changing the id.
         """
         ...
 
@@ -1239,4 +1247,91 @@ class ClosetStore(Protocol):
     async def forget(self, user_key: str) -> None:
         """Delete the user's garments and empty their settings. Today's count of
         reservations stays, so forgetting does not renew the daily limit."""
+        ...
+
+
+# Uploads and cutouts live apart: a link is only ever issued under CLOSET_UPLOADS,
+# and CLOSET_CUTOUTS is written by the API alone.
+CLOSET_UPLOADS = "closet-uploads/"
+CLOSET_CUTOUTS = "closet/"
+_GARMENT_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+_USER_KEY = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _closet_folder(root: str, user_key: str) -> str:
+    # neither message quotes its input: paths and keys never reach logs
+    if not _USER_KEY.fullmatch(user_key):
+        raise ValueError("user_key must be one plain path segment")
+    return f"{root}{user_key}/"
+
+
+def _closet_path(root: str, user_key: str, garment_id: str) -> str:
+    if not _GARMENT_ID.fullmatch(garment_id):
+        raise ValueError("garment_id must be a lower-case UUID")
+    return _closet_folder(root, user_key) + garment_id
+
+
+def upload_folder(user_key: str) -> str:
+    return _closet_folder(CLOSET_UPLOADS, user_key)
+
+
+def cutout_folder(user_key: str) -> str:
+    return _closet_folder(CLOSET_CUTOUTS, user_key)
+
+
+def upload_path(user_key: str, garment_id: str) -> str:
+    """closet-uploads/{user_key}/{garment_id}, where the photo is uploaded."""
+    return _closet_path(CLOSET_UPLOADS, user_key, garment_id)
+
+
+def cutout_path(user_key: str, garment_id: str) -> str:
+    """closet/{user_key}/{garment_id}, where the cutout is kept."""
+    return _closet_path(CLOSET_CUTOUTS, user_key, garment_id)
+
+
+def parse_upload_path(pathname: str, user_key: str) -> str | None:
+    """The garment id when pathname is exactly this person's upload path for one,
+    else None."""
+    if not _USER_KEY.fullmatch(user_key):
+        return None
+    prefix = upload_folder(user_key)
+    garment_id = pathname.removeprefix(prefix)
+    if not pathname.startswith(prefix) or not _GARMENT_ID.fullmatch(garment_id):
+        return None
+    return garment_id
+
+
+@runtime_checkable
+class ClosetFiles(Protocol):
+    """The closet's pictures. Every path is made from a user_key and a garment id,
+    never taken from a request."""
+
+    async def photo(self, user_key: str, garment_id: str) -> bytes:
+        """The uploaded photo, which stays. Raises PhotoMissing, PhotoTooLarge,
+        UpstreamError."""
+        ...
+
+    async def save_cutout(self, user_key: str, garment_id: str, picture: bytes) -> str:
+        """Keep a WebP cutout, over any earlier one, and return its path.
+        Raises UpstreamError."""
+        ...
+
+    async def cutout(self, user_key: str, garment_id: str) -> bytes:
+        """Raises PhotoMissing, UpstreamError."""
+        ...
+
+    async def delete_photo(self, user_key: str, garment_id: str) -> None:
+        """Gone already is fine, as for every delete here. Raises UpstreamError."""
+        ...
+
+    async def delete_cutout(self, user_key: str, garment_id: str) -> None: ...
+
+    async def delete_cutouts(self, user_key: str) -> None: ...
+
+    async def delete_all(self, user_key: str) -> None:
+        """The person's uploads and cutouts."""
+        ...
+
+    async def uploads_before(self, before: datetime) -> tuple[tuple[str, str], ...]:
+        """(user_key, garment_id) of every upload made before `before`."""
         ...

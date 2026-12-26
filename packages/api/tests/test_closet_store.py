@@ -97,6 +97,11 @@ def _reading(value):
     return lambda garment: garment.model_copy(update={"reading": value})
 
 
+def _checked(garment):
+    owner = garment.owner.model_copy(update={"checked": True})
+    return garment.model_copy(update={"owner": owner})
+
+
 async def _queued(closet, user_key, *ids, now=START):
     await _reserve(closet, user_key, [_garment(i) for i in ids])
     await closet.mark_queued(user_key, ids, now, STUCK)
@@ -382,6 +387,101 @@ def test_two_retakes_of_one_garment_at_once_do_not_both_succeed(store):
         return len(refused), len(await closet.garments("a"))
 
     assert run(store, scenario) == (1, 1)
+
+
+def _keep_checked(old, new):
+    return new.model_copy(update={"owner": old.owner})
+
+
+def test_a_retake_builds_the_new_garment_from_the_old_as_stored(store):
+    async def scenario(closet):
+        await _reserve(closet, "a", [_garment("old")])
+        await closet.mutate("a", {"old": _checked})
+        await closet.reserve(
+            "a",
+            [_garment("new")],
+            TODAY,
+            daily=100,
+            closet=200,
+            replaces="old",
+            carry=_keep_checked,
+        )
+        return await closet.garments("a")
+
+    (garment,) = run(store, scenario)
+    assert (garment.id, garment.owner.checked) == ("new", True)
+
+
+def test_an_answer_saved_during_a_retake_is_carried_or_refused(store):
+    from coolhunter_api.platform.errors import GarmentNotFound
+
+    async def scenario(closet):
+        await _reserve(closet, "a", [_garment("old")])
+        retake, answer = await asyncio.gather(
+            closet.reserve(
+                "a",
+                [_garment("new")],
+                TODAY,
+                daily=100,
+                closet=200,
+                replaces="old",
+                carry=_keep_checked,
+            ),
+            closet.mutate("a", {"old": _checked}),
+            return_exceptions=True,
+        )
+        return retake, answer, await closet.garments("a")
+
+    retake, answer, (garment,) = run(store, scenario)
+    assert retake is None
+    # saved before the replacement and carried over, or refused: never dropped
+    assert garment.owner.checked is not isinstance(answer, GarmentNotFound)
+
+
+def test_a_retake_that_carry_refuses_changes_nothing_and_costs_nothing(store):
+    def refuse(old, new):
+        raise LookupError
+
+    async def scenario(closet):
+        await _reserve(closet, "a", [_garment("old")], daily=2)
+        refused = await _raises(
+            LookupError,
+            closet.reserve(
+                "a",
+                [_garment("new")],
+                TODAY,
+                daily=2,
+                closet=200,
+                replaces="old",
+                carry=refuse,
+            ),
+        )
+        await _reserve(closet, "a", [_garment("later", minutes=1)], daily=2)
+        return refused, [g.id for g in await closet.garments("a")]
+
+    assert run(store, scenario) == (True, ["old", "later"])
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"carry": _keep_checked},
+        {"replaces": "old", "carry": lambda old, new: old},
+    ],
+    ids=["without replaces", "another id"],
+)
+def test_carry_is_only_for_the_new_garment_of_a_retake(store, options):
+    async def scenario(closet):
+        await _reserve(closet, "a", [_garment("old")])
+        refused = await _raises(
+            ValueError,
+            closet.reserve(
+                "a", [_garment("new")], TODAY, daily=100, closet=200, **options
+            ),
+        )
+        return refused, [g.id for g in await closet.garments("a")]
+
+    assert run(store, scenario) == (True, ["old"])
 
 
 @pytest.mark.parametrize("count", [0, 2])

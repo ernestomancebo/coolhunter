@@ -218,3 +218,10 @@ class ClosetFull(AppError):
 
     status = 409
     slug = "closet-full"
+
+
+class PhotoMissing(AppError):
+    """The closet picture is not in storage."""
+
+    status = 404
+    slug = "photo-missing"

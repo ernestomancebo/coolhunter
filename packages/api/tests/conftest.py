@@ -72,6 +72,8 @@ class FakeBlobServer:
         path = f"{request.url.scheme}://{request.url.host}{request.url.path}"
         if path == BLOB_API and request.method == "GET":
             return self._list(request.url.params)
+        if path.rstrip("/") == BLOB_API and request.method == "PUT":
+            return self._put(request)
         if path == f"{BLOB_API}/delete" and request.method == "POST":
             return self._delete(json.loads(request.content)["urls"])
         return httpx.Response(404, json={"error": {"code": "not_found"}})
@@ -83,6 +85,28 @@ class FakeBlobServer:
         if isinstance(error, Exception):
             raise error
         return httpx.Response(error, json={"error": {"code": "unknown_error"}})
+
+    def _put(self, request):
+        import httpx
+
+        pathname = request.url.params["pathname"]
+        overwrite = request.headers.get("x-allow-overwrite") == "1"
+        if pathname in self.blobs and not overwrite:
+            return httpx.Response(400, json={"error": {"code": "bad_request"}})
+        self.put(pathname, request.content)
+        url = f"https://{DELIVERY_HOST}/{pathname}"
+        content_type = request.headers.get("x-content-type", "")
+        return httpx.Response(
+            200,
+            json={
+                "url": url,
+                "downloadUrl": f"{url}?download=1",
+                "pathname": pathname,
+                "contentType": content_type,
+                "contentDisposition": "inline",
+                "etag": '"1"',
+            },
+        )
 
     def _download(self, pathname: str):
         import httpx

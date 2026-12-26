@@ -32,7 +32,11 @@ from coolhunter_api.application.ports import (
     IntentContext,
     StylistReply,
     Vector,
+    cutout_folder,
+    cutout_path,
     is_selfie_of,
+    upload_folder,
+    upload_path,
 )
 from coolhunter_api.domain.catalog import (
     CatalogFilters,
@@ -74,6 +78,8 @@ from coolhunter_api.platform.errors import (
     DescriberFailed,
     GarmentNotFound,
     InvalidPhoto,
+    PhotoMissing,
+    PhotoTooLarge,
     SearchFailed,
     ThumbnailRejected,
     UpstreamError,
@@ -873,11 +879,19 @@ class InMemoryClosetStore:
         daily: int,
         closet: int,
         replaces: str | None = None,
+        carry: Callable[[ClosetGarment, ClosetGarment], ClosetGarment] | None = None,
     ) -> None:
+        if carry is not None and replaces is None:
+            raise ValueError("there is nothing to carry over without a retake")
         if replaces is not None:
             if len(garments) != 1:
                 raise ValueError("a retake replaces one garment with one")
-            self._owned(user_key, replaces)
+            old = self._owned(user_key, replaces).garment
+            if carry is not None:
+                carried = carry(old, garments[0])
+                if carried.id != garments[0].id:
+                    raise ValueError("carry must keep the new garment's id")
+                garments = [carried]
         day, count = self._reserved.get(user_key, (today, 0))
         count = count if day == today else 0
         if count + len(garments) > daily:
@@ -994,6 +1008,76 @@ class InMemoryClosetStore:
             i: row for i, row in self._rows.items() if row.user_key != user_key
         }
         self._settings.pop(user_key, None)
+
+
+class InMemoryClosetFiles:
+    """Pictures by path, as BlobClosetFiles keeps them. `photos` maps a path to
+    (content, uploaded_at); set `delete_error` to make deletes fail."""
+
+    def __init__(self, *, max_bytes: int = 10 * 1024 * 1024) -> None:
+        self.photos: dict[str, tuple[bytes, datetime]] = {}
+        self.cutouts: dict[str, bytes] = {}
+        self.delete_error: Exception | None = None
+        self._max_bytes = max_bytes
+
+    def put_photo(
+        self,
+        user_key: str,
+        garment_id: str,
+        content: bytes,
+        *,
+        uploaded_at: datetime = NOW,
+    ) -> None:
+        """What the browser does with its signed link."""
+        self.photos[upload_path(user_key, garment_id)] = (content, uploaded_at)
+
+    async def photo(self, user_key: str, garment_id: str) -> bytes:
+        content, _ = self.photos.get(upload_path(user_key, garment_id), (b"", None))
+        if not content:
+            raise PhotoMissing("the photo is gone")
+        if len(content) > self._max_bytes:
+            raise PhotoTooLarge("the photo is too large")
+        return content
+
+    async def save_cutout(self, user_key: str, garment_id: str, picture: bytes) -> str:
+        path = cutout_path(user_key, garment_id)
+        self.cutouts[path] = picture
+        return path
+
+    async def cutout(self, user_key: str, garment_id: str) -> bytes:
+        picture = self.cutouts.get(cutout_path(user_key, garment_id))
+        if picture is None:
+            raise PhotoMissing("the picture is gone")
+        return picture
+
+    def _delete(self, files: dict, prefix: str, *, exact: bool = False) -> None:
+        if self.delete_error is not None:
+            raise self.delete_error
+        for path in [
+            p for p in files if p == prefix or not exact and p.startswith(prefix)
+        ]:
+            del files[path]
+
+    async def delete_photo(self, user_key: str, garment_id: str) -> None:
+        self._delete(self.photos, upload_path(user_key, garment_id), exact=True)
+
+    async def delete_cutout(self, user_key: str, garment_id: str) -> None:
+        self._delete(self.cutouts, cutout_path(user_key, garment_id), exact=True)
+
+    async def delete_cutouts(self, user_key: str) -> None:
+        self._delete(self.cutouts, cutout_folder(user_key))
+
+    async def delete_all(self, user_key: str) -> None:
+        self._delete(self.photos, upload_folder(user_key))
+        self._delete(self.cutouts, cutout_folder(user_key))
+
+    async def uploads_before(self, before: datetime) -> tuple[tuple[str, str], ...]:
+        found = []
+        for path, (_, uploaded_at) in self.photos.items():
+            _, user_key, garment_id = path.split("/")
+            if uploaded_at < before:
+                found.append((user_key, garment_id))
+        return tuple(found)
 
 
 class InMemoryHuntStore:
