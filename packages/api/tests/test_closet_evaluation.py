@@ -61,7 +61,7 @@ def label(n: int, **changed) -> dict:
     }
 
 
-def run(tmp_path, labels, *, cuts=None, said=None, seconds=1.0, extra=()):
+def run(tmp_path, labels, *, cuts=None, said=None, seconds=1.0, extra=(), minimum=1):
     photos, file = closet(tmp_path, labels)
     scripted = {item["photo"].encode(): cut(item["photo"]) for item in labels} | {
         name.encode(): value for name, value in (cuts or {}).items()
@@ -76,6 +76,7 @@ def run(tmp_path, labels, *, cuts=None, said=None, seconds=1.0, extra=()):
         ["--photos", str(photos), "--labels", str(file), *extra],
         adapters=lambda: (cutter, reader),
         clock=lambda: next(ticks),
+        minimum=minimum,
     )
     return code, cutter, reader
 
@@ -227,7 +228,11 @@ def test_bad_labels_stop_before_anything_is_read(tmp_path, bad):
         raise AssertionError("nothing is built for bad labels")
 
     with pytest.raises(SystemExit) as stop:
-        ev.main(["--photos", str(photos), "--labels", str(file)], adapters=adapters)
+        ev.main(
+            ["--photos", str(photos), "--labels", str(file)],
+            adapters=adapters,
+            minimum=1,
+        )
 
     assert stop.value.code == 2
 
@@ -242,6 +247,7 @@ def test_nothing_of_the_test_set_may_live_in_the_repository(tmp_path, flag):
         ev.main(
             [str(part) for pair in paths.items() for part in pair],
             adapters=lambda: (FakeGarmentCutter(), FakeGarmentReader()),
+            minimum=1,
         )
 
     assert stop.value.code == 2
@@ -258,3 +264,99 @@ def test_a_missing_photo_stops_before_anything_is_read(tmp_path):
         )
 
     assert stop.value.code == 2
+
+
+@pytest.mark.parametrize(("count", "code"), [(39, 2), (40, 0)])
+def test_a_scored_run_needs_40_photos(tmp_path, count, code):
+    labels = [label(n) for n in range(count)]
+    photos, file = closet(tmp_path, labels)
+    argv = ["--photos", str(photos), "--labels", str(file)]
+    scripted = {item["photo"].encode(): cut(item["photo"]) for item in labels}
+
+    def go():
+        return ev.main(
+            argv,
+            adapters=lambda: (FakeGarmentCutter(scripted), FakeGarmentReader()),
+            clock=itertools.count().__next__,
+        )
+
+    if code == 2:
+        with pytest.raises(SystemExit) as stop:
+            go()
+        assert stop.value.code == 2
+    else:
+        assert go() == 0
+
+
+def test_a_photo_named_twice_is_refused(tmp_path):
+    photos, file = closet(tmp_path, [label(1)])
+    file.write_text(json.dumps([label(1), label(1)]))
+
+    with pytest.raises(SystemExit) as stop:
+        ev.main(
+            ["--photos", str(photos), "--labels", str(file)],
+            adapters=lambda: (FakeGarmentCutter(), FakeGarmentReader()),
+            minimum=1,
+        )
+
+    assert stop.value.code == 2
+
+
+def test_the_median_counts_successful_reads_only(tmp_path, capsys):
+    # one slow read, and two quick answers that read nothing
+    photos, file = closet(tmp_path, [label(n) for n in range(3)])
+    cutter = FakeGarmentCutter(
+        {
+            b"00.jpg": cut("00.jpg"),
+            b"01.jpg": NeedsRetake("person"),
+            b"02.jpg": cut("02.jpg"),
+        }
+    )
+    reader = FakeGarmentReader({b"02.jpg": RuntimeError()})
+    ticks = iter([0, 7, 10, 11, 20, 21])
+
+    ev.main(
+        ["--photos", str(photos), "--labels", str(file)],
+        adapters=lambda: (cutter, reader),
+        clock=lambda: next(ticks),
+        minimum=1,
+    )
+
+    row = line(capsys.readouterr().out, "median")
+    assert "7.0 s" in row
+    assert row.endswith("MISSED")
+
+
+def test_no_successful_read_misses_the_time_target(tmp_path, capsys):
+    code, _, _ = run(tmp_path, [label(1)], said={"01.jpg": RuntimeError()})
+
+    row = line(capsys.readouterr().out, "median")
+    assert code == 1
+    assert "no successful read" in row
+    assert row.endswith("MISSED")
+
+
+def test_cut_only_says_it_passed_nothing(tmp_path, capsys):
+    extra = ("--cut-only", "--cutouts", str(tmp_path / "out"))
+
+    code, _, _ = run(tmp_path, [label(1)], extra=extra)
+
+    assert code == 0
+    assert "not a pass" in capsys.readouterr().out
+
+
+def test_cut_only_with_no_cutout_at_all_could_not_run(tmp_path):
+    extra = ("--cut-only", "--cutouts", str(tmp_path / "out"))
+    cuts = {"01.jpg": NeedsRetake("person")}
+
+    code, _, _ = run(tmp_path, [label(1)], cuts=cuts, extra=extra)
+
+    assert code == 2
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError("no weights"), RuntimeError()])
+def test_an_unexpected_error_is_exit_2_not_a_miss(tmp_path, capsys, error):
+    code, _, _ = run(tmp_path, [label(1)], cuts={"01.jpg": error})
+
+    assert code == 2
+    assert type(error).__name__ in capsys.readouterr().err

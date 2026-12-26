@@ -34,19 +34,22 @@ PHOTO = b"\xff\xd8\xff photo of a garment"
 NOW = 1_800_000_000.0
 
 
-def jwt(expires: float) -> str:
-    part = base64.urlsafe_b64encode(json.dumps({"exp": expires}).encode())
+def jwt(expires: float, sub: str = "user_a") -> str:
+    claims = {"exp": expires, "sub": sub}
+    part = base64.urlsafe_b64encode(json.dumps(claims).encode())
     return f"h.{part.decode().rstrip('=')}.s"
 
 
 TOKEN_A = jwt(NOW + 1800)
-TOKEN_B = jwt(NOW + 1801)
+TOKEN_B = jwt(NOW + 1801, "user_b")
+BLOB_TOKEN = "vercel_blob_rw_abc_secret"
 OWNERS = {f"Bearer {TOKEN_A}": "a", f"Bearer {TOKEN_B}": "b"}
 ENV = {
     "CLOSET_ATTACK_BASE_URL": BASE,
     "CLOSET_ATTACK_TOKEN_A": TOKEN_A,
     "CLOSET_ATTACK_TOKEN_B": TOKEN_B,
 }
+WITH_BLOB = {**ENV, "CLOSET_ATTACK_BLOB_TOKEN": BLOB_TOKEN}
 DELEGATION = base64.urlsafe_b64encode(b'{"storeId":"store_abc"}').decode() + ".sig"
 
 
@@ -112,6 +115,8 @@ class World:
         if garment is None or garment["owner"] != owner:
             return httpx.Response(404)
         if method == "DELETE":
+            if "keeps-garments" in self.flaws:
+                return httpx.Response(502)
             del self.garments[ident]
             self.deleted.append(ident)
             return httpx.Response(204)
@@ -128,7 +133,8 @@ class World:
         if not reserved or pathname in self.files:
             return httpx.Response(403)
         signature = f"sig{len(self.links)}"
-        self.links[signature] = {"pathname": pathname, "until": self.now + 120}
+        lifetime = 3600 if "long-link" in self.flaws else 120
+        self.links[signature] = {"pathname": pathname, "until": self.now + lifetime}
         return httpx.Response(
             200,
             json={
@@ -136,8 +142,12 @@ class World:
                 "presignedUrlPayload": {
                     "delegationToken": DELEGATION,
                     "signature": signature,
-                    "params": {
-                        "vercel-blob-valid-until": str(int((self.now + 120) * 1000))
+                    "params": {}
+                    if "unstated-expiry" in self.flaws
+                    else {
+                        "vercel-blob-valid-until": str(
+                            int((self.now + lifetime) * 1000)
+                        )
                     },
                 },
             },
@@ -161,14 +171,21 @@ class World:
         link = self.links.get(query.get("vercel-blob-signature", ""))
         if "broken" in self.flaws and request.method != "PUT":
             return httpx.Response(500)
+        authorised = request.headers.get("authorization") == f"Bearer {BLOB_TOKEN}"
         if request.method == "GET":
-            pathname = request.url.path.lstrip("/")
+            target = query.get("url", str(request.url))
+            pathname = urlparse(target).path.lstrip("/")
+            if authorised:
+                found = self.files.get(pathname)
+                if found is None or "no-control" in self.flaws:
+                    return httpx.Response(404)
+                return httpx.Response(200, content=found)
             if "link-reads" in self.flaws:
                 return httpx.Response(200, content=self.files.get(pathname, b"x"))
-            return httpx.Response(403)
+            return httpx.Response(404 if "odd-refusal" in self.flaws else 403)
         if request.method in ("DELETE", "POST"):
             if "link-deletes" not in self.flaws:
-                return httpx.Response(403)
+                return httpx.Response(404 if "odd-refusal" in self.flaws else 403)
             if request.method == "DELETE":
                 self.files.pop(query["pathname"], None)
             else:
@@ -184,7 +201,9 @@ class World:
         if self.now > link["until"] and "never-expires" not in self.flaws:
             return httpx.Response(403)
         if pathname in self.files and "overwrite" not in self.flaws:
-            return httpx.Response(400)
+            if "overwrite-400" in self.flaws:
+                return httpx.Response(400, json={"error": {"code": "bad_request"}})
+            return httpx.Response(403)
         if len(content) > 10 * 1024 * 1024 and "any-size" not in self.flaws:
             return httpx.Response(400)
         kind = request.headers["x-content-type"]
@@ -194,7 +213,7 @@ class World:
         return httpx.Response(200, json={"pathname": pathname})
 
 
-def run(tmp_path, world, *, env=ENV, args=()):
+def run(tmp_path, world, *, env=WITH_BLOB, args=()):
     photo = tmp_path / "garment.jpg"
     photo.write_bytes(PHOTO)
     return at.main(
@@ -247,20 +266,25 @@ def test_it_removes_what_it_made_and_prints_no_secret(tmp_path, capsys):
 
     out = capsys.readouterr()
     assert world.garments == {}
-    for secret in (TOKEN_A, TOKEN_B, DELEGATION, "sig0"):
+    for secret in (TOKEN_A, TOKEN_B, BLOB_TOKEN, DELEGATION, "sig0"):
         assert secret not in out.out + out.err
 
 
 def test_the_session_token_never_reaches_the_blob_store(tmp_path):
     world = World()
 
-    run(tmp_path, world, env={**ENV, "CLOSET_ATTACK_BYPASS": "bypass-value"})
+    run(tmp_path, world, env={**WITH_BLOB, "CLOSET_ATTACK_BYPASS": "bypass-value"})
 
     for request in world.requests:
         if request.url.host == "staging.coolhunter.app":
             assert request.headers["x-vercel-protection-bypass"] == "bypass-value"
         else:
-            assert "authorization" not in request.headers
+            # the store's own token goes only with the controls, never with a link
+            if "vercel-blob-signature" in str(request.url):
+                assert "authorization" not in request.headers
+            else:
+                assert request.method == "GET"
+                assert request.headers["authorization"] == f"Bearer {BLOB_TOKEN}"
             assert "x-vercel-protection-bypass" not in request.headers
             assert request.url.host.endswith(("vercel.com", ".blob.vercel-storage.com"))
 
@@ -306,6 +330,8 @@ def test_a_server_error_is_not_a_refusal(tmp_path, capsys):
     [{k: v for k, v in ENV.items() if k != name} for name in ENV]
     + [
         {**ENV, "CLOSET_ATTACK_TOKEN_B": TOKEN_A},
+        # another token of the same person
+        {**ENV, "CLOSET_ATTACK_TOKEN_B": jwt(NOW + 1900, "user_a")},
         {**ENV, "CLOSET_ATTACK_TOKEN_A": jwt(NOW + 60)},
         {**ENV, "CLOSET_ATTACK_TOKEN_A": "not-a-token"},
         {**ENV, "CLOSET_ATTACK_BASE_URL": "http://staging.coolhunter.app"},
@@ -319,6 +345,70 @@ def test_it_will_not_start_without_two_lasting_accounts(tmp_path, env):
 
     assert stop.value.code == 2
     assert world.requests == []
+
+
+def test_read_probes_without_a_control_do_not_pass(tmp_path, capsys):
+    code = run(tmp_path, World(), env=ENV)
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert failed(out) == {"link used to read"}
+    assert "CLOSET_ATTACK_BLOB_TOKEN" in out
+
+
+def test_a_control_that_does_not_read_fails_the_read_check(tmp_path, capsys):
+    code = run(tmp_path, World("no-control"))
+
+    assert code == 1
+    assert failed(capsys.readouterr().out) == {"link used to read"}
+
+
+def test_an_answer_that_is_no_refusal_fails_with_its_code(tmp_path, capsys):
+    code = run(tmp_path, World("odd-refusal"))
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert failed(out) == {"link used to read", "link used to delete"}
+    assert "404" in out
+
+
+def test_a_400_is_a_refusal_only_for_size_and_type(tmp_path, capsys):
+    code = run(tmp_path, World("overwrite-400"))
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert failed(out) == {"reuse after upload"}
+    assert "400 bad_request" in out
+
+
+@pytest.mark.parametrize("flaw", ["long-link", "unstated-expiry"])
+def test_a_link_that_may_live_too_long_fails_without_waiting(tmp_path, capsys, flaw):
+    world = World(flaw)
+
+    code = run(tmp_path, world)
+
+    assert code == 1
+    assert "after expiry" in failed(capsys.readouterr().out)
+    assert world.now - NOW < 60
+
+
+def test_garments_left_behind_are_named_and_fail_the_run(tmp_path, capsys):
+    world = World("keeps-garments")
+
+    code = run(tmp_path, world)
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert failed(out) == set()
+    assert all(ident in out for ident in world.garments)
+
+
+def test_an_unexpected_answer_is_exit_2(tmp_path, capsys):
+    world = World()
+    world.sign = lambda owner, pathname: httpx.Response(200, json={"odd": 1})
+
+    assert run(tmp_path, world) == 2
+    assert "KeyError" in capsys.readouterr().err
 
 
 def test_it_stops_when_the_closet_is_off_for_an_account(tmp_path):

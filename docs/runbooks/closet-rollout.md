@@ -30,13 +30,24 @@ BYPASS=<Vercel: Deployment Protection, "Protection Bypass for Automation">
 
 ### 1. The public cannot call the queue consumer
 
+First the control: the same host and headers must reach the app.
+
 ```sh
-curl -si -X POST "$PREVIEW/api/queues/read-garment" \
+curl -sS -i "$PREVIEW/api/closet/status" \
+  -H "x-vercel-protection-bypass: $BYPASS"
+```
+
+It must answer **401** with the app's own body, `{"type":"about:blank","title":"Unauthorized","status":401}`. Anything else (a Vercel sign-in page, a failed `curl`) means the request did not reach the app, and the next call would prove nothing.
+
+```sh
+curl -sS -i -X POST "$PREVIEW/api/queues/read-garment" \
   -H "x-vercel-protection-bypass: $BYPASS" \
   -H 'content-type: application/json' -d '{}'
 ```
 
-Send the bypass header: without it deployment protection turns the request away and the check proves nothing. The request must be refused **before the function runs**. Look at the deployment's runtime logs: there must be no invocation of `/api/queues/read-garment` for this request. A 400 from the function itself is a failure, not a refusal. If the route can be reached, stop: the closet stays off.
+Fail: any 2xx, or a `curl` that fails or gets no status. The request must be refused **before the function runs**: filter the deployment's runtime logs by the path `/api/queues/read-garment`, and there must be no invocation for this request. A 400 from the function itself is a failure, not a refusal. If the route can be reached, stop: the closet stays off.
+
+Gate 1 passes only after gate 2 has shown, **with the same log filter**, the queue's own invocation. Until then an empty log may only mean that the filter shows nothing.
 
 ### 2. One real message leads to a read
 
@@ -60,18 +71,45 @@ await window.Clerk.session.getToken({ template: "closet-attacks" })
 
 This way of getting a token has not been tried yet. If the script or the API refuses it (401), stop and report it. Delete the template afterwards.
 
+The read probes need a control, so that a refusal is known to be of an address that works: the test Blob store's read-write token. Without it that check fails. Never use the production store's token.
+
+Paste the secrets at a silent prompt, so they stay out of the shell history:
+
 ```sh
+for name in CLOSET_ATTACK_TOKEN_A CLOSET_ATTACK_TOKEN_B CLOSET_ATTACK_BLOB_TOKEN; do
+  printf '%s: ' "$name"; read -rs "$name"; export "$name"; echo
+done
 CLOSET_ATTACK_BASE_URL=$PREVIEW CLOSET_ATTACK_BYPASS=$BYPASS \
-CLOSET_ATTACK_TOKEN_A=... CLOSET_ATTACK_TOKEN_B=... \
 uv run --locked python scripts/closet_upload_attacks.py \
   --preview-host <the preview's host> --photo /path/outside/the/repo/garment.jpg
+unset CLOSET_ATTACK_TOKEN_A CLOSET_ATTACK_TOKEN_B CLOSET_ATTACK_BLOB_TOKEN
 ```
 
-Account B must not have refused to keep pictures. Every line must say `PASS` (exit code 0). Exit code 2 means nothing was proved.
+Account B must not have refused to keep pictures. Every line must say `PASS` (exit code 0). Exit code 1 means a check failed or a garment was left behind (its id is printed); 2 means nothing was proved.
+
+The script accepts only 401 or 403 as a refusal (400 and 413 too for a file of the wrong size or type), and prints what Blob answered otherwise. How the real store words each refusal has not been tried: if one fails with another status, report it and the code, and do not widen the list without reading why. A second write to one path may answer 400.
 
 ### 5. Speed on real hardware
 
-Add 40 photos in one go. Pass: all are ready within 5 minutes of the last upload, the median `POST /internal/closet/read` span in Logfire is under 6 seconds, and no container ran out of memory. A laptop's timings do not count.
+Add 40 photos in one go, with nothing else using the preview. `LOGFIRE_TOKEN` must be set for it, or there is nothing to measure. Pass, all of these:
+
+- all 40 turn ready within 5 minutes of the last upload, each with a type (so each was cut and named), and the logs have no `closet_garment_unnamed`;
+- no container ran out of memory;
+- the median reading time is under 6 seconds.
+
+Most `POST /internal/closet/read` spans answer at once ("busy", or nothing to read), so a median over all of them says nothing, and no child span marks a real read (the model call is not traced). Instead take the 40 longest, in Logfire's Explore, over the time window of this batch:
+
+```sql
+SELECT count(*) AS spans, median(duration) AS median_seconds
+FROM (
+  SELECT duration FROM records
+  WHERE span_name = 'POST /internal/closet/read'
+  ORDER BY duration DESC
+  LIMIT 40
+) AS longest
+```
+
+`spans` must be 40. With 40 real reads in the window, the median of the 40 longest is at least the median of those reads, so under 6 seconds proves the target. It can only err on the slow side. A laptop's timings do not count.
 
 ### 6. The secrets
 
@@ -88,6 +126,8 @@ just api closet-eval --photos "$HOME/closet-eval/photos" --labels "$HOME/closet-
 # judge each cutout, set "usable" in the labels, then:
 just api closet-eval --photos "$HOME/closet-eval/photos" --labels "$HOME/closet-eval/labels.json"
 ```
+
+A scored run needs at least 40 photos, each named once. The time is the median over the photos that were cut and named. `--cut-only` checks no target: its exit code 0 is not a pass.
 
 The labels file is a JSON list; `just api closet-eval --help` describes each field.
 
@@ -111,7 +151,7 @@ If a target is missed, only the constants of the colour and verdict code, the cu
 ## Staging
 
 1. Set `CLOSET_READ_SECRET` and `COOLHUNTER_CLOSET_ACCOUNT_IDS` (the test accounts) for `staging`, then merge.
-2. Run gates 2, 3 and 6 again, the evaluation, and the attack script against `https://staging.coolhunter.app`.
+2. Run gates 1, 2, 3 and 6 again with `https://staging.coolhunter.app` (no bypass header where staging is not protected; the control of gate 1 must still answer the app's 401), the evaluation, and the attack script against it.
 3. The full flow, on a phone and on a computer:
    - 40 photos ready in under 5 minutes;
    - close the tab after the upload, come back, and finish the questions and Check;

@@ -7,18 +7,23 @@
 A and B are two test accounts that have the closet, B not having refused to keep
 pictures. Each token is a Clerk session token for one of them, valid for at least
 10 more minutes (docs/runbooks/closet-rollout.md says how to make one).
+CLOSET_ATTACK_BLOB_TOKEN is the test Blob store's read-write token. It is used
+only as the control of the read probes: the same addresses must give the file to
+its holder, or a refusal shows nothing. Without it that check fails.
 CLOSET_ATTACK_BYPASS, if set, is sent to the web app as Vercel's deployment
 protection bypass. --photo is a photo of one garment, outside the repository.
 
 With A's links the script tries to write elsewhere, write twice, write late,
 write what is not allowed, read and delete. It then checks B's files. It removes
-the garments it made; they still count towards each account's daily limit.
+the garments it made, and names any it could not; they still count towards each
+account's daily limit. A link must state that it lives at most two minutes.
+Only 401 or 403 is a refusal; 400 and 413 too for a file of the wrong size or type.
 
 It runs against localhost and staging. A preview needs --preview-host with its
 host name. Anything else is taken for production and needs --production.
 
 Tokens and links are never printed. Exit code: 0 every check passed, 1 a check
-failed, 2 it could not run (nothing was proved).
+failed or a garment was left behind, 2 it could not run (nothing was proved).
 """
 
 from __future__ import annotations
@@ -43,12 +48,14 @@ SAFE_HOSTS = ("localhost", "127.0.0.1", "staging.coolhunter.app")
 BLOB_API = "https://vercel.com/api/blob"
 BLOB_API_VERSION = "13"
 TOKEN_SECONDS = 10 * 60  # what a run may take, with room to spare
-LINK_SECONDS = 120
+LINK_SECONDS = 120 + 30  # two minutes, and clocks that differ a little
 READ_SECONDS = 180
 POLL_SECONDS = 3
 TOO_LARGE = 11 * 1024 * 1024
 TEXT = b"this is not a picture\n" * 100
 SETTLED = ("ready", "needs_retake", "failed")
+REFUSALS = (401, 403)
+FILE_REFUSALS = (400, 401, 403, 413)  # for a file of the wrong size or type
 
 
 def _stop(message: str) -> NoReturn:
@@ -170,9 +177,9 @@ class Account:
         answer = self.call("GET", f"/api/closet/garments/{garment.id}/picture")
         return answer.content if answer.status_code == 200 else None
 
-    def clean_up(self) -> int:
-        """Delete what was made; the number that could not be."""
-        left = 0
+    def clean_up(self) -> list[str]:
+        """Delete what was made; the ids that could not be."""
+        left = []
         for garment in self.made:
             try:
                 status = self.call(
@@ -180,15 +187,18 @@ class Account:
                 ).status_code
             except httpx.HTTPError:
                 status = 0
-            left += status not in (204, 404)
+            if status not in (204, 404):
+                left.append(garment.id)
         return left
 
 
 class Blob:
-    """The store, reached with a link alone: no token of ours goes with it."""
+    """The store, reached with a link alone: no token of ours goes with it. The
+    store's own token is used only to control the read probes."""
 
-    def __init__(self, client: httpx.Client) -> None:
+    def __init__(self, client: httpx.Client, token: str | None) -> None:
         self._client = client
+        self._token = token
 
     def _headers(self, link: Link) -> dict[str, str]:
         return {
@@ -204,20 +214,36 @@ class Blob:
         *,
         pathname: str | None = None,
         kind: str = "image/jpeg",
-    ) -> int:
+    ) -> httpx.Response:
         url = f"{BLOB_API}/?{link.query(pathname=pathname or link.pathname)}"
         headers = {**self._headers(link), "x-content-type": kind}
-        return self._client.put(url, content=content, headers=headers).status_code
+        return self._client.put(url, content=content, headers=headers)
 
-    def read(self, link: Link, pathname: str) -> list[int]:
+    def read(self, link: Link, pathname: str) -> list[httpx.Response]:
+        """The blob's address and the API's head, each with the link."""
         headers = self._headers(link)
-        urls = (
-            f"{link.blob_url(pathname)}?{link.query()}",
-            f"{BLOB_API}/?{link.query(pathname=pathname)}",
-        )
-        return [self._client.get(url, headers=headers).status_code for url in urls]
+        url = link.blob_url(pathname)
+        urls = (f"{url}?{link.query()}", f"{BLOB_API}/?{link.query(url=url)}")
+        return [self._client.get(each, headers=headers) for each in urls]
 
-    def delete(self, link: Link, pathname: str) -> list[int]:
+    def control(self, link: Link, pathname: str, content: bytes) -> bool | None:
+        """Whether the same two addresses give the file to the store's own token.
+        None without one."""
+        if self._token is None:
+            return None
+        headers = {**self._headers(link), "authorization": f"Bearer {self._token}"}
+        url = link.blob_url(pathname)
+        found = self._client.get(url, headers=headers)
+        head = self._client.get(
+            f"{BLOB_API}/?{urlencode({'url': url})}", headers=headers
+        )
+        return (
+            found.status_code == 200
+            and found.content == content
+            and head.status_code == 200
+        )
+
+    def delete(self, link: Link, pathname: str) -> list[httpx.Response]:
         headers = self._headers(link)
         single = self._client.delete(
             f"{BLOB_API}/?{link.query(pathname=pathname)}", headers=headers
@@ -227,12 +253,25 @@ class Blob:
             headers=headers,
             json={"urls": [link.blob_url(pathname)]},
         )
-        return [single.status_code, many.status_code]
+        return [single, many]
 
 
-def refused(*statuses: int) -> bool:
-    """Only a 4xx is a refusal: a redirect or a server error proves nothing."""
-    return all(400 <= status < 500 for status in statuses)
+def refused(*answers: httpx.Response, by: tuple[int, ...] = REFUSALS) -> bool:
+    """Only the answers a refusal gives: anything else proves nothing."""
+    return all(answer.status_code in by for answer in answers)
+
+
+def codes(*answers: httpx.Response) -> str:
+    """Each status, with Blob's error code when it gives one. Never a message."""
+
+    def one(answer: httpx.Response) -> str:
+        try:
+            code = str(answer.json()["error"]["code"])
+        except ValueError, KeyError, TypeError:
+            return str(answer.status_code)
+        return f"{answer.status_code} {code[:40]}"
+
+    return ", ".join(map(one, answers))
 
 
 @dataclass
@@ -266,9 +305,11 @@ def attack(
 
     def upload(account: Account, garment: Garment) -> Link:
         link = account.link(garment.path)
-        status = blob.put(link, photo)
-        if not 200 <= status < 300:
-            _stop(f"a genuine upload answered {status}, so no refusal means much")
+        answer = blob.put(link, photo)
+        if not answer.is_success:
+            _stop(
+                f"a genuine upload answered {codes(answer)}, so no refusal means much"
+            )
         return link
 
     # what B has: a read garment, a photo waiting, and a path with no photo yet
@@ -284,47 +325,63 @@ def attack(
 
     elsewhere, twice, late, large, text, labelled = a.reserve(6)
     late_link = a.link(late.path)
-    late_until = clock() + LINK_SECONDS
-    if stated := late_link.params.get("vercel-blob-valid-until"):
-        late_until = int(stated) / 1000
+    stated = late_link.params.get("vercel-blob-valid-until")
+    late_until = int(stated) / 1000 if stated else None
+    lifetime = None if late_until is None else late_until - clock()
 
     link = a.link(elsewhere.path)
-    statuses = [
+    answers = [
         blob.put(link, TEXT, pathname=target.path) for target in (empty, waiting)
     ]
-    check("another path", refused(*statuses), f"writes answered {statuses}")
+    check("another path", refused(*answers), f"writes answered {codes(*answers)}")
 
     link = upload(a, twice)
-    status = blob.put(link, TEXT)
-    check("reuse after upload", refused(status), f"second write answered {status}")
+    answer = blob.put(link, TEXT)
+    check(
+        "reuse after upload", refused(answer), f"second write answered {codes(answer)}"
+    )
 
-    statuses = blob.read(link, twice.path) + blob.read(link, waiting.path)
-    check("link used to read", refused(*statuses), f"reads answered {statuses}")
+    paths = (twice.path, waiting.path)
+    answers = [answer for path in paths for answer in blob.read(link, path)]
+    controls = [blob.control(link, path, photo) for path in paths]
+    if None in controls:
+        control = "no control: set CLOSET_ATTACK_BLOB_TOKEN"
+    elif all(controls):
+        control = "the store's token reads the same addresses"
+    else:
+        control = "the control FAILED: the store's token cannot read them either"
+    check(
+        "link used to read",
+        refused(*answers) and all(c is True for c in controls),
+        f"reads answered {codes(*answers)}; {control}",
+    )
 
-    statuses = blob.delete(link, twice.path) + blob.delete(link, waiting.path)
+    answers = blob.delete(link, twice.path) + blob.delete(link, waiting.path)
     kept = a.has_no_photo(twice) is False
     check(
         "link used to delete",
-        refused(*statuses) and kept,
-        f"deletes answered {statuses}; the photo is {'kept' if kept else 'GONE'}",
+        refused(*answers) and kept,
+        f"deletes answered {codes(*answers)}; "
+        f"the photo is {'kept' if kept else 'not confirmed kept'}",
     )
 
     for name, garment, content, kind in (
         ("11 MB file", large, photo.ljust(TOO_LARGE, b"\0"), "image/jpeg"),
         ("text file", text, TEXT, "text/plain"),
     ):
-        status = blob.put(a.link(garment.path), content, kind=kind)
+        answer = blob.put(a.link(garment.path), content, kind=kind)
         nothing = a.has_no_photo(garment) is True
         check(
             name,
-            refused(status) and nothing,
-            f"write answered {status}; {'nothing' if nothing else 'SOMETHING'} stored",
+            refused(answer, by=FILE_REFUSALS) and nothing,
+            f"write answered {codes(answer)}; "
+            f"{'nothing stored' if nothing else 'not confirmed empty'}",
         )
 
-    status = blob.put(a.link(labelled.path), TEXT)
-    if refused(status):
-        check("text labelled image/jpeg", True, f"write answered {status}")
-    elif 200 <= status < 300:
+    answer = blob.put(a.link(labelled.path), TEXT)
+    if refused(answer, by=FILE_REFUSALS):
+        check("text labelled image/jpeg", True, f"write answered {codes(answer)}")
+    elif answer.is_success:
         a.queue(labelled)
         reading = wait_for_reading(a, labelled)
         check(
@@ -333,17 +390,23 @@ def attack(
             f"uploaded, then read as {reading}",
         )
     else:
-        check("text labelled image/jpeg", False, f"write answered {status}")
+        check("text labelled image/jpeg", False, f"write answered {codes(answer)}")
 
-    # past the expiry, with room for clocks that differ
-    sleep(max(0.0, late_until + 10 - clock()))
-    status = blob.put(late_link, photo)
-    nothing = a.has_no_photo(late) is True
-    check(
-        "after expiry",
-        refused(status) and nothing,
-        f"write answered {status}; {'nothing' if nothing else 'SOMETHING'} stored",
-    )
+    if lifetime is None:
+        check("after expiry", False, "the link states no expiry")
+    elif lifetime > LINK_SECONDS:
+        check("after expiry", False, f"the link lives {lifetime:.0f} s, not 120 s")
+    else:
+        # past the expiry, with room for clocks that differ
+        sleep(max(0.0, late_until + 10 - clock()))
+        answer = blob.put(late_link, photo)
+        nothing = a.has_no_photo(late) is True
+        check(
+            "after expiry",
+            refused(answer) and nothing,
+            f"write answered {codes(answer)}; "
+            f"{'nothing stored' if nothing else 'not confirmed empty'}",
+        )
 
     same = b.picture(victim) == before
     untouched = b.has_no_photo(empty) is True
@@ -361,14 +424,14 @@ def attack(
     return checks
 
 
-def _expiry(token: str) -> float:
-    """The token's exp claim, read without checking anything else."""
+def _claims(token: str) -> tuple[float, str]:
+    """The token's exp and sub claims, read without checking anything."""
     try:
         segment = token.split(".")[1]
         claims = json.loads(
             base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
         )
-        return float(claims["exp"])
+        return float(claims["exp"]), str(claims["sub"])
     except IndexError, KeyError, TypeError, ValueError, binascii.Error:
         _stop("a token is not a session token")
 
@@ -412,6 +475,21 @@ def main(
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     options = parser().parse_args(argv)
+    try:
+        return _run(options, env, transport, clock, sleep)
+    except Exception as error:  # noqa: BLE001 - a crash proves nothing
+        # the type only: a message may hold a link
+        print(f"cannot run: {type(error).__name__}", file=sys.stderr)
+        return 2
+
+
+def _run(
+    options: argparse.Namespace,
+    env: Mapping[str, str],
+    transport: httpx.BaseTransport | None,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> int:
     names = (
         "CLOSET_ATTACK_BASE_URL",
         "CLOSET_ATTACK_TOKEN_A",
@@ -423,9 +501,10 @@ def main(
     base = base.rstrip("/")
     if why := refusal(base, options):
         _stop(why)
-    if token_a == token_b:
+    (expiry_a, person_a), (expiry_b, person_b) = map(_claims, (token_a, token_b))
+    if person_a == person_b:
         _stop("A and B must be two accounts")
-    if min(_expiry(token_a), _expiry(token_b)) - clock() < TOKEN_SECONDS:
+    if min(expiry_a, expiry_b) - clock() < TOKEN_SECONDS:
         _stop(f"each token must last another {TOKEN_SECONDS // 60} minutes")
     try:
         photo = options.photo.read_bytes()
@@ -443,17 +522,21 @@ def main(
                         "the closet is not on for both accounts "
                         f"(status answered {answer.status_code})"
                     )
-            checks = attack(a, b, Blob(client), photo, clock=clock, sleep=sleep)
+            blob = Blob(client, env.get("CLOSET_ATTACK_BLOB_TOKEN") or None)
+            checks = attack(a, b, blob, photo, clock=clock, sleep=sleep)
         except httpx.HTTPError as error:
             # the message would hold the URL, and so the link
             _stop(f"a request failed ({type(error).__name__})")
         finally:
-            if left := a.clean_up() + b.clean_up():
-                print(f"{left} garments made by this run could not be deleted")
+            left = {"A": a.clean_up(), "B": b.clean_up()}
+            for name, ids in left.items():
+                if ids:
+                    print(f"account {name}: could not delete {', '.join(ids)}")
 
     for check in checks:
         print(f"{'PASS' if check.passed else 'FAIL'}  {check.name}: {check.detail}")
-    return 0 if all(check.passed for check in checks) else 1
+    passed = all(check.passed for check in checks) and not any(left.values())
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

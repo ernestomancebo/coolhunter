@@ -27,7 +27,12 @@ To judge the cutouts, make them first (no model call):
 then set "usable" for each and run without --cut-only. A change to the cutter
 makes those judgements stale.
 
-Exit code: 0 every target met, 1 a target missed, 2 it could not run.
+A scored run needs at least 40 photos, each named once. The reading time is the
+median over the photos that were cut and named; with none, that target is missed.
+
+Exit code: 0 every target met, 1 a target missed, 2 it could not run. With
+--cut-only no target is checked: 0 means only that cutouts were written (2 when
+none was), and is not a pass.
 """
 
 from __future__ import annotations
@@ -59,6 +64,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, field_validator
 REPOSITORY = Path(__file__).resolve().parents[1]
 
 # the plan's targets; they are not to be lowered to make a run pass
+MIN_PHOTOS = 40  # the test set is about 60; a handful proves no share
 MIN_USABLE = 0.90
 MIN_FAMILY = 0.90
 MIN_TYPE = 0.75
@@ -180,7 +186,9 @@ def score(results: Sequence[Result]) -> list[Target]:
         )
 
     unjudged = sum(r.cut and r.label.usable is None for r in results)
-    median = statistics.median(r.seconds for r in results)
+    # a refusal or a failed call is quick and reads nothing
+    times = [r.seconds for r in results if r.cut and r.note is None]
+    median = statistics.median(times) if times else None
     return [
         share(
             "usable cutout",
@@ -193,9 +201,9 @@ def score(results: Sequence[Result]) -> list[Target]:
         share("main colour", MIN_COLOUR, lambda r: r.colour == r.label.colour),
         Target(
             "median reading time",
-            f"{median:.1f} s",
+            "no successful read" if median is None else f"{median:.1f} s",
             f"under {MEDIAN_UNDER_SECONDS:g} s",
-            median < MEDIAN_UNDER_SECONDS,
+            median is not None and median < MEDIAN_UNDER_SECONDS,
         ),
     ]
 
@@ -229,7 +237,7 @@ def _real_adapters() -> tuple[GarmentCutter, GarmentReader]:
 
     settings = Settings()
     if settings.gateway_api_key is None:
-        raise SystemExit("Set AI_GATEWAY_API_KEY: the reader calls a hosted model")
+        raise RuntimeError("set AI_GATEWAY_API_KEY: the reader calls a hosted model")
     adapters = ShopperAdaptersContainer(settings=settings)
     return adapters.garment_cutter(), adapters.garment_reader()
 
@@ -239,6 +247,19 @@ def main(
     *,
     adapters: Adapters = _real_adapters,
     clock: Clock = time.perf_counter,
+    minimum: int = MIN_PHOTOS,
+) -> int:
+    try:
+        return _main(argv, adapters, clock, minimum)
+    except Exception as error:  # noqa: BLE001 - a crash is not a missed target
+        # only a missing file's message is shown: others may quote settings
+        detail = f": {error}" if isinstance(error, OSError | RuntimeError) else ""
+        print(f"cannot run: {type(error).__name__}{detail}", file=sys.stderr)
+        return 2
+
+
+def _main(
+    argv: Sequence[str] | None, adapters: Adapters, clock: Clock, minimum: int
 ) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -261,6 +282,11 @@ def main(
         parser.error(f"cannot read the labels: {error}")
     if not labels:
         parser.error("the labels file is empty")
+    names = [x.photo for x in labels]
+    if repeated := sorted({name for name in names if names.count(name) > 1}):
+        parser.error(f"named more than once: {', '.join(repeated)}")
+    if not args.cut_only and len(labels) < minimum:
+        parser.error(f"a scored run needs at least {minimum} photos, not {len(labels)}")
     if missing := [x.photo for x in labels if not (args.photos / x.photo).is_file()]:
         parser.error(f"no such photo: {', '.join(missing)}")
 
@@ -278,8 +304,9 @@ def main(
     if args.cut_only:
         refused = [f"{r.label.photo}: {r.note}" for r in results if not r.cut]
         print("\n".join(refused))
-        print(f"{len(results) - len(refused)} cutouts written; no target was checked")
-        return 0
+        written = len(results) - len(refused)
+        print(f"{written} cutouts written; no target was checked: this is not a pass")
+        return 0 if written else 2
     targets = score(results)
     print(report(results, targets))
     return 0 if all(t.met for t in targets) else 1
