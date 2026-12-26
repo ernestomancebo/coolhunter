@@ -10,7 +10,11 @@ export const maxDuration = 300;
 export async function POST(request: Request): Promise<Response> {
   const upstream = await toShopper(request, closetPath("/garments/queue"));
   if (!upstream.ok) return upstream;
-  const body = (await upstream.clone().json()) as { queued: string[] };
-  await queueReading(body.queued.filter(isGarmentId));
+  const body = (await upstream
+    .clone()
+    .json()
+    .catch(() => null)) as { queued?: unknown } | null;
+  const queued: unknown[] = Array.isArray(body?.queued) ? body.queued : [];
+  await queueReading(queued.filter((id) => typeof id === "string").filter(isGarmentId));
   return upstream;
 }

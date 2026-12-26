@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,6 +6,13 @@ import { READ_TOPIC, readMessage, retryReading } from "@/lib/closet-queue";
 
 const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
 const OTHER = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+// the wire format: a key derived from the read secret, then the id under it
+const sign = (id: string, secret = "read-secret") =>
+  createHmac("sha256", createHmac("sha256", secret).update("closet-read-msg").digest())
+    .update(id)
+    .digest("hex");
+const signed = (garmentId = ID) => ({ garmentId, sig: sign(garmentId) });
 
 const queue = vi.hoisted(() => ({
   send: vi.fn(),
@@ -49,7 +57,7 @@ describe("readMessage", () => {
   it("asks the API to read the garment, with the read secret and the OIDC token", async () => {
     const upstream = outcome({ outcome: "done" });
     await expect(
-      read({ garmentId: ID, secret: "theirs" }, upstream as typeof fetch),
+      read({ ...signed(), secret: "theirs" }, upstream as typeof fetch),
     ).resolves.toBeUndefined();
     const [url, init] = upstream.mock.calls[0] ?? [];
     expect(url).toBe("http://api/internal/closet/read");
@@ -73,7 +81,7 @@ describe("readMessage", () => {
       }),
     ],
   ])("throws on %s", async (_name, upstream) => {
-    await expect(read({ garmentId: ID }, upstream as typeof fetch)).rejects.toThrow();
+    await expect(read(signed(), upstream as typeof fetch)).rejects.toThrow();
   });
 
   it.each([null, "x", {}, { garmentId: 1 }, { garmentId: "../purge" }])(
@@ -85,11 +93,22 @@ describe("readMessage", () => {
     },
   );
 
+  it.each([
+    ["no signature", { garmentId: ID }],
+    ["a signature that is not a string", { garmentId: ID, sig: 1 }],
+    ["a short signature", { garmentId: ID, sig: "ab" }],
+    ["another garment's signature", { garmentId: ID, sig: sign(OTHER) }],
+    ["another secret's signature", { garmentId: ID, sig: sign(ID, "guess") }],
+    ["a same-length multibyte signature", { garmentId: ID, sig: "é".repeat(64) }],
+  ])("drops a message with %s without a call", async (_name, message) => {
+    const upstream = outcome({ outcome: "done" });
+    await expect(read(message, upstream as typeof fetch)).resolves.toBeUndefined();
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   it("throws without a secret, without a call", async () => {
     const upstream = outcome({ outcome: "done" });
-    await expect(
-      read({ garmentId: ID }, upstream as typeof fetch, { secret: undefined }),
-    ).rejects.toThrow();
+    await expect(read(signed(), upstream as typeof fetch, { secret: undefined })).rejects.toThrow();
     expect(upstream).not.toHaveBeenCalled();
   });
 });
@@ -114,15 +133,18 @@ describe("/api/closet/garments/queue", () => {
   };
 
   describe("on Vercel", () => {
-    beforeEach(() => vi.stubEnv("VERCEL", "1"));
+    beforeEach(() => {
+      vi.stubEnv("VERCEL", "1");
+      vi.stubEnv("CLOSET_READ_SECRET", "read-secret");
+    });
 
-    it("sends only the garment id, one message for each id the API returns", async () => {
+    it("sends only the signed garment id, one message for each id the API returns", async () => {
       const upstream = outcome({ queued: [ID] });
       const response = await post(upstream);
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ queued: [ID] });
       expect(upstream.mock.calls[0]?.[0]).toContain("/v1/closet/garments/queue");
-      expect(queue.send.mock.calls).toEqual([[READ_TOPIC, { garmentId: ID }]]);
+      expect(queue.send.mock.calls).toEqual([[READ_TOPIC, signed()]]);
       expect(queue.later).toHaveLength(0);
     });
 
@@ -141,6 +163,22 @@ describe("/api/closet/garments/queue", () => {
       expect(lines).toContain("not sent");
       expect(lines).not.toContain(ID);
       expect(lines).not.toContain(OTHER);
+    });
+
+    it.each([{}, { queued: null }, { queued: "x" }, null])(
+      "sends nothing, without failing, for the answer %j",
+      async (body) => {
+        const response = await post(outcome(body));
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual(body);
+        expect(queue.send).not.toHaveBeenCalled();
+      },
+    );
+
+    it("does not fail for an answer that is not JSON", async () => {
+      const response = await post(vi.fn(async () => new Response("ok")));
+      expect(response.status).toBe(200);
+      expect(queue.send).not.toHaveBeenCalled();
     });
 
     it("passes a refusal through and sends nothing", async () => {
@@ -193,7 +231,7 @@ describe("/api/queues/read-garment", () => {
     });
   const route = () => import("@/app/api/queues/read-garment/route");
 
-  it("is not found off Vercel, where nothing keeps the public out", async () => {
+  it("is not found off Vercel, where the route has no trigger", async () => {
     vi.stubEnv("VERCEL", undefined);
     const { POST } = await route();
     expect((await POST(delivery())).status).toBe(404);
@@ -216,7 +254,7 @@ describe("/api/queues/read-garment", () => {
     expect(maxDuration).toBe(300);
 
     const [handler, options] = queue.handleCallback.mock.calls[0] ?? [];
-    await handler({ garmentId: ID });
+    await handler(signed());
     const headers = new Headers(upstream.mock.calls[0]?.[1].headers);
     expect(headers.get("authorization")).toBe("Bearer read-secret");
     expect(headers.get("x-vercel-oidc-token")).toBe("oidc-token");

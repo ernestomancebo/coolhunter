@@ -98,8 +98,9 @@ described in `vercel.json` at the repo root:
 - **Queue**: `services.web.functions` gives
   `app/api/queues/read-garment/route.ts` a `queue/v2beta` trigger on the
   `closet-read` topic. Vercel documents such a function as private, with Vercel
-  Queues its only caller; the route is public to Clerk and checks nothing
-  itself, so confirm on a preview that a public `POST` is refused. Off Vercel it
+  Queues its only caller; the route is public to Clerk, so confirm on a preview
+  that a public `POST` is refused. Each message is also signed with a key derived
+  from `CLOSET_READ_SECRET`, and an unsigned one is dropped. Off Vercel it
   answers 404 and the photos are read right after they are queued.
 - **Size**: Vercel Functions default to 2 GB / 1 vCPU (Hobby's maximum; Pro
   goes to 4 GB / 2 vCPU in the dashboard), enough for MediaPipe (~1 GB). Max
