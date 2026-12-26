@@ -31,7 +31,13 @@ from coolhunter_api.domain.catalog import (
     ProductRef,
 )
 from coolhunter_api.domain.closet import Garment as ClosetGarment
-from coolhunter_api.domain.closet import GarmentColour, RetakeReason
+from coolhunter_api.domain.closet import (
+    GarmentColour,
+    Kind,
+    Material,
+    Pattern,
+    RetakeReason,
+)
 from coolhunter_api.domain.colour import ColourReadout, RegionSamples, StudyAnswers
 from coolhunter_api.domain.conversation import (
     Budget,
@@ -1047,6 +1053,24 @@ class Intent(BaseModel):
     garments: tuple[str, ...] = ()
     query: str | None = None
     search: SearchAsk = SearchAsk()
+
+
+class GarmentWords(BaseModel):
+    """What a garment's picture shows, each word from its closed list."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: Kind
+    pattern: Pattern | None
+    details: tuple[str, ...]
+    material: Material | None
+
+
+@runtime_checkable
+class GarmentReader(Protocol):
+    async def read(self, on_grey: bytes) -> GarmentWords:
+        """Name the garment in `on_grey`, the cutout on grey. Raises UpstreamError."""
+        ...
 
 
 @runtime_checkable

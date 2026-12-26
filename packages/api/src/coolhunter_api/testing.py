@@ -28,6 +28,7 @@ from coolhunter_api.application.ports import (
     Described,
     Finding,
     FoundGarment,
+    GarmentWords,
     HuntNotFound,
     Intent,
     IntentContext,
@@ -48,7 +49,7 @@ from coolhunter_api.domain.catalog import (
     Gone,
     ProductRef,
 )
-from coolhunter_api.domain.closet import COLOURS, GarmentColour, lab_of
+from coolhunter_api.domain.closet import COLOURS, GarmentColour, Kind, lab_of
 from coolhunter_api.domain.closet import Garment as ClosetGarment
 from coolhunter_api.domain.colour import RegionSamples
 from coolhunter_api.domain.conversation import (
@@ -1239,6 +1240,32 @@ class FakeGarmentCutter:
     async def cut(self, photo: bytes, *, allow_print: bool) -> CutGarment:
         self.calls.append((photo, allow_print))
         result = self._scripted.get(photo, FAKE_CUT_GARMENT)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+FAKE_GARMENT_WORDS = GarmentWords(
+    kind=Kind(family="top", type="t_shirt"),
+    pattern="plain",
+    details=(),
+    material="cotton",
+)
+
+
+class FakeGarmentReader:
+    """Gives each picture its scripted words or raises its scripted error; any
+    other picture gets FAKE_GARMENT_WORDS."""
+
+    def __init__(
+        self, scripted: Mapping[bytes, GarmentWords | Exception] | None = None
+    ) -> None:
+        self._scripted = dict(scripted or {})
+        self.calls: list[bytes] = []
+
+    async def read(self, on_grey: bytes) -> GarmentWords:
+        self.calls.append(on_grey)
+        result = self._scripted.get(on_grey, FAKE_GARMENT_WORDS)
         if isinstance(result, Exception):
             raise result
         return result

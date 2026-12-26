@@ -33,6 +33,7 @@ from coolhunter_api.infrastructure.garment_cutout import (
     LazyU2Netp,
     OnnxGarmentCutter,
 )
+from coolhunter_api.infrastructure.garment_reader import GatewayGarmentReader
 from coolhunter_api.infrastructure.gateway_decisions import GatewayIntentClassifier
 from coolhunter_api.infrastructure.gateway_intent import GatewayIntentReader
 from coolhunter_api.infrastructure.gateway_llm import GatewayChats
@@ -286,6 +287,19 @@ def _shopper_chats(settings: Settings) -> GatewayChats:
     return GatewayChats.from_settings(settings, token_source=oidc_token_source())
 
 
+def _garment_reader(settings: Settings) -> GatewayGarmentReader:
+    # Its own chats: one model, no fallback; the OIDC token arrives per request.
+    key = settings.gateway_api_key
+    chats = GatewayChats(
+        base_url=str(settings.gateway_base_url),
+        model=settings.closet_reader_model,
+        api_key=key.get_secret_value() if key else None,
+        timeout=settings.closet_reader_timeout_seconds,
+        token_source=oidc_token_source(),
+    )
+    return GatewayGarmentReader(chats, settings.closet_reader_timeout_seconds)
+
+
 def _intent_classifier(
     settings: Settings, closers: list[Any]
 ) -> GatewayIntentClassifier:
@@ -450,6 +464,7 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
         max_pixels=settings.provided.upload_max_pixels,
         limit=photo_limit,
     )
+    garment_reader = providers.Singleton(_garment_reader, settings=settings)
     catalog = providers.Singleton(_catalog, settings=settings, closers=closers)
     fragrance_catalog = providers.Singleton(
         _fragrance_catalog, settings=settings, closers=closers
