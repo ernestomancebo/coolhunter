@@ -23,7 +23,9 @@ It runs against localhost and staging. A preview needs --preview-host with its
 host name. Anything else is taken for production and needs --production.
 
 Tokens and links are never printed. Exit code: 0 every check passed, 1 a check
-failed or a garment was left behind, 2 it could not run (nothing was proved).
+failed or a garment was left behind, 2 it could not run (nothing was proved). 2
+wins over leftovers: a run stopped midway may also name garments it could not
+delete.
 """
 
 from __future__ import annotations

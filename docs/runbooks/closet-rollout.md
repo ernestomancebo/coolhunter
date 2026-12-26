@@ -1,6 +1,6 @@
 # Turning the closet on
 
-The closet ([ADR 0022](../adr/0022-closet-photos-are-read-then-deleted.md)) ships off. This is the order for turning it on: release gates on a preview, then staging, then production with the owner's account alone, then everyone. Stop at the first step that fails and report it as it is. **Every production step needs the owner's yes, asked for that step.**
+The closet ([ADR 0022](../adr/0022-closet-photos-are-read-then-deleted.md)) ships off. This is the order for turning it on: one build before the merge, the merge with the flag off, release gates on staging, the full flow there, then production with the owner's account alone, then everyone. Stop at the first step that fails and report it as it is. **Every production step needs the owner's yes, asked for that step.**
 
 Deployments and variables are described in [app.md](../app.md). A change to a variable takes effect only on a new deployment.
 
@@ -15,32 +15,45 @@ Deployments and variables are described in [app.md](../app.md). A change to a va
 
 Both services are in one Vercel project, so one variable per environment reaches both. Without the secret no photo is read: the web app signs no message, and the API's internal read answers 404.
 
-Preview and staging share a database, a Blob store and a Clerk instance. A preview also migrates that database when it starts, so it creates the closet tables there before the merge.
+## Before the merge
 
-## Release gates, on a preview
+**A preview of this branch breaks other branches' previews.** Previews and staging share one database, and a preview migrates it when its API starts. Once migration `0003` is in it, every build without that migration fails on it with "Can't locate revision" until this branch is merged: other previews fail to start, and on master the `migrate-staging` job fails, so staging takes no new deploy. Staging and production are set not to migrate at start ([app.md](../app.md)), so what staging already runs is not affected by this. So **do not give the pull request the `preview` label, or deploy the branch in any other way, without the owner's choice to accept that.**
+
+**One build is still required.** The queue trigger in `vercel.json` (`experimentalTriggers`) has never been built on Vercel. Build it once before the merge. A deployed preview does that and has the database effect above. A local `vercel build` deploys nothing, so it starts no API and migrates nothing; it has not been tried here, and whether it checks the trigger as a build on Vercel does is not known.
+
+## Merge, with the closet off
+
+1. Set `CLOSET_READ_SECRET` for `staging`. Keep `COOLHUNTER_CLOSET_ENABLED=false`, with `COOLHUNTER_CLOSET_ACCOUNT_IDS` empty or holding only the owner.
+2. Merge. CI migrates the shared database and deploys staging.
+
+Do not merge the release pull request until the gates and the full flow below have passed.
+
+## Release gates, on staging
 
 All of these pass before the flag goes on anywhere.
 
-**Set up.** Set `CLOSET_READ_SECRET` for Preview, and `COOLHUNTER_CLOSET_ACCOUNT_IDS` to two test accounts. Keep `COOLHUNTER_CLOSET_ENABLED=false`. Give the pull request the `preview` label.
+**Set up.** Set `COOLHUNTER_CLOSET_ACCOUNT_IDS` for `staging` to two test accounts and redeploy. `COOLHUNTER_CLOSET_ENABLED` stays `false`.
 
 ```sh
-PREVIEW=https://<the preview's host>
+STAGING=https://staging.coolhunter.app
 BYPASS=<Vercel: Deployment Protection, "Protection Bypass for Automation">
 ```
+
+Where staging is not protected, leave out the `x-vercel-protection-bypass` header and `CLOSET_ATTACK_BYPASS`.
 
 ### 1. The public cannot call the queue consumer
 
 First the control: the same host and headers must reach the app.
 
 ```sh
-curl -sS -i "$PREVIEW/api/closet/status" \
+curl -sS -i "$STAGING/api/closet/status" \
   -H "x-vercel-protection-bypass: $BYPASS"
 ```
 
 It must answer **401** with the app's own body, `{"type":"about:blank","title":"Unauthorized","status":401}`. Anything else (a Vercel sign-in page, a failed `curl`) means the request did not reach the app, and the next call would prove nothing.
 
 ```sh
-curl -sS -i -X POST "$PREVIEW/api/queues/read-garment" \
+curl -sS -i -X POST "$STAGING/api/queues/read-garment" \
   -H "x-vercel-protection-bypass: $BYPASS" \
   -H 'content-type: application/json' -d '{}'
 ```
@@ -63,7 +76,7 @@ On the same garment. Pass, all of these:
 
 ### 4. The links are as narrow as we signed them
 
-Each test account needs a session token that outlasts the run. A normal one lasts 60 seconds. In the test Clerk instance, add a JWT template (say `closet-attacks`, lifetime 1800 seconds); signed in on the preview as each account, run in the browser console:
+Each test account needs a session token that outlasts the run. A normal one lasts 60 seconds. In the test Clerk instance, add a JWT template (say `closet-attacks`, lifetime 1800 seconds); signed in on staging as each account, run in the browser console:
 
 ```js
 await window.Clerk.session.getToken({ template: "closet-attacks" })
@@ -79,19 +92,19 @@ Paste the secrets at a silent prompt, so they stay out of the shell history:
 for name in CLOSET_ATTACK_TOKEN_A CLOSET_ATTACK_TOKEN_B CLOSET_ATTACK_BLOB_TOKEN; do
   printf '%s: ' "$name"; read -rs "$name"; export "$name"; echo
 done
-CLOSET_ATTACK_BASE_URL=$PREVIEW CLOSET_ATTACK_BYPASS=$BYPASS \
+CLOSET_ATTACK_BASE_URL=$STAGING CLOSET_ATTACK_BYPASS=$BYPASS \
 uv run --locked python scripts/closet_upload_attacks.py \
-  --preview-host <the preview's host> --photo /path/outside/the/repo/garment.jpg
+  --photo /path/outside/the/repo/garment.jpg
 unset CLOSET_ATTACK_TOKEN_A CLOSET_ATTACK_TOKEN_B CLOSET_ATTACK_BLOB_TOKEN
 ```
 
-Account B must not have refused to keep pictures. Every line must say `PASS` (exit code 0). Exit code 1 means a check failed or a garment was left behind (its id is printed); 2 means nothing was proved.
+Account B must not have refused to keep pictures. Every line must say `PASS` (exit code 0). Exit code 1 means a check failed or a garment was left behind (its id is printed); 2 means nothing was proved. A run that ends in 2 may have left garments too, since 2 wins: look for "could not delete" in its output.
 
 The script accepts only 401 or 403 as a refusal (400 and 413 too for a file of the wrong size or type), and prints what Blob answered otherwise. How the real store words each refusal has not been tried: if one fails with another status, report it and the code, and do not widen the list without reading why. A second write to one path may answer 400.
 
 ### 5. Speed on real hardware
 
-Add 40 photos in one go, with nothing else using the preview. `LOGFIRE_TOKEN` must be set for it, or there is nothing to measure. Pass, all of these:
+Add 40 photos in one go, with nothing else using staging. `LOGFIRE_TOKEN` must be set for it, or there is nothing to measure. Pass, all of these:
 
 - all 40 turn ready within 5 minutes of the last upload, each with a type (so each was cut and named), and the logs have no `closet_garment_unnamed`;
 - no container ran out of memory;
@@ -104,6 +117,8 @@ SELECT count(*) AS spans, median(duration) AS median_seconds
 FROM (
   SELECT duration FROM records
   WHERE span_name = 'POST /internal/closet/read'
+    AND start_timestamp >= '<first upload of the batch, UTC, like 2026-12-27T10:00:00Z>'
+    AND start_timestamp < '<last garment ready, UTC>'
   ORDER BY duration DESC
   LIMIT 40
 ) AS longest
@@ -113,7 +128,7 @@ FROM (
 
 ### 6. The secrets
 
-`CLOSET_READ_SECRET` is set for the environment about to be used, is read by both web and api, and differs from `CRON_SECRET`. Gate 2 passing shows the first two on the preview. Repeat this check for staging and for production.
+`CLOSET_READ_SECRET` is set for the environment about to be used, is read by both web and api, and differs from `CRON_SECRET`. Gate 2 passing shows the first two on staging. Repeat this check for production.
 
 ## Evaluation
 
@@ -162,15 +177,14 @@ The labels file is a JSON list; `just api closet-eval --help` describes each fie
 
 If a target is missed, only the constants of the colour and verdict code, the cutout's constants and the reader's prompt may change. Judge the cutouts again after any change to the cutter. If it still misses, report it; the targets are not lowered. The earlier cutout experiment ([checks](../research/closet-reading-checks.md)) was below the cutout target.
 
-## Staging
+## The full flow, on staging
 
-1. Set `CLOSET_READ_SECRET` and `COOLHUNTER_CLOSET_ACCOUNT_IDS` (the test accounts) for `staging`, then merge.
-2. Run gates 1, 2, 3 and 6 again with `https://staging.coolhunter.app` (no bypass header where staging is not protected; the control of gate 1 must still answer the app's 401), the evaluation, and the attack script against it.
-3. The full flow, on a phone and on a computer:
-   - 40 photos ready in under 5 minutes;
-   - close the tab after the upload, come back, and finish the questions and Check;
-   - delete a garment, turn the pictures off, and use "It's a print" on a refused photo;
-   - say "forget me" in the chat while photos are still being read. Then confirm that no `closet_garments` row remains for that `user_key` (it is in the upload path), and nothing under `closet-uploads/{user_key}/` or `closet/{user_key}/`. The day's upload count stays in `closet_settings` until the sweep, on purpose.
+On a phone and on a computer:
+
+- 40 photos ready in under 5 minutes;
+- close the tab after the upload, come back, and finish the questions and Check;
+- delete a garment, turn the pictures off, and use "It's a print" on a refused photo;
+- say "forget me" in the chat while photos are still being read. Then confirm that no `closet_garments` row remains for that `user_key` (it is in the upload path), and nothing under `closet-uploads/{user_key}/` or `closet/{user_key}/`. The day's upload count stays in `closet_settings` until the sweep, on purpose.
 
 Crons do not run on staging or previews. To run the daily sweep by hand:
 
