@@ -520,7 +520,7 @@ describe("leaving and slow networks during a retake", () => {
   const refused = garment("r", { reading: "failed", judgement: null });
   const arrived = garment("new", { reading: "queued", judgement: null });
   const gate = () => {
-    let open = (_ok = true) => {};
+    let open: (ok?: boolean) => void = () => {};
     const wait = new Promise<void>((resolve, reject) => {
       open = (ok = true) => (ok ? resolve() : reject(new Error("no")));
     });
@@ -530,10 +530,12 @@ describe("leaving and slow networks during a retake", () => {
     let view = initial;
     const api = {
       view: vi.fn(async () => view),
-      retake: vi.fn(async (..._: [string, boolean]) => {
-        view = closet(view.garments.filter((g) => g.id !== "r"));
-        return { id: "new", upload_path: "closet-uploads/k/new" };
-      }),
+      retake: vi.fn<(id: string, isPrint: boolean) => Promise<{ id: string; upload_path: string }>>(
+        async () => {
+          view = closet(view.garments.filter((g) => g.id !== "r"));
+          return { id: "new", upload_path: "closet-uploads/k/new" };
+        },
+      ),
       queue: vi.fn(async (ids: string[]) => {
         view = closet([...view.garments, arrived]);
         return ids;
