@@ -21,10 +21,17 @@ describe("fetchProfile", () => {
     const fetchImpl = (_url: unknown, init?: RequestInit) =>
       new Promise<Response>((_resolve, reject) => {
         seen = init?.signal ?? undefined;
-        seen?.addEventListener("abort", () => reject(new Error("aborted")));
+        const abort = () => reject(new Error("aborted"));
+        if (seen?.aborted) abort();
+        else seen?.addEventListener("abort", abort);
       });
+    // the token may arrive after the timeout: a signal already aborted must count too
+    const slow = {
+      userId: "user_1",
+      getToken: () => new Promise<string>((resolve) => setTimeout(() => resolve("tok"), 40)),
+    };
     const result = await fetchProfile({
-      session,
+      session: slow,
       apiUrl: "http://api",
       fetchImpl: fetchImpl as typeof fetch,
       timeoutMs: 20,

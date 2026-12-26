@@ -5,6 +5,7 @@ import { Conversation } from "@/components/conversation";
 import { ConversationList } from "@/components/conversation-list";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { NewChatButton } from "@/components/new-chat-button";
+import { currentClosetStatus } from "@/lib/closet-server";
 import { incompleteFor } from "@/lib/dashboard";
 import { shouldOnboard } from "@/lib/onboarding";
 import { currentProfile } from "@/lib/profile-server";
@@ -15,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Home() {
   // A failed profile read opens the chat: the onboarding never blocks it.
-  const profile = await currentProfile();
+  const [profile, closet] = await Promise.all([currentProfile(), currentClosetStatus()]);
   if (shouldOnboard(profile)) redirect("/onboarding");
   const collapsed = isCollapsed((await cookies()).get(SIDEBAR_COOKIE)?.value);
   return (
@@ -24,6 +25,7 @@ export default async function Home() {
         active="chat"
         incomplete={incompleteFor(profile)}
         collapsed={collapsed}
+        closet={closet}
         conversations={<ConversationList />}
         newChat={<NewChatButton />}
       >

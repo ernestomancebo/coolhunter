@@ -13,7 +13,8 @@ the profile) are hidden unless LANGSMITH_HIDE_INPUTS / LANGSMITH_HIDE_OUTPUTS sa
 "false". Each turn is one `invoke_agent` span (shopper_graph) and each decision
 model call one span (gateway_decisions). Each request span carries the
 correlation.id the web app sent (correlation). GET /v1/products spans leave out
-its `ids` and `country` arguments (request_attributes).
+its `ids` and `country` arguments, and the closet's spans carry no arguments at all
+(request_attributes).
 
 On a developer's machine (no VERCEL, VERCEL_ENV absent or "local") the whole chat is
 in the spans: that is the person's own conversation, for debugging. Anywhere else
@@ -94,10 +95,17 @@ _PRODUCTS_PATH = "/v1/products"
 _PRODUCTS_HIDDEN = frozenset({"ids", "country"})
 
 
+# garment ids, answers and upload paths: nothing of the closet goes into a span
+_CLOSET_PATHS = ("/v1/closet", "/internal/closet")
+
+
 def request_attributes(
     request: HTTPConnection, attributes: dict[str, Any]
-) -> dict[str, Any]:
-    """The span arguments, without the ids and country of GET /v1/products."""
+) -> dict[str, Any] | None:
+    """The span arguments, without the ids and country of GET /v1/products. None,
+    which records nothing, for the closet's routes."""
+    if str(request.scope.get("path")).startswith(_CLOSET_PATHS):
+        return None
     if request.scope.get("path") != _PRODUCTS_PATH:
         return attributes
     values = attributes.get("values") or {}

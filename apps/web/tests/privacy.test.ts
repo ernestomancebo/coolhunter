@@ -48,4 +48,55 @@ describe("privacy page", () => {
         "They never see your style or fragrance quiz answers or scores.",
     );
   });
+
+  it("words the closet for those who use it", () => {
+    expect(text()).toContain(
+      "The closet is not open to everyone yet. This part applies only if you use it.",
+    );
+  });
+
+  it("says each garment is kept as a written description", () => {
+    expect(text()).toContain("We keep a written description of each garment");
+  });
+
+  it("says photos are deleted after reading", () => {
+    expect(text()).toContain(
+      "The photo you upload waits in private storage until our server has read it, and is then deleted.",
+    );
+  });
+
+  it("says pictures are kept only if the person agrees, and for two days unanswered", () => {
+    const page = text();
+    expect(page).toContain(
+      "We keep these pictures for longer than about two days only if you agree.",
+    );
+    expect(page).toContain(
+      "If you have not answered, the first daily cleanup after a picture is a day old deletes it, so within about two days.",
+    );
+  });
+
+  it("says a cut-out goes to a hosted model with zero retention", () => {
+    expect(text()).toContain(
+      "sends that cut-out, on a plain grey background, to a hosted AI model through Vercel’s AI Gateway with zero data retention.",
+    );
+  });
+
+  it("says the person check can miss, and can be skipped for a print", () => {
+    const page = text();
+    expect(page).toContain("This is a strong filter, not a guarantee.");
+    expect(page).toContain(
+      "If it misses someone, or you tell us a face is a print, a picture of a person can be stored and sent to the AI model in the cut-out.",
+    );
+    expect(page).toContain(
+      "that check is skipped for the new photo and any later retake of that garment.",
+    );
+  });
+
+  it("says what can outlast forget me", () => {
+    const page = text();
+    expect(page).toContain(
+      "Two things can outlast it for a short time. One is the count of closet photos you added that day",
+    );
+    expect(page).toContain("a photo or cut-out still being uploaded or read when you asked");
+  });
 });

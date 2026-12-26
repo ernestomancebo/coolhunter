@@ -316,3 +316,35 @@ describe("dashboard shell", () => {
     expect(shell([])).not.toContain("data-incomplete-dot");
   });
 });
+
+describe("dashboard shell, closet", () => {
+  const render = (closet?: { enabled: boolean; to_check: number }, collapsed = false) =>
+    renderToStaticMarkup(
+      createElement(DashboardShell, { active: "closet", incomplete: null, collapsed, closet }),
+    );
+  const entry = (html: string) => html.match(/<a [^>]*href="\/closet"[^>]*>/)?.[0];
+
+  it("has no Closet entry when off", () => {
+    expect(entry(render())).toBeUndefined();
+    expect(entry(render({ enabled: false, to_check: 3 }))).toBeUndefined();
+  });
+
+  it("has an entry when on, current on the closet, without a mark", () => {
+    const html = render({ enabled: true, to_check: 0 });
+    expect(entry(html)).toContain('aria-current="page"');
+    expect(entry(html)).toContain("min-h-11");
+    expect(entry(html)).not.toContain("aria-label");
+    expect(html).not.toContain("data-closet-dot");
+  });
+
+  it("shows a mark with an accessible label when there is something to check", () => {
+    for (const collapsed of [false, true]) {
+      const one = render({ enabled: true, to_check: 1 }, collapsed);
+      expect(entry(one)).toContain('aria-label="Closet, 1 garment to check"');
+      expect(one).toContain("data-closet-dot");
+      expect(entry(render({ enabled: true, to_check: 2 }, collapsed))).toContain(
+        'aria-label="Closet, 2 garments to check"',
+      );
+    }
+  });
+});

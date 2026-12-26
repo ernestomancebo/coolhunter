@@ -112,6 +112,16 @@ class Settings(BaseSettings):
     # The hosted model that names a cut-out garment; no fallback.
     closet_reader_model: str = Field("openai/gpt-6-luna", min_length=1)
     closet_reader_timeout_seconds: float = Field(20, gt=0)
+    # The closet's routes and navigation entry. While off, the Clerk user ids listed
+    # (comma-separated, or a JSON list) have it all the same.
+    closet_enabled: bool = False
+    closet_account_ids: Annotated[tuple[str, ...], NoDecode] = ()
+    # photos read at once across every container
+    closet_reads_at_once: int = Field(3, ge=1, le=50)
+    # what the web app's queue consumer sends to /internal/closet/read
+    closet_read_secret: SecretStr | None = Field(
+        None, validation_alias=_env("CLOSET_READ_SECRET")
+    )
 
     # VLM
     vlm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434/v1")
@@ -296,9 +306,22 @@ class Settings(BaseSettings):
             self.clerk_jwks_url = AnyHttpUrl(f"{issuer}{JWKS_PATH}")
         return self
 
-    @field_validator("clerk_authorized_parties", mode="before")
+    @model_validator(mode="after")
+    def _read_secret_is_its_own(self) -> Settings:
+        read, cron = self.closet_read_secret, self.cron_secret
+        same = (
+            read is not None
+            and cron is not None
+            and read.get_secret_value() == cron.get_secret_value()
+        )
+        # both empty is both unset
+        if same and read is not None and read.get_secret_value():
+            raise ValueError("CLOSET_READ_SECRET must differ from CRON_SECRET")
+        return self
+
+    @field_validator("clerk_authorized_parties", "closet_account_ids", mode="before")
     @classmethod
-    def _split_parties(cls, value: Any) -> Any:
+    def _split_list(cls, value: Any) -> Any:
         if not isinstance(value, str):
             return value
         if value.lstrip().startswith("["):
@@ -316,6 +339,7 @@ class Settings(BaseSettings):
         "blob_read_write_token",
         "gateway_api_key",
         "cron_secret",
+        "closet_read_secret",
         "logfire_token",
         "logfire_api_key",
         "shopify_api_key",

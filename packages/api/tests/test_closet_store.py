@@ -594,6 +594,25 @@ def test_mark_queued(store):
     assert run(store, scenario) == (("one",), "queued", (), ("one",), ())
 
 
+def test_queuing_a_stuck_garment_again_starts_its_attempts_over(store):
+    async def scenario(closet):
+        await _queued(closet, "a", "one")
+        now = START
+        for _ in range(4):
+            await closet.claim("one", now, lease=LEASE, at_once=3)
+            now += LEASE
+        await closet.release("one")
+        # not stuck yet, so nothing is queued and the count stands
+        await closet.mark_queued("a", ["one"], START + timedelta(minutes=1), STUCK)
+        fifth = await closet.claim("one", now, lease=LEASE, at_once=3)
+        await closet.release("one")
+        again = await closet.mark_queued("a", ["one"], now, STUCK)
+        first = await closet.claim("one", now, lease=LEASE, at_once=3)
+        return fifth.attempt, again, first.attempt
+
+    assert run(store, scenario) == (5, ("one",), 1)
+
+
 def test_mark_queued_with_one_unknown_id_queues_nothing(store):
     from coolhunter_api.platform.errors import GarmentNotFound
 
@@ -730,6 +749,72 @@ def test_forgetting_does_not_reset_the_daily_count(store):
         return refused, [g.id for g in await closet.garments("a")]
 
     assert run(store, scenario) == (True, ["next"])
+
+
+def test_purge_settings_removes_only_emptied_rows_from_before_today(store):
+    from coolhunter_api.application.ports import ClosetSettings
+    from coolhunter_api.platform.errors import DailyLimitReached
+
+    tomorrow = TODAY + timedelta(days=1)
+
+    async def scenario(closet):
+        # forgotten, with yesterday's count
+        await _reserve(closet, "gone", [_garment("one")], daily=1)
+        await closet.forget("gone")
+        # forgotten today: the count still limits
+        await _reserve(closet, "today", [_garment("two")], tomorrow, daily=1)
+        await closet.forget("today")
+        # an old count, but something the person said
+        await _reserve(closet, "said", [_garment("three")])
+        await closet.change_settings(
+            "said", lambda s: s.model_copy(update={"keep_pictures": False})
+        )
+        first = await closet.purge_settings(tomorrow)
+        again = await closet.purge_settings(tomorrow)
+        refused = await _raises(
+            DailyLimitReached,
+            _reserve(closet, "today", [_garment("four")], tomorrow, daily=1),
+        )
+        return (
+            first,
+            again,
+            refused,
+            await closet.settings("said"),
+            [g.id for g in await closet.garments("said")],
+        )
+
+    assert run(store, scenario) == (
+        1,
+        0,
+        True,
+        ClosetSettings(keep_pictures=False),
+        ["three"],
+    )
+
+
+def test_purge_settings_takes_empty_to_mean_nothing_stored(store):
+    from coolhunter_api.application.ports import ClosetSettings
+
+    tomorrow = TODAY + timedelta(days=1)
+
+    async def scenario(closet):
+        # said, with every answer back at its default: still stored in full
+        for user_key in ("said", "also-said"):
+            await closet.change_settings(user_key, lambda s: s)
+        # said, then forgotten, with no count at all
+        await closet.change_settings(
+            "gone", lambda s: s.model_copy(update={"keep_pictures": True})
+        )
+        await closet.forget("gone")
+        # never seen
+        await closet.forget("nobody")
+        return (
+            await closet.purge_settings(tomorrow),
+            await closet.purge_settings(tomorrow),
+            await closet.settings("gone"),
+        )
+
+    assert run(store, scenario) == (1, 0, ClosetSettings())
 
 
 @pytest.mark.skipif(TEST_DATABASE_URL is None, reason=NO_DATABASE)

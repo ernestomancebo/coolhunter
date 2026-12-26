@@ -29,6 +29,8 @@
     PUT    /v1/profile/fragrance-quiz         confirm fragrance preferences
     DELETE /v1/profile/fragrance-quiz         forget fragrance preferences (204)
     GET    /v1/products                      card details for catalog ids (catalog_enabled only)
+    /v1/closet/...                           the closet (closet_api)
+    POST   /internal/closet/read             {garment_id}; needs CLOSET_READ_SECRET
     POST   /internal/purge                   the daily sweep; needs CRON_SECRET
 
 The /v1 routes live on one APIRouter (`v1_router`). Every /v1 call carries `Authorization: Bearer <Clerk session token>`. The token's
@@ -57,6 +59,9 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from coolhunter_api.application.closet import Closet
+from coolhunter_api.application.closet_intake import ClosetIntake
+from coolhunter_api.application.closet_reading import ReadGarment
 from coolhunter_api.application.colour_study_actions import ColourStudyActions
 from coolhunter_api.application.conversation_key import user_key
 from coolhunter_api.application.forget_me import ForgetMe
@@ -92,6 +97,10 @@ from coolhunter_api.domain.catalog import (
     ProductRef,
 )
 from coolhunter_api.domain.fragrance import is_provider_id
+from coolhunter_api.entrypoints.closet_api import (
+    closet_internal_router,
+    closet_router,
+)
 from coolhunter_api.entrypoints.correlation import CorrelationScope
 from coolhunter_api.entrypoints.guard import (
     BodyGuard,
@@ -173,6 +182,9 @@ class Wiring:
     style_quiz: StyleQuiz
     fragrance_quiz: FragranceQuiz
     forget_me: ForgetMe
+    closet: Closet
+    closet_intake: ClosetIntake
+    read_garment: ReadGarment
     # the finder's cache (in-process or Redis), shared so a search warms the cards;
     # None while the catalog is off
     catalog: CatalogSearch | None = None
@@ -322,6 +334,9 @@ def _build(container: ShopperContainer) -> Wiring:
         style_quiz=container.style_quiz(),
         fragrance_quiz=container.fragrance_quiz(),
         forget_me=container.forget_me(),
+        closet=container.closet(),
+        closet_intake=container.closet_intake(),
+        read_garment=container.read_garment(),
         catalog=container.cached_catalog() if settings.catalog_enabled else None,
         search_pages=(
             container.product_search_pages() if settings.catalog_enabled else None
@@ -416,6 +431,7 @@ def v1_router() -> APIRouter:
     """The signed-in routes: the chat turn and the user's conversations."""
     router = APIRouter(prefix="/v1")
     router.include_router(profile_router(signed_in, _wiring))
+    router.include_router(closet_router(signed_in, _wiring))
 
     @router.post("/chat")
     async def chat(request: Request, user: CurrentUser):
@@ -638,6 +654,7 @@ def create_shopper_app(
         return {"status": "ok"}
 
     app.include_router(v1_router())
+    app.include_router(closet_internal_router(_wiring))
 
     @app.post("/internal/purge")
     async def purge(request: Request):

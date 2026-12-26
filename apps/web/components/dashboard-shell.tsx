@@ -6,10 +6,17 @@ import Link from "next/link";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Modal } from "@/components/modal";
 import { AttentionDot } from "@/components/ui/attention-dot";
-import { ChatCircle, Plus, SidebarSimple, UserCircle } from "@/components/profile/icons";
+import {
+  ChatCircle,
+  CoatHanger,
+  Plus,
+  SidebarSimple,
+  UserCircle,
+} from "@/components/profile/icons";
 import { Button } from "@/components/ui/button";
+import type { ClosetStatus } from "@/lib/closet";
 import { type Gap, missingLabel } from "@/lib/dashboard";
-import { NAV_ITEMS, type NavKey } from "@/lib/nav";
+import { type NavKey, navItems } from "@/lib/nav";
 import { sidebarCookie } from "@/lib/sidebar";
 
 // Clerk lays the name out before the avatar; flex-row-reverse (important, to beat Clerk's own style; the DOM is name then avatar and Clerk's direction is already row) puts the
@@ -22,7 +29,7 @@ const USER_BUTTON_APPEARANCE = {
   },
 };
 const NAV_ID = "dashboard-sidebar";
-const NAV_ICONS = { chat: ChatCircle, profile: UserCircle } as const;
+const NAV_ICONS = { chat: ChatCircle, closet: CoatHanger, profile: UserCircle } as const;
 
 // Same horizontal padding in both states: on desktop the nav is p-2 inside a 64px rail with a 1px
 // border, so the content box is 47px and px-[13.5px] centres a 20px icon in it (13.5 + 20 + 13.5).
@@ -109,7 +116,8 @@ function IncompleteSign({ collapsed }: { collapsed: boolean }) {
 }
 
 /**
- * The sidebar (Chat, My Profile, the conversation list) around a page. `incomplete` is the missing items
+ * The sidebar (Chat, Closet while it is on, My Profile, the conversation list) around a page.
+ * `closet` puts a mark on Closet when garments wait to be checked. `incomplete` is the missing items
  * from `incompleteFor`; a non-empty list puts the dot on My Profile and names the items in its label.
  * The conversation list needs the chat runtime, so the page that has one passes it in. Known limitation:
  * /profile passes none. The chat picks a thread through client state in the assistant-ui runtime, so a
@@ -120,6 +128,7 @@ export function DashboardShell({
   incomplete,
   conversations,
   newChat,
+  closet,
   collapsed: initiallyCollapsed = false,
   children,
 }: {
@@ -128,6 +137,7 @@ export function DashboardShell({
   conversations?: ReactNode;
   /** New chat for the collapsed rail; needs the chat runtime, so the chat page passes it. Without it the rail links to /chat. */
   newChat?: ReactNode;
+  closet?: ClosetStatus;
   /** The stored state, read from the cookie by the server page; the toggle changes it from there. */
   collapsed?: boolean;
   children?: ReactNode;
@@ -150,6 +160,9 @@ export function DashboardShell({
     }
   };
   const missing = incomplete && incomplete.length > 0 ? incomplete : null;
+  const toCheck = closet?.enabled ? closet.to_check : 0;
+  // with a fourth item a narrow phone has no room for the icons
+  const narrow = closet?.enabled ? " max-[26rem]:px-1.5" : "";
   return (
     <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)] md:grid-rows-1">
       <nav
@@ -174,25 +187,41 @@ export function DashboardShell({
           />
         </button>
         <div className="flex gap-1 md:flex-col">
-          {NAV_ITEMS.map(({ key, label, href }) => {
+          {navItems(closet?.enabled ?? false).map(({ key, label, href }) => {
             const Icon = NAV_ICONS[key];
             const flagged = key === "profile" && missing;
+            const marked = key === "closet" && toCheck > 0;
+            const name = flagged
+              ? `${label}, incomplete: ${missingLabel(missing)}`
+              : marked
+                ? `${label}, ${toCheck} ${toCheck === 1 ? "garment" : "garments"} to check`
+                : undefined;
             return (
               <Link
                 key={key}
                 href={href}
-                className={link}
+                className={`${link}${narrow}`}
                 title={collapsed ? label : undefined}
                 aria-current={active === key ? "page" : undefined}
-                aria-label={flagged ? `${label}, incomplete: ${missingLabel(missing)}` : undefined}
+                aria-label={name}
               >
-                <Icon size={20} aria-hidden="true" className="shrink-0" />
+                <Icon
+                  size={20}
+                  aria-hidden="true"
+                  className={`shrink-0${narrow ? " max-[26rem]:hidden" : ""}`}
+                />
                 <span
                   className={`min-w-0 overflow-hidden whitespace-nowrap motion-safe:transition-opacity motion-safe:duration-[250ms] ${collapsed ? "md:opacity-0" : ""}`}
                 >
                   {label}
                 </span>
                 {flagged && <IncompleteSign collapsed={collapsed} />}
+                {marked && (
+                  <AttentionDot
+                    data-closet-dot=""
+                    className={collapsed ? "md:absolute md:top-2 md:left-7" : undefined}
+                  />
+                )}
               </Link>
             );
           })}

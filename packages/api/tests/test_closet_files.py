@@ -322,3 +322,35 @@ def test_the_fake_tells_uploads_from_strays_like_the_real_one():
         }
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("build", ["blob", "memory"])
+def test_cutouts_before_names_the_old_cutouts_only(blob_server, build):
+    old = NOW - timedelta(days=2)
+    odd = (f"closet/{ALICE}/x/{ID}", "closet/odd", f"closet/{ALICE}/{ID}.webp")
+    there = {
+        cutout_path(ALICE, ID): old,
+        cutout_path(BOB, OTHER_ID): old,
+        cutout_path(ALICE, OTHER_ID): NOW,
+        upload_path(ALICE, ID): old,
+        **dict.fromkeys(odd, old),
+    }
+    if build == "blob":
+        blob_server.page_limit = 1
+        closet = files(blob_server)
+        for path, when in there.items():
+            blob_server.put(path, uploaded_at=when)
+    else:
+        closet = InMemoryClosetFiles()
+        for path, when in there.items():
+            if path.startswith("closet/"):
+                closet.cutouts[path] = b"x"
+                closet.cutout_times[path] = when
+            else:
+                closet.photos[path] = (b"x", when)
+
+    found = asyncio.run(closet.cutouts_before(NOW - timedelta(days=1)))
+
+    assert sorted(found) == [(ALICE, ID), (BOB, OTHER_ID)]
+    with pytest.raises(ValueError):
+        asyncio.run(closet.cutouts_before(NOW.replace(tzinfo=None)))

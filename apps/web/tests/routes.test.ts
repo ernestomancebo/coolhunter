@@ -16,6 +16,7 @@ describe("routes", () => {
     "/sign-up",
     "/waitlist",
     "/api/cron/purge",
+    "/api/queues/read-garment",
   ])("%s is public", (path) => expect(isPublicPath(path)).toBe(true));
 
   it.each([
@@ -28,6 +29,8 @@ describe("routes", () => {
     "/api/products",
     "/api/fragrances",
     "/api/cron",
+    "/api/queues",
+    "/api/closet/garments/queue",
     "/profile/style-quiz",
     "/api/profile/style-quiz",
     "/sign-inx",

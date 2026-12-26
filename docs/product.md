@@ -23,7 +23,7 @@ If you give a budget with no currency ("under 80"), it uses the currency of the 
 
 **Your conversations.** The web app lists your conversations. You can start a new one or delete one. Photos upload from your browser, and the app takes a selfie only when the colour study is waiting for one.
 
-**Help and forget me.** Ask for help and it says what it can do today. Say "forget me" and it asks you to confirm, then deletes your profile, your colour study, your conversations and every photo you sent. You can also ask it to forget one detail.
+**Help and forget me.** Ask for help and it says what it can do today. Say "forget me" and it asks you to confirm, then deletes your profile, your colour study, your closet, your conversations and every photo you sent. You can also ask it to forget one detail.
 
 **Searching for clothes, in words.** Ask for a garment and Coolhunter searches the Shopify Global Catalog for shops that ship to your country, applies your size, budget and colours, and shows up to 6 product cards with a link to open each in the shop. Ask for more, or for a lower price, to search again. It asks for your country each time you search until one is saved, and "forget my country" drops it. This is behind a rollout switch, so it may not be on for you yet. The reply text never names a price, shop or item; those appear only on the cards.
 

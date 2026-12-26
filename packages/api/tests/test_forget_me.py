@@ -2,7 +2,13 @@ import asyncio
 
 import pytest
 from coolhunter_api.application.forget_me import FORGOTTEN, ForgetMe
-from coolhunter_api.application.ports import ColourStudy, ConversationMessage
+from coolhunter_api.application.ports import (
+    ColourStudy,
+    ConversationMessage,
+    cutout_path,
+    upload_path,
+)
+from coolhunter_api.domain.closet import Garment
 from coolhunter_api.domain.profile import (
     CountryFact,
     MatchPreference,
@@ -17,6 +23,8 @@ from coolhunter_api.testing import (
     OWNER,
     USER,
     FakeSelfieInbox,
+    InMemoryClosetFiles,
+    InMemoryClosetStore,
     InMemoryColourStudyStore,
     InMemoryConversationBlobs,
     InMemoryConversationHistory,
@@ -317,3 +325,144 @@ def test_forget_me_removes_stated_scents():
 
     asyncio.run(run())
     assert asyncio.run(rig.profiles.load(USER)) == Profile()
+
+
+# --- the closet
+
+GARMENT = "1b6f7c1e-3a8e-4bb5-9a43-4f0cbb7d1f52"
+LATE = "2b6f7c1e-3a8e-4bb5-9a43-4f0cbb7d1f52"
+
+
+class ClosetRig(Rig):
+    def __init__(self, store=None, **kwargs):
+        super().__init__(**kwargs)
+        self.closet = store or InMemoryClosetStore()
+        self.files = InMemoryClosetFiles()
+        self.forget_me = ForgetMe(
+            self.profiles,
+            self.conversations,
+            self.studies,
+            self.blobs,
+            self.inbox,
+            closet=self.closet,
+            closet_files=self.files,
+        )
+
+    async def stock(self, user_key, garment_id):
+        await self.closet.reserve(
+            user_key,
+            [Garment(id=garment_id, created_at=NOW)],
+            NOW.date(),
+            daily=100,
+            closet=200,
+        )
+        await self.closet.change_settings(
+            user_key, lambda s: s.model_copy(update={"keep_pictures": True})
+        )
+        self.files.put_photo(user_key, garment_id, b"jpeg")
+        self.files.put_cutout(user_key, garment_id, b"webp")
+        # files that no row names go too
+        self.files.put_photo(user_key, LATE, b"jpeg")
+        self.files.put_cutout(user_key, LATE, b"webp")
+
+    async def kept(self, user_key):
+        return (
+            [g.id for g in await self.closet.garments(user_key)],
+            (await self.closet.settings(user_key)).keep_pictures,
+        )
+
+
+def _files_of(user_key, *ids):
+    return {path(user_key, i) for path in (upload_path, cutout_path) for i in ids}
+
+
+def _all_files(rig):
+    return {*rig.files.photos, *rig.files.cutouts}
+
+
+def test_forget_deletes_garments_settings_photos_and_cutouts_of_one_person_only():
+    rig = ClosetRig()
+
+    async def run():
+        await rig.stock(USER, GARMENT)
+        await rig.stock(OTHER_USER, "3b6f7c1e-3a8e-4bb5-9a43-4f0cbb7d1f52")
+        await rig.forget(USER)
+        return await rig.kept(USER), await rig.kept(OTHER_USER)
+
+    mine, theirs = asyncio.run(run())
+
+    other = "3b6f7c1e-3a8e-4bb5-9a43-4f0cbb7d1f52"
+    assert mine == ([], None)
+    assert theirs == ([other], True)
+    assert _all_files(rig) == _files_of(OTHER_USER, other, LATE)
+
+
+def test_forget_deletes_rows_even_when_blob_fails_and_raises():
+    rig = ClosetRig()
+    asyncio.run(rig.stock(USER, GARMENT))
+    rig.files.delete_error = UpstreamError("blob down")
+
+    with pytest.raises(UpstreamError):
+        asyncio.run(rig.forget(USER))
+
+    assert asyncio.run(rig.kept(USER)) == ([], None)
+    assert asyncio.run(rig.profiles.load(USER)) == Profile()
+
+    rig.files.delete_error = None
+    assert asyncio.run(rig.forget(USER)) == FORGOTTEN
+    assert _all_files(rig) == set()
+
+
+def test_forget_deletes_the_closet_rows_before_the_files():
+    rig = ClosetRig()
+    rows_left = []
+    delete_all = rig.files.delete_all
+
+    async def checking(user_key):
+        rows_left.extend(await rig.closet.garments(user_key))
+        await delete_all(user_key)
+
+    rig.files.delete_all = checking
+    asyncio.run(rig.stock(USER, GARMENT))
+
+    asyncio.run(rig.forget(USER))
+
+    assert rows_left == [] and _all_files(rig) == set()
+
+
+def test_forget_deletes_the_closet_files_even_when_the_rows_fail_and_raises():
+    class Broken(InMemoryClosetStore):
+        async def forget(self, user_key):
+            raise UpstreamError("database down")
+
+    rig = ClosetRig(store=Broken())
+    asyncio.run(rig.stock(USER, GARMENT))
+
+    with pytest.raises(UpstreamError):
+        asyncio.run(rig.forget(USER))
+
+    assert _all_files(rig) == set()
+
+
+def test_a_failing_conversation_delete_does_not_stop_the_closet():
+    rig = ClosetRig(blobs=InMemoryConversationBlobs(error=UpstreamError("blob down")))
+    asyncio.run(rig.stock(USER, GARMENT))
+
+    with pytest.raises(UpstreamError):
+        asyncio.run(rig.forget(USER))
+
+    assert asyncio.run(rig.kept(USER)) == ([], None)
+    assert _all_files(rig) == set()
+
+
+@pytest.mark.parametrize("line", ["FORGOTTEN", "CONFIRM_FORGET"])
+def test_both_lines_and_every_phrasing_say_the_closet_goes_too(line):
+    from coolhunter_api.application import forget_me
+    from coolhunter_api.application.phrasebook import Phrasebook
+
+    text = getattr(forget_me, line)
+    wordings = (text, *Phrasebook.load().phrasings(text))
+
+    assert len(wordings) > 1
+    assert all("closet" in wording for wording in wordings)
+    assert "closet" in next(p for p in forget_me.PHRASES if p.text == text).must_say

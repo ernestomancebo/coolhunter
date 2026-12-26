@@ -13,6 +13,9 @@ from dependency_injector import containers, providers
 from redis.asyncio import Redis
 
 from coolhunter_api.application.catalog_cache import CachedCatalog
+from coolhunter_api.application.closet import Closet, ClosetSweep
+from coolhunter_api.application.closet_intake import ClosetIntake
+from coolhunter_api.application.closet_reading import ReadGarment
 from coolhunter_api.application.colour_study import ColourStudyFlow
 from coolhunter_api.application.colour_study_actions import ColourStudyActions
 from coolhunter_api.application.describe_garment import DescribeGarment
@@ -298,6 +301,8 @@ class ShopperContainer(containers.DeclarativeContainer):
         inbox=adapters.selfie_inbox,
         hunts=adapters.hunts,
         working=adapters.agent_memory,
+        closet=adapters.closet,
+        closet_files=adapters.closet_files,
     )
     profile_settings = providers.Singleton(
         ProfileSettings,
@@ -318,10 +323,35 @@ class ShopperContainer(containers.DeclarativeContainer):
         clock=platform.clock,
         discovery=fragrance_discovery,
     )
+    closet = providers.Singleton(
+        Closet,
+        store=adapters.closet,
+        files=adapters.closet_files,
+        profiles=adapters.profiles,
+        clock=platform.clock,
+    )
+    closet_intake = providers.Singleton(
+        ClosetIntake,
+        store=adapters.closet,
+        files=adapters.closet_files,
+        clock=platform.clock,
+    )
+    read_garment = providers.Singleton(
+        ReadGarment,
+        store=adapters.closet,
+        files=adapters.closet_files,
+        cutter=adapters.garment_cutter,
+        reader=adapters.garment_reader,
+        clock=platform.clock,
+        at_once=platform.settings.provided.closet_reads_at_once,
+    )
     delete_conversation = providers.Singleton(
         DeleteConversation,
         conversations=adapters.conversations,
         blobs=adapters.conversation_blobs,
+    )
+    closet_sweep = providers.Singleton(
+        ClosetSweep, store=adapters.closet, files=adapters.closet_files
     )
     purge = providers.Singleton(
         PurgeExpired,
@@ -334,4 +364,5 @@ class ShopperContainer(containers.DeclarativeContainer):
             timedelta, days=platform.settings.provided.conversation_retention_days
         ),
         pending=shopper_agent,
+        closet=closet_sweep,
     )

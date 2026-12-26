@@ -10,6 +10,18 @@
       "framework": "nextjs",
       "installCommand": "pnpm install --frozen-lockfile",
       "buildCommand": "pnpm build",
+      "functions": {
+        "app/api/queues/read-garment/route.ts": {
+          "experimentalTriggers": [
+            {
+              "type": "queue/v2beta",
+              "topic": "closet-read",
+              "retryAfterSeconds": 15,
+              "maxDeliveries": 100
+            }
+          ]
+        }
+      },
       "bindings": [
         {
           "type": "service",

@@ -11,3 +11,5 @@ Narrowed by ADR 0007: Descriptions and Listing text, but never an image, may go 
 Narrowed by [ADR 0008](0008-selfie-passes-through-private-blob.md): the colour study's selfie may sit in our private Blob store for seconds, and never goes to a model.
 
 Narrowed by [ADR 0010](0010-person-crops-in-blob-and-hosted-vision.md), which supersedes ADR 0006: a person crop may go to a hosted vision model with zero data retention.
+
+Narrowed by [ADR 0022](0022-closet-photos-are-read-then-deleted.md): a closet photo may sit in our private Blob store until it is read, normally no more than about two days, and its cutout may be kept there the same way, or longer with the person's consent.

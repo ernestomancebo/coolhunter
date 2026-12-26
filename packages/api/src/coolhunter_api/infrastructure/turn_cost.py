@@ -31,14 +31,22 @@ _answered: ContextVar[tuple[list[str], ...]] = ContextVar(
 
 
 @contextmanager
-def counting() -> Iterator[Callable[[], float]]:
-    """Count the costs added inside the block; yields a function giving the total."""
+def listing() -> Iterator[list[float]]:
+    """Collect the costs added inside the block, one for each response that reported
+    one: an empty list is "nobody said", which a total of 0 is not."""
     bucket: list[float] = []
     token = _spent.set((*_spent.get(), bucket))
     try:
-        yield lambda: sum(bucket)
+        yield bucket
     finally:
         _spent.reset(token)
+
+
+@contextmanager
+def counting() -> Iterator[Callable[[], float]]:
+    """Count the costs added inside the block; yields a function giving the total."""
+    with listing() as bucket:
+        yield lambda: sum(bucket)
 
 
 def amount(cost: Any) -> float | None:

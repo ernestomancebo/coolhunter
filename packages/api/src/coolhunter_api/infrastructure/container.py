@@ -27,6 +27,7 @@ from coolhunter_api.infrastructure.blob_store import (
     BlobConversationBlobs,
 )
 from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
+from coolhunter_api.infrastructure.closet_files import BlobClosetFiles
 from coolhunter_api.infrastructure.closet_store import SqlClosetStore
 from coolhunter_api.infrastructure.conversation_store import SqliteConversationStore
 from coolhunter_api.infrastructure.garment_cutout import (
@@ -424,6 +425,12 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
     )
     conversation_blobs = providers.Singleton(
         BlobConversationBlobs, connection=blob_connection
+    )
+
+    closet_files = providers.Singleton(
+        BlobClosetFiles,
+        connection=blob_connection,
+        max_bytes=settings.provided.upload_max_bytes,
     )
 
     clerk_verifier = providers.Singleton(

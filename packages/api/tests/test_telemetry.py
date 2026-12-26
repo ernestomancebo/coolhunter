@@ -158,6 +158,21 @@ def test_products_validation_errors_drop_the_input_they_echo():
     assert mapped["errors"] == [{"loc": ["query", "ids"], "msg": "too long"}]
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v1/closet",
+        "/v1/closet/answers",
+        "/v1/closet/garments/11111111-1111-4111-8111-111111111111",
+        "/internal/closet/read",
+    ],
+)
+def test_closet_spans_carry_no_arguments_or_errors(path):
+    attributes = {"values": {"body": "answers"}, "errors": [{"input": "x"}]}
+
+    assert telemetry.request_attributes(_request(path), attributes) is None
+
+
 def test_other_routes_keep_their_attributes():
     attributes = {"values": {"conversation_id": "c1", "country": "US"}, "errors": []}
 

@@ -17,9 +17,9 @@ const PROCESSORS = [
   ["Clerk", "Your account and the waitlist."],
   [
     "Vercel",
-    "Hosting, private file storage for photos you send, and the AI Gateway that reaches the AI models.",
+    "Hosting, private file storage for photos you send and closet pictures, and the AI Gateway that reaches the AI models.",
   ],
-  ["Neon", "The database that holds your profile and chats."],
+  ["Neon", "The database that holds your profile, chats and closet descriptions."],
   [
     "10ML Fragrance Index",
     "Fragrance search terms, scent and occasion tags and fragrance references for discovery. In the chat, the search terms taken from what you say (notes, occasion, season, audience and the words you describe it with), the notes you like or avoid, the names and houses of fragrances you mention or saved as favourites, and fragrance ids. No account or complete profile is sent. The notes and the link on a fragrance you open come from 10ML when you open it, are held for up to 5 minutes and are not kept in your chat. 10ML is credited wherever they appear.",
@@ -149,6 +149,48 @@ export default function Privacy() {
           </p>
         </Section>
 
+        <Section title="Your closet">
+          <p>The closet is not open to everyone yet. This part applies only if you use it.</p>
+          <p>
+            We keep a written description of each garment: its type, colours, pattern, details and
+            material, what you tell us about it (whether you still wear it and whether it fits, each
+            with the date you answered, and whether to keep it anyway) and anything you correct. It
+            stays until you delete the garment or say &ldquo;forget me&rdquo;. Your answer about
+            pictures and your choice of which basics to look for stay until you say &ldquo;forget
+            me&rdquo;.
+          </p>
+          <p>
+            The photo you upload waits in private storage until our server has read it, and is then
+            deleted. It is also deleted if we refuse it or give up reading it. While it waits, it is
+            the file as your device sent it, including any location or camera details inside it. A
+            photo still there is deleted by the first daily cleanup after it is a day old, so within
+            about two days. If a deletion fails, a later cleanup tries again.
+          </p>
+          <p>
+            Our server checks each photo for a face or bare skin and refuses one that shows a
+            person. This is a strong filter, not a guarantee. If it misses someone, or you tell us a
+            face is a print, a picture of a person can be stored and sent to the AI model in the
+            cut-out. If you tell us that a refused face is a print on the garment, that check is
+            skipped for the new photo and any later retake of that garment.
+          </p>
+          <p>
+            To name a garment, our server cuts it out of the photo and sends that cut-out, on a
+            plain grey background, to a hosted AI model through Vercel&rsquo;s AI Gateway with zero
+            data retention. The photo itself is not sent, and the request carries no account
+            identifier. The cut-out is what our software takes to be the garment, so it can include
+            a hanger or a hand. Colours are measured on our own server, and the advice about your
+            closet comes from fixed rules, not from a model.
+          </p>
+          <p>
+            We also save a small picture of the cut-out, without the location or camera details of
+            your photo. We keep these pictures for longer than about two days only if you agree. If
+            you say no, saved pictures are deleted and no new ones are kept. If you have not
+            answered, the first daily cleanup after a picture is a day old deletes it, so within
+            about two days. If a cleanup fails, a later one tries again. If you say yes, a picture
+            stays until you turn pictures off, delete the garment or say &ldquo;forget me&rdquo;.
+          </p>
+        </Section>
+
         <Section title="Deleting everything">
           <p>
             Say &ldquo;forget me&rdquo; in the chat. After you confirm, we delete your profile, your
@@ -158,6 +200,14 @@ export default function Privacy() {
             date, your setup record and your saved searches, so the first-run setup starts again the
             next time you visit. You can also delete one conversation, or ask Coolhunter to forget
             one detail.
+          </p>
+          <p>
+            If you use the closet, &ldquo;forget me&rdquo; also deletes your garment descriptions,
+            their pictures, any photo still waiting and your closet choices. Two things can outlast
+            it for a short time. One is the count of closet photos you added that day, which we use
+            for a daily limit: it is stored under your anonymous key, and a daily cleanup removes it
+            after that day ends. The other is a photo or cut-out still being uploaded or read when
+            you asked, which a daily cleanup removes, normally within about two days.
           </p>
         </Section>
 

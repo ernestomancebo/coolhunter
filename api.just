@@ -39,3 +39,7 @@ evals *args:
 # Upload the eval datasets to Logfire, then run them there as experiments (needs LOGFIRE_API_KEY with the datasets scopes, plus what evals needs); --suite, --model, --site, --judge-model
 evals-push *args:
     VERCEL_ENV="${VERCEL_ENV:-local-eval}" uv run --locked --group evals python -m coolhunter_api.entrypoints.evals --push "$@"
+
+# Compare reader models on a labelled photo set outside the repo, one grid row each (paid: a call per photo per model; needs AI_GATEWAY_API_KEY and fetch-models); --photos DIR --labels FILE (absolute paths), --model M (repeat), --cut-only --cutouts DIR
+closet-eval *args:
+    uv run --locked python scripts/evaluate_closet.py "$@"

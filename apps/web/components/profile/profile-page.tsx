@@ -8,6 +8,7 @@ import { PerfumeIcon } from "@/components/fragrance-quiz/fragrance-icons";
 import { flagUrl } from "@/lib/countries";
 import { incompleteFor } from "@/lib/dashboard";
 import { progressFor } from "@/lib/profile-progress";
+import type { ClosetStatus } from "@/lib/closet";
 import type { ProfileView } from "@/lib/profile";
 import type { ProfileController, ProfileState } from "@/lib/profile-controller";
 import {
@@ -273,9 +274,11 @@ export function ProfileBody({
 export function ProfilePage({
   initial,
   collapsed = false,
+  closet,
 }: {
   initial: ProfileView;
   collapsed?: boolean;
+  closet?: ClosetStatus;
 }) {
   const { state, actions, refresh } = useProfile(initial);
   const router = useRouter();
@@ -284,6 +287,7 @@ export function ProfilePage({
       active="profile"
       incomplete={incompleteFor(state.profile)}
       collapsed={collapsed}
+      closet={closet}
     >
       <main className="h-full overflow-y-auto">
         <header className="flex items-center border-b border-line px-4 py-2">

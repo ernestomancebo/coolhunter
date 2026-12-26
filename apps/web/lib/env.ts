@@ -33,6 +33,11 @@ export function cronSecret(env: NodeJS.ProcessEnv = process.env): string | undef
   return env.CRON_SECRET || undefined;
 }
 
+/** What the queue consumer shows the API's internal read; never the cron's secret. */
+export function closetReadSecret(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return env.CLOSET_READ_SECRET || undefined;
+}
+
 /** Unset in practice: the selfie route asks for no upload-completed callback. */
 export function blobWebhookPublicKey(env: NodeJS.ProcessEnv = process.env): string | undefined {
   return env.BLOB_WEBHOOK_PUBLIC_KEY || undefined;

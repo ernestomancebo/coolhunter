@@ -108,6 +108,12 @@ describe("forget dialog markup", () => {
     expect(html).toContain("forget me");
   });
 
+  it("names the closet", () => {
+    expect(html).toContain(
+      "Your closet, if you use it: every garment, its pictures and any photo still waiting",
+    );
+  });
+
   it("starts with the destructive button disabled", () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Forget my profile</);
   });
