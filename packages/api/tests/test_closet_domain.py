@@ -118,13 +118,17 @@ def test_correcting_twice_marks_each_field_once() -> None:
 
 
 def test_correct_refuses_unknown_type() -> None:
-    with pytest.raises(InvalidGarmentChange):
+    with pytest.raises(InvalidGarmentChange) as error:
         correct(garment(), type="cape")
+
+    assert "cape" not in str(error.value)
 
 
 def test_correct_refuses_unknown_colour() -> None:
-    with pytest.raises(InvalidGarmentChange):
+    with pytest.raises(InvalidGarmentChange) as error:
         correct(garment(), color="mauve")
+
+    assert "mauve" not in str(error.value)
 
 
 def test_unknown_stored_key_is_ignored() -> None:
@@ -147,3 +151,12 @@ def test_main_colour_has_the_largest_share() -> None:
 
     assert main_colour(garment(look=Look(colors=colors))) == colour("red", 0.7)
     assert main_colour(garment()) is None
+
+
+def test_an_unlisted_stored_colour_ranks_last() -> None:
+    unlisted = GarmentColour(name="mauve", lab=(50.0, 20.0, 0.0), share=0.5)
+    purple = colour("purple", 0.5)
+
+    for colors in ((unlisted, purple), (purple, unlisted)):
+        assert main_colour(garment(look=Look(colors=colors))) == purple
+    assert main_colour(garment(look=Look(colors=(unlisted,)))) == unlisted

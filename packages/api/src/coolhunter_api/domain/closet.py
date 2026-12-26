@@ -272,11 +272,17 @@ class Garment(BaseModel):
 
 
 def main_colour(garment: Garment) -> GarmentColour | None:
-    """The colour with the largest share; a tie goes to the earlier name in COLOURS."""
+    """The colour with the largest share; a tie goes to the earlier name in COLOURS.
+
+    A stored name that is no longer listed ranks after every listed one.
+    """
     order = list(COLOURS)
     return max(
         garment.look.colors,
-        key=lambda colour: (colour.share, -order.index(colour.name)),
+        key=lambda colour: (
+            colour.share,
+            -(order.index(colour.name) if colour.name in order else len(order)),
+        ),
         default=None,
     )
 
@@ -316,12 +322,12 @@ def correct(
     fields: list[CorrectableField] = []
     if type is not None:
         if type not in TYPES:
-            raise InvalidGarmentChange(f"unknown garment type: {type}")
+            raise InvalidGarmentChange("unknown garment type")
         kind = Kind(family=TYPES[type].family, type=type)
         fields.append("kind.type")
     if color is not None:
         if color not in COLOURS:
-            raise InvalidGarmentChange(f"unknown colour: {color}")
+            raise InvalidGarmentChange("unknown colour")
         look["colors"] = (GarmentColour(name=color, lab=_REFERENCES[color], share=1.0),)
         fields.append("look.colors")
     if pattern is not None:
