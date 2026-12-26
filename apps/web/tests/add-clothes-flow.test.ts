@@ -2,7 +2,11 @@ import { readFileSync } from "node:fs";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { AddClothesFlow, hasUnsavedTaps } from "@/components/closet/add-clothes-flow";
+import {
+  AddClothesFlow,
+  hasUnsavedTaps,
+  warnBeforeUnload,
+} from "@/components/closet/add-clothes-flow";
 import { ClosetLoadError } from "@/components/closet/closet-load-error";
 import { CheckStep } from "@/components/closet/check-step";
 import { GarmentGrid } from "@/components/closet/garment-grid";
@@ -110,6 +114,21 @@ function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
 
 const INTRO =
   "We keep a written description of each garment. We delete your photos once we've read them. If you say yes, we keep a cut-out picture of each garment.";
+
+describe("closing the tab", () => {
+  it("is warned about until the cleanup is run", () => {
+    const target = new EventTarget();
+    const stop = warnBeforeUnload(target);
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leave()).toBe(true);
+    stop();
+    expect(leave()).toBe(false);
+  });
+});
 
 describe("upload step", () => {
   it("shows the intro only for an empty closet", () => {

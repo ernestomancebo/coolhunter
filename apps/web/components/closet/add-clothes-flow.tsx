@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import type { Step, WizardState } from "@/lib/add-clothes-controller";
+import { hasUnsent, type Step, type WizardState } from "@/lib/add-clothes-controller";
 import type { ClosetView } from "@/lib/closet";
 import { transitions, variants } from "@/lib/motion";
 import { useAddClothes } from "@/lib/use-add-clothes";
@@ -37,6 +37,13 @@ export function hasUnsavedTaps({
       poorFit.has(id) !== (owner?.fit?.value === "poor")
     );
   });
+}
+
+/** Has the browser ask before the tab closes or reloads, until the returned cleanup is run. */
+export function warnBeforeUnload(target: EventTarget): () => void {
+  const unload = (event: Event) => event.preventDefault();
+  target.addEventListener("beforeunload", unload);
+  return () => target.removeEventListener("beforeunload", unload);
 }
 
 /** The full-screen "Add clothes" wizard, framed like the style quiz. */
@@ -71,7 +78,9 @@ export function AddClothesFlow({
   const [confirmingExit, setConfirmingExit] = useState(false);
   // not to the cleanup, which would send an unfinished closet straight back here
   const exit = () => router.replace("/closet");
-  const requestExit = () => (unsent || hasUnsavedTaps(state) ? setConfirmingExit(true) : exit());
+  const unqueued = hasUnsent(state);
+  const requestExit = () => (unqueued || hasUnsavedTaps(state) ? setConfirmingExit(true) : exit());
+  useEffect(() => (unqueued ? warnBeforeUnload(window) : undefined), [unqueued]);
 
   // Focus follows the step: the new heading takes it on a change, never on first mount.
   const heading = useRef<HTMLHeadingElement | null>(null);
@@ -233,8 +242,8 @@ export function AddClothesFlow({
           onCancel={() => setConfirmingExit(false)}
           onConfirm={exit}
         >
-          Answers you have already moved past are saved. Taps not yet saved, and photos still
-          uploading, are lost.
+          Answers you have already moved past are saved, and photos that have uploaded are still
+          read. Taps not yet saved, and photos not yet uploaded, may be lost.
         </ConfirmDialog>
       )}
     </div>

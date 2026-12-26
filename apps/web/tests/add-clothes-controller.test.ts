@@ -3,6 +3,7 @@ import {
   AddClothesController,
   type AddClothesDeps,
   firstUnfinishedStep,
+  hasUnsent,
   POLL_MS,
 } from "@/lib/add-clothes-controller";
 import type { ClosetView, GarmentView } from "@/lib/closet";
@@ -140,7 +141,7 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("uploading", () => {
-  it("reserves, uploads four at a time, then queues the sent ones", async () => {
+  it("reserves, uploads four at a time, and queues each one as it lands", async () => {
     const f = fakes();
     f.hold.uploads = true;
     const c = new AddClothesController(closet(), f.deps);
@@ -161,13 +162,24 @@ describe("uploading", () => {
       expect.anything(),
       { access: "private", handleUploadUrl: "/api/closet/upload", contentType: "image/jpeg" },
     ]);
-    for (const u of f.uploads.slice(0, 4)) u.done();
+    f.uploads[0]?.done();
     await settle();
-    expect(f.uploads).toHaveLength(6);
-    expect(f.api.queue).not.toHaveBeenCalled();
-    for (const u of f.uploads.slice(4)) u.done();
+    expect(f.api.queue).toHaveBeenCalledExactlyOnceWith(["g1"]);
+    expect(c.state.items[0]?.upload).toBe("sent");
+    expect(f.uploads).toHaveLength(5);
+    expect(c.state.busy).toBe(false);
+    for (const u of f.uploads.slice(1)) u.done();
     await settle();
-    expect(f.api.queue).toHaveBeenCalledExactlyOnceWith(["g1", "g2", "g3", "g4", "g5", "g6"]);
+    f.uploads[5]?.done();
+    await settle();
+    expect(f.api.queue.mock.calls.flatMap(([ids]) => ids)).toEqual([
+      "g1",
+      "g2",
+      "g3",
+      "g4",
+      "g5",
+      "g6",
+    ]);
     expect(c.state.items.every((i) => i.upload === "sent")).toBe(true);
   });
 
@@ -179,7 +191,9 @@ describe("uploading", () => {
     await settle();
     expect(c.state.items[6]).toMatchObject({ upload: "failed", error: expect.any(String) });
     expect(c.state.items.filter((i) => i.upload === "sent")).toHaveLength(23);
-    expect(f.api.queue.mock.calls[0]?.[0]).toHaveLength(23);
+    const queued = f.api.queue.mock.calls.flatMap(([ids]) => ids);
+    expect(queued).toHaveLength(23);
+    expect(queued).not.toContain("g7");
     // the same path once more, and when that fails too, a new reservation
     c.retry(6);
     await settle();
@@ -267,7 +281,7 @@ describe("uploading", () => {
     c.add(photos(1));
     f.uploads[0]?.done();
     await settle();
-    expect(f.api.queue).not.toHaveBeenCalled();
+    expect(f.api.queue).toHaveBeenCalledExactlyOnceWith(["g1"]);
     fail(new Error("offline"));
     await settle();
     expect(f.api.queue).toHaveBeenCalledExactlyOnceWith(["g1"]);
@@ -373,7 +387,50 @@ describe("uploading", () => {
     expect(f.api.reserve).toHaveBeenLastCalledWith(2);
   });
 
-  it("releases previews and ignores whatever settles after dispose", async () => {
+  it("sends those that land during a queue call together in the next one", async () => {
+    const f = fakes();
+    f.hold.uploads = true;
+    const queue = f.api.queue.getMockImplementation()!;
+    let land = () => {};
+    f.api.queue.mockImplementationOnce(async (ids) => {
+      await new Promise<void>((resolve) => (land = resolve));
+      return queue(ids);
+    });
+    const c = new AddClothesController(closet(), f.deps);
+    c.add(photos(3));
+    await settle();
+    for (const u of f.uploads) u.done();
+    await settle();
+    expect(f.api.queue).toHaveBeenCalledOnce();
+    land();
+    await settle();
+    expect(f.api.queue.mock.calls.map(([ids]) => ids)).toEqual([["g1"], ["g2", "g3"]]);
+  });
+
+  it("a photo removed while its queue call is on the way is deleted after it", async () => {
+    const f = fakes();
+    let land = () => {};
+    f.api.queue.mockImplementationOnce(async (ids) => {
+      await new Promise<void>((resolve) => (land = resolve));
+      return ids;
+    });
+    const c = new AddClothesController(closet(), f.deps);
+    c.add(photos(1));
+    await settle();
+    c.removeItem(0);
+    await settle();
+    expect(c.state.items).toEqual([]);
+    expect(f.api.remove).not.toHaveBeenCalled();
+    land();
+    await settle();
+    expect(f.api.remove).toHaveBeenCalledExactlyOnceWith("g1");
+  });
+});
+
+const queuedIds = (f: ReturnType<typeof fakes>) => f.api.queue.mock.calls.flatMap(([ids]) => ids);
+
+describe("leaving", () => {
+  it("releases previews, starts no upload, and queues what was already on the way", async () => {
     const f = fakes();
     f.hold.uploads = true;
     const c = new AddClothesController(closet(), f.deps);
@@ -386,7 +443,135 @@ describe("uploading", () => {
     await settle();
     expect(c.state).toBe(before);
     expect(f.uploads).toHaveLength(4);
-    expect(f.api.queue).not.toHaveBeenCalled();
+    expect(queuedIds(f)).toEqual(["g1", "g2", "g3", "g4"]);
+  });
+
+  it("queues photos that landed during a queue call still on the way", async () => {
+    const f = fakes();
+    let land = () => {};
+    f.api.queue.mockImplementationOnce(async (ids) => {
+      await new Promise<void>((resolve) => (land = resolve));
+      return ids;
+    });
+    const c = new AddClothesController(closet(), f.deps);
+    c.add(photos(3));
+    await settle();
+    c.dispose();
+    land();
+    await settle();
+    expect(queuedIds(f)).toEqual(["g1", "g2", "g3"]);
+  });
+
+  it("tries a failed queue call once more on the way out", async () => {
+    const f = fakes();
+    f.api.queue.mockRejectedValueOnce(new Error("no"));
+    const c = new AddClothesController(closet(), f.deps);
+    c.add(photos(1));
+    await settle();
+    expect(c.state.items[0]?.upload).toBe("failed");
+    c.dispose();
+    await settle();
+    expect(f.api.queue).toHaveBeenCalledTimes(2);
+    expect(f.api.queue).toHaveBeenLastCalledWith(["g1"]);
+  });
+
+  it("tries once more a queue call that fails after leaving, and stops there", async () => {
+    const f = fakes();
+    f.hold.uploads = true;
+    f.api.queue.mockRejectedValue(new Error("no"));
+    const c = new AddClothesController(closet(), f.deps);
+    c.add(photos(1));
+    await settle();
+    c.dispose();
+    f.uploads[0]?.done();
+    await settle();
+    expect(f.api.queue.mock.calls).toEqual([[["g1"]], [["g1"]]]);
+  });
+
+  /** On Check with one refused photo, uploads held. */
+  async function refusedOne() {
+    const view = closet([garment("old", { reading: "failed", owner: answered(false) })], true);
+    const f = fakes(view);
+    f.hold.uploads = true;
+    const c = new AddClothesController(view, f.deps);
+    return { f, c };
+  }
+
+  it("left while the retake is asked for, still uploads and queues the new photo", async () => {
+    const { f, c } = await refusedOne();
+    const retake = f.api.retake.getMockImplementation()!;
+    let give = () => {};
+    f.api.retake.mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (give = resolve));
+      return retake(...args);
+    });
+    c.retake("old", photo("new"), false);
+    await settle();
+    c.dispose();
+    give();
+    await settle();
+    expect(f.uploads.map((u) => u.path)).toEqual(["closet-uploads/k/g1"]);
+    f.uploads[0]?.done();
+    await settle();
+    expect(queuedIds(f)).toEqual(["g1"]);
+  });
+
+  it.each([
+    ["once", [false, true]],
+    ["twice, queued as it is", [false, false]],
+  ])("a retake upload failing %s after leaving keeps to its path", async (_, results) => {
+    const { f, c } = await refusedOne();
+    c.retake("old", photo("new"), false);
+    await settle();
+    c.dispose();
+    for (const [i, ok] of results.entries()) {
+      f.uploads[i]?.done(ok);
+      await settle();
+    }
+    expect(f.uploads.map((u) => u.path)).toEqual(["closet-uploads/k/g1", "closet-uploads/k/g1"]);
+    expect(queuedIds(f)).toEqual(["g1"]);
+    expect(f.api.reserve).not.toHaveBeenCalled();
+  });
+
+  it("sends a failed retake again on the way out", async () => {
+    const { f, c } = await refusedOne();
+    c.retake("old", photo("new"), false);
+    await settle();
+    f.uploads[0]?.done(false);
+    await settle();
+    c.dispose();
+    await settle();
+    f.uploads[1]?.done();
+    await settle();
+    expect(f.uploads).toHaveLength(2);
+    expect(queuedIds(f)).toEqual(["g1"]);
+  });
+
+  it("uploads a retake that was still waiting for its turn", async () => {
+    const { f, c } = await refusedOne();
+    c.addMore();
+    c.add(photos(4));
+    await settle();
+    c.back();
+    c.retake("old", photo("new"), false);
+    await settle();
+    expect(f.uploads).toHaveLength(4);
+    c.dispose();
+    await settle();
+    expect(f.uploads.map((u) => u.name)).toContain("new");
+    f.uploads[4]?.done();
+    await settle();
+    expect(queuedIds(f)).toEqual(["g5"]);
+  });
+
+  it("says a retake is on its way until its photo is listed", async () => {
+    const { c } = await refusedOne();
+    expect(hasUnsent(c.state)).toBe(false);
+    c.retake("old", photo("new"), false);
+    expect(hasUnsent(c.state)).toBe(true);
+    await settle();
+    expect(c.state.retaking).toBe(false);
+    expect(hasUnsent(c.state)).toBe(true);
   });
 });
 

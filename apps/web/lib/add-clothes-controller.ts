@@ -4,14 +4,18 @@
  * `state`.
  *
  * `items` are the photos the questions are about: those added now, and on coming back those still
- * unanswered. A photo is "sending" until it is uploaded and queued to be read, and only then "sent";
- * if queueing fails it shows as failed, and a retry queues it again without a second upload. An
+ * unanswered. A photo is "sending" until it is uploaded and queued to be read, and only then "sent".
+ * Each is queued as soon as it lands, those landing during a queue call going together in the next.
+ * If queueing fails they show as failed, and a retry queues them again without a second upload. An
  * upload that fails twice on one path gets a new reservation; a retake is queued as it is instead, so
  * the answers it carries are kept. Each question is saved as its step is left, so leaving midway loses
  * no answer. "Add more clothes" goes from Check back to Upload, and drops what is already answered so
  * it is not asked twice. With `again`, every readable garment is asked about once more, starting from
- * what was said. Changes go to the server one at a time. After `dispose`, anything that settles late
- * changes nothing. Nothing is logged.
+ * what was said. Changes go to the server one at a time.
+ *
+ * After `dispose` the state no longer changes and no new photo is started. Uploads already on the way
+ * are still queued when they land, and a queue call that failed is tried once more. A retake is seen
+ * through whatever happens, its old garment being gone already. Nothing is logged.
  */
 import type { closetApi, ClosetView, GarmentChange, GarmentView, Reservation } from "./closet";
 import { answered, askable, unanswered } from "./closet-groups";
@@ -52,6 +56,8 @@ export type WizardState = {
   busy: boolean;
   error: string | null;
   confirmNoneWorn: boolean;
+  /** A retake's reservation is being asked for, and its photo is not listed yet. */
+  retaking: boolean;
   /** Upload was reached from Check, to add more. */
   more: boolean;
   again: boolean;
@@ -72,6 +78,8 @@ export type AddClothesDeps = {
  * often the upload to that path failed, and whether it replaces a garment.
  */
 type Entry = Item & { key: number; path: string | null; failures: number; retake: boolean };
+/** What it takes to get a photo to the reader without the screen. */
+type Parcel = { id: string; path: string; file: File; failures: number };
 type Listener = () => void;
 
 export function firstUnfinishedStep(closet: ClosetView): Step {
@@ -83,6 +91,11 @@ export function firstUnfinishedStep(closet: ClosetView): Step {
   const waiting = (g: GarmentView) => g.reading === "queued" && !g.stuck;
   if (closet.garments.every((g) => waiting(g) || g.owner.checked)) return "upload";
   return closet.keep_pictures === null ? "pictures" : "check";
+}
+
+/** Whether a photo is not yet queued to be read, so that leaving now may lose it. */
+export function hasUnsent({ items, retaking }: Pick<WizardState, "items" | "retaking">): boolean {
+  return retaking || items.some((item) => item.upload !== "sent");
 }
 
 /** What to say when the API will take no more photos; null for any other failure. */
@@ -108,7 +121,8 @@ export class AddClothesController {
   private waits = 0;
   /** Uploaded, and not yet queued to be read. */
   private readonly unqueued = new Set<string>();
-  private queueing = false;
+  /** The queue call on its way: whom it names, and when it has settled. */
+  private queueing: { ids: ReadonlySet<string>; done: Promise<void> } | null = null;
   private readonly retaking = new Set<string>();
   /** Bumped when a change is sent and when it lands, so a read begun before is dropped. */
   private writes = 0;
@@ -134,6 +148,7 @@ export class AddClothesController {
       busy: false,
       error: null,
       confirmNoneWorn: false,
+      retaking: false,
       more: false,
       again: asking,
     };
@@ -149,7 +164,15 @@ export class AddClothesController {
     if (this.disposed) return;
     this.disposed = true;
     this.stopPolling();
-    for (const item of this.state.items) this.release(item);
+    for (const item of this.items) {
+      this.release(item);
+      const { id, path, file, failures, retake, upload } = item;
+      const stopped = upload === "waiting" || upload === "failed";
+      if (retake && stopped && id && path && file && !this.unqueued.has(id)) {
+        void this.deliver({ id, path, file, failures });
+      }
+    }
+    void this.queueUploaded();
   };
 
   private set(patch: Partial<WizardState>): void {
@@ -242,12 +265,10 @@ export class AddClothesController {
     const limit = limitMessage(error);
     if (!limit) {
       this.update(keys, { upload: "failed", error: SEND_FAILED });
-      void this.queueUploaded();
       return;
     }
     for (const item of this.items) if (keys.has(item.key)) this.release(item);
     this.set({ items: this.items.filter((item) => !keys.has(item.key)), error: limit });
-    void this.queueUploaded();
   }
 
   private pump(): void {
@@ -259,29 +280,50 @@ export class AddClothesController {
     void this.queueUploaded();
   }
 
-  private async send({ key, id, path, file }: Entry): Promise<void> {
-    if (!id || !path || !file) return;
-    this.sending++;
-    this.update(new Set([key]), { upload: "sending", error: null });
-    let sent = true;
+  private async put(path: string, file: File): Promise<boolean> {
     try {
       await this.deps.upload(path, file, {
         access: "private",
         handleUploadUrl: UPLOAD_ROUTE,
         contentType: file.type,
       });
+      return true;
     } catch {
-      sent = false;
+      return false;
     }
+  }
+
+  private async send({ key, id, path, file }: Entry): Promise<void> {
+    if (!id || !path || !file) return;
+    this.sending++;
+    this.update(new Set([key]), { upload: "sending", error: null });
+    const sent = await this.put(path, file);
     this.sending--;
-    if (this.disposed) return;
-    const item = this.find(key);
     // removed while it was on the way: its garment is already being deleted
-    if (item) {
+    const item = this.find(key);
+    if (!item) return this.pump();
+    if (!this.disposed) {
       if (sent) this.unqueued.add(id);
       else this.uploadFailed(item, id);
+      this.pump();
+    } else if (sent) {
+      this.unqueued.add(id);
+      void this.queueUploaded();
+    } else if (item.retake) {
+      void this.deliver({ id, path, file, failures: item.failures + 1 });
     }
-    this.pump();
+  }
+
+  /**
+   * Sees a retake through once the wizard is gone, by the same rule: the same path once more, and
+   * after a second failure it is queued as it is.
+   */
+  private async deliver({ id, path, file, failures }: Parcel): Promise<void> {
+    for (let failed = failures; failed < 2; failed++) {
+      if (await this.put(path, file)) break;
+    }
+    this.unqueued.add(id);
+    void this.queueUploaded();
   }
 
   /**
@@ -327,37 +369,44 @@ export class AddClothesController {
     this.pump();
   }
 
+  /** Queues what has landed, one call at a time. */
   private async queueUploaded(): Promise<void> {
-    // uploaded photos read "sending" until queued, and must not hold their own queueing back
-    const moving = this.items.some(
-      (i) =>
-        (i.upload === "waiting" || i.upload === "sending") && !(i.id && this.unqueued.has(i.id)),
-    );
-    if (this.disposed || this.queueing || moving || this.unqueued.size === 0) return;
+    if (this.queueing || this.unqueued.size === 0) return;
     const ids = [...this.unqueued].slice(0, AT_A_TIME);
-    const keys = new Set(this.items.filter((i) => i.id && ids.includes(i.id)).map((i) => i.key));
-    this.queueing = true;
-    this.hold(1);
+    let settled = () => {};
+    const done = new Promise<void>((resolve) => (settled = resolve));
+    this.queueing = { ids: new Set(ids), done };
     let queued = true;
     try {
-      await this.deps.api.queue(ids);
+      await this.deps.api.queue(ids).catch((error) => {
+        // gone, there is nobody to press "Try again"
+        if (this.disposed) return this.deps.api.queue(ids);
+        throw error;
+      });
     } catch {
       queued = false;
     }
-    if (this.disposed) return;
-    this.queueing = false;
+    this.queueing = null;
+    settled();
+    if (queued || this.disposed) {
+      // given up on when gone, so that those which landed meanwhile still get their call
+      for (const id of ids) this.unqueued.delete(id);
+    }
+    const named = (all: ReadonlySet<string> | string[]) => {
+      const wanted = new Set(all);
+      return new Set(this.items.filter((i) => i.id && wanted.has(i.id)).map((i) => i.key));
+    };
     if (queued) {
       this.writes++;
-      for (const id of ids) this.unqueued.delete(id);
-      this.update(keys, { upload: "sent", error: null });
+      this.update(named(ids), { upload: "sent", error: null });
       if (this.state.error === QUEUE_FAILED) this.set({ error: null });
-    } else {
-      this.update(keys, { upload: "failed", error: QUEUE_FAILED });
+      if (this.state.step === "check" && !this.disposed) void this.refresh();
+    } else if (!this.disposed) {
+      // those that landed meanwhile wait with them, for the next landing or "Try again"
+      this.update(named(this.unqueued), { upload: "failed", error: QUEUE_FAILED });
       this.set({ error: QUEUE_FAILED });
+      return;
     }
-    this.hold(-1);
-    if (!queued) return;
-    if (this.state.step === "check") void this.refresh();
     void this.queueUploaded();
   }
 
@@ -383,12 +432,15 @@ export class AddClothesController {
 
   removeItem = (index: number): void => {
     const item = this.items[index];
-    // a queue call naming a deleted garment would be refused as a whole
-    if (this.disposed || !item || (this.queueing && item.id && this.unqueued.has(item.id))) return;
+    if (this.disposed || !item) return;
     this.release(item);
-    if (item.id) {
-      this.unqueued.delete(item.id);
-      this.discard(item.id);
+    const { id } = item;
+    if (id) {
+      this.unqueued.delete(id);
+      // a queue call naming a deleted garment would be refused as a whole, so it goes after
+      const call = this.queueing;
+      if (call?.ids.has(id)) void call.done.then(() => this.discard(id));
+      else this.discard(id);
     }
     this.set({ items: this.items.filter((i) => i.key !== item.key), error: null });
     this.pump();
@@ -530,14 +582,19 @@ export class AddClothesController {
     this.retaking.add(id);
     this.writes++;
     this.hold(1);
-    this.set({ error: null });
+    this.set({ error: null, retaking: true });
     let failed = false;
     try {
       // not sent once the wizard is gone: it would drop the old garment for a photo never uploaded
       const reservation = await this.inTurn(async () =>
         this.disposed ? null : this.deps.api.retake(id, isPrint),
       );
-      if (!reservation || this.disposed) return;
+      if (!reservation) return;
+      // the old garment is gone now, so the new photo goes whether the wizard is there or not
+      if (this.disposed) {
+        const { id: fresh, upload_path: path } = reservation;
+        return void this.deliver({ id: fresh, path, file, failures: 0 });
+      }
       const replaced = this.state.closet.garments.find((g) => g.id === id);
       const old = this.items.find((item) => item.id === id);
       if (old) this.release(old);
@@ -561,6 +618,7 @@ export class AddClothesController {
       this.set({ error: limit ? DAILY_LIMIT : SEND_FAILED });
     } finally {
       this.retaking.delete(id);
+      this.set({ retaking: this.retaking.size > 0 });
       this.writes++;
       this.hold(-1);
       // the server may have replaced the garment before the answer was lost
