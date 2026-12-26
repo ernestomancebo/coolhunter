@@ -14,7 +14,9 @@ from coolhunter_api.infrastructure.garment_colours import garment_colours
 from coolhunter_api.infrastructure.garment_cutout import LazyU2Netp, OnnxGarmentCutter
 from coolhunter_api.infrastructure.mediapipe_face import BODY_SKIN, FACE_SKIN
 from coolhunter_api.infrastructure.person_check import BODY_SKIN_MAX, FACE_SKIN_MAX
-from PIL import Image
+from coolhunter_api.infrastructure.photo_decode import open_rgb
+from coolhunter_api.platform.errors import PhotoTooLarge
+from PIL import Image, ImageOps
 
 BIG = 50_000_000
 BACKGROUND_RGB = (0, 255, 0)
@@ -170,6 +172,68 @@ def test_a_small_photo_is_not_enlarged():
     assert _open(cut.picture).size == (200, 200)
 
 
+def _marked(format, orientation):
+    """A 3000x2000 grey photo with a red top-left corner, as stored."""
+    image = Image.new("RGB", (3000, 2000), (128, 128, 128))
+    image.paste((255, 0, 0), (0, 0, 600, 600))
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    out = io.BytesIO()
+    image.save(out, format, exif=exif)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("format", ["JPEG", "PNG", "WEBP"])
+def test_a_large_photo_is_shrunk_before_it_is_turned_upright(format, monkeypatch):
+    turned = []
+    transpose = ImageOps.exif_transpose
+
+    def spy(image, **kwargs):
+        turned.append(image.size)
+        return transpose(image, **kwargs)
+
+    monkeypatch.setattr(ImageOps, "exif_transpose", spy)
+
+    image = open_rgb(_marked(format, 6), BIG, max_side=1024)
+
+    assert turned == [(1024, 683)]
+    assert image.size == (683, 1024)
+    assert image.mode == "RGB" and not image.info
+    # orientation 6 turns a quarter clockwise: the top-left corner goes top-right
+    red, green, _ = image.getpixel((683 - 50, 50))
+    assert red > 230 and green < 30
+    assert abs(image.getpixel((50, 50))[1] - 128) <= 3
+
+
+def test_a_large_jpeg_is_decoded_at_reduced_scale(monkeypatch):
+    from PIL.JpegImagePlugin import JpegImageFile
+
+    decoded = []
+    load = JpegImageFile.load
+
+    def spy(image):
+        decoded.append(image.size)
+        return load(image)
+
+    monkeypatch.setattr(JpegImageFile, "load", spy)
+    open_rgb(_marked("JPEG", 1), BIG, max_side=1024)
+
+    assert decoded and set(decoded) == {(1500, 1000)}
+
+
+def test_the_pixel_cap_is_checked_on_the_full_size():
+    with pytest.raises(PhotoTooLarge):
+        open_rgb(_marked("JPEG", 1), 3000 * 2000 - 1, max_side=1024)
+
+
+def test_a_palette_photo_is_averaged_not_thinned():
+    checks = np.indices((2048, 2048)).sum(axis=0) % 2 * 255
+    out = io.BytesIO()
+    Image.fromarray(checks.astype(np.uint8)).convert("P").save(out, "PNG")
+    image = open_rgb(out.getvalue(), BIG, max_side=1024)
+    assert abs(image.getpixel((500, 500))[0] - 128) <= 2
+
+
 # --- the pictures -------------------------------------------------------------
 
 
@@ -309,6 +373,41 @@ def test_one_photo_is_cut_at_a_time():
 
     asyncio.run(run())
     assert most == 1
+
+
+def test_a_cancelled_cut_keeps_its_turn_until_its_thread_ends():
+    running, most, calls = 0, 0, 0
+    lock = threading.Lock()
+    entered, release = threading.Event(), threading.Event()
+
+    def mask(image):
+        nonlocal running, most, calls
+        with lock:
+            running += 1
+            calls += 1
+            most = max(most, running)
+        entered.set()
+        release.wait(5)
+        with lock:
+            running -= 1
+        return _square(image)
+
+    cutter = OnnxGarmentCutter(_no_skin, _no_face, mask, BIG)
+    photo = _png(_scene())
+
+    async def run():
+        first = asyncio.create_task(cutter.cut(photo, allow_print=False))
+        assert await asyncio.to_thread(entered.wait, 5)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        second = asyncio.create_task(cutter.cut(photo, allow_print=False))
+        await asyncio.sleep(0.3)  # time for the second to reach the mask, if it can
+        release.set()
+        await second
+
+    asyncio.run(run())
+    assert (calls, most) == (2, 1)
 
 
 def test_the_session_is_made_once_on_first_use_with_two_threads(tmp_path, monkeypatch):

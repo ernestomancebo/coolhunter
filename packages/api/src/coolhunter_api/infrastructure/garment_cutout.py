@@ -7,7 +7,9 @@ The photo lives only in memory for the call: no bytes are logged or written. Bot
 pictures are encoded from bare pixels with the background already painted over,
 so neither carries metadata or anything of the background.
 
-One photo is cut at a time, to bound memory. The model (docs/research/
+One photo is cut at a time, to bound memory: callers queue on a semaphore, and a
+lock held by the worker thread keeps the limit when a caller is cancelled and its
+thread runs on. The model (docs/research/
 closet-reading-checks.md, preprocessing as rembg does it) loads on first use.
 """
 
@@ -96,12 +98,17 @@ class OnnxGarmentCutter:
         self._mask = mask
         self._max_pixels = max_pixels
         self._one_at_a_time = asyncio.Semaphore(1)
+        self._working = threading.Lock()
 
     async def cut(self, photo: bytes, *, allow_print: bool) -> CutGarment:
         async with self._one_at_a_time:
             return await asyncio.to_thread(self._cut, photo, allow_print)
 
     def _cut(self, photo: bytes, allow_print: bool) -> CutGarment:
+        with self._working:
+            return self._cut_alone(photo, allow_print)
+
+    def _cut_alone(self, photo: bytes, allow_print: bool) -> CutGarment:
         rgb = self._decode(photo)
         if not allow_print and shows_a_person(rgb, self._segment, self._landmark):
             raise NeedsRetake("person")
@@ -124,10 +131,10 @@ class OnnxGarmentCutter:
         if not is_image(photo):
             raise NeedsRetake("unreadable")
         try:
-            image = open_rgb(photo, self._max_pixels)
+            image = open_rgb(photo, self._max_pixels, max_side=MAX_SIDE)
         except InvalidPhoto, PhotoTooLarge:
             raise NeedsRetake("unreadable") from None
-        return np.ascontiguousarray(downscale(np.asarray(image, np.uint8), MAX_SIDE))
+        return np.array(image, np.uint8)
 
 
 def _encode(pixels: np.ndarray, format: str, quality: int) -> bytes:
