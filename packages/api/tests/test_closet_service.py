@@ -528,6 +528,25 @@ def test_file_failure_keeps_the_row(failing):
     assert run(scenario).id == ONE
 
 
+@pytest.mark.parametrize("failing", [set(), {"delete_photo"}, {"delete_cutout"}])
+def test_files_that_arrive_while_removing_are_deleted_too(failing):
+    # an upload link still works, and a reading may save, between the two passes
+    async def scenario(world):
+        await world.add(ONE, photo=True)
+
+        async def arrive():
+            world.files.put_photo(ALICE, ONE, b"late")
+            await world.files.save_cutout(ALICE, ONE, b"late")
+            world.files.failing = failing
+
+        world.store.before_delete = arrive
+        await world.closet.remove(ALICE, ONE)
+        return world.has_files()
+
+    # one delete that fails does not skip the other
+    assert run(scenario) == ("delete_photo" in failing, "delete_cutout" in failing)
+
+
 def test_a_cutout_saved_while_removing_is_deleted_too():
     async def scenario(world):
         await world.add(ONE, reading="queued", cutout=False, photo=True)

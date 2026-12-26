@@ -33,12 +33,12 @@ smoke-fragrance:
 down:
     docker compose -f compose.shopper.yaml stop
 
-# Add the local secrets .env lacks (user key, cron, Clerk encryption); prints names only
+# Add the local secrets .env lacks (user key, cron, Clerk encryption, closet read); prints names only
 secrets:
     #!/usr/bin/env bash
     set -euo pipefail
     touch .env
-    for name in COOLHUNTER_USER_KEY_SECRET CRON_SECRET CLERK_ENCRYPTION_KEY; do
+    for name in COOLHUNTER_USER_KEY_SECRET CRON_SECRET CLERK_ENCRYPTION_KEY CLOSET_READ_SECRET; do
         if grep -q "^${name}=" .env; then
             echo "kept    $name"
         else

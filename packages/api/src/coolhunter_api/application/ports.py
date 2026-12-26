@@ -1282,6 +1282,11 @@ _GARMENT_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _USER_KEY = re.compile(r"[A-Za-z0-9_-]+")
 
 
+def is_garment_id(value: str) -> bool:
+    """Whether value is a lower-case UUID, the only form a garment id takes."""
+    return _GARMENT_ID.fullmatch(value) is not None
+
+
 def _closet_folder(root: str, user_key: str) -> str:
     # neither message quotes its input: paths and keys never reach logs
     if not _USER_KEY.fullmatch(user_key):

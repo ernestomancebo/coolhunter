@@ -19,9 +19,9 @@ from datetime import UTC, datetime
 from typing import Literal
 
 import structlog
-from pydantic import AwareDatetime, BaseModel, ConfigDict, StrictBool
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
 
-from coolhunter_api.application.closet_intake import STUCK_AFTER
+from coolhunter_api.application.closet_intake import CLOSET_SIZE, STUCK_AFTER
 from coolhunter_api.application.ports import (
     Clock,
     ClosetFiles,
@@ -105,9 +105,10 @@ class Answers(BaseModel):
 
     model_config = _INPUT
 
-    still_wears: Mapping[str, bool] = {}
-    fit: Mapping[str, Literal["good", "poor"]] = {}
-    checked: frozenset[str] = frozenset()
+    # no closet holds more, so no answer names more
+    still_wears: Mapping[str, StrictBool] = Field({}, max_length=CLOSET_SIZE)
+    fit: Mapping[str, Literal["good", "poor"]] = Field({}, max_length=CLOSET_SIZE)
+    checked: frozenset[str] = Field(frozenset(), max_length=CLOSET_SIZE)
 
 
 class GarmentChange(BaseModel):
@@ -228,12 +229,14 @@ class Closet:
         await self._files.delete_photo(user_key, garment_id)
         await self._files.delete_cutout(user_key, garment_id)
         await self._store.delete(user_key, garment_id)
-        # a reading under way may have saved a cutout before the row went
-        try:
-            await self._files.delete_cutout(user_key, garment_id)
-        except UpstreamError as error:
-            # the garment is gone, so there is nothing left to try again
-            logger.warning("closet_removed_files_kept", error=type(error).__name__)
+        # before the row went, an upload link still worked and a reading under
+        # way could save a cutout
+        for delete in (self._files.delete_photo, self._files.delete_cutout):
+            try:
+                await delete(user_key, garment_id)
+            except UpstreamError as error:
+                # the garment is gone, so there is nothing left to try again
+                logger.warning("closet_removed_files_kept", error=type(error).__name__)
 
     async def picture(self, user_key: str, garment_id: str) -> bytes:
         """Raises GarmentNotFound when there is no picture to show."""
