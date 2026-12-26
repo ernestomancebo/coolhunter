@@ -6,11 +6,12 @@ import re
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
 from coolhunter_api.application.ports import CutGarment, GarmentWords, NeedsRetake
 from coolhunter_api.domain.closet import COLOURS, GarmentColour, Kind, lab_of
-from coolhunter_api.infrastructure import turn_cost
 from coolhunter_api.infrastructure.garment_reader import SCHEMA, GatewayGarmentReader
+from coolhunter_api.infrastructure.gateway_llm import GatewayChats
 from coolhunter_api.platform.settings import Settings
 from coolhunter_api.testing import FakeGarmentCutter, FakeGarmentReader
 
@@ -93,16 +94,15 @@ class Cutter(FakeGarmentCutter):
 
 
 class Reader(FakeGarmentReader):
-    """`seconds` and `cost` for each call: one number, or one by picture."""
+    """`seconds` for each call: one number, or one by picture."""
 
-    def __init__(self, scripted, clock: Clock, seconds, cost) -> None:
+    def __init__(self, scripted, clock: Clock, seconds) -> None:
         super().__init__(scripted)
-        self._clock, self._seconds, self._cost = clock, seconds, cost
+        self._clock, self._seconds = clock, seconds
 
     async def read(self, on_grey):
         each = self._seconds
         self._clock.now += each[on_grey] if isinstance(each, dict) else each
-        turn_cost.add(self._cost)
         return await super().read(on_grey)
 
 
@@ -120,7 +120,7 @@ def run(
     by_model=None,
 ):
     """`said` is every model's answers; `by_model` gives one model its own
-    "said", "seconds", "cost" or a whole "reader"."""
+    "said", "seconds" or a whole "reader"."""
     photos, file = closet(tmp_path, labels)
     scripted = {item["photo"].encode(): cut(item["photo"]) for item in labels} | {
         name.encode(): value for name, value in (cuts or {}).items()
@@ -136,7 +136,6 @@ def run(
             {name.encode(): value for name, value in answers.items()},
             clock,
             own.get("seconds", seconds),
-            own.get("cost"),
         )
         return readers[model]
 
@@ -245,7 +244,7 @@ def test_the_median_of_cut_and_read_must_be_under_6_seconds(
     photos, file = closet(tmp_path, [label(1)])
     clock = Clock()
     cutter = Cutter({b"01.jpg": cut("01.jpg")}, clock, 2.0)
-    reader = Reader({}, clock, seconds, None)
+    reader = Reader({}, clock, seconds)
 
     got = ev.main(
         ["--photos", str(photos), "--labels", str(file), "--model", GPT],
@@ -383,17 +382,119 @@ def test_the_pattern_is_scored_over_the_photos_that_label_it(tmp_path, capsys):
     assert "02.jpg: pattern dotted, labelled plain" in out
 
 
-def test_the_cost_of_100_photos_comes_from_the_gateway_callback(tmp_path, capsys):
-    run(
-        tmp_path,
-        [label(1), label(2)],
-        models=(GPT, GLM),
-        by_model={GPT: {"cost": 0.0004}},
+def answered(cost=None, finish="stop") -> httpx.Response:
+    """A chat completion as the Gateway sends it."""
+    content = {
+        "family": "top",
+        "type": "t_shirt",
+        "pattern": None,
+        "details": [],
+        "material": None,
+    }
+    usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+    if cost is not None:
+        usage["cost"] = cost
+    return httpx.Response(
+        200,
+        json={
+            "id": "c",
+            "object": "chat.completion",
+            "created": 0,
+            "model": GPT,
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": finish,
+                    "message": {"role": "assistant", "content": json.dumps(content)},
+                }
+            ],
+            "usage": usage,
+        },
     )
 
-    out = capsys.readouterr().out
-    assert cells(out, GPT)["per 100"] == "0.0400"
-    assert cells(out, GLM)["per 100"] == "n/a"
+
+def over_http(*replies) -> GatewayGarmentReader:
+    """The real reader and ChatOpenAI; the transport gives each reply in turn,
+    then repeats the last."""
+    left = list(replies)
+
+    def handle(request):
+        reply = left.pop(0) if len(left) > 1 else left[0]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    chats = GatewayChats(
+        base_url="https://gateway.invalid/v1",
+        model=GPT,
+        api_key="k",
+        timeout=5,
+        http_async_client=httpx.AsyncClient(transport=httpx.MockTransport(handle)),
+    )
+    return GatewayGarmentReader(chats, timeout=5)
+
+
+def priced(tmp_path, capsys, *replies) -> tuple[int, str]:
+    code, _, _ = run(
+        tmp_path,
+        [label(1), label(2)],
+        by_model={GPT: {"reader": over_http(*replies)}},
+    )
+    return code, capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("replies", "shown"),
+    [
+        ((answered(0.0004), answered(0.0002)), "0.0300 (2/2)"),
+        # a reply cut at the token cap raises before the cost is counted
+        ((answered(0.0004), answered(0.9, "length")), "0.0400 (1/2)"),
+        ((answered(0.0004), httpx.ReadTimeout("slow")), "0.0400 (1/2)"),
+        ((answered(0), answered(0)), "0.0000 (2/2)"),
+        ((answered(), answered()), "n/a"),
+    ],
+)
+def test_the_cost_of_100_photos_says_how_many_calls_it_priced(
+    tmp_path, capsys, replies, shown
+):
+    _, out = priced(tmp_path, capsys, *replies)
+
+    assert cells(out, GPT)["per 100"] == shown
+    assert "may still be billed" in line(out, "per 100:")
+
+
+def test_a_reply_cut_at_the_token_cap_is_a_failed_read(tmp_path, capsys):
+    _, out = priced(tmp_path, capsys, answered(0.0004), answered(0.9, "length"))
+
+    assert cells(out, GPT)["failed"] == "1 of 2"
+    assert "LengthFinishReasonError (1)" in out
+
+
+@pytest.mark.parametrize(
+    ("reply", "error", "code"),
+    [
+        (httpx.Response(401, json={}), "AuthenticationError", 2),
+        (httpx.Response(403, json={}), "PermissionDeniedError", 2),
+        (httpx.ConnectError("no route"), "OpenAIConnectionError", 2),
+        # the model's host refusing the request is the model's result
+        (httpx.Response(400, json={}), "OpenAIInvalidRequestError", 1),
+        # slowness is the model's too
+        (httpx.ReadTimeout("slow"), "OpenAITimeoutError", 1),
+    ],
+)
+def test_reads_that_never_reached_the_model_could_not_run(
+    tmp_path, capsys, reply, error, code
+):
+    got, out = priced(tmp_path, capsys, reply)
+
+    assert f"{error} (2)" in out
+    assert got == code
+
+
+def test_one_read_that_reached_the_model_gives_a_verdict(tmp_path, capsys):
+    code, _ = priced(tmp_path, capsys, answered(), httpx.Response(401, json={}))
+
+    assert code == 1
 
 
 def test_each_model_gets_the_real_reader_with_zero_data_retention():

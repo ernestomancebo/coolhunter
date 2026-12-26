@@ -39,9 +39,14 @@ answer and shows its error class. The median times are over the successful reads
 "read s" is the model call, "total s" adds that photo's cut and is what the 6
 second target judges; with no successful read that target is missed.
 
+"per 100" averages the calls the Gateway priced and says how many, as (priced/made):
+a reply cut at the token cap or a call that timed out reports no cost, though it may
+still be billed.
+
 Exit code, judged on the reader model in the settings (closet_reader_model, the one
-that would ship): 0 every target met, 1 a target missed, 2 it could not run, or
-that model is not in the grid. The other models' rows never change it. With
+that would ship): 0 every target met, 1 a target missed, 2 it could not run (also when
+every one of its reads failed on the credential or the connection), or that model is
+not in the grid. The other models' rows never change it. With
 --cut-only no target is checked: 0 means only that cutouts were written (2 when
 none was), and is not a pass.
 """
@@ -60,6 +65,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, get_args
 
+import openai
 from coolhunter_api.application.ports import (
     GarmentCutter,
     GarmentReader,
@@ -75,6 +81,7 @@ from coolhunter_api.domain.closet import (
     main_colour,
 )
 from coolhunter_api.infrastructure import turn_cost
+from coolhunter_api.infrastructure.gateway_llm import GatewayNotConfigured
 from coolhunter_api.platform.errors import UpstreamError
 from pydantic import BaseModel, ConfigDict, TypeAdapter, field_validator
 
@@ -96,6 +103,14 @@ MODELS = (
     "zai/glm-5.3-flash",
     "deepseek/deepseek-v4.1-flash",
     "alibaba/qwen3.8-flash",
+)
+
+# a read that failed so never got as far as the model (a timeout did: it is slowness)
+_UNREACHED = (
+    openai.AuthenticationError,
+    openai.PermissionDeniedError,
+    openai.APIConnectionError,
+    GatewayNotConfigured,
 )
 
 ReaderFor = Callable[[str], GarmentReader]
@@ -168,6 +183,7 @@ class Read:
     words: GarmentWords | None = None
     failure: str | None = None  # an error class, never its text
     cost: float | None = None  # what the Gateway said it cost, if it said
+    unreached: bool = False  # it failed on the credential or the connection
 
 
 async def cut_photo(
@@ -188,9 +204,9 @@ async def cut_photo(
 
 
 async def read_picture(reader: GarmentReader, on_grey: bytes, clock: Clock) -> Read:
-    words, failure = None, None
+    words, failure, cause = None, None, None
     started = clock()
-    with turn_cost.counting() as spent:
+    with turn_cost.listing() as costs:
         try:
             words = await reader.read(on_grey)
         except UpstreamError as error:
@@ -198,11 +214,16 @@ async def read_picture(reader: GarmentReader, on_grey: bytes, clock: Clock) -> R
             cause = error.__context__
             failure = type(cause).__name__ if cause else "UnusableAnswer"
         except Exception as error:  # noqa: BLE001 - counted as a wrong answer
+            cause = error
             failure = type(error).__name__
     seconds = clock() - started
     if words is not None and words.kind.family is None and words.kind.type is None:
         words, failure = None, "UnusableAnswer"
-    return Read(seconds, words, failure, spent() or None)
+    unreached = isinstance(cause, _UNREACHED) and not isinstance(
+        cause, openai.APITimeoutError
+    )
+    cost = sum(costs) if costs else None
+    return Read(seconds, words, failure, cost, unreached)
 
 
 async def evaluate(
@@ -264,6 +285,8 @@ class Row:
     read_seconds: float | None
     total_seconds: float | None
     cost_per_100: float | None
+    priced: int  # the reads whose cost the Gateway reported
+    unreached: bool  # there were reads, and none got as far as the model
     missed: list[str]  # the targets it missed, the cutout's included
 
 
@@ -314,6 +337,9 @@ def score(model: str, photos: Sequence[Photo], reads: Sequence[Read | None]) -> 
         read_seconds=_median([r.seconds for _, r in good]),
         total_seconds=total_seconds,
         cost_per_100=100 * statistics.mean(costs) if costs else None,
+        priced=len(costs),
+        unreached=any(r is not None for r in reads)
+        and all(r.unreached for r in reads if r is not None),
         missed=[measure for measure, ok in met.items() if not ok],
     )
 
@@ -375,7 +401,7 @@ def _table(rows: Sequence[Row]) -> list[str]:
                 f"{row.failed} of {row.cut}",
                 seconds(row.read_seconds),
                 seconds(row.total_seconds),
-                "n/a" if cost is None else f"{cost:.4f}",
+                "n/a" if cost is None else f"{cost:.4f} ({row.priced}/{row.cut})",
                 f"FAIL ({', '.join(row.missed)})" if row.missed else "pass",
             )
         )
@@ -413,7 +439,10 @@ def report(
             f"{MIN_TYPE:.0%}, colour at least {MIN_COLOUR:.0%}, median total s "
             f"under {MEDIAN_UNDER_SECONDS:g} s; pattern has none"
         ),
-        "per 100: what the Gateway charged for 100 photos, in US dollars",
+        (
+            "per 100: US dollars for 100 photos, from the calls the Gateway priced "
+            "(priced/made); an unpriced call may still be billed"
+        ),
     ]
     for model, own in reads.items():
         if failures := Counter(r.failure for r in own if r and r.failure):
@@ -532,6 +561,13 @@ def _main(
         print(
             f"no verdict: {built.shipping}, the reader model in the settings, "
             "is not in the grid",
+            file=sys.stderr,
+        )
+        return 2
+    if shipping.unreached:
+        print(
+            f"cannot run: no read by {built.shipping} got as far as the model; "
+            "check the credential and the connection",
             file=sys.stderr,
         )
         return 2

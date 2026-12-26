@@ -149,12 +149,12 @@ The run prints one grid with a row per reader model. By default they are `openai
 | family, type, colour, pattern | share right; pattern only over photos that label one (no target) |
 | failed | reads that raised an error or named neither family nor type, of the photos cut |
 | read s, total s | median over successful reads: the model call, and cut plus call |
-| per 100 | US dollars for 100 photos as the Gateway reported it, else `n/a` |
+| per 100 | US dollars for 100 photos from the calls the Gateway priced, shown as `(priced/made)`; `n/a` when it priced none. A call cut at the token cap or timed out has no price and may still be billed |
 | verdict | `pass`, or the targets missed |
 
 The usable cutout is shown once above the grid. It and the main colour come from the cutter, so no model changes them. A failed read counts as wrong; its error class is printed under the grid. A model whose host rejects the strict schema, or has no zero-data-retention route, shows as failed reads and does not stop the others. Do not relax the schema or the retention to make it run.
 
-The exit code judges only the reader model in the settings (`COOLHUNTER_CLOSET_READER_MODEL`, the one that would ship): 0 every target met, 1 a target missed, 2 it could not run or that model is not in the grid. So include it when you pass `--model`.
+The exit code judges only the reader model in the settings (`COOLHUNTER_CLOSET_READER_MODEL`, the one that would ship): 0 every target met, 1 a target missed, 2 it could not run or that model is not in the grid. "Could not run" includes every read by that model failing on the credential or the connection; a host rejecting the request (the schema, say) is a missed target. So include it when you pass `--model`.
 
 A scored run needs at least 40 photos, each named once. `--cut-only` checks no target: its exit code 0 is not a pass.
 
