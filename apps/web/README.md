@@ -32,6 +32,7 @@ Vercel, the request's `x-vercel-oidc-token`. Without a session the routes answer
 | `COOLHUNTER_BLOB_READ_WRITE_TOKEN`                            | local only      | A development store's read-write token. When set, the selfie route signs with it in place of OIDC, which only exists on Vercel. Never set it on Vercel.               |
 | `API_URL`                                                     | runtime         | The shopper API (Vercel services binding). Defaults to `http://127.0.0.1:8010`.                                                                                       |
 | `CRON_SECRET`                                                 | runtime         | Vercel Cron's bearer. The API checks the same value on `/internal/purge`. Unset: the cron route answers 404.                                                          |
+| `CLOSET_READ_SECRET`                                          | runtime         | The queue consumer's bearer for the API's `/internal/closet/read`. The API checks the same value; it must differ from `CRON_SECRET`.                                  |
 | `BLOB_WEBHOOK_PUBLIC_KEY`                                     | optional        | Not needed: the selfie route asks for no upload-completed callback and turns every callback away.                                                                     |
 
 Clerk's own default names (`CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`)
@@ -94,6 +95,12 @@ described in `vercel.json` at the repo root:
   [Schedules](https://vercel.com/docs/schedules/migrate-from-cron-jobs) instead:
   `"schedules": {"purge": {"schedule": "0 4 * * *", "path": "/api/cron/purge", "requestMethod": "GET"}}`
   in place of `crons`, never both.)
+- **Queue**: `services.web.functions` gives
+  `app/api/queues/read-garment/route.ts` a `queue/v2beta` trigger on the
+  `closet-read` topic. Vercel documents such a function as private, with Vercel
+  Queues its only caller; the route is public to Clerk and checks nothing
+  itself, so confirm on a preview that a public `POST` is refused. Off Vercel it
+  answers 404 and the photos are read right after they are queued.
 - **Size**: Vercel Functions default to 2 GB / 1 vCPU (Hobby's maximum; Pro
   goes to 4 GB / 2 vCPU in the dashboard), enough for MediaPipe (~1 GB). Max
   duration defaults to 300 s, which covers a streamed chat turn. Nothing in
@@ -126,6 +133,7 @@ their defaults.
 | `COOLHUNTER_STORAGE_DATABASE_URL_UNPOOLED`                    |       |  yes  | Neon Marketplace integration; migrations run on it at container start                                                                                                                                                   |
 | `COOLHUNTER_USER_KEY_SECRET`                                  |       |  yes  | **Owner**: `openssl rand -hex 32`. Keys every row (HMAC of the Clerk user id); changing it orphans all data                                                                                                             |
 | `CRON_SECRET`                                                 |  yes  |  yes  | **Owner**: `openssl rand -hex 32`. Vercel Cron sends it; `web` forwards it; the `api` checks it                                                                                                                         |
+| `CLOSET_READ_SECRET`                                          |  yes  |  yes  | **Owner**: `openssl rand -hex 32`, not the cron's. The queue consumer on `web` sends it; the `api` checks it                                                                                                            |
 | `PORT`                                                        |       |  yes  | **Owner**: `8000`. Next.js on Vercel ignores it                                                                                                                                                                         |
 | `COOLHUNTER_SHOPPER_MODEL`                                    |       |  yes  | **Owner**, optional: an AI Gateway model id (default `openai/gpt-4.1-mini`)                                                                                                                                             |
 | `AI_GATEWAY_API_KEY`                                          |       |  yes  | **Owner**, optional: only if OIDC isn't used for AI Gateway                                                                                                                                                             |

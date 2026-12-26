@@ -13,6 +13,7 @@ for name in \
     CLERK_ENCRYPTION_KEY \
     COOLHUNTER_USER_KEY_SECRET \
     CRON_SECRET \
+    CLOSET_READ_SECRET \
     COOLHUNTER_BLOB_READ_WRITE_TOKEN; do
     [ -n "${!name:-}" ] || missing+=("$name")
 done
