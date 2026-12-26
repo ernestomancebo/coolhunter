@@ -792,3 +792,19 @@ describe("answering the questions again", () => {
     expect(c.state.step).toBe("worn");
   });
 });
+
+describe("only a retake left after adding more", () => {
+  it("Next goes on to Check instead of doing nothing", async () => {
+    const refused = garment("old", { reading: "failed", owner: answered(false) });
+    const f = fakes(closet([refused], true));
+    const c = new AddClothesController(closet([refused], true), f.deps);
+    f.failures.set("new", 1);
+    c.retake("old", photo("new"), false);
+    await settle();
+    c.addMore();
+    c.retry(0);
+    await settle();
+    c.next();
+    expect(c.state.step).toBe("check");
+  });
+});

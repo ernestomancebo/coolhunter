@@ -9,7 +9,7 @@ import { garmentNames, toCheck } from "@/lib/closet-groups";
 import { ROLE_LABELS } from "@/lib/closet-types";
 import type { Gap } from "@/lib/dashboard";
 import { useCloset } from "@/lib/use-closet";
-import { CARDS, ClosetDialogs, GarmentCard, Sends } from "./garment-card";
+import { CARDS, ClosetDialogs, GarmentCard, Said, Sends } from "./garment-card";
 import { GapList } from "./gap-list";
 
 /** Every garment with its verdict, the basics looked for, and the pictures. */
@@ -42,14 +42,7 @@ export function ClosetBody({
           </Link>
         )}
       </div>
-      <p role="status" className="text-sm text-muted empty:hidden">
-        {notice}
-      </p>
-      {error && (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
-      )}
+      <Said notice={notice} error={state.dialog?.kind === "answer" ? null : error} />
       <Sends sends={sends} controller={controller} />
       {garments.length === 0 && !sends.length ? (
         <p className="text-sm text-muted">

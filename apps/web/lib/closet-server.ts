@@ -34,6 +34,8 @@ export async function currentCloset(): Promise<ClosetView | "off" | null> {
   return fetchCloset({ session: await clerkSession(), apiUrl: defaultApiUrl() });
 }
 
+/** Shorter than a page's other reads: the mark is not worth holding a page for. */
+export const STATUS_TIMEOUT_MS = 1000;
 const OFF: ClosetStatus = { enabled: false, to_check: 0 };
 
 /** The closet's mark in the navigation; off on any failure, so no page depends on it. */
@@ -41,7 +43,7 @@ export async function fetchClosetStatus({
   session,
   apiUrl,
   fetchImpl,
-  timeoutMs = PROFILE_TIMEOUT_MS,
+  timeoutMs = STATUS_TIMEOUT_MS,
 }: Options): Promise<ClosetStatus> {
   try {
     const response = await forward(

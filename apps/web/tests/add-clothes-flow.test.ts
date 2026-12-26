@@ -457,6 +457,7 @@ describe("after a review", () => {
     );
     expect(out).toContain("Step 1 of 2");
     expect(out).toContain("Do you still wear these?");
+    expect(out).not.toContain("These are new");
     expect(out).not.toContain(">Back<");
   });
 });

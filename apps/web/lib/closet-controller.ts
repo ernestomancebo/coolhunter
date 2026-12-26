@@ -5,9 +5,13 @@
  *
  * Changes go to the server one at a time, and a read begun before one is dropped. A retake is a new
  * garment on the server, hidden there until its photo arrives, so it is held in `sends` until it is
- * queued. An upload that fails twice is queued as it is, since the photo may have arrived all the
- * same and a path takes one upload only. The closet is read again while something is being read.
- * After `dispose`, anything that settles late changes nothing. Nothing is logged.
+ * queued, and listed until a view has its garment. An upload that fails twice is queued as it is,
+ * since the photo may have arrived all the same and a path takes one upload only. The closet is read
+ * again while something is being read.
+ *
+ * A retake outlives the page: after `dispose` nothing changes on screen, but the upload and the
+ * queueing still finish, each tried twice, so the garment and its answers are not lost. A full
+ * unload stops them, which the screen guards against. Nothing is logged.
  */
 import {
   CANNOT_OPEN,
@@ -24,9 +28,17 @@ import { SAVE_FAILED } from "./profile-edits";
 import type { Uploader } from "./selfie-attachments";
 import { checkFile } from "./study-flow";
 
-export type Dialog = { kind: "delete" | "answer" | "edit"; id: string } | { kind: "pictures-off" };
-/** A new photo on its way. `id` is the new garment's. */
-export type Send = { id: string; name: string; status: "sending" | "failed"; error: string | null };
+export type Dialog =
+  | { kind: "delete" | "answer" | "edit"; id: string }
+  | { kind: "pictures-off" }
+  | { kind: "leave"; href: string };
+/** A new photo on its way. `id` is the new garment's; "sent" is queued and not yet in a view. */
+export type Send = {
+  id: string;
+  name: string;
+  status: "sending" | "failed" | "sent";
+  error: string | null;
+};
 export type ClosetState = {
   closet: ClosetView;
   dialog: Dialog | null;
@@ -80,13 +92,21 @@ export class ClosetController {
   };
 
   dispose = (): void => {
+    if (this.disposed) return;
     this.disposed = true;
     this.stopPolling();
+    for (const send of this.state.sends) if (send.status === "failed") void this.deliver(send.id);
   };
 
   private set(patch: Partial<ClosetState>): void {
     if (this.disposed) return;
-    this.state = { ...this.state, ...patch };
+    const next = { ...this.state, ...patch };
+    // a new photo leaves the list once the closet shows its garment
+    if (patch.closet) {
+      const shown = new Set(next.closet.garments.map((g) => g.id));
+      next.sends = next.sends.filter((s) => !shown.has(s.id));
+    }
+    this.state = next;
     this.listeners.forEach((listener) => listener());
     this.schedule();
   }
@@ -125,7 +145,19 @@ export class ClosetController {
     if (!this.state.busy) this.set({ dialog, error: null });
   };
 
-  close = (): void => this.set({ dialog: null });
+  /** A dialog stays while its change is on the way. */
+  close = (): void => {
+    const { dialog, busy, error } = this.state;
+    if (busy && dialog?.kind !== "leave") return;
+    this.set({ dialog: null, error: dialog?.kind === "answer" ? null : error });
+  };
+
+  /** Whether leaving for `href` must be asked about first: a photo there was no luck sending. */
+  askToLeave = (href: string): boolean => {
+    if (!this.state.sends.some((s) => s.status === "failed")) return false;
+    this.set({ dialog: { kind: "leave", href } });
+    return true;
+  };
 
   /** The consequence of a confirm dialog. */
   confirm = async (): Promise<void> => {
@@ -159,15 +191,20 @@ export class ClosetController {
     if (verdict) this.set({ notice: `${name} moved to ${VERDICT_LABELS[verdict]}.` });
   };
 
-  change = (id: string, change: GarmentChange): Promise<boolean> =>
-    this.save(() => this.deps.api.change(id, change));
+  change = (id: string, change: GarmentChange): Promise<boolean> => {
+    // the editor closes as it saves
+    this.set({ dialog: null });
+    return this.save(() => this.deps.api.change(id, change));
+  };
 
   answer = async (id: string, stillWears: boolean, fit: Fit): Promise<void> => {
     if (this.state.busy) return;
-    await this.save(() =>
+    const name = this.name(id);
+    const saved = await this.save(() =>
       this.deps.api.answer({ still_wears: { [id]: stillWears }, fit: { [id]: fit } }),
     );
-    this.set({ dialog: null });
+    // not saved, the dialog stays with why
+    if (saved) this.set({ dialog: null, notice: `${name} saved.` });
   };
 
   showRole = async (role: string, shown: boolean): Promise<void> => {
@@ -199,27 +236,32 @@ export class ClosetController {
     const name = this.name(id);
     this.retaking.add(id);
     this.writes++;
+    this.hold(1);
     this.set({ error: null, notice: "" });
+    // in turn with the other changes, so their answers land in order
+    const result = this.turn.then(() => this.deps.api.retake(id, isPrint));
+    this.turn = result.catch(() => {});
     try {
-      const reservation = await this.deps.api.retake(id, isPrint);
-      if (this.disposed) return;
-      const { closet, sends } = this.state;
+      const reservation = await result;
       this.parcels.set(reservation.id, {
         path: reservation.upload_path,
         file,
         failures: 0,
         uploaded: false,
       });
+      const { closet, sends } = this.state;
       this.writes++;
       this.set({
-        closet: { ...closet, garments: closet.garments.filter((g) => g.id !== id) },
         sends: [...sends, { id: reservation.id, name, status: "sending", error: null }],
+        closet: { ...closet, garments: closet.garments.filter((g) => g.id !== id) },
       });
+      this.hold(-1);
       await this.deliver(reservation.id);
     } catch (error) {
       const limit = error instanceof ProblemError && error.slug === "daily-limit-reached";
       this.writes++;
       this.set({ error: limit ? DAILY_LIMIT : SEND_FAILED });
+      this.hold(-1);
       // the server may have replaced the garment before the answer was lost
       await this.refresh();
     } finally {
@@ -252,21 +294,27 @@ export class ClosetController {
         parcel.uploaded = true;
       } catch {
         parcel.failures++;
-        if (parcel.failures < 2) return this.mark(id, "failed", SEND_FAILED);
+        if (parcel.failures < 2) {
+          // gone, there is nobody to press "Send again"
+          if (this.disposed) return this.deliver(id);
+          return this.mark(id, "failed", SEND_FAILED);
+        }
       }
     }
-    if (this.disposed) return;
     try {
-      await this.deps.api.queue([id]);
+      await this.deps.api.queue([id]).catch((error) => {
+        if (this.disposed) return this.deps.api.queue([id]);
+        throw error;
+      });
     } catch {
       return this.mark(id, "failed", QUEUE_FAILED);
     }
     this.parcels.delete(id);
     this.writes++;
+    this.mark(id, "sent", null);
     // after any change still on its way, whose answer may not have this garment yet
     await this.turn;
     await this.refresh();
-    this.set({ sends: this.state.sends.filter((s) => s.id !== id) });
   }
 
   private async refresh(): Promise<void> {
@@ -288,7 +336,8 @@ export class ClosetController {
     const wanted =
       !this.disposed &&
       this.listeners.size > 0 &&
-      this.state.closet.garments.some((g) => g.reading === "queued" && !g.stuck);
+      (this.state.sends.some((s) => s.status === "sent") ||
+        this.state.closet.garments.some((g) => g.reading === "queued" && !g.stuck));
     if (!wanted) return this.stopPolling();
     if (this.timer !== null || this.polling) return;
     this.timer = setTimeout(async () => {

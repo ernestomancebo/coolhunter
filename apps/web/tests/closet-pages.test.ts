@@ -511,3 +511,169 @@ describe("closet controller", () => {
     expect(api.view).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("leaving and slow networks during a retake", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  const file = { name: "a.jpg", type: "image/jpeg", size: 10 } as unknown as File;
+  const refused = garment("r", { reading: "failed", judgement: null });
+  const arrived = garment("new", { reading: "queued", judgement: null });
+  const gate = () => {
+    let open = (_ok = true) => {};
+    const wait = new Promise<void>((resolve, reject) => {
+      open = (ok = true) => (ok ? resolve() : reject(new Error("no")));
+    });
+    return { wait, open: (ok?: boolean) => open(ok) };
+  };
+  function fakes(initial: ClosetView = closet([refused])) {
+    let view = initial;
+    const api = {
+      view: vi.fn(async () => view),
+      retake: vi.fn(async (..._: [string, boolean]) => {
+        view = closet(view.garments.filter((g) => g.id !== "r"));
+        return { id: "new", upload_path: "closet-uploads/k/new" };
+      }),
+      queue: vi.fn(async (ids: string[]) => {
+        view = closet([...view.garments, arrived]);
+        return ids;
+      }),
+      change: vi.fn(async () => view),
+      answer: vi.fn(async () => view),
+    };
+    const upload = vi.fn(async () => undefined as never);
+    const c = new ClosetController(initial, { api, upload } as unknown as ClosetDeps);
+    return { api, upload, c };
+  }
+
+  it("leaving while the reservation is on its way still uploads and queues", async () => {
+    const { api, upload, c } = fakes();
+    c.retake("r", file, false);
+    c.dispose();
+    await settle();
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(api.queue).toHaveBeenCalledWith(["new"]);
+  });
+
+  it("leaving mid-upload still queues, even if the first try fails", async () => {
+    const { api, upload, c } = fakes();
+    const sent = gate();
+    upload.mockImplementationOnce(() => sent.wait as Promise<never>);
+    c.retake("r", file, false);
+    await settle();
+    c.dispose();
+    sent.open(false);
+    await settle();
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(api.queue).toHaveBeenCalledWith(["new"]);
+  });
+
+  it("asks before leaving a photo that failed, and tries once more if they go", async () => {
+    const { api, upload, c } = fakes();
+    expect(c.askToLeave("/chat")).toBe(false);
+    upload.mockRejectedValue(new Error("no"));
+    c.retake("r", file, false);
+    await settle();
+    expect(c.askToLeave("/chat")).toBe(true);
+    expect(c.state.dialog).toEqual({ kind: "leave", href: "/chat" });
+    const out = mine(c.state.closet, { dialog: c.state.dialog, sends: c.state.sends });
+    expect(out).toContain("Leave with a photo unsent?");
+    expect(out).toContain("Stay on this page");
+    c.dispose();
+    await settle();
+    expect(api.queue).toHaveBeenCalledWith(["new"]);
+  });
+
+  it("says to stay on the page while sending", () => {
+    const out = mine(closet(), {
+      sends: [{ id: "n", name: "Blazer, grey", status: "sending", error: null }],
+    });
+    expect(out).toContain("Stay on this page");
+  });
+
+  it("holds busy until the reservation returns, after the change ahead of it", async () => {
+    const { api, c } = fakes();
+    const first = gate();
+    api.change.mockImplementationOnce(async () => {
+      await first.wait;
+      return closet([refused]);
+    });
+    void c.change("r", { type: "coat" });
+    c.retake("r", file, false);
+    await settle();
+    expect(api.retake).not.toHaveBeenCalled();
+    const reserved = gate();
+    api.retake.mockImplementationOnce(async () => {
+      await reserved.wait;
+      return { id: "new", upload_path: "closet-uploads/k/new" };
+    });
+    first.open();
+    await settle();
+    expect(api.retake).toHaveBeenCalled();
+    expect(c.state.busy).toBe(true);
+    reserved.open();
+    await settle();
+    expect(c.state.busy).toBe(false);
+    c.dispose();
+  });
+
+  it("keeps the new photo listed until a view has its garment", async () => {
+    const { api, c } = fakes();
+    api.view.mockRejectedValueOnce(new Error("no")).mockRejectedValueOnce(new Error("no"));
+    c.subscribe(noop);
+    c.retake("r", file, false);
+    await settle();
+    expect(c.state.sends).toMatchObject([{ id: "new", status: "sent" }]);
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(c.state.sends).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(c.state.sends).toEqual([]);
+    expect(c.state.closet.garments.map((g) => g.id)).toEqual(["new"]);
+    c.dispose();
+  });
+
+  it("a dialog does not close while its change is on the way; a failed answer stays with why", async () => {
+    const { api, c } = fakes(closet([judged("g", "go")]));
+    const saved = gate();
+    api.answer.mockImplementationOnce(async () => {
+      await saved.wait;
+      return closet();
+    });
+    c.open({ kind: "answer", id: "g" });
+    const done = c.answer("g", true, "good");
+    c.close();
+    expect(c.state.dialog).not.toBeNull();
+    saved.open(false);
+    await done;
+    expect(c.state.dialog).toEqual({ kind: "answer", id: "g" });
+    expect(c.state.error).toBe(SAVE_FAILED);
+    const out = mine(c.state.closet, { dialog: c.state.dialog, error: c.state.error });
+    expect(out.match(new RegExp(SAVE_FAILED, "g"))).toHaveLength(1);
+    await c.answer("g", true, "good");
+    expect(c.state.dialog).toBeNull();
+    expect(c.state.notice).toBe("Blazer, grey saved.");
+  });
+
+  it("an edit closes its dialog as it saves", async () => {
+    const { c } = fakes(closet([judged("g", "go")]));
+    c.open({ kind: "edit", id: "g" });
+    const done = c.change("g", { type: "coat" });
+    expect(c.state.dialog).toBeNull();
+    await done;
+  });
+});
+
+describe("saying what happened", () => {
+  it("keeps the live regions rendered, and the notice can take focus", () => {
+    for (const out of [reveal(closet()), mine(closet())]) {
+      expect(out).toMatch(/<p[^>]*role="status"[^>]*tabindex="-1"[^>]*><\/p>/i);
+      expect(out).toMatch(/<p[^>]*role="alert"[^>]*><\/p>/);
+      expect(out).not.toContain("empty:hidden");
+    }
+  });
+
+  it("says pictures cannot be turned back on here", () => {
+    const out = mine(closet([], { keep_pictures: true }), { dialog: { kind: "pictures-off" } });
+    expect(out).toContain("can't turn them back on here");
+  });
+});

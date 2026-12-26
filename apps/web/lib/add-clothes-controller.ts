@@ -458,6 +458,8 @@ export class AddClothesController {
         : "check";
     if (step === "upload") {
       if (ids.length) this.go("worn");
+      // only retakes of answered garments: nothing to ask
+      else if (items.length) this.go(afterFits);
     } else if (step === "worn") {
       if (!ids.length) return this.go("fits");
       if (!this.state.confirmNoneWorn && !ids.some((id) => this.state.worn.has(id))) {

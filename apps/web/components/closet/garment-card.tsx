@@ -1,7 +1,8 @@
 "use client";
 
 import { AnimatePresence } from "motion/react";
-import { useId, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useRef } from "react";
 import { Modal } from "@/components/modal";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -139,6 +140,8 @@ export function GarmentCard({
   );
 }
 
+const SENDING = "Sending. Stay on this page until it has gone.";
+
 /** The new photos on their way for refused garments. */
 export function Sends({
   sends,
@@ -147,28 +150,81 @@ export function Sends({
   sends: ClosetState["sends"];
   controller: ClosetController;
 }) {
-  if (!sends.length) return null;
+  const said = (send: ClosetState["sends"][number]) => {
+    if (send.status === "sent") return "Sent. Waiting for it to show.";
+    return send.error ? `${send.error} Stay on this page to send it again.` : SENDING;
+  };
   return (
-    <ul className={CARDS}>
-      {sends.map((send) => (
-        <li
-          key={send.id}
-          className="flex flex-col items-start gap-2 rounded-card bg-raised p-3 text-sm"
-        >
-          <p className="font-medium">{send.name}</p>
-          <p role="status">{send.error ?? "Sending. Keep the app open."}</p>
-          {send.status === "failed" && (
-            <Button
-              aria-label={`Send again: ${send.name}`}
-              onClick={() => controller.sendAgain(send.id)}
+    <>
+      {/* rendered with nothing to say, so that what comes later is read out */}
+      <p role="status" className="sr-only">
+        {sends.map((send) => `${send.name}: ${said(send)}`).join(" ")}
+      </p>
+      {sends.length > 0 && (
+        <ul className={CARDS}>
+          {sends.map((send) => (
+            <li
+              key={send.id}
+              className="flex flex-col items-start gap-2 rounded-card bg-raised p-3 text-sm"
             >
-              Send again
-            </Button>
-          )}
-        </li>
-      ))}
-    </ul>
+              <p className="font-medium">{send.name}</p>
+              <p>{said(send)}</p>
+              {send.status === "failed" && (
+                <Button
+                  aria-label={`Send again: ${send.name}`}
+                  onClick={() => controller.sendAgain(send.id)}
+                >
+                  Send again
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
+}
+
+/** What a change did, and what went wrong. The notice takes focus, since its card may be gone. */
+export function Said({ notice, error }: { notice: string; error: string | null }) {
+  const node = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (notice) node.current?.focus({ preventScroll: true });
+  }, [notice]);
+  return (
+    <>
+      <p ref={node} role="status" tabIndex={-1} className="text-sm text-muted empty:sr-only">
+        {notice}
+      </p>
+      <p role="alert" className="text-sm text-danger empty:sr-only">
+        {error}
+      </p>
+    </>
+  );
+}
+
+/** Holds a person on the page, or asks, while a new photo has not gone. */
+function useLeaveGuard(sends: ClosetState["sends"], controller: ClosetController) {
+  const unsent = sends.some((s) => s.status !== "sent");
+  useEffect(() => {
+    if (!unsent) return;
+    // closing the tab or reloading stops the upload
+    const unload = (event: BeforeUnloadEvent) => event.preventDefault();
+    // before the link's own handler, which leaves a prevented click alone
+    const click = (event: MouseEvent) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      const link = (event.target as Element).closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!link || link.target === "_blank" || link.origin !== window.location.origin) return;
+      const href = `${link.pathname}${link.search}`;
+      if (controller.askToLeave(href)) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", unload);
+    window.addEventListener("click", click, true);
+    return () => {
+      window.removeEventListener("beforeunload", unload);
+      window.removeEventListener("click", click, true);
+    };
+  }, [unsent, controller]);
 }
 
 function Choice({
@@ -208,11 +264,13 @@ function AnswerDialog({
   name,
   controller,
   busy,
+  error,
 }: {
   garment: GarmentView;
   name: string;
   controller: ClosetController;
   busy: boolean;
+  error: string | null;
 }) {
   const titleId = useId();
   const { still_wears: worn, fit } = garment.owner;
@@ -251,6 +309,9 @@ function AnswerDialog({
           ]}
           initial={fit?.value}
         />
+        <p role="alert" className="text-sm text-danger empty:sr-only">
+          {error}
+        </p>
         <div className="flex justify-end gap-3">
           <Button onClick={controller.close}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={busy}>
@@ -270,7 +331,9 @@ export function ClosetDialogs({
   state: ClosetState;
   controller: ClosetController;
 }) {
-  const { dialog, busy, closet } = state;
+  const { dialog, busy, closet, error, sends } = state;
+  const router = useRouter();
+  useLeaveGuard(sends, controller);
   const garment =
     dialog && "id" in dialog ? closet.garments.find((g) => g.id === dialog.id) : undefined;
   const name = garment ? garmentNames(closet.garments).get(garment.id)! : "";
@@ -300,11 +363,32 @@ export function ClosetDialogs({
           onConfirm={controller.confirm}
         >
           The saved cut-out pictures of your clothes are deleted and no new ones are kept. The
-          written descriptions stay.
+          written descriptions stay. You can&apos;t turn them back on here.
+        </ConfirmDialog>
+      )}
+      {dialog?.kind === "leave" && (
+        <ConfirmDialog
+          title="Leave with a photo unsent?"
+          confirmLabel="Leave"
+          cancelLabel="Stay on this page"
+          onCancel={controller.close}
+          onConfirm={() => {
+            controller.close();
+            router.push(dialog.href);
+          }}
+        >
+          We&apos;ll try once more as you go. If it still doesn&apos;t arrive, you&apos;ll need to
+          take the photo again.
         </ConfirmDialog>
       )}
       {dialog?.kind === "answer" && garment && (
-        <AnswerDialog garment={garment} name={name} controller={controller} busy={busy} />
+        <AnswerDialog
+          garment={garment}
+          name={name}
+          controller={controller}
+          busy={busy}
+          error={error}
+        />
       )}
       {dialog?.kind === "edit" && garment && (
         <GarmentEditor

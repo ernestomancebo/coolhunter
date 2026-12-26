@@ -154,7 +154,7 @@ export function AddClothesFlow({
                     ? "Tap everything you still wear."
                     : "Tap anything that doesn't fit well."}
                 </p>
-                {shown === "worn" && (
+                {shown === "worn" && !state.again && (
                   <Button disabled={busy} onClick={controller.allNew}>
                     These are new
                   </Button>

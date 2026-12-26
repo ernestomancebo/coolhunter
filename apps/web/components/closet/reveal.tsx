@@ -18,7 +18,7 @@ import {
 } from "@/lib/closet-groups";
 import type { Gap } from "@/lib/dashboard";
 import { useCloset } from "@/lib/use-closet";
-import { CARDS, ClosetDialogs, GarmentCard, Sends } from "./garment-card";
+import { CARDS, ClosetDialogs, GarmentCard, Said, Sends } from "./garment-card";
 import { GapList } from "./gap-list";
 
 /** The verdicts, the questions still open, what needs a new photo, and the gaps. */
@@ -63,14 +63,7 @@ export function RevealBody({
       <h1 className="text-2xl font-semibold">
         Your closet · {garments.length} {garments.length === 1 ? "piece" : "pieces"}
       </h1>
-      <p role="status" className="text-sm text-muted empty:hidden">
-        {notice}
-      </p>
-      {error && (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
-      )}
+      <Said notice={notice} error={state.dialog?.kind === "answer" ? null : error} />
       <Sends sends={sends} controller={controller} />
       {section("Needs a new photo", garments.filter(refused))}
       {section("Two quick questions", garments.filter(unanswered))}
