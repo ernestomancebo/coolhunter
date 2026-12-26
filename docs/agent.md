@@ -184,7 +184,7 @@ The store, the checkpointer and compaction are tracked in [#30](https://github.c
 
 Some actions happen only after the person confirms them. These gates are code, not model instructions.
 
-**Forget me.** Forgetting one fact ("forget my budget") goes to the Stylist and removes that fact only. "Forget me", or a message the Router reads as naming every kind of fact, first asks: "Delete everything: your profile, colour study, conversations and photo? Yes or no." The profile notes when and in which conversation it asked (`ask_to_forget` in `domain/profile.py`).
+**Forget me.** Forgetting one fact ("forget my budget") goes to the Stylist and removes that fact only. "Forget me", or a message the Router reads as naming every kind of fact, first asks: "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no." The profile notes when and in which conversation it asked (`ask_to_forget` in `domain/profile.py`).
 
 - Only a clear yes deletes anything: a decision model must read yes at 0.8 or more, in the same conversation, within 10 minutes.
 - A clear no answers "Nothing deleted".

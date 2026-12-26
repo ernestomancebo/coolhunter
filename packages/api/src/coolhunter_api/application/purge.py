@@ -3,15 +3,18 @@ daily purge.
 
 A conversation's files in Blob go first and its rows after, so a Blob failure leaves
 the rows in place and the delete (or the next purge) can be retried; the other
-order would strand files nothing points at any more.
+order would strand files nothing points at any more. The closet is swept by its own
+rules (closet.ClosetSweep).
 """
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
+import structlog
 from pydantic import BaseModel, ConfigDict
 
+from coolhunter_api.application.closet import ClosetSweep
 from coolhunter_api.application.ports import (
     Clock,
     ColourStudyStore,
@@ -23,6 +26,8 @@ from coolhunter_api.application.ports import (
 
 # an upload no turn took (a failed request) is swept after this long
 SELFIE_MAX_AGE = timedelta(days=1)
+
+logger = structlog.get_logger()
 
 
 class DeleteConversation:
@@ -51,11 +56,14 @@ class Purged(BaseModel):
     selfies: int
     # garment searches the model-led shopper held pending past the retention
     pending_searches: int = 0
+    # closet photos and cutouts
+    closet_files: int = 0
 
 
 class PurgeExpired:
     """The daily sweep: conversations, Colour studies and the model-led shopper's
-    pending garment searches idle past the retention, and stale uploads."""
+    pending garment searches idle past the retention, stale uploads and the closet's
+    leftovers."""
 
     def __init__(
         self,
@@ -67,6 +75,7 @@ class PurgeExpired:
         retention: timedelta,
         selfie_max_age: timedelta = SELFIE_MAX_AGE,
         pending: PendingSearches | None = None,
+        closet: ClosetSweep | None = None,
     ) -> None:
         self._conversations = conversations
         self._delete = DeleteConversation(conversations, blobs)
@@ -76,11 +85,14 @@ class PurgeExpired:
         self._retention = retention
         self._selfie_max_age = selfie_max_age
         self._pending = pending
+        self._closet = closet
 
     async def __call__(self) -> Purged:
         """One conversation's failure never stops the sweep; a listing failure
         raises."""
         now = self._clock.now()
+        # first, so no other sweep's failure keeps a photo longer
+        closet_files = await self._sweep_closet(now)
         cutoff = now - self._retention
         expired = await self._conversations.expired(cutoff)
         deleted = failed = 0
@@ -102,4 +114,14 @@ class PurgeExpired:
             studies=studies,
             selfies=selfies,
             pending_searches=pending,
+            closet_files=closet_files,
         )
+
+    async def _sweep_closet(self, now: datetime) -> int:
+        if self._closet is None:
+            return 0
+        try:
+            return await self._closet(now)
+        except Exception as error:  # noqa: BLE001 - the other sweeps still run
+            logger.warning("closet_sweep_failed", error=type(error).__name__)
+            return 0

@@ -1273,6 +1273,11 @@ class ClosetStore(Protocol):
         reservations stays, so forgetting does not renew the daily limit."""
         ...
 
+    async def purge_settings(self, today: date) -> int:
+        """Delete everyone's emptied settings whose count is from before `today`,
+        or that never had one; return how many."""
+        ...
+
 
 # Uploads and cutouts live apart: a link is only ever issued under CLOSET_UPLOADS,
 # and CLOSET_CUTOUTS is written by the API alone.
@@ -1332,9 +1337,23 @@ def parse_upload_path(pathname: str, user_key: str) -> str | None:
 
 def split_upload_path(pathname: str) -> tuple[str, str] | None:
     """(user_key, garment_id) when pathname is anyone's upload path, else None."""
-    user_key = pathname.removeprefix(CLOSET_UPLOADS).partition("/")[0]
-    garment_id = parse_upload_path(pathname, user_key)
-    return None if garment_id is None else (user_key, garment_id)
+    return _split_closet_path(CLOSET_UPLOADS, pathname)
+
+
+def split_cutout_path(pathname: str) -> tuple[str, str] | None:
+    """(user_key, garment_id) when pathname is anyone's cutout path, else None."""
+    return _split_closet_path(CLOSET_CUTOUTS, pathname)
+
+
+def _split_closet_path(root: str, pathname: str) -> tuple[str, str] | None:
+    user_key, _, garment_id = pathname.removeprefix(root).partition("/")
+    if (
+        not pathname.startswith(root)
+        or not _USER_KEY.fullmatch(user_key)
+        or not _GARMENT_ID.fullmatch(garment_id)
+    ):
+        return None
+    return user_key, garment_id
 
 
 @runtime_checkable
@@ -1374,6 +1393,10 @@ class ClosetFiles(Protocol):
 
     async def uploads_before(self, before: datetime) -> tuple[tuple[str, str], ...]:
         """(user_key, garment_id) of every upload made before `before`."""
+        ...
+
+    async def cutouts_before(self, before: datetime) -> tuple[tuple[str, str], ...]:
+        """(user_key, garment_id) of every cutout last saved before `before`."""
         ...
 
     async def delete_stray_uploads(self, before: datetime) -> int:

@@ -13,7 +13,7 @@ from dependency_injector import containers, providers
 from redis.asyncio import Redis
 
 from coolhunter_api.application.catalog_cache import CachedCatalog
-from coolhunter_api.application.closet import Closet
+from coolhunter_api.application.closet import Closet, ClosetSweep
 from coolhunter_api.application.closet_intake import ClosetIntake
 from coolhunter_api.application.closet_reading import ReadGarment
 from coolhunter_api.application.colour_study import ColourStudyFlow
@@ -301,6 +301,8 @@ class ShopperContainer(containers.DeclarativeContainer):
         inbox=adapters.selfie_inbox,
         hunts=adapters.hunts,
         working=adapters.agent_memory,
+        closet=adapters.closet,
+        closet_files=adapters.closet_files,
     )
     profile_settings = providers.Singleton(
         ProfileSettings,
@@ -348,6 +350,9 @@ class ShopperContainer(containers.DeclarativeContainer):
         conversations=adapters.conversations,
         blobs=adapters.conversation_blobs,
     )
+    closet_sweep = providers.Singleton(
+        ClosetSweep, store=adapters.closet, files=adapters.closet_files
+    )
     purge = providers.Singleton(
         PurgeExpired,
         conversations=adapters.conversations,
@@ -359,4 +364,5 @@ class ShopperContainer(containers.DeclarativeContainer):
             timedelta, days=platform.settings.provided.conversation_retention_days
         ),
         pending=shopper_agent,
+        closet=closet_sweep,
     )

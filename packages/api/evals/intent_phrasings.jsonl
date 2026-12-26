@@ -46,19 +46,19 @@
 {"site": "currency", "question": "Which currency is that in — USD, CAD, EUR or another?", "intents": {}, "reply": "I tan", "expected": false}
 {"site": "currency", "question": "Which currency is that in — USD, CAD, EUR or another?", "intents": {}, "reply": "all of them", "expected": false}
 {"site": "currency", "question": "Which currency is that in — USD, CAD, EUR or another?", "intents": {}, "reply": "try it", "expected": false}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "yes, forget me", "expected": true}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "Yes please, delete my data", "expected": true}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "yes, forget everything", "expected": true}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "Yes. Forget everything about me, please.", "expected": true}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "yep, forget all about me", "expected": true}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "yes, delete my account", "expected": true}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "Yes! Delete all my data!", "expected": true}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "no, just forget my budget", "expected": false}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "No, only forget my sizes", "expected": false}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "no, only what you know about my budget", "expected": false}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "no, just delete my measurements", "expected": false}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "no, just my sizes", "expected": false}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "everything except my budget", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "yes, forget me", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "Yes please, delete my data", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "yes, forget everything", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "Yes. Forget everything about me, please.", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "yep, forget all about me", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "yes, delete my account", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "Yes! Delete all my data!", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "no, just forget my budget", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "No, only forget my sizes", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "no, only what you know about my budget", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "no, just delete my measurements", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "no, just my sizes", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "everything except my budget", "expected": false}
 {"site": "colour_study.awaiting_selfie", "question": "Let's find your colours. Send one selfie in daylight, with no filter and ideally no makeup, holding a sheet of white paper next to your face. I delete the photo as soon as I've measured it.", "intents": {"cancel": "wants to stop the colour study", "restart": "wants to start the colour study over", "help": "asks what the assistant can do or how this works", "forget": "wants their data deleted"}, "reply": "never mind", "expected": "cancel"}
 {"site": "colour_study.awaiting_selfie", "question": "Let's find your colours. Send one selfie in daylight, with no filter and ideally no makeup, holding a sheet of white paper next to your face. I delete the photo as soon as I've measured it.", "intents": {"cancel": "wants to stop the colour study", "restart": "wants to start the colour study over", "help": "asks what the assistant can do or how this works", "forget": "wants their data deleted"}, "reply": "quit", "expected": "cancel"}
 {"site": "colour_study.awaiting_selfie", "question": "Let's find your colours. Send one selfie in daylight, with no filter and ideally no makeup, holding a sheet of white paper next to your face. I delete the photo as soon as I've measured it.", "intents": {"cancel": "wants to stop the colour study", "restart": "wants to start the colour study over", "help": "asks what the assistant can do or how this works", "forget": "wants their data deleted"}, "reply": "nope, stop", "expected": "cancel"}
@@ -139,21 +139,21 @@
 {"site": "currency", "question": "Which currency is that in — USD, CAD, EUR or another?", "intents": {}, "reply": "blue", "expected": false}
 {"site": "currency", "question": "Which currency is that in — USD, CAD, EUR or another?", "intents": {}, "reply": "sure", "expected": false}
 {"site": "currency", "question": "Which currency is that in — USD, CAD, EUR or another?", "intents": {}, "reply": "whichever", "expected": false}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "yes", "expected": true}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "yes.", "expected": true}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "yup, wipe it all", "expected": true}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "yeah go ahead", "expected": true}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "sí, borra todo", "expected": true}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "do it", "expected": true}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "no", "expected": false}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "nope", "expected": false}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "nah, keep it", "expected": false}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "not yet", "expected": false}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "no, cancel", "expected": false}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "yes... actually no", "expected": false}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "what does that delete?", "expected": null}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "hmm wait", "expected": null}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "what would be gone exactly?", "expected": null}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "maybe", "expected": null}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "lol, sure, delete everything", "expected": null}
-{"site": "forget", "question": "Delete everything: your profile, colour study, conversations and photo? Yes or no.", "intents": {}, "reply": "can I keep my photo?", "expected": null}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "yes", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "yes.", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "yup, wipe it all", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "yeah go ahead", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "sí, borra todo", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "do it", "expected": true}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "no", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "nope", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "nah, keep it", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "not yet", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "no, cancel", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "yes... actually no", "expected": false}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "what does that delete?", "expected": null}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "hmm wait", "expected": null}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "what would be gone exactly?", "expected": null}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "maybe", "expected": null}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "lol, sure, delete everything", "expected": null}
+{"site": "forget", "question": "Delete everything: your profile, colour study, closet, conversations and photos? Yes or no.", "intents": {}, "reply": "can I keep my photo?", "expected": null}

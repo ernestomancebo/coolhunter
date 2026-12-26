@@ -8,10 +8,17 @@ read is called by the web app's queue consumer with the read secret.
 
 import hmac
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    field_validator,
+)
 from starlette.exceptions import HTTPException
 
 from coolhunter_api.application.closet import (
@@ -25,9 +32,6 @@ from coolhunter_api.application.closet_reading import Outcome
 from coolhunter_api.application.ports import is_garment_id
 from coolhunter_api.platform.errors import GarmentNotFound, Unauthorized
 from coolhunter_api.platform.settings import Settings
-
-# a version of the pictures question; there is no list of them yet
-MAX_WORDING = 1000
 
 
 class _Body(BaseModel):
@@ -52,7 +56,16 @@ class RetakeBody(_Body):
 
 class PicturesBody(_Body):
     keep: StrictBool
-    wording: StrictInt = Field(ge=1, le=MAX_WORDING)
+    # the versions of the pictures question that have been shown
+    wording: Literal[1]
+
+    @field_validator("wording", mode="before")
+    @classmethod
+    def _an_integer(cls, value: object) -> object:
+        # Literal alone lets true and 1.0 pass for 1
+        if type(value) is not int:
+            raise ValueError("wording must be an integer")
+        return value
 
 
 class RoleBody(_Body):

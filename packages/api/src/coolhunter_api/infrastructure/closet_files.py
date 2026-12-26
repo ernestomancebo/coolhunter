@@ -12,9 +12,11 @@ from typing import Any
 from vercel import blob
 
 from coolhunter_api.application.ports import (
+    CLOSET_CUTOUTS,
     CLOSET_UPLOADS,
     cutout_folder,
     cutout_path,
+    split_cutout_path,
     split_upload_path,
     upload_folder,
     upload_path,
@@ -116,6 +118,10 @@ class BlobClosetFiles:
         names = await self._uploaded_before(before)
         return tuple(found for name in names if (found := split_upload_path(name)))
 
+    async def cutouts_before(self, before: datetime) -> tuple[tuple[str, str], ...]:
+        names = await self._listed_before(CLOSET_CUTOUTS, before)
+        return tuple(found for name in names if (found := split_cutout_path(name)))
+
     async def delete_stray_uploads(self, before: datetime) -> int:
         names = await self._uploaded_before(before)
         # no link is signed for such a name, so no garment can be waiting on it
@@ -125,11 +131,14 @@ class BlobClosetFiles:
         return len(strays)
 
     async def _uploaded_before(self, before: datetime) -> list[str]:
+        return await self._listed_before(CLOSET_UPLOADS, before)
+
+    async def _listed_before(self, prefix: str, before: datetime) -> list[str]:
         if before.tzinfo is None:
             raise ValueError("before must be timezone-aware")
-        async with self._blob.session("list the closet uploads"):
+        async with self._blob.session("list the closet pictures"):
             return [
                 item.pathname
-                async for item in self._blob.list_blobs(CLOSET_UPLOADS)
+                async for item in self._blob.list_blobs(prefix)
                 if item.uploaded_at < before
             ]

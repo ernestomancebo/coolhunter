@@ -410,3 +410,17 @@ class SqlClosetStore:
                 .where(closet_settings.c.user_key == user_key)
                 .values(settings={}, updated_at=func.now())
             )
+
+    async def purge_settings(self, today: date) -> int:
+        # one statement: a row a reservation is counting on is judged as it commits
+        async with _transaction(self._engine, "closet purge settings") as connection:
+            result = await connection.execute(
+                delete(closet_settings).where(
+                    closet_settings.c.settings == {},
+                    or_(
+                        closet_settings.c.reserved_on.is_(None),
+                        closet_settings.c.reserved_on < today,
+                    ),
+                )
+            )
+        return result.rowcount

@@ -751,6 +751,47 @@ def test_forgetting_does_not_reset_the_daily_count(store):
     assert run(store, scenario) == (True, ["next"])
 
 
+def test_purge_settings_removes_only_emptied_rows_from_before_today(store):
+    from coolhunter_api.application.ports import ClosetSettings
+    from coolhunter_api.platform.errors import DailyLimitReached
+
+    tomorrow = TODAY + timedelta(days=1)
+
+    async def scenario(closet):
+        # forgotten, with yesterday's count
+        await _reserve(closet, "gone", [_garment("one")], daily=1)
+        await closet.forget("gone")
+        # forgotten today: the count still limits
+        await _reserve(closet, "today", [_garment("two")], tomorrow, daily=1)
+        await closet.forget("today")
+        # an old count, but something the person said
+        await _reserve(closet, "said", [_garment("three")])
+        await closet.change_settings(
+            "said", lambda s: s.model_copy(update={"keep_pictures": False})
+        )
+        first = await closet.purge_settings(tomorrow)
+        again = await closet.purge_settings(tomorrow)
+        refused = await _raises(
+            DailyLimitReached,
+            _reserve(closet, "today", [_garment("four")], tomorrow, daily=1),
+        )
+        return (
+            first,
+            again,
+            refused,
+            await closet.settings("said"),
+            [g.id for g in await closet.garments("said")],
+        )
+
+    assert run(store, scenario) == (
+        1,
+        0,
+        True,
+        ClosetSettings(keep_pictures=False),
+        ["three"],
+    )
+
+
 @pytest.mark.skipif(TEST_DATABASE_URL is None, reason=NO_DATABASE)
 def test_an_unreadable_record_says_nothing_about_itself(migrated_database):
     from coolhunter_api.infrastructure.pg_stores import create_engine

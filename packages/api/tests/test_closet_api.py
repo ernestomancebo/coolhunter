@@ -537,7 +537,9 @@ def test_extra_fields_are_refused(clean_env, method, path, body):
         ("PUT", "/v1/closet/pictures", {"keep": "false", "wording": 1}),
         ("PUT", "/v1/closet/pictures", {"keep": True, "wording": 0}),
         ("PUT", "/v1/closet/pictures", {"keep": True, "wording": "1"}),
-        ("PUT", "/v1/closet/pictures", {"keep": True, "wording": 1001}),
+        ("PUT", "/v1/closet/pictures", {"keep": True, "wording": 2}),
+        ("PUT", "/v1/closet/pictures", {"keep": True, "wording": True}),
+        ("PUT", "/v1/closet/pictures", {"keep": True, "wording": 1.0}),
         ("PUT", "/v1/closet/roles/white_shirt", {"shown": 0}),
     ],
 )
@@ -714,3 +716,30 @@ def test_reads_at_once_setting(clean_env):
     clean_env.setenv("COOLHUNTER_CLOSET_READS_AT_ONCE", "0")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+# --- the privacy promises, as wired
+
+
+def test_forgetting_the_profile_forgets_the_closet(clean_env):
+    rig = two_closets()
+
+    response = rig.call("DELETE", "/v1/profile", headers=bearer())
+
+    assert response.status_code == 204
+    assert rig.seen(ALICE) == []
+    assert [g["id"] for g in rig.seen(BOB)] == [THEIRS]
+    assert list(rig.files.cutouts) == [cutout_path(key_of(BOB), THEIRS)]
+
+
+def test_the_daily_purge_sweeps_the_closet(clean_env):
+    rig = Rig()
+    rig.container.platform.clock.override(FakeClock(NOW + timedelta(days=2)))
+    rig.seed(ALICE, MINE, photo=True)
+
+    response = rig.call("POST", "/internal/purge", headers=secret(CRON))
+
+    assert response.status_code == 200
+    assert response.json()["closet_files"] == 2
+    assert rig.files.photos == {} and rig.files.cutouts == {}
+    assert rig.stored(ALICE, MINE).cutout is None

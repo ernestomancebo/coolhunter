@@ -37,6 +37,7 @@ from coolhunter_api.application.ports import (
     cutout_folder,
     cutout_path,
     is_selfie_of,
+    split_cutout_path,
     split_upload_path,
     upload_folder,
     upload_path,
@@ -1013,14 +1014,30 @@ class InMemoryClosetStore:
         }
         self._settings.pop(user_key, None)
 
+    async def purge_settings(self, today: date) -> int:
+        # an empty settings object stands for the stored {}
+        users = {*self._settings, *self._reserved}
+        gone = [
+            user_key
+            for user_key in users
+            if self._settings.get(user_key, ClosetSettings()) == ClosetSettings()
+            and (user_key not in self._reserved or self._reserved[user_key][0] < today)
+        ]
+        for user_key in gone:
+            self._settings.pop(user_key, None)
+            self._reserved.pop(user_key, None)
+        return len(gone)
+
 
 class InMemoryClosetFiles:
     """Pictures by path, as BlobClosetFiles keeps them. `photos` maps a path to
-    (content, uploaded_at); set `delete_error` to make deletes fail."""
+    (content, uploaded_at), `cutouts` to its content, saved at `cutout_times` or
+    else NOW; set `delete_error` to make deletes fail."""
 
     def __init__(self, *, max_bytes: int = 10 * 1024 * 1024) -> None:
         self.photos: dict[str, tuple[bytes, datetime]] = {}
         self.cutouts: dict[str, bytes] = {}
+        self.cutout_times: dict[str, datetime] = {}
         self.delete_error: Exception | None = None
         self._max_bytes = max_bytes
 
@@ -1046,10 +1063,21 @@ class InMemoryClosetFiles:
     async def has_photo(self, user_key: str, garment_id: str) -> bool:
         return upload_path(user_key, garment_id) in self.photos
 
-    async def save_cutout(self, user_key: str, garment_id: str, picture: bytes) -> str:
+    def put_cutout(
+        self,
+        user_key: str,
+        garment_id: str,
+        picture: bytes,
+        *,
+        uploaded_at: datetime = NOW,
+    ) -> str:
         path = cutout_path(user_key, garment_id)
         self.cutouts[path] = picture
+        self.cutout_times[path] = uploaded_at
         return path
+
+    async def save_cutout(self, user_key: str, garment_id: str, picture: bytes) -> str:
+        return self.put_cutout(user_key, garment_id, picture)
 
     async def cutout(self, user_key: str, garment_id: str) -> bytes:
         picture = self.cutouts.get(cutout_path(user_key, garment_id))
@@ -1088,6 +1116,16 @@ class InMemoryClosetFiles:
     async def uploads_before(self, before: datetime) -> tuple[tuple[str, str], ...]:
         names = self._uploaded_before(before)
         return tuple(found for name in names if (found := split_upload_path(name)))
+
+    async def cutouts_before(self, before: datetime) -> tuple[tuple[str, str], ...]:
+        if before.tzinfo is None:
+            raise ValueError("before must be timezone-aware")
+        return tuple(
+            found
+            for path in self.cutouts
+            if self.cutout_times.get(path, NOW) < before
+            and (found := split_cutout_path(path))
+        )
 
     async def delete_stray_uploads(self, before: datetime) -> int:
         strays = [
