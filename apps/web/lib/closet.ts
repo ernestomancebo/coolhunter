@@ -15,7 +15,15 @@ const FAMILIES = [
   "shoes",
   "accessory",
 ] as const;
-const PATTERNS = ["plain", "striped", "checked", "dotted", "floral", "graphic", "other"] as const;
+export const PATTERNS = [
+  "plain",
+  "striped",
+  "checked",
+  "dotted",
+  "floral",
+  "graphic",
+  "other",
+] as const;
 const MATERIALS = [
   "leather",
   "denim",

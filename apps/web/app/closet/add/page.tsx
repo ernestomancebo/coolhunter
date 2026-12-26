@@ -1,0 +1,21 @@
+import { auth } from "@clerk/nextjs/server";
+import { notFound, redirect } from "next/navigation";
+import { AddClothesFlow } from "@/components/closet/add-clothes-flow";
+import { ClosetLoadError } from "@/components/closet/closet-load-error";
+import { currentCloset, returnPath } from "@/lib/closet-server";
+
+export const dynamic = "force-dynamic";
+
+export default async function AddClothesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ from?: string | string[] }>;
+}) {
+  const { userId } = await auth();
+  if (!userId) redirect("/sign-in");
+  const closet = await currentCloset();
+  if (closet === "off") notFound();
+  if (closet === null) return <ClosetLoadError />;
+  const { from } = await searchParams;
+  return <AddClothesFlow initial={closet} returnTo={returnPath(from)} />;
+}
