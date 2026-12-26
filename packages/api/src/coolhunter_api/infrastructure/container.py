@@ -4,13 +4,14 @@ Resolving a provider never loads a model or touches the network: the YOLO weight
 embedders load on first use (startup does not warm them), and the Redis and httpx
 clients connect lazily. The same holds for the shopper's adapters: the Postgres engine
 connects on first use, Clerk's JWKS is fetched on the first token, and the MediaPipe
-models load on the first selfie.
+models and the cutout model load on the first photo.
 
 AdaptersContainer serves the photo-matching app; ShopperAdaptersContainer serves the
 slim shopper app and holds nothing of the matching pipeline (no Redis, SerpAPI, YOLO,
 embedders, quota or Keiki).
 """
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -27,12 +28,20 @@ from coolhunter_api.infrastructure.blob_store import (
 )
 from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
 from coolhunter_api.infrastructure.conversation_store import SqliteConversationStore
+from coolhunter_api.infrastructure.garment_cutout import (
+    LazyU2Netp,
+    OnnxGarmentCutter,
+)
 from coolhunter_api.infrastructure.gateway_decisions import GatewayIntentClassifier
 from coolhunter_api.infrastructure.gateway_intent import GatewayIntentReader
 from coolhunter_api.infrastructure.gateway_llm import GatewayChats
 from coolhunter_api.infrastructure.keiki import KeikiClient
 from coolhunter_api.infrastructure.lazy_yolo import LazyYolo
-from coolhunter_api.infrastructure.mediapipe_face import MediaPipeFaceAnalyser
+from coolhunter_api.infrastructure.mediapipe_face import (
+    LazyLandmarker,
+    LazySegmenter,
+    MediaPipeFaceAnalyser,
+)
 from coolhunter_api.infrastructure.pg_stores import (
     SqlColourStudyStore,
     SqlConversationHistory,
@@ -285,12 +294,13 @@ def _intent_classifier(
     )
 
 
-def _face_analyser(settings: Settings) -> MediaPipeFaceAnalyser:
-    return MediaPipeFaceAnalyser.from_paths(
-        settings.selfie_segmenter_weights,
-        settings.face_landmarker_weights,
-        settings.upload_max_pixels,
-    )
+def _garment_cutter(
+    segment: LazySegmenter,
+    landmark: LazyLandmarker,
+    weights: Path,
+    max_pixels: int,
+) -> OnnxGarmentCutter:
+    return OnnxGarmentCutter(segment, landmark, LazyU2Netp(weights), max_pixels)
 
 
 def _catalog(settings: Settings, closers: list[Any]) -> ShopifyCatalog:
@@ -409,7 +419,26 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
     stylist = providers.Singleton(
         gateway_stylist, settings=settings, chats=gateway_chats
     )
-    face_analyser = providers.Singleton(_face_analyser, settings=settings)
+    # one of each per container: the face analyser and the person check share them
+    segmenter = providers.Singleton(
+        LazySegmenter, settings.provided.selfie_segmenter_weights
+    )
+    landmarker = providers.Singleton(
+        LazyLandmarker, settings.provided.face_landmarker_weights
+    )
+    face_analyser = providers.Singleton(
+        MediaPipeFaceAnalyser,
+        segment=segmenter,
+        landmark=landmarker,
+        max_pixels=settings.provided.upload_max_pixels,
+    )
+    garment_cutter = providers.Singleton(
+        _garment_cutter,
+        segment=segmenter,
+        landmark=landmarker,
+        weights=settings.provided.garment_cutout_weights,
+        max_pixels=settings.provided.upload_max_pixels,
+    )
     catalog = providers.Singleton(_catalog, settings=settings, closers=closers)
     fragrance_catalog = providers.Singleton(
         _fragrance_catalog, settings=settings, closers=closers

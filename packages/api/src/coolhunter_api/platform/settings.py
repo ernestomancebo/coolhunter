@@ -105,6 +105,8 @@ class Settings(BaseSettings):
         "weights/mediapipe/selfie_multiclass_256x256.tflite"
     )
     face_landmarker_weights: Path = Path("weights/mediapipe/face_landmarker.task")
+    # Closet (U2-Netp), fetched the same way.
+    garment_cutout_weights: Path = Path("weights/cutout/u2netp.onnx")
 
     # VLM
     vlm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434/v1")

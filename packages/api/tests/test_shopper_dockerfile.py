@@ -131,9 +131,10 @@ def test_the_skipped_packages_are_exactly_those_only_the_matcher_models_need():
     assert all("$SKIP" in line for line in _stages()["build"] if "uv sync" in line)
 
 
-def test_the_build_fetches_the_mediapipe_models_where_the_image_reads_them():
+def test_the_build_fetches_the_models_where_the_image_reads_them():
     from coolhunter_api.infrastructure.mediapipe_models import (
         FACE_LANDMARKER,
+        GARMENT_CUTOUT,
         SELFIE_SEGMENTER,
     )
 
@@ -141,13 +142,15 @@ def test_the_build_fetches_the_mediapipe_models_where_the_image_reads_them():
     fetch = [line for line in build if line.startswith("RUN ")]
     assert fetch[-1].endswith("python -m coolhunter_api.entrypoints.fetch_models")
     paths = {
-        "COOLHUNTER_SELFIE_SEGMENTER_WEIGHTS": SELFIE_SEGMENTER.name,
-        "COOLHUNTER_FACE_LANDMARKER_WEIGHTS": FACE_LANDMARKER.name,
+        "COOLHUNTER_SELFIE_SEGMENTER_WEIGHTS": f"mediapipe/{SELFIE_SEGMENTER.name}",
+        "COOLHUNTER_FACE_LANDMARKER_WEIGHTS": f"mediapipe/{FACE_LANDMARKER.name}",
+        "COOLHUNTER_GARMENT_CUTOUT_WEIGHTS": f"cutout/{GARMENT_CUTOUT.name}",
     }
     for name, file in paths.items():
         assert _env(build)[name] == _env(prod)[name]
-        assert _env(prod)[name] == f"/app/weights/mediapipe/{file}"
+        assert _env(prod)[name] == f"/app/weights/{file}"
     assert "COPY --from=build /app/weights/mediapipe /app/weights/mediapipe" in prod
+    assert "COPY --from=build /app/weights/cutout /app/weights/cutout" in prod
 
 
 def test_prod_points_the_migrate_entrypoint_at_the_copied_migrations():
@@ -163,6 +166,7 @@ def test_prod_copies_only_the_venv_models_and_migrations():
     assert copies == [
         "COPY --from=build /app/.venv /app/.venv",
         "COPY --from=build /app/weights/mediapipe /app/weights/mediapipe",
+        "COPY --from=build /app/weights/cutout /app/weights/cutout",
         "COPY packages/api/migrations /app/migrations",
     ]
 

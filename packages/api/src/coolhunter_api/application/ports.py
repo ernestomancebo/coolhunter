@@ -29,6 +29,7 @@ from coolhunter_api.domain.catalog import (
     Gone,
     ProductRef,
 )
+from coolhunter_api.domain.closet import GarmentColour, RetakeReason
 from coolhunter_api.domain.colour import ColourReadout, RegionSamples, StudyAnswers
 from coolhunter_api.domain.conversation import (
     Budget,
@@ -74,7 +75,7 @@ from coolhunter_api.domain.profile import (
     SizeValue,
     classify_size,
 )
-from coolhunter_api.platform.errors import UpstreamError
+from coolhunter_api.platform.errors import AppError, UpstreamError
 
 if TYPE_CHECKING:
     from coolhunter_api.application.agent_context import Turn
@@ -818,6 +819,39 @@ class FaceAnalyser(Protocol):
         """Mean colours of skin, hair, iris, the image and the white paper if found.
 
         Raises NoFaceFound, TooDark, InvalidPhoto (not a decodable image).
+        """
+        ...
+
+
+class CutGarment(BaseModel):
+    """One garment cut out of its photo. Neither picture carries metadata."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # kept out of the repr: pictures and colours never reach a log or a trace
+    picture: bytes = Field(repr=False)  # WebP with alpha, longest side 768
+    on_grey: bytes = Field(repr=False)  # JPEG on #808080
+    colors: tuple[GarmentColour, ...] = Field(repr=False)
+
+
+class NeedsRetake(AppError):
+    """The photo cannot be read; the reason says what to change."""
+
+    status = 422
+    slug = "needs-retake"
+
+    def __init__(self, reason: RetakeReason) -> None:
+        super().__init__()
+        self.reason = reason
+
+
+@runtime_checkable
+class GarmentCutter(Protocol):
+    async def cut(self, photo: bytes, *, allow_print: bool) -> CutGarment:
+        """Cut the garment out of `photo` and read its colours.
+
+        `allow_print` skips the person check, for a garment printed with a person.
+        Raises NeedsRetake.
         """
         ...
 

@@ -16,7 +16,7 @@ tunnel port="8000":
 dev port=env("COOLHUNTER_PORT", "8000") debug_port="5678":
     uv run --locked --with debugpy python -m debugpy --listen 127.0.0.1:{{debug_port}} -m uvicorn coolhunter_api.entrypoints.main:app --host 127.0.0.1 --port {{port}} --reload --reload-dir packages/api/src --reload-dir packages/core/src
 
-# Download the colour study's MediaPipe models to weights/mediapipe/ (checked against their pinned sha256)
+# Download the shopper's models (MediaPipe and the garment cutout) to weights/ (checked against their pinned sha256)
 fetch-models:
     uv run --locked python -m coolhunter_api.entrypoints.fetch_models
 

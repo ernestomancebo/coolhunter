@@ -92,9 +92,11 @@ RUN v="$(uv pip freeze --python /app/.venv/bin/python | sed -n 's/^opencv-python
     && find /app/.venv -type d \( -name tests -o -name test \) -prune -exec rm -rf {} + \
     && find /app/.venv -name '*.pyi' -delete
 
-# The colour study's two MediaPipe models, checked against their pinned sha256.
+# The two MediaPipe models and the garment cutout model, checked against their
+# pinned sha256.
 ENV COOLHUNTER_SELFIE_SEGMENTER_WEIGHTS=/app/weights/mediapipe/selfie_multiclass_256x256.tflite \
-    COOLHUNTER_FACE_LANDMARKER_WEIGHTS=/app/weights/mediapipe/face_landmarker.task
+    COOLHUNTER_FACE_LANDMARKER_WEIGHTS=/app/weights/mediapipe/face_landmarker.task \
+    COOLHUNTER_GARMENT_CUTOUT_WEIGHTS=/app/weights/cutout/u2netp.onnx
 RUN /app/.venv/bin/python -m coolhunter_api.entrypoints.fetch_models
 
 FROM python:3.14-slim AS prod
@@ -112,12 +114,14 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 COPY --from=build /app/weights/mediapipe /app/weights/mediapipe
+COPY --from=build /app/weights/cutout /app/weights/cutout
 COPY packages/api/migrations /app/migrations
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     COOLHUNTER_MIGRATIONS_DIR=/app/migrations \
     COOLHUNTER_SELFIE_SEGMENTER_WEIGHTS=/app/weights/mediapipe/selfie_multiclass_256x256.tflite \
-    COOLHUNTER_FACE_LANDMARKER_WEIGHTS=/app/weights/mediapipe/face_landmarker.task
+    COOLHUNTER_FACE_LANDMARKER_WEIGHTS=/app/weights/mediapipe/face_landmarker.task \
+    COOLHUNTER_GARMENT_CUTOUT_WEIGHTS=/app/weights/cutout/u2netp.onnx
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \

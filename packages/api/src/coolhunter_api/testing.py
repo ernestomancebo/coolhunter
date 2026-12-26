@@ -19,6 +19,7 @@ from coolhunter_api.application.ports import (
     ConversationMessage,
     ConversationRef,
     ConversationState,
+    CutGarment,
     Described,
     Finding,
     FoundGarment,
@@ -37,6 +38,7 @@ from coolhunter_api.domain.catalog import (
     Gone,
     ProductRef,
 )
+from coolhunter_api.domain.closet import COLOURS, GarmentColour, lab_of
 from coolhunter_api.domain.colour import RegionSamples
 from coolhunter_api.domain.conversation import (
     Budget,
@@ -939,6 +941,32 @@ class FakeFaceAnalyser:
         if self._error is not None:
             raise self._error
         return self._samples
+
+
+# placeholders, not decodable images
+FAKE_CUT_GARMENT = CutGarment(
+    picture=b"fake-webp",
+    on_grey=b"fake-jpeg",
+    colors=(GarmentColour(name="navy", lab=lab_of(COLOURS["navy"]), share=1.0),),
+)
+
+
+class FakeGarmentCutter:
+    """Gives each photo its scripted result or raises its scripted error; any
+    other photo gets FAKE_CUT_GARMENT."""
+
+    def __init__(
+        self, scripted: Mapping[bytes, CutGarment | Exception] | None = None
+    ) -> None:
+        self._scripted = dict(scripted or {})
+        self.calls: list[tuple[bytes, bool]] = []
+
+    async def cut(self, photo: bytes, *, allow_print: bool) -> CutGarment:
+        self.calls.append((photo, allow_print))
+        result = self._scripted.get(photo, FAKE_CUT_GARMENT)
+        if isinstance(result, Exception):
+            raise result
+        return result
 
 
 class ScriptedIntentReader:
