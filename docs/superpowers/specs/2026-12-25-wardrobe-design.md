@@ -60,7 +60,7 @@ Studies of the benefits of capsule wardrobes are small and short. The product mu
 
 | | How it works | Trade-off |
 |---|---|---|
-| **A. Background removal + hosted model + rules** (proposed) | ISNet cuts out the garment on our CPU. Pixel maths reads its colours. One hosted vision model call names its type, pattern and details. Rules do everything else. | Fine garment types, and only the cutout leaves our servers. Adds one model to the API container. |
+| **A. Background removal + hosted model + rules** (proposed) | A small model, U²-Netp, cuts out the garment on our CPU. Pixel maths reads its colours. One hosted vision model call names its type, pattern and details. Rules do everything else. | Fine garment types, and only the cutout leaves our servers. Adds one model to the API container. |
 | **B. Our YOLO segmenter alone** | One model finds and names the garment. | It knows 12 classes, so a white shirt and a tee look the same, which breaks basics and gaps. It was trained on street photos of people. Ultralytics is AGPL. |
 | **C. Hosted model alone** | The whole photo goes to the model, which also writes the verdict. | Least to build, but it sends the person's room to a third party, against ADR 0004, and verdicts could not be repeated or explained. |
 
@@ -140,7 +140,7 @@ flowchart LR
 
 It returns the person to where they came from. It handles one garment or forty.
 
-1. **Upload.** Up to 40 photos per session, 200 garments per closet **(call)**. The first time, a short intro explains how to take the photos and what we keep: "We keep a written description of each garment. We delete your photos unless you ask us to keep them." Photo advice: one garment per photo, on a plain surface whose colour differs from the garment. The app must stay open until the upload itself finishes, and the screen says so. After that it says: "All uploaded. You can close this, and we'll have your closet ready shortly."
+1. **Upload.** Up to 40 photos per session, 200 garments per closet **(call)**. The first time, a short intro explains how to take the photos and what we keep: "We keep a written description of each garment. We delete your photos unless you ask us to keep them." Photo advice: one garment per photo, laid flat on a plain surface whose colour differs from the garment. Flat is recommended over a hanger, which tends to stay in the cutout; hanger photos are still accepted. The app must stay open until the upload itself finishes, and the screen says so. After that it says: "All uploaded. You can close this, and we'll have your closet ready shortly."
 2. **Still wear?** A grid of the photos just taken, shown from the device, so it never waits for processing: "Tap everything you still wear." A "These are new" button answers yes for all of them. Continuing with nothing selected asks for confirmation, since it is probably a mistake.
 3. **Fits?** "Tap anything that doesn't fit well." Untouched garments count as a good fit.
 4. **Pictures.** The consent question, asked only until it has been answered once.
@@ -370,7 +370,7 @@ sequenceDiagram
 flowchart TD
     read["1. Fetch the photo, fix rotation, shrink"] --> person{"2. Face or bare skin?"}
     person -->|yes| retake["needs_retake, with the reason"]
-    person -->|no| cut["3. ISNet cutout"]
+    person -->|no| cut["3. U²-Netp cutout"]
     cut --> cover{"Covers 5% to 95% of the photo?"}
     cover -->|no| retake
     cover -->|yes| colours["4. Colours from the garment's pixels"]
@@ -469,12 +469,12 @@ The daily limit is 100 photos per person **(call)**.
 
 **Before building the screens,** a short check settles the main risks:
 
-1. ISNet runs in the shopper container: memory, time per photo and cold start. If it does not fit, use the small U²-Net.
+1. U²-Netp runs in the shopper container: memory, time per photo and cold start.
 2. `onnxruntime` has wheels for the image's Python 3.14.
 3. Vercel Queues is available on our plan, works with our web and container services, can cap how many run at once, and costs little per photo. If it does not fit, choose another queue behind the same port.
-4. The licence covers both the model code and its trained weights, including any limits from the training data. If ISNet's weights are restricted, choose another model behind the same port.
+4. The licence covers both the model code and its trained weights, including any limits from the training data. Checked on 2026-12-25: ISNet was rejected. The owner accepted U²-Netp, whose authors release it under Apache 2.0 but whose training images come from ImageNet, which restricts its own images to non-commercial use. See [the checks](../../research/closet-reading-checks.md).
 
-**A test set** of about 60 photos: 30 from the [Clothing dataset](https://github.com/alexeygrigorev/clothing-dataset) (CC0), 20 from [Second-hand fashion](https://zenodo.org/records/13788681) (CC BY 4.0), and 10 taken by the owner on hangers. Labels are made by hand. The photos stay outside the repository and are never used for training.
+**A test set** of about 60 photos: 50 from the [Clothing dataset](https://github.com/alexeygrigorev/clothing-dataset) (CC0), and 10 taken by the owner, mostly flat with a few on hangers. Labels are made by hand. The photos stay outside the repository and are never used for training.
 
 Targets before turning it on in production **(call)**:
 

@@ -262,7 +262,7 @@ def test_two_patterned_pieces_do_not_pair(); def test_same_input_same_output()
 
 **Files:** Create `infrastructure/garment_cutout.py`, `person_check.py`, `garment_colours.py` and `tests/test_garment_pixels.py`. Modify `application/ports.py`, `infrastructure/mediapipe_models.py`, `infrastructure/mediapipe_face.py`, `infrastructure/container.py`, `entrypoints/fetch_models.py`, `platform/settings.py`, `packages/api/pyproject.toml`, `uv.lock`, `shopper.Dockerfile`, `tests/test_shopper_dockerfile.py`, `testing.py`.
 
-**Consumes:** Task 1's model pin; `open_rgb`, `is_image`, `downscale`, `erode`; `LazySegmenter`, `LazyLandmarker`.
+**Consumes:** the model in `docs/research/closet-reading-checks.md` (U²-Netp: URL, size, sha256, preprocessing; `ml/experiments/closet_cutout/run.py` shows it working), `onnxruntime==1.32.0`; `open_rgb`, `is_image`, `downscale`, `erode`; `LazySegmenter`, `LazyLandmarker`.
 
 **Produces:**
 
@@ -676,6 +676,7 @@ it("daily limit shows: That's enough for today. Your closet is saved.")
 
 ```ts
 it("shows the intro only for an empty closet")   // "We keep a written description of each garment. We delete your photos unless you ask us to keep them."
+it("recommends laying clothes flat, on the upload step")   // "Lay each garment flat on a plain surface of a different colour. Flat works better than a hanger."
 it("says to keep the app open while sending, then: All uploaded. You can close this, and we'll have your closet ready shortly.")
 it("worn grid: Tap everything you still wear. with a These are new button")
 it("fits grid: Tap anything that doesn't fit well.")
