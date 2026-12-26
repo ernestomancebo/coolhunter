@@ -136,8 +136,8 @@ def correct(garment: Garment, *, type: str | None = None, color: str | None = No
 | coat | torso; outer | coat 3-5 w3, trench_coat 3-5 w2, parka 1-3 w3, puffer 1-3 w3, raincoat 1-3 w2 |
 | bottoms | legs; base | jeans 2-3 w2, trousers 3-5 w2, chinos 2-4 w2, cargo_trousers 1-2 w2, leggings 1-2 w1, joggers 1-2 w2, shorts 1-3 w1, skirt 2-5 w1 |
 | one_piece | torso and legs; base | dress 2-5 w1, jumpsuit 2-4 w1 |
-| shoes | feet; none | sneakers 1-3 w1, loafers 3-5 w1, derby_shoes 3-5 w1, boots 2-3 w2, ankle_boots 2-4 w2, heels 3-5 w1, flats 2-4 w1, sandals 1-3 w1 |
-| accessory | accessory (hat and cap: head); none | belt 2-5, scarf 2-5, hat 2-4, cap 1-2, bag 2-5, tie 4-5, gloves 2-5, all w1 |
+| shoes | feet; none | sneakers 1-3 w1, loafers 3-5 w1, derby_shoes 3-5 w1, boots 2-4 w2, ankle_boots 2-4 w2, heels 3-5 w1, flats 2-4 w1, sandals 1-3 w1 |
+| accessory | accessory (hat and cap: head); none | belt 2-5, scarf 2-5, hat 2-4, cap 1-2, bag 2-5, tie 3-5, gloves 2-5, all w1 |
 
 **Colours:** black #111111, white #ffffff, ivory #f6f0dc, grey #8c8c8c, navy #1f2a44, denim #4f6d8f, beige #d8c3a5, brown #6b4a32, red #c0232c, burgundy #6d1a2d, pink #eba3b8, orange #e2762b, yellow #f0cc3e, olive #6b6b2f, green #2f7d4a, teal #1f7a7a, light blue #a9c8e6, blue #2456b8, lilac #b9a3d6, purple #5b2a7a. The first eight are `NEUTRAL_NAMES`.
 
@@ -195,7 +195,7 @@ def pairs(a: Garment, b: Garment) -> bool
 - Avoided colours look at the main colour (L, and chroma C): `black-and-dark` L<30; `neutral` C<12 and L≥30; `earthy` name in beige, brown, olive, orange with L<75 and C≥12; `pastel` L≥75 and 8≤C≤35; `vibrant` C≥60; `jewel` 25≤L≤50 and C≥35. Avoided materials match `look.material` exactly. Silhouettes and aesthetics are ignored.
 - An avoided neutral colour does count as off: the person said so. The neutral exemption covers palette clashes only.
 - Not ideal: off, or it covers the torso and its main colour is further than `IDEAL_DISTANCE` from every shade.
-- `pairs`: together they cover torso and legs, or one adds a layer the other lacks on the torso; formality ranges overlap; at most one is not plain. A partner must be ready, fit well and not be "go". To avoid circular verdicts, "not go" for a partner means not (off and not worn).
+- `pairs`: clothing with clothing when together they cover torso and legs (only if neither covers both), or one adds a layer the other lacks on the torso; a shoe or accessory with clothing by the spec's pairing table, never with another shoe or accessory; formality ranges overlap; at most one is not plain. A tip names clothing first, then shoes, then accessories. A partner must be ready, fit well and not be "go". To avoid circular verdicts, "not go" for a partner means not (off and not worn).
 
 **Roles, all requiring `pattern == "plain"`**
 

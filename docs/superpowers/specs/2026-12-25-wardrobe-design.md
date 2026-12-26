@@ -241,7 +241,19 @@ A missing profile, or something we cannot tell, is never "off" or "not ideal". W
 
 A mismatch with a style archetype alone is not "off" **(call)**. Archetypes describe leanings, and the evidence in one photo is thin.
 
-**Adjust or combine** always carries one tip. It names a garment from their own closet that works with it: together they cover torso and legs, or add a layer; formality ranges overlap; and at most one is patterned. If the garment is off palette, the tip prefers wearing it away from the face, or beside a palette colour. If nothing pairs, the tip says so plainly.
+**Adjust or combine** always carries one tip. It names a garment from their own closet that works with it. Two pieces of clothing work together when they cover torso and legs, or one adds a layer the other lacks on the torso. A dress or jumpsuit covers both, so it only gains a layer. A shoe or accessory goes with clothing by this table ([research](../../research/shoe-and-accessory-pairing.md)):
+
+| Item | Goes with |
+|---|---|
+| loafers, derby shoes, boots, ankle boots, heels, flats | anything covering the legs |
+| sneakers, sandals | anything covering the legs except trousers |
+| belt | jeans, trousers, chinos, cargo trousers, shorts, skirt, dress, jumpsuit |
+| tie | shirt, denim shirt |
+| scarf, gloves, hat | coats, and jackets except the waistcoat |
+| cap | tops, knitwear, jackets, coats |
+| bag | anything covering the torso or legs |
+
+Shoes and accessories never pair with each other. In every case the formality ranges overlap and at most one is patterned. A tip names clothing first, then shoes, then accessories. If the garment is off palette, the tip prefers wearing it away from the face, or beside a palette colour. If nothing pairs, the tip says so plainly.
 
 ### Basics and gaps
 
