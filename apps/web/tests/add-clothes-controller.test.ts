@@ -173,14 +173,76 @@ describe("uploading", () => {
     expect(c.state.items[6]).toMatchObject({ upload: "failed", error: expect.any(String) });
     expect(c.state.items.filter((i) => i.upload === "sent")).toHaveLength(23);
     expect(f.api.queue.mock.calls[0]?.[0]).toHaveLength(23);
+    // the same path once more, and when that fails too, a new reservation
     c.retry(6);
     await settle();
-    expect(c.state.items[6]?.upload).toBe("failed");
-    c.retry(6);
+    expect(c.state.items[6]).toMatchObject({ id: "g25", upload: "sent", error: null });
+    expect(f.uploads.slice(24).map((u) => u.path)).toEqual([
+      "closet-uploads/k/g7",
+      "closet-uploads/k/g25",
+    ]);
+    expect(f.api.remove).toHaveBeenCalledExactlyOnceWith("g7");
+    expect(f.api.reserve).toHaveBeenLastCalledWith(1);
+    expect(f.api.queue).toHaveBeenLastCalledWith(["g25"]);
+  });
+
+  it("a retake that fails twice is queued under its own id, keeping the answers", async () => {
+    const { f, c } = await at("check", 1);
+    f.edit("g1", () => ({ reading: "needs_retake", retake_reason: "person" }));
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    f.failures.set("again", 2);
+    c.retake("g1", photo("again"), false);
     await settle();
-    expect(c.state.items[6]).toMatchObject({ upload: "sent", error: null });
-    expect(f.api.queue).toHaveBeenLastCalledWith(["g7"]);
+    expect(c.state.items[0]).toMatchObject({ id: "g2", upload: "failed" });
+    c.retry(0);
+    await settle();
+    expect(c.state.items[0]).toMatchObject({ id: "g2", upload: "sent" });
+    expect(f.api.queue).toHaveBeenLastCalledWith(["g2"]);
+    expect(f.api.remove).not.toHaveBeenCalled();
     expect(f.api.reserve).toHaveBeenCalledOnce();
+  });
+
+  it("nothing reads sent until the queue call has succeeded, on retry too", async () => {
+    const f = fakes();
+    let answer: (ok: boolean) => void = () => {};
+    f.api.queue.mockImplementation(
+      (ids: string[]) =>
+        new Promise((resolve, reject) => {
+          answer = (ok) => (ok ? resolve(ids) : reject(new Error("no")));
+        }),
+    );
+    const c = new AddClothesController(closet(), f.deps);
+    c.add(photos(2));
+    await settle();
+    const states = () => c.state.items.map((i) => i.upload);
+    expect(f.api.queue).toHaveBeenCalledOnce();
+    expect(states()).toEqual(["sending", "sending"]);
+    answer(false);
+    await settle();
+    c.retry(0);
+    await settle();
+    expect(states()).toEqual(["sending", "sending"]);
+    answer(true);
+    await settle();
+    expect(states()).toEqual(["sent", "sent"]);
+  });
+
+  it("queues the uploaded photos when a later reservation fails", async () => {
+    const f = fakes();
+    f.hold.uploads = true;
+    const c = new AddClothesController(closet(), f.deps);
+    c.add(photos(1));
+    await settle();
+    let fail: (error: Error) => void = () => {};
+    f.api.reserve.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    c.add(photos(1));
+    f.uploads[0]?.done();
+    await settle();
+    expect(f.api.queue).not.toHaveBeenCalled();
+    fail(new Error("offline"));
+    await settle();
+    expect(f.api.queue).toHaveBeenCalledExactlyOnceWith(["g1"]);
+    expect(c.state.items.map((i) => i.upload)).toEqual(["sent", "failed"]);
   });
 
   it("a failed queue call keeps the photos and Try again queues without uploading again", async () => {
@@ -269,16 +331,17 @@ describe("uploading", () => {
     expect(f.revoked).toHaveLength(2);
   });
 
-  it("a failed reservation is reserved again on retry", async () => {
+  it("retry reserves every photo that has no reservation", async () => {
     const f = fakes();
     f.api.reserve.mockRejectedValueOnce(new Error("offline"));
     const c = new AddClothesController(closet(), f.deps);
-    c.add(photos(1));
+    c.add(photos(2));
     await settle();
     expect(c.state.items[0]).toMatchObject({ id: null, upload: "failed" });
     c.retry(0);
     await settle();
-    expect(c.state.items[0]).toMatchObject({ id: "g1", upload: "sent" });
+    expect(c.state.items.map((i) => i.upload)).toEqual(["sent", "sent"]);
+    expect(f.api.reserve).toHaveBeenLastCalledWith(2);
   });
 
   it("releases previews and ignores whatever settles after dispose", async () => {
@@ -422,6 +485,72 @@ describe("checking", () => {
     expect(c.state.closet.garments[0]?.kind.type).toBe("shirt");
   });
 
+  it("sends changes one at a time, so answers land in order", async () => {
+    const { f, c } = await at("check");
+    const change = f.api.change.getMockImplementation()!;
+    let release = () => {};
+    f.api.change.mockImplementationOnce(async (id, what) => {
+      const view = await change(id, what);
+      await new Promise<void>((resolve) => (release = resolve));
+      return view;
+    });
+    c.fix("g1", { type: "shirt" });
+    c.fix("g2", { type: "polo" });
+    await settle();
+    expect(f.api.change).toHaveBeenCalledOnce();
+    expect(c.state.busy).toBe(true);
+    release();
+    await settle();
+    expect(c.state.busy).toBe(false);
+    expect(c.state.closet.garments.map((g) => g.kind.type)).toEqual(["shirt", "polo"]);
+  });
+
+  it("keeps polling until a retaken garment shows up", async () => {
+    const { f, c } = await at("check", 1);
+    c.subscribe(() => {});
+    f.edit("g1", () => ({ reading: "failed" }));
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    f.api.view.mockRejectedValueOnce(new Error("offline"));
+    c.retake("g1", photo("again"), false);
+    await settle();
+    expect(c.state.closet.garments).toEqual([]);
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(c.state.closet.garments.map((g) => g.id)).toEqual(["g2"]);
+  });
+
+  it("a read begun before the queue call landed is dropped", async () => {
+    const { f, c } = await at("check", 2);
+    f.edit("g1", () => ({ reading: "failed" }));
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    const queue = f.api.queue.getMockImplementation()!;
+    let land = () => {};
+    f.api.queue.mockImplementationOnce(async (ids) => {
+      await new Promise<void>((resolve) => (land = resolve));
+      return queue(ids);
+    });
+    c.retake("g1", photo("again"), false);
+    await settle();
+    let release: (view: ClosetView) => void = () => {};
+    f.api.view.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    const before = c.state.closet;
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    land();
+    await settle();
+    release(before);
+    await settle();
+    expect(c.state.closet.garments.map((g) => g.id)).toContain("g3");
+  });
+
+  it("reads the closet again after a retake that failed", async () => {
+    const { f, c } = await at("check", 1);
+    f.api.retake.mockRejectedValueOnce(new Error("lost"));
+    f.api.view.mockClear();
+    c.retake("g1", photo("again"), false);
+    await settle();
+    expect(c.state.error).not.toBeNull();
+    expect(f.api.view).toHaveBeenCalledOnce();
+  });
+
   it("goes on with the ready ones, leaving queued ones to check later", async () => {
     const { f, c } = await at("check", 3);
     f.edit("g1", () => ({ reading: "ready" }));
@@ -437,7 +566,7 @@ describe("checking", () => {
   });
 
   it("back from Pictures goes nowhere when there is nothing to ask about", () => {
-    const view = closet([garment("a", { owner: answered(false) })]);
+    const view = closet([garment("a", { reading: "ready", owner: answered(false) })]);
     const c = new AddClothesController(view, fakes(view).deps);
     expect(c.state.step).toBe("pictures");
     c.back();
@@ -465,7 +594,13 @@ describe("checking", () => {
   });
 
   it("Try again sends a stuck garment to be read again", async () => {
-    const view = closet([garment("s", { stuck: true, owner: answered(false) })], false);
+    const view = closet(
+      [
+        garment("s", { stuck: true, owner: answered(false) }),
+        garment("r", { reading: "ready", owner: answered(false) }),
+      ],
+      false,
+    );
     const f = fakes(view);
     const c = new AddClothesController(view, f.deps);
     expect(c.state.step).toBe("check");
@@ -492,6 +627,9 @@ describe("coming back", () => {
     expect(one(owner(true, true))).toBe("pictures");
     expect(one(owner(true, true), false)).toBe("check");
     expect(one(owner(true, true, true), true)).toBe("upload");
+    // answered and still being read: nothing to do yet, so more can be added
+    const unread = closet([garment("a", { owner: answered(false) })]);
+    expect(firstUnfinishedStep(unread)).toBe("upload");
   });
 
   it("asks nothing about a photo that has to be retaken", () => {

@@ -4,9 +4,11 @@
  * `state`.
  *
  * `items` are the photos the questions are about: those added now, and on coming back those still
- * unanswered. A photo is "sent" once it is uploaded and then queued to be read; if queueing fails it
- * shows as failed, and a retry queues it again without a second upload. Each question is saved as
- * its step is left, so leaving midway loses no answer. After `dispose`, anything that settles late
+ * unanswered. A photo is "sending" until it is uploaded and queued to be read, and only then "sent";
+ * if queueing fails it shows as failed, and a retry queues it again without a second upload. An
+ * upload that fails twice on one path gets a new reservation; a retake is queued as it is instead, so
+ * the answers it carries are kept. Each question is saved as its step is left, so leaving midway loses
+ * no answer. Changes go to the server one at a time. After `dispose`, anything that settles late
  * changes nothing. Nothing is logged.
  */
 import type { closetApi, ClosetView, GarmentChange, GarmentView, Reservation } from "./closet";
@@ -57,8 +59,11 @@ export type AddClothesDeps = {
   revokeUrl?: (url: string) => void;
 };
 
-/** An item with what only the controller needs: a stable identity and the path reserved for it. */
-type Entry = Item & { key: number; path: string | null };
+/**
+ * An item with what only the controller needs: a stable identity, the path reserved for it, how
+ * often the upload to that path failed, and whether it replaces a garment.
+ */
+type Entry = Item & { key: number; path: string | null; failures: number; retake: boolean };
 type Listener = () => void;
 
 /** The garments the two questions are asked about; a refused photo has nothing to show. */
@@ -70,7 +75,8 @@ export function firstUnfinishedStep(closet: ClosetView): Step {
   const asked = closet.garments.filter(askable);
   if (asked.some((g) => g.owner.still_wears === null)) return "worn";
   if (asked.some((g) => g.owner.fit === null)) return "fits";
-  if (closet.garments.every((g) => g.owner.checked)) return "upload";
+  // one still being read cannot be checked yet, and must not stand in the way of adding more
+  if (closet.garments.every((g) => g.reading === "queued" || g.owner.checked)) return "upload";
   return closet.keep_pictures === null ? "pictures" : "check";
 }
 
@@ -94,6 +100,8 @@ export class AddClothesController {
   private readonly retaking = new Set<string>();
   /** Bumped when a change is sent and when it lands, so a read begun before is dropped. */
   private writes = 0;
+  /** The last change sent; the next one waits for it, so their answers land in order. */
+  private turn: Promise<unknown> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private polling = false;
 
@@ -143,6 +151,8 @@ export class AddClothesController {
       upload: "waiting",
       error: null,
       path: null,
+      failures: 0,
+      retake: false,
       ...item,
       key: ++this.keys,
     };
@@ -216,7 +226,11 @@ export class AddClothesController {
     const slug = error instanceof ProblemError ? error.slug : null;
     const limit =
       slug === "daily-limit-reached" ? DAILY_LIMIT : slug === "closet-full" ? CLOSET_FULL : null;
-    if (!limit) return this.update(keys, { upload: "failed", error: SEND_FAILED });
+    if (!limit) {
+      this.update(keys, { upload: "failed", error: SEND_FAILED });
+      void this.queueUploaded();
+      return;
+    }
     for (const item of this.items) if (keys.has(item.key)) this.release(item);
     this.set({ items: this.items.filter((item) => !keys.has(item.key)), error: limit });
     void this.queueUploaded();
@@ -247,19 +261,45 @@ export class AddClothesController {
     }
     this.sending--;
     if (this.disposed) return;
+    const item = this.find(key);
     // removed while it was on the way: its garment is already being deleted
-    if (this.find(key)) {
+    if (item) {
       if (sent) this.unqueued.add(id);
-      this.update(
-        new Set([key]),
-        sent ? { upload: "sent" } : { upload: "failed", error: SEND_FAILED },
-      );
+      else this.uploadFailed(item, id);
     }
     this.pump();
   }
 
+  /**
+   * The photo may have reached storage all the same, and a path takes one upload only. After a
+   * second failure a retake is queued as it is, since a new reservation would lose the person's
+   * answers; any other photo gets a new reservation.
+   */
+  private uploadFailed(item: Entry, id: string): void {
+    const failures = item.failures + 1;
+    if (failures < 2) {
+      this.update(new Set([item.key]), { upload: "failed", error: SEND_FAILED, failures });
+    } else if (item.retake) {
+      this.unqueued.add(id);
+    } else {
+      void this.reserveAgain(item.key, id);
+    }
+  }
+
+  private async reserveAgain(key: number, old: string): Promise<void> {
+    this.update(new Set([key]), { upload: "waiting", id: null, path: null, failures: 0 });
+    // deleted first, so it does not count against the closet's size
+    await this.deps.api.remove(old).catch(() => {});
+    const item = this.find(key);
+    if (!this.disposed && item) await this.reserve([item]);
+  }
+
   private async queueUploaded(): Promise<void> {
-    const moving = this.items.some((i) => i.upload === "waiting" || i.upload === "sending");
+    // uploaded photos read "sending" until queued, and must not hold their own queueing back
+    const moving = this.items.some(
+      (i) =>
+        (i.upload === "waiting" || i.upload === "sending") && !(i.id && this.unqueued.has(i.id)),
+    );
     if (this.disposed || this.queueing || moving || this.unqueued.size === 0) return;
     const ids = [...this.unqueued].slice(0, AT_A_TIME);
     const keys = new Set(this.items.filter((i) => i.id && ids.includes(i.id)).map((i) => i.key));
@@ -274,6 +314,7 @@ export class AddClothesController {
     if (this.disposed) return;
     this.queueing = false;
     if (queued) {
+      this.writes++;
       for (const id of ids) this.unqueued.delete(id);
       this.update(keys, { upload: "sent", error: null });
       if (this.state.error === QUEUE_FAILED) this.set({ error: null });
@@ -293,13 +334,18 @@ export class AddClothesController {
     this.set({ error: null });
     if (item.id && this.unqueued.has(item.id)) {
       const keys = this.items.filter((i) => i.id && this.unqueued.has(i.id)).map((i) => i.key);
-      this.update(new Set(keys), { upload: "sent", error: null });
+      this.update(new Set(keys), { upload: "sending", error: null });
       void this.queueUploaded();
       return;
     }
-    this.update(new Set([item.key]), { upload: "waiting", error: null });
-    if (item.path) this.pump();
-    else void this.reserve([item]);
+    if (item.path) {
+      this.update(new Set([item.key]), { upload: "waiting", error: null });
+      this.pump();
+      return;
+    }
+    const unreserved = this.items.filter((i) => i.upload === "failed" && !i.path);
+    this.update(new Set(unreserved.map((i) => i.key)), { upload: "waiting", error: null });
+    void this.reserve(unreserved);
   };
 
   removeItem = (index: number): void => {
@@ -338,13 +384,19 @@ export class AddClothesController {
     this.set({ step, direction, error: null, confirmNoneWorn: false });
   }
 
+  private inTurn<T>(change: () => Promise<T>): Promise<T> {
+    const result = this.turn.then(change);
+    this.turn = result.catch(() => {});
+    return result;
+  }
+
   /** Sends a change, takes the closet it answers with, and says whether it was saved. */
   private async save(change: () => Promise<ClosetView>): Promise<boolean> {
     this.writes++;
     this.hold(1);
     this.set({ error: null });
     try {
-      const closet = await change();
+      const closet = await this.inTurn(change);
       this.writes++;
       this.set({ closet });
       this.hold(-1);
@@ -424,13 +476,22 @@ export class AddClothesController {
     this.writes++;
     this.hold(1);
     this.set({ error: null });
+    let failed = false;
     try {
-      const reservation = await this.deps.api.retake(id, isPrint);
-      if (this.disposed) return;
+      // not sent once the wizard is gone: it would drop the old garment for a photo never uploaded
+      const reservation = await this.inTurn(async () =>
+        this.disposed ? null : this.deps.api.retake(id, isPrint),
+      );
+      if (!reservation || this.disposed) return;
       const old = this.items.find((item) => item.id === id);
       if (old) this.release(old);
       this.unqueued.delete(id);
-      const entry = { ...this.photo(file), id: reservation.id, path: reservation.upload_path };
+      const entry: Entry = {
+        ...this.photo(file),
+        id: reservation.id,
+        path: reservation.upload_path,
+        retake: true,
+      };
       const garments = this.state.closet.garments.filter((g) => g.id !== id);
       this.set({
         items: old ? this.items.map((i) => (i === old ? entry : i)) : [...this.items, entry],
@@ -438,12 +499,15 @@ export class AddClothesController {
       });
       this.pump();
     } catch (error) {
+      failed = true;
       const limit = error instanceof ProblemError && error.slug === "daily-limit-reached";
       this.set({ error: limit ? DAILY_LIMIT : SEND_FAILED });
     } finally {
       this.retaking.delete(id);
       this.writes++;
       this.hold(-1);
+      // the server may have replaced the garment before the answer was lost
+      if (failed && !this.disposed) void this.refresh();
     }
   }
 
@@ -458,6 +522,7 @@ export class AddClothesController {
     this.set({ error: null });
     try {
       await this.deps.api.queue([id]);
+      this.writes++;
       void this.refresh();
     } catch {
       this.set({ error: QUEUE_FAILED });
@@ -480,12 +545,19 @@ export class AddClothesController {
     this.timer = null;
   }
 
-  /** Reads the closet again after a while, for as long as Check has something being read. */
+  /** Something is being read, or a queued photo's garment has not shown up in the closet yet. */
+  private get awaited(): boolean {
+    const { closet, items } = this.state;
+    const known = new Set(closet.garments.map((g) => g.id));
+    return (
+      closet.garments.some((g) => g.reading === "queued") ||
+      items.some((i) => i.upload === "sent" && i.id !== null && !known.has(i.id))
+    );
+  }
+
+  /** Reads the closet again after a while, for as long as Check is waiting for something. */
   private schedule(): void {
-    const wanted =
-      !this.disposed &&
-      this.state.step === "check" &&
-      this.state.closet.garments.some((g) => g.reading === "queued");
+    const wanted = !this.disposed && this.state.step === "check" && this.awaited;
     if (!wanted) return this.stopPolling();
     if (this.timer !== null || this.polling) return;
     this.timer = setTimeout(async () => {
