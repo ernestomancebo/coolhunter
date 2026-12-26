@@ -1,4 +1,5 @@
 import { forward } from "./backend";
+import { isGarmentId } from "./closet";
 import { apiUrl } from "./env";
 import { isSearchId } from "./products";
 import { clerkSession } from "./session";
@@ -22,4 +23,19 @@ export function searchPagesPath(id: string, searchId: string): string | null {
 /** A path under the profile API, e.g. `profilePath("/colour-study")`. */
 export function profilePath(suffix = ""): string {
   return `/v1/profile${suffix}`;
+}
+
+/** A path under the closet API, e.g. `closetPath("/answers")`. */
+export function closetPath(suffix = ""): string {
+  return `/v1/closet${suffix}`;
+}
+
+/** A garment's path; null for an id that is not a uuid (not found, no call). */
+export function garmentPath(id: string, suffix = ""): string | null {
+  return isGarmentId(id) ? closetPath(`/garments/${id}${suffix}`) : null;
+}
+
+/** A role's path; null for anything that is not a plain role name. */
+export function rolePath(role: string): string | null {
+  return /^[a-z_]{1,40}$/.test(role) ? closetPath(`/roles/${role}`) : null;
 }

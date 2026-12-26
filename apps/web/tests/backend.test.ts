@@ -201,6 +201,19 @@ describe("forward", () => {
     expect(calls[0]!.init.method).toBe("DELETE");
   });
 
+  it("passes back the API's order not to sniff a picture", async () => {
+    const { fetchImpl } = recorder(
+      () => new Response("webp", { headers: { "x-content-type-options": "nosniff" } }),
+    );
+    const response = await forward(new Request("http://web.test/api/closet"), {
+      session: signedIn,
+      apiUrl: API,
+      path: "/v1/closet",
+      fetchImpl,
+    });
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
   it("answers 502 when the API cannot be reached", async () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError("fetch failed");

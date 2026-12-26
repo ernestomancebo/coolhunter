@@ -44,6 +44,7 @@ const PASSED_BACK = [
   "x-accel-buffering",
   "www-authenticate",
   "location",
+  "x-content-type-options",
   CORRELATION_HEADER,
 ] as const;
 
