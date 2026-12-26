@@ -249,3 +249,76 @@ def test_the_fake_keeps_the_same_promises():
         assert set(closet.photos) == {upload_path(BOB, ID)}
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("content", [b"jpeg", b""], ids=["photo", "empty"])
+def test_has_photo_asks_about_this_persons_upload_only(blob_server, content):
+    blob_server.blobs[upload_path(ALICE, ID)] = (content, NOW)
+    blob_server.put(cutout_path(ALICE, OTHER_ID))
+    closet = files(blob_server)
+
+    assert asyncio.run(closet.has_photo(ALICE, ID)) is True
+    assert asyncio.run(closet.has_photo(ALICE, OTHER_ID)) is False
+    assert asyncio.run(closet.has_photo(BOB, ID)) is False
+
+
+def test_has_photo_does_not_take_a_failure_for_no_photo(blob_server):
+    blob_server.head_error = 500
+
+    with pytest.raises(UpstreamError) as failure:
+        asyncio.run(files(blob_server).has_photo(ALICE, ID))
+
+    assert ALICE not in str(failure.value) and ID not in str(failure.value)
+
+
+STRAYS = (
+    f"closet-uploads/{ALICE}/x/{ID}",
+    f"closet-uploads/{ALICE}/{ID}.jpg",
+    f"closet-uploads/{ALICE}/{ID.upper()}",
+    f"closet-uploads/{ID}",
+    "closet-uploads/stray",
+)
+NOT_STRAYS = (
+    upload_path(ALICE, ID),
+    cutout_path(ALICE, ID),
+    f"closet/{ALICE}/odd",
+    f"selfies/{ALICE}/odd",
+    "closet-uploads-old/odd",
+)
+
+
+def test_stray_uploads_are_the_old_oddly_named_ones_under_the_uploads(blob_server):
+    old = NOW - timedelta(days=2)
+    blob_server.page_limit = 1
+    for path in (*STRAYS, *NOT_STRAYS):
+        blob_server.put(path, uploaded_at=old)
+    blob_server.put(f"closet-uploads/{ALICE}/new", uploaded_at=NOW)
+    closet = files(blob_server)
+
+    deleted = asyncio.run(closet.delete_stray_uploads(NOW - timedelta(days=1)))
+
+    assert deleted == len(STRAYS)
+    assert set(blob_server.blobs) == {*NOT_STRAYS, f"closet-uploads/{ALICE}/new"}
+    with pytest.raises(ValueError):
+        asyncio.run(closet.delete_stray_uploads(NOW.replace(tzinfo=None)))
+
+
+def test_the_fake_tells_uploads_from_strays_like_the_real_one():
+    async def scenario():
+        closet = InMemoryClosetFiles()
+        old = NOW - timedelta(days=2)
+        for path in (*STRAYS, upload_path(ALICE, ID), "closet-uploads-old/odd"):
+            closet.photos[path] = (b"x", old)
+        closet.photos[f"closet-uploads/{ALICE}/new"] = (b"x", NOW)
+        before = NOW - timedelta(days=1)
+        assert await closet.uploads_before(before) == ((ALICE, ID),)
+        assert await closet.has_photo(ALICE, ID)
+        assert not await closet.has_photo(ALICE, OTHER_ID)
+        assert await closet.delete_stray_uploads(before) == len(STRAYS)
+        assert set(closet.photos) == {
+            upload_path(ALICE, ID),
+            "closet-uploads-old/odd",
+            f"closet-uploads/{ALICE}/new",
+        }
+
+    asyncio.run(scenario())

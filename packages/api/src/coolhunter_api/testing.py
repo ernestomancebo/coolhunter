@@ -13,6 +13,7 @@ from typing import Any, Literal, Protocol
 from coolhunter_api.application.cache_keys import crop_hash
 from coolhunter_api.application.conversation_key import user_key as key_of
 from coolhunter_api.application.ports import (
+    CLOSET_UPLOADS,
     MAX_STORED_MESSAGES,
     AgentReply,
     Claim,
@@ -35,6 +36,7 @@ from coolhunter_api.application.ports import (
     cutout_folder,
     cutout_path,
     is_selfie_of,
+    split_upload_path,
     upload_folder,
     upload_path,
 )
@@ -1039,6 +1041,9 @@ class InMemoryClosetFiles:
             raise PhotoTooLarge("the photo is too large")
         return content
 
+    async def has_photo(self, user_key: str, garment_id: str) -> bool:
+        return upload_path(user_key, garment_id) in self.photos
+
     async def save_cutout(self, user_key: str, garment_id: str, picture: bytes) -> str:
         path = cutout_path(user_key, garment_id)
         self.cutouts[path] = picture
@@ -1071,13 +1076,26 @@ class InMemoryClosetFiles:
         self._delete(self.photos, upload_folder(user_key))
         self._delete(self.cutouts, cutout_folder(user_key))
 
+    def _uploaded_before(self, before: datetime) -> list[str]:
+        return [
+            path
+            for path, (_, uploaded_at) in self.photos.items()
+            if path.startswith(CLOSET_UPLOADS) and uploaded_at < before
+        ]
+
     async def uploads_before(self, before: datetime) -> tuple[tuple[str, str], ...]:
-        found = []
-        for path, (_, uploaded_at) in self.photos.items():
-            _, user_key, garment_id = path.split("/")
-            if uploaded_at < before:
-                found.append((user_key, garment_id))
-        return tuple(found)
+        names = self._uploaded_before(before)
+        return tuple(found for name in names if (found := split_upload_path(name)))
+
+    async def delete_stray_uploads(self, before: datetime) -> int:
+        strays = [
+            name
+            for name in self._uploaded_before(before)
+            if split_upload_path(name) is None
+        ]
+        for name in strays:
+            del self.photos[name]
+        return len(strays)
 
 
 class InMemoryHuntStore:

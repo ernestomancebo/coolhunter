@@ -1301,6 +1301,13 @@ def parse_upload_path(pathname: str, user_key: str) -> str | None:
     return garment_id
 
 
+def split_upload_path(pathname: str) -> tuple[str, str] | None:
+    """(user_key, garment_id) when pathname is anyone's upload path, else None."""
+    user_key = pathname.removeprefix(CLOSET_UPLOADS).partition("/")[0]
+    garment_id = parse_upload_path(pathname, user_key)
+    return None if garment_id is None else (user_key, garment_id)
+
+
 @runtime_checkable
 class ClosetFiles(Protocol):
     """The closet's pictures. Every path is made from a user_key and a garment id,
@@ -1309,6 +1316,10 @@ class ClosetFiles(Protocol):
     async def photo(self, user_key: str, garment_id: str) -> bytes:
         """The uploaded photo, which stays. Raises PhotoMissing, PhotoTooLarge,
         UpstreamError."""
+        ...
+
+    async def has_photo(self, user_key: str, garment_id: str) -> bool:
+        """Whether anything was uploaded for the garment. Raises UpstreamError."""
         ...
 
     async def save_cutout(self, user_key: str, garment_id: str, picture: bytes) -> str:
@@ -1334,4 +1345,9 @@ class ClosetFiles(Protocol):
 
     async def uploads_before(self, before: datetime) -> tuple[tuple[str, str], ...]:
         """(user_key, garment_id) of every upload made before `before`."""
+        ...
+
+    async def delete_stray_uploads(self, before: datetime) -> int:
+        """Delete what was put under CLOSET_UPLOADS before `before` at a name that
+        is no upload path, so uploads_before cannot name it; return how many."""
         ...

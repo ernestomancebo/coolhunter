@@ -15,7 +15,7 @@ from coolhunter_api.application.ports import (
     CLOSET_UPLOADS,
     cutout_folder,
     cutout_path,
-    parse_upload_path,
+    split_upload_path,
     upload_folder,
     upload_path,
 )
@@ -63,6 +63,15 @@ class BlobClosetFiles:
             raise PhotoMissing("the photo is empty")
         return b"".join(chunks)
 
+    async def has_photo(self, user_key: str, garment_id: str) -> bool:
+        pathname = upload_path(user_key, garment_id)
+        async with self._blob.session("look for a photo"):
+            try:
+                await blob.head_blob(pathname)
+            except blob.BlobNotFoundError:
+                return False
+        return True
+
     async def save_cutout(self, user_key: str, garment_id: str, picture: bytes) -> str:
         pathname = cutout_path(user_key, garment_id)
         async with self._blob.session("save a cutout"):
@@ -104,18 +113,23 @@ class BlobClosetFiles:
             await self._blob.delete(names)
 
     async def uploads_before(self, before: datetime) -> tuple[tuple[str, str], ...]:
+        names = await self._uploaded_before(before)
+        return tuple(found for name in names if (found := split_upload_path(name)))
+
+    async def delete_stray_uploads(self, before: datetime) -> int:
+        names = await self._uploaded_before(before)
+        # no link is signed for such a name, so no garment can be waiting on it
+        strays = [name for name in names if split_upload_path(name) is None]
+        async with self._blob.session("delete stray closet uploads"):
+            await self._blob.delete(strays)
+        return len(strays)
+
+    async def _uploaded_before(self, before: datetime) -> list[str]:
         if before.tzinfo is None:
             raise ValueError("before must be timezone-aware")
         async with self._blob.session("list the closet uploads"):
-            old = [
+            return [
                 item.pathname
                 async for item in self._blob.list_blobs(CLOSET_UPLOADS)
                 if item.uploaded_at < before
             ]
-        found = []
-        for pathname in old:
-            user_key = pathname.removeprefix(CLOSET_UPLOADS).partition("/")[0]
-            # a path of another shape is none of ours: no link is signed for one
-            if garment_id := parse_upload_path(pathname, user_key):
-                found.append((user_key, garment_id))
-        return tuple(found)

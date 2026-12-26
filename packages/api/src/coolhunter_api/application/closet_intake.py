@@ -1,7 +1,7 @@
 """Taking photos into the closet: who may upload where.
 
 The server makes every garment id and path. A link is signed only for a path
-this person reserved and has not yet sent for reading, and every later step
+this person reserved and that has no photo yet, and every later step
 carries garment ids, which the store looks up among this person's own. Someone
 else's garment answers exactly as one that does not exist.
 """
@@ -114,12 +114,14 @@ class ClosetIntake:
 
     async def may_upload(self, user_key: str, pathname: str) -> None:
         """Return only if a link may be signed for pathname: this person reserved
-        it and its photo has not been sent. Raises GarmentNotFound."""
+        it and no photo is there yet. Raises GarmentNotFound, UpstreamError."""
         garment_id = parse_upload_path(pathname, user_key)
         if garment_id is None:
             raise GarmentNotFound("no such garment")
         garment = await self._store.garment(user_key, garment_id)
-        if garment.reading != "reserved":
+        if garment.reading != "reserved" or await self._files.has_photo(
+            user_key, garment_id
+        ):
             raise GarmentNotFound("no such garment")
 
     async def queue(self, user_key: str, ids: Sequence[str]) -> tuple[str, ...]:
@@ -150,10 +152,10 @@ class ClosetIntake:
             carry=lambda old, fresh: _retaken(old, fresh, is_print=is_print),
         )
         # the store has just found this id among the person's own garments
-        try:
-            await self._files.delete_photo(user_key, garment_id)
-            await self._files.delete_cutout(user_key, garment_id)
-        except UpstreamError:
-            # the retake stands; the sweep and "forget me" clear what is left
-            logger.warning("closet_old_files_kept")
+        for delete in (self._files.delete_photo, self._files.delete_cutout):
+            try:
+                await delete(user_key, garment_id)
+            except UpstreamError as error:
+                # the retake stands; the sweep and "forget me" clear what is left
+                logger.warning("closet_old_files_kept", error=type(error).__name__)
         return reservation

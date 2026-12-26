@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 import structlog
 from coolhunter_api.application.closet_intake import ClosetIntake, Reservation
-from coolhunter_api.application.ports import upload_path
+from coolhunter_api.application.ports import cutout_path, upload_path
 from coolhunter_api.domain.closet import (
     Answer,
     GarmentColour,
@@ -211,6 +211,23 @@ def test_may_upload_refuses_queued_ready_deleted_and_foreign_garments():
     assert run(scenario) == {"no such garment"}
 
 
+def test_may_upload_refuses_a_reservation_that_already_has_its_photo():
+    async def scenario(closet):
+        reservation = await closet.one()
+        theirs = await closet.with_files(BOB)
+        closet.files.put_photo(ALICE, reservation.id, b"photo")
+        before = await closet.snapshot(BOB)
+        message = await refused(
+            GarmentNotFound,
+            closet.intake.may_upload(ALICE, reservation.upload_path),
+        )
+        assert await closet.snapshot(BOB) == before
+        assert theirs.id != reservation.id
+        return message
+
+    assert run(scenario) == "no such garment"
+
+
 def test_may_upload_accepts_a_fresh_reservation():
     async def scenario(closet):
         reservation = await closet.one()
@@ -396,5 +413,28 @@ def test_a_retake_stands_when_the_old_files_cannot_be_deleted():
 
     with structlog.testing.capture_logs() as logs:
         old_id, new_id = run(scenario)
-    assert [entry["event"] for entry in logs] == ["closet_old_files_kept"]
+    assert [entry["event"] for entry in logs] == ["closet_old_files_kept"] * 2
     assert not any(secret in str(logs) for secret in (ALICE, old_id, new_id))
+
+
+@pytest.mark.parametrize("failing", ["delete_photo", "delete_cutout"])
+def test_a_retake_still_deletes_one_old_file_when_the_other_fails(failing):
+    async def fail(user_key, garment_id):
+        raise UpstreamError("Blob store failed")
+
+    async def scenario(closet):
+        old = await closet.with_files(ALICE, reading="needs_retake")
+        setattr(closet.files, failing, fail)
+        await closet.intake.retake(ALICE, old.id, is_print=False)
+        _, stored = await closet.snapshot(ALICE)
+        return old.id, set(stored)
+
+    with structlog.testing.capture_logs() as logs:
+        old_id, left = run(scenario)
+
+    path = upload_path if failing == "delete_photo" else cutout_path
+    assert left == {path(ALICE, old_id)}
+    assert [(e["event"], e["error"]) for e in logs] == [
+        ("closet_old_files_kept", "UpstreamError")
+    ]
+    assert not any(secret in str(logs) for secret in (ALICE, old_id))

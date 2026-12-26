@@ -49,6 +49,7 @@ class FakeBlobServer:
         self.chunks_served = 0
         self.download_error: int | Exception | None = None
         self.delete_error: int | Exception | None = None
+        self.head_error: int | Exception | None = None
         self.stream_error: Exception | None = None
         self.content_length = True
 
@@ -71,6 +72,8 @@ class FakeBlobServer:
             return self._download(unquote(request.url.path.removeprefix("/")))
         path = f"{request.url.scheme}://{request.url.host}{request.url.path}"
         if path == BLOB_API and request.method == "GET":
+            if "url" in request.url.params:
+                return self._head(request.url.params["url"])
             return self._list(request.url.params)
         if path.rstrip("/") == BLOB_API and request.method == "PUT":
             return self._put(request)
@@ -104,6 +107,27 @@ class FakeBlobServer:
                 "pathname": pathname,
                 "contentType": content_type,
                 "contentDisposition": "inline",
+                "etag": '"1"',
+            },
+        )
+
+    def _head(self, pathname: str):
+        import httpx
+
+        if self.head_error is not None:
+            return self._fail(self.head_error)
+        if pathname not in self.blobs:
+            return httpx.Response(404, json={"error": {"code": "not_found"}})
+        content, uploaded_at = self.blobs[pathname]
+        url = f"https://{DELIVERY_HOST}/{pathname}"
+        return httpx.Response(
+            200,
+            json={
+                "url": url,
+                "downloadUrl": f"{url}?download=1",
+                "pathname": pathname,
+                "size": len(content),
+                "uploadedAt": uploaded_at.isoformat(),
                 "etag": '"1"',
             },
         )
