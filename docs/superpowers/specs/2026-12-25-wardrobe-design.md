@@ -97,7 +97,7 @@ This is what we store for each garment:
 ```
 
 - `status` is owned or candidate. A candidate is a piece they are thinking of buying. It never counts in verdicts, gaps or outfits, and the daily sweep deletes it once it is a day old.
-- `reading` is queued, ready, needs_retake or failed. Only a ready garment counts in verdicts, gaps or outfits.
+- `reading` is reserved (no photo yet), queued, ready, needs_retake or failed. Only a ready garment counts in verdicts, gaps or outfits.
 - `kind.type` comes from our own closed list of about 40 to 60 types. `family` groups them. The list starts from [Fashionpedia](https://fashionpedia.github.io/home/) names, trimmed to what the rules use. If the model cannot tell the type, `type` is null and `family` is still set.
 - `look.colors` holds up to three colours, each at least 10% of the garment.
 - `look.pattern` is one of: plain, striped, checked, dotted, floral, graphic, other.
@@ -342,9 +342,15 @@ sequenceDiagram
     participant A as API
     participant B as Private Blob
     participant Q as Vercel Queue
-    P->>B: Upload the photos
-    P->>W: These are uploaded
-    W->>A: Create one garment per photo, state queued
+    P->>W: I want to add 24 photos
+    W->>A: Reserve 24 garments for this person
+    A-->>P: Garment ids and upload paths, chosen by the server
+    P->>W: Upload link for this path?
+    W->>A: Is it reserved by this person, with no photo yet?
+    W-->>P: Link for that one path, valid 2 minutes
+    P->>B: Upload the photo
+    P->>W: These garment ids are uploaded
+    W->>A: Mark them queued, if they are this person's
     W->>Q: One message per garment, holding only its id
     W-->>P: All uploaded, you can close this
     Note over P,W: The person answers the questions, or leaves
@@ -401,6 +407,25 @@ flowchart TD
 - Locally and in tests, an in-process queue behind the same port replaces Vercel's.
 
 **"Buy it or leave it" does not use the queue.** Someone in a shop wants one answer now, so that single photo is read during the request, by the same code.
+
+### Upload links and ownership
+
+All users share one private Blob store. They are separated by path, so the path checks are the security boundary.
+
+The selfie upload was reviewed on 2026-12-25 as the model for this one. Its links are safe against writing to another person's folder: the route checks the path against the signed-in user, and the link is signed for one exact path, for writing only, without overwriting, for images up to 10 MB, for two minutes. The secret signing key never reaches the browser. The API checks the owner again, from the verified session token, before it reads or deletes. Two things are not good enough to copy: the browser picks the file name, and nothing limits how many links a person can ask for.
+
+**Rules for the closet**
+
+1. **The server chooses every path.** The API reserves garments first and returns `closet-uploads/{owner}/{garment_id}`. The owner comes from the verified session, never from the request.
+2. **A link needs a reservation.** The web app signs a link only when the API confirms that the exact path is reserved by this person and has no photo yet. The session, daily and closet limits are enforced when reserving, so they also cap links.
+3. **Links stay as narrow as the selfie's:** one path, write only, no overwrite, images only, 10 MB, two minutes.
+4. **Later requests carry garment ids, never paths.** The API finds the path in its own row, and every query filters by the signed-in person. Someone else's garment answers 404, the same as one that does not exist.
+5. **The background job trusts only the row.** A message holds a garment id. The path and owner come from the database, and the owner in the path is checked again before reading or deleting.
+6. **Uploads and cutouts live apart.** Cutouts go to `closet/{user_key}/{garment_id}`, which only the API writes. No link is ever issued for that prefix, nor can a selfie link write to either.
+7. **Pictures are fetched by garment id** through a signed-in route that checks ownership and is not cached by shared caches. Blob addresses are never sent to the browser.
+8. **The bytes decide what a file is.** The API decodes it as an image within the size and pixel limits, whatever type the upload claimed.
+9. **The internal reading route has its own secret,** separate from the cron secret.
+10. Reservations without a photo are removed by the daily sweep. So is anything under `closet-uploads/` without a matching row, which covers a link used just after "forget me".
 
 ### Reused
 
@@ -463,6 +488,15 @@ Targets before turning it on in production **(call)**:
 | A 40-photo batch, from last upload to all ready | under 5 minutes |
 
 **Tests in code:** every row of both decision tables; missing profile; no answers; every role; pairing tips; deletion in every failure path; a message delivered twice, late or after "forget me"; retries running out; consent refused, granted and withdrawn; forget me; and one person never reaching another's closet.
+
+**Ownership tests**, with two accounts, each expecting a refusal and no change to the other's files:
+
+- asking for a link to the other's path, a path with `..`, an encoded slash, a different letter case, an extra folder, the cutout prefix or the selfie prefix;
+- asking for a link to a reserved garment that is not theirs, already has a photo, or was deleted;
+- marking, reading, editing, retrying, deleting or viewing the picture of the other's garment id;
+- calling the internal route without its secret, or with the cron secret.
+
+**On staging, against the real Blob store,** since our own tests cannot prove Vercel enforces the signature: change the path in a valid link, reuse it after upload, use it after it expires, send a file that is too large or of another type, and use it to read or delete. All must fail. This must pass before the feature is on in production.
 
 **Rollout:** staging first, then the owner's own closet in production, then everyone. The landing page in PR #128, not yet merged, lists "Closet cleanup" under "Next". It moves out only once the feature is on for everyone.
 
