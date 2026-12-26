@@ -1,6 +1,6 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import (
     TYPE_CHECKING,
@@ -29,6 +29,7 @@ from coolhunter_api.domain.catalog import (
     Gone,
     ProductRef,
 )
+from coolhunter_api.domain.closet import Garment as ClosetGarment
 from coolhunter_api.domain.closet import GarmentColour, RetakeReason
 from coolhunter_api.domain.colour import ColourReadout, RegionSamples, StudyAnswers
 from coolhunter_api.domain.conversation import (
@@ -1118,4 +1119,117 @@ class ConversationBlobs(Protocol):
 class Summariser(Protocol):
     async def __call__(self, summary: str | None, older: Sequence[Turn]) -> str:
         """The earlier summary and the turns after it, as one new summary."""
+        ...
+
+
+class ClosetSettings(BaseModel):
+    """What the person has said about their closet. None means not asked yet."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    keep_pictures: bool | None = None
+    pictures_wording: int | None = None
+    pictures_answered_at: AwareDatetime | None = None
+    roles: Mapping[str, bool] = Field(default_factory=dict)
+
+
+class Claim(BaseModel):
+    """The right to read one garment's photo, until it is released or lapses."""
+
+    model_config = ConfigDict(frozen=True)
+
+    user_key: str
+    garment: ClosetGarment
+    attempt: int
+
+
+ClaimResult = Claim | Literal["gone", "busy"]
+
+
+@runtime_checkable
+class ClosetStore(Protocol):
+    """Garments and closet settings. Another user's garment reads as unknown.
+
+    claim, release, stale and existing serve the background reading and the sweep,
+    which work from garment ids and never from a user's request.
+    """
+
+    async def reserve(
+        self,
+        user_key: str,
+        garments: Sequence[ClosetGarment],
+        today: date,
+        *,
+        daily: int,
+        closet: int,
+    ) -> None:
+        """Add all of them or none. `daily` counts today's reservations, deleted
+        ones included; `closet` counts the garments held now.
+
+        Raises DailyLimitReached, ClosetFull.
+        """
+        ...
+
+    async def garments(self, user_key: str) -> tuple[ClosetGarment, ...]:
+        """Oldest first, reservations included."""
+        ...
+
+    async def garment(self, user_key: str, garment_id: str) -> ClosetGarment:
+        """Raises GarmentNotFound."""
+        ...
+
+    async def mutate(
+        self,
+        user_key: str,
+        changes: Mapping[str, Callable[[ClosetGarment], ClosetGarment]],
+    ) -> tuple[ClosetGarment, ...]:
+        """Apply every change to the garment as stored, all or none, and return the
+        results in the order of `changes`. Raises GarmentNotFound."""
+        ...
+
+    async def mark_queued(
+        self,
+        user_key: str,
+        ids: Sequence[str],
+        now: datetime,
+        stuck_after: timedelta,
+    ) -> tuple[str, ...]:
+        """Queue the reserved garments and those queued longer than `stuck_after`,
+        and return their ids. The others are left alone. Raises GarmentNotFound,
+        queuing nothing."""
+        ...
+
+    async def stuck(self, user_key: str, before: datetime) -> frozenset[str]:
+        """The ids queued since before `before`."""
+        ...
+
+    async def claim(
+        self, garment_id: str, now: datetime, *, lease: timedelta, at_once: int
+    ) -> ClaimResult:
+        """Take a queued garment for `lease`. "gone" when there is nothing to read,
+        "busy" while it is taken or `at_once` garments already are."""
+        ...
+
+    async def release(self, garment_id: str) -> None: ...
+
+    async def delete(self, user_key: str, garment_id: str) -> None:
+        """Raises GarmentNotFound."""
+        ...
+
+    async def settings(self, user_key: str) -> ClosetSettings: ...
+
+    async def change_settings(
+        self, user_key: str, change: Callable[[ClosetSettings], ClosetSettings]
+    ) -> ClosetSettings: ...
+
+    async def stale(self, before: datetime) -> tuple[tuple[str, ClosetGarment], ...]:
+        """(user_key, garment) for every one reserved or queued since before."""
+        ...
+
+    async def existing(self, ids: Sequence[str]) -> frozenset[str]:
+        """Which of these ids still have a garment."""
+        ...
+
+    async def forget(self, user_key: str) -> None:
+        """Delete the user's garments and settings, today's count included."""
         ...

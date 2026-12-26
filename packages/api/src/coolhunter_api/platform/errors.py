@@ -204,3 +204,17 @@ class GarmentNotFound(AppError):
 
     status = 404
     slug = "garment-not-found"
+
+
+class DailyLimitReached(AppError):
+    """Today's photo allowance is used up."""
+
+    status = 409
+    slug = "daily-limit-reached"
+
+
+class ClosetFull(AppError):
+    """The closet holds as many garments as it can."""
+
+    status = 409
+    slug = "closet-full"

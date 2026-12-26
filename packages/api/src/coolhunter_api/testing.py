@@ -5,7 +5,8 @@ import functools
 import hashlib
 import math
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal, Protocol
 
@@ -14,6 +15,9 @@ from coolhunter_api.application.conversation_key import user_key as key_of
 from coolhunter_api.application.ports import (
     MAX_STORED_MESSAGES,
     AgentReply,
+    Claim,
+    ClaimResult,
+    ClosetSettings,
     ColourStudy,
     Conversation,
     ConversationMessage,
@@ -39,6 +43,7 @@ from coolhunter_api.domain.catalog import (
     ProductRef,
 )
 from coolhunter_api.domain.closet import COLOURS, GarmentColour, lab_of
+from coolhunter_api.domain.closet import Garment as ClosetGarment
 from coolhunter_api.domain.colour import RegionSamples
 from coolhunter_api.domain.conversation import (
     Budget,
@@ -63,8 +68,11 @@ from coolhunter_api.domain.photo import Box, Person, Photo
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.platform.errors import (
     AppError,
+    ClosetFull,
     ConversationNotFound,
+    DailyLimitReached,
     DescriberFailed,
+    GarmentNotFound,
     InvalidPhoto,
     SearchFailed,
     ThumbnailRejected,
@@ -821,6 +829,163 @@ class InMemoryColourStudyStore:
         for user_key in idle:
             del self._studies[user_key]
         return len(idle)
+
+
+@dataclass
+class _ClosetRow:
+    user_key: str
+    garment: ClosetGarment
+    queued_at: datetime | None = None
+    claimed_at: datetime | None = None
+    attempts: int = 0
+
+    @property
+    def waiting_since(self) -> datetime:
+        return self.queued_at or self.garment.created_at
+
+
+class InMemoryClosetStore:
+    """No method awaits, so each one is atomic as the SQL transactions are."""
+
+    def __init__(self) -> None:
+        self._rows: dict[str, _ClosetRow] = {}
+        self._settings: dict[str, ClosetSettings] = {}
+        self._reserved: dict[str, tuple[date, int]] = {}
+
+    def _owned(self, user_key: str, garment_id: str) -> _ClosetRow:
+        row = self._rows.get(garment_id)
+        if row is None or row.user_key != user_key:
+            raise GarmentNotFound("no such garment")
+        return row
+
+    def _oldest_first(self) -> list[_ClosetRow]:
+        return sorted(
+            self._rows.values(),
+            key=lambda row: (row.garment.created_at, row.garment.id),
+        )
+
+    async def reserve(
+        self,
+        user_key: str,
+        garments: Sequence[ClosetGarment],
+        today: date,
+        *,
+        daily: int,
+        closet: int,
+    ) -> None:
+        day, count = self._reserved.get(user_key, (today, 0))
+        count = count if day == today else 0
+        if count + len(garments) > daily:
+            raise DailyLimitReached("no more photos today")
+        held = sum(row.user_key == user_key for row in self._rows.values())
+        if held + len(garments) > closet:
+            raise ClosetFull("the closet is full")
+        ids = [garment.id for garment in garments]
+        if len(set(ids)) < len(ids) or any(i in self._rows for i in ids):
+            raise UpstreamError("")
+        for garment in garments:
+            self._rows[garment.id] = _ClosetRow(user_key, garment)
+        self._reserved[user_key] = (today, count + len(garments))
+
+    async def garments(self, user_key: str) -> tuple[ClosetGarment, ...]:
+        return tuple(
+            row.garment for row in self._oldest_first() if row.user_key == user_key
+        )
+
+    async def garment(self, user_key: str, garment_id: str) -> ClosetGarment:
+        return self._owned(user_key, garment_id).garment
+
+    async def mutate(
+        self,
+        user_key: str,
+        changes: Mapping[str, Callable[[ClosetGarment], ClosetGarment]],
+    ) -> tuple[ClosetGarment, ...]:
+        rows = [self._owned(user_key, garment_id) for garment_id in changes]
+        changed = tuple(
+            change(row.garment) for row, change in zip(rows, changes.values())
+        )
+        for row, garment in zip(rows, changed):
+            row.garment = garment
+        return changed
+
+    async def mark_queued(
+        self,
+        user_key: str,
+        ids: Sequence[str],
+        now: datetime,
+        stuck_after: timedelta,
+    ) -> tuple[str, ...]:
+        rows = [self._owned(user_key, garment_id) for garment_id in dict.fromkeys(ids)]
+        queued = []
+        for row in rows:
+            reading = row.garment.reading
+            if reading == "reserved" or (
+                reading == "queued" and row.waiting_since < now - stuck_after
+            ):
+                row.garment = row.garment.model_copy(update={"reading": "queued"})
+                row.queued_at = now
+                queued.append(row.garment.id)
+        return tuple(queued)
+
+    async def stuck(self, user_key: str, before: datetime) -> frozenset[str]:
+        return frozenset(
+            row.garment.id
+            for row in self._rows.values()
+            if row.user_key == user_key
+            and row.garment.reading == "queued"
+            and row.waiting_since < before
+        )
+
+    async def claim(
+        self, garment_id: str, now: datetime, *, lease: timedelta, at_once: int
+    ) -> ClaimResult:
+        def taken(row: _ClosetRow) -> bool:
+            return row.claimed_at is not None and row.claimed_at > now - lease
+
+        row = self._rows.get(garment_id)
+        if row is None or row.garment.reading != "queued":
+            return "gone"
+        if taken(row) or sum(map(taken, self._rows.values())) >= at_once:
+            return "busy"
+        row.claimed_at = now
+        row.attempts += 1
+        return Claim(user_key=row.user_key, garment=row.garment, attempt=row.attempts)
+
+    async def release(self, garment_id: str) -> None:
+        if row := self._rows.get(garment_id):
+            row.claimed_at = None
+
+    async def delete(self, user_key: str, garment_id: str) -> None:
+        self._owned(user_key, garment_id)
+        del self._rows[garment_id]
+
+    async def settings(self, user_key: str) -> ClosetSettings:
+        return self._settings.get(user_key, ClosetSettings())
+
+    async def change_settings(
+        self, user_key: str, change: Callable[[ClosetSettings], ClosetSettings]
+    ) -> ClosetSettings:
+        settings = change(await self.settings(user_key))
+        self._settings[user_key] = settings
+        return settings
+
+    async def stale(self, before: datetime) -> tuple[tuple[str, ClosetGarment], ...]:
+        return tuple(
+            (row.user_key, row.garment)
+            for row in self._oldest_first()
+            if row.garment.reading in ("reserved", "queued")
+            and row.waiting_since < before
+        )
+
+    async def existing(self, ids: Sequence[str]) -> frozenset[str]:
+        return frozenset(i for i in ids if i in self._rows)
+
+    async def forget(self, user_key: str) -> None:
+        self._rows = {
+            i: row for i, row in self._rows.items() if row.user_key != user_key
+        }
+        self._settings.pop(user_key, None)
+        self._reserved.pop(user_key, None)
 
 
 class InMemoryHuntStore:

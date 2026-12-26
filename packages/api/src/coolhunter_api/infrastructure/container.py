@@ -27,6 +27,7 @@ from coolhunter_api.infrastructure.blob_store import (
     BlobConversationBlobs,
 )
 from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
+from coolhunter_api.infrastructure.closet_store import SqlClosetStore
 from coolhunter_api.infrastructure.conversation_store import SqliteConversationStore
 from coolhunter_api.infrastructure.garment_cutout import (
     LazyU2Netp,
@@ -399,6 +400,7 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
     hunts = providers.Singleton(_hunt_store, memory=agent_memory)
     conversations = providers.Singleton(SqlConversationHistory, engine=engine)
     studies = providers.Singleton(_study_store, engine=engine, memory=agent_memory)
+    closet = providers.Singleton(SqlClosetStore, engine=engine)
 
     blob_connection = providers.Singleton(BlobConnection.from_settings, settings)
     selfie_inbox = providers.Singleton(
