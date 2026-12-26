@@ -48,4 +48,48 @@ describe("privacy page", () => {
         "They never see your style or fragrance quiz answers or scores.",
     );
   });
+
+  it("words the closet for those who use it", () => {
+    expect(text()).toContain(
+      "The closet is not open to everyone yet. This part applies only if you use it.",
+    );
+  });
+
+  it("says each garment is kept as a written description", () => {
+    expect(text()).toContain("We keep a written description of each garment");
+  });
+
+  it("says photos are deleted after reading", () => {
+    expect(text()).toContain(
+      "The photo you upload waits in private storage until our server has read it, and is then deleted.",
+    );
+  });
+
+  it("says pictures are kept only if the person agrees, and for two days unanswered", () => {
+    const page = text();
+    expect(page).toContain(
+      "We keep these pictures for longer than about two days only if you agree.",
+    );
+    expect(page).toContain(
+      "If you have not answered, the first daily cleanup after a picture is a day old deletes it, so within about two days.",
+    );
+  });
+
+  it("says a cut-out goes to a hosted model with zero retention", () => {
+    expect(text()).toContain(
+      "sends that cut-out, on a plain grey background, to a hosted AI model through Vercel’s AI Gateway with zero data retention.",
+    );
+  });
+
+  it("says the person check can miss, and can be skipped for a print", () => {
+    const page = text();
+    expect(page).toContain("This is a strong filter, not a guarantee.");
+    expect(page).toContain("a print on the garment, that check is skipped");
+  });
+
+  it("says the day's photo count can outlast forget me", () => {
+    expect(text()).toContain(
+      "One thing can outlast it: the count of closet photos you added that day",
+    );
+  });
 });

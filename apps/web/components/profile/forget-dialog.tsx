@@ -10,6 +10,7 @@ import { deleteProfile } from "@/lib/profile";
 const DELETED = [
   "Your gender, sizes, colour season and palette, country and currency",
   "All your conversations with the shopper",
+  "Your closet, if you use it: every garment, its pictures and any photo still waiting",
   "When you joined and that you finished the setup, so the setup starts again",
 ];
 
