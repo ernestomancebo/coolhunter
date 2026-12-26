@@ -71,6 +71,13 @@ function fakes(initial: ClosetView = closet()) {
       return { id: fresh, upload_path: `closet-uploads/k/${fresh}` };
     }),
     answer: vi.fn(async (answers: Parameters<AddClothesDeps["api"]["answer"]>[0]) => {
+      const on = "2026-12-26";
+      for (const [id, value] of Object.entries(answers.still_wears ?? {})) {
+        edit(id, (g) => ({ owner: { ...g.owner, still_wears: { value, asked_on: on } } }));
+      }
+      for (const [id, value] of Object.entries(answers.fit ?? {})) {
+        edit(id, (g) => ({ owner: { ...g.owner, fit: { value, asked_on: on } } }));
+      }
       for (const id of answers.checked ?? []) {
         edit(id, (g) => ({ owner: { ...g.owner, checked: true } }));
       }
@@ -702,5 +709,86 @@ describe("coming back", () => {
     c.next();
     await settle();
     expect(f.api.answer).toHaveBeenCalledWith({ still_wears: { half: true, new: false } });
+  });
+});
+
+describe("adding more from Check", () => {
+  it("goes back to Upload and asks only about the new photos", async () => {
+    const { f, c } = await at("check");
+    c.addMore();
+    expect(c.state.step).toBe("upload");
+    expect(c.state.more).toBe(true);
+    expect(c.state.items).toEqual([]);
+    expect(f.revoked).toHaveLength(2);
+    expect(f.api.remove).not.toHaveBeenCalled();
+    c.add(photos(1));
+    await settle();
+    c.next();
+    c.allNew();
+    c.next();
+    await settle();
+    expect(f.api.answer).toHaveBeenLastCalledWith({ still_wears: { g3: true } });
+  });
+
+  it("back returns to Check without adding anything", async () => {
+    const { c } = await at("check");
+    c.addMore();
+    c.back();
+    expect(c.state.step).toBe("check");
+  });
+
+  it("keeps a photo that did not go, and does not ask a retake what it already answered", async () => {
+    const refused = garment("old", { reading: "failed", owner: answered(false) });
+    const f = fakes(closet([refused], true));
+    const c = new AddClothesController(closet([refused], true), f.deps);
+    expect(c.state.step).toBe("check");
+    f.failures.set("new", 1);
+    c.retake("old", photo("new"), false);
+    await settle();
+    c.addMore();
+    expect(c.state.items).toHaveLength(1);
+    c.retry(0);
+    await settle();
+    c.add(photos(1));
+    await settle();
+    c.next();
+    c.allNew();
+    c.next();
+    await settle();
+    expect(f.api.answer).toHaveBeenLastCalledWith({ still_wears: { g2: true } });
+  });
+});
+
+describe("answering the questions again", () => {
+  const view = closet(
+    [
+      garment("a", { reading: "ready", owner: answered(true) }),
+      garment("b", { reading: "ready", owner: answered(true) }),
+      garment("c", { reading: "failed", owner: answered(true) }),
+    ],
+    true,
+  );
+
+  it("asks about every readable garment, from what was said, and is then done", async () => {
+    const f = fakes(view);
+    const c = new AddClothesController(view, f.deps, { again: true });
+    expect(c.state.step).toBe("worn");
+    expect(c.state.items.map((i) => i.id)).toEqual(["a", "b"]);
+    expect([...c.state.worn]).toEqual(["a", "b"]);
+    c.toggleWorn("b");
+    c.next();
+    await settle();
+    expect(f.api.answer).toHaveBeenLastCalledWith({ still_wears: { a: true, b: false } });
+    c.togglePoorFit("a");
+    c.next();
+    await settle();
+    expect(f.api.answer).toHaveBeenLastCalledWith({ fit: { a: "poor", b: "good" } });
+    expect(c.state.step).toBe("done");
+  });
+
+  it("has no upload to go back to", () => {
+    const c = new AddClothesController(view, fakes(view).deps, { again: true });
+    c.back();
+    expect(c.state.step).toBe("worn");
   });
 });

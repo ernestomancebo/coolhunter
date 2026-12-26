@@ -84,3 +84,17 @@ export function typeLabel(type: string): string {
   const words = SPELLED[type] ?? type.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+/** The basics looked for, in the order of ROLES in the API's domain/closet_rules.py. */
+export const ROLE_LABELS: Readonly<Record<string, string>> = {
+  white_shirt: "White shirt",
+  neutral_tee: "Plain tee in a neutral",
+  plain_knit: "Plain knit",
+  dark_jeans: "Dark jeans",
+  neutral_trousers: "Neutral trousers",
+  blazer: "Blazer or tailored jacket",
+  coat: "Coat or weatherproof jacket",
+  clean_sneakers: "Clean, plain sneakers",
+  smart_shoes: "Smart shoes",
+  dress_or_skirt: "Simple dress or skirt",
+};

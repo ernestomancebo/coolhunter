@@ -1,6 +1,6 @@
 import { closetPath } from "./api-route";
 import { forward, type Session } from "./backend";
-import { type ClosetView, parseCloset } from "./closet";
+import { type ClosetStatus, type ClosetView, parseCloset, parseClosetStatus } from "./closet";
 import { apiUrl as defaultApiUrl } from "./env";
 import { PROFILE_TIMEOUT_MS } from "./profile-server";
 import { clerkSession } from "./session";
@@ -32,6 +32,37 @@ export async function fetchCloset({
 /** The closet of the request being handled. */
 export async function currentCloset(): Promise<ClosetView | "off" | null> {
   return fetchCloset({ session: await clerkSession(), apiUrl: defaultApiUrl() });
+}
+
+const OFF: ClosetStatus = { enabled: false, to_check: 0 };
+
+/** The closet's mark in the navigation; off on any failure, so no page depends on it. */
+export async function fetchClosetStatus({
+  session,
+  apiUrl,
+  fetchImpl,
+  timeoutMs = PROFILE_TIMEOUT_MS,
+}: Options): Promise<ClosetStatus> {
+  try {
+    const response = await forward(
+      new Request("http://internal.invalid/", {
+        method: "GET",
+        signal: AbortSignal.timeout(timeoutMs),
+      }),
+      { session, apiUrl, path: closetPath("/status"), fetchImpl },
+    );
+    return (response.ok ? parseClosetStatus(await response.json()) : null) ?? OFF;
+  } catch {
+    return OFF;
+  }
+}
+
+export async function currentClosetStatus(): Promise<ClosetStatus> {
+  try {
+    return await fetchClosetStatus({ session: await clerkSession(), apiUrl: defaultApiUrl() });
+  } catch {
+    return OFF;
+  }
 }
 
 /** Where the wizard goes back to; only the two known values of `?from` choose, never a path. */

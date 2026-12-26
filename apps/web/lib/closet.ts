@@ -105,6 +105,18 @@ export function isGarmentId(value: string): boolean {
 /** The version of the pictures question shown to the person. */
 const PICTURES_WORDING = 1;
 
+export type ClosetStatus = { enabled: boolean; to_check: number };
+
+/** Whether the person has the closet, and how much waits to be checked; null when unreadable. */
+export function parseClosetStatus(value: unknown): ClosetStatus | null {
+  try {
+    const r = record(value, "closet status");
+    return { enabled: bool(r.enabled, "enabled"), to_check: num(r.to_check, "to_check") };
+  } catch {
+    return null;
+  }
+}
+
 const num = (value: unknown, what: string): number =>
   typeof value === "number" ? value : fail(what);
 

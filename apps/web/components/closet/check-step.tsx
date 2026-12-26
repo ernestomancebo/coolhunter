@@ -10,12 +10,12 @@ import { SELFIE_CONTENT_TYPES } from "@/lib/selfie";
 import { GarmentEditor } from "./garment-editor";
 import { GarmentPicture, PhotoPreview } from "./garment-picture";
 
-const RETAKE_COPY: Record<RetakeReason, string> = {
+export const RETAKE_COPY: Record<RetakeReason, string> = {
   person: "Photograph the garment on its own.",
   too_alike: "Try a surface in a different colour.",
   unreadable: "We couldn't open this photo.",
 };
-const FAILED_COPY = "We couldn't read this photo.";
+export const FAILED_COPY = "We couldn't read this photo.";
 
 function Card({
   number,
@@ -102,6 +102,7 @@ export function CheckStep({
   onRetake,
   onRetry,
   onTryAgain,
+  onAddMore,
 }: {
   garments: GarmentView[];
   items: Item[];
@@ -110,6 +111,7 @@ export function CheckStep({
   onRetake(id: string, file: File, isPrint: boolean): void;
   onRetry(index: number): void;
   onTryAgain(id: string): void;
+  onAddMore(): void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const edited = garments.find((g) => g.id === editing);
@@ -216,6 +218,9 @@ export function CheckStep({
           );
         })}
       </ul>
+      <Button disabled={disabled} onClick={onAddMore}>
+        Add more clothes
+      </Button>
       <AnimatePresence>
         {edited && (
           <GarmentEditor

@@ -40,25 +40,37 @@ export function hasUnsavedTaps({
 }
 
 /** The full-screen "Add clothes" wizard, framed like the style quiz. */
-export function AddClothesFlow({ initial, returnTo }: { initial: ClosetView; returnTo: string }) {
+export function AddClothesFlow({
+  initial,
+  returnTo,
+  again = false,
+}: {
+  initial: ClosetView;
+  returnTo: string;
+  /** Asks the two questions again, about every garment. */
+  again?: boolean;
+}) {
   const router = useRouter();
-  const { state, controller } = useAddClothes(initial);
+  const { state, controller } = useAddClothes(initial, again);
   const { step, items, busy, closet } = state;
 
   // the pictures question is a step only for someone who had not answered it
   const [steps] = useState<Step[]>(() =>
-    initial.keep_pictures === null
-      ? ["upload", "worn", "fits", "pictures", "check"]
-      : ["upload", "worn", "fits", "check"],
+    state.again
+      ? ["worn", "fits"]
+      : initial.keep_pictures === null
+        ? ["upload", "worn", "fits", "pictures", "check"]
+        : ["upload", "worn", "fits", "check"],
   );
-  const shown = step === "done" ? "check" : step;
-  const number = steps.indexOf(shown) + 1;
+  const shown = step === "done" ? (state.again ? "fits" : "check") : step;
+  const number = Math.max(steps.indexOf(shown), 0) + 1;
   const label = `Step ${number} of ${steps.length}`;
   const percent = (number / steps.length) * 100;
 
   const unsent = items.some((item) => item.upload !== "sent");
   const [confirmingExit, setConfirmingExit] = useState(false);
-  const exit = () => router.replace(returnTo);
+  // not to the cleanup, which would send an unfinished closet straight back here
+  const exit = () => router.replace("/closet");
   const requestExit = () => (unsent || hasUnsavedTaps(state) ? setConfirmingExit(true) : exit());
 
   // Focus follows the step: the new heading takes it on a change, never on first mount.
@@ -148,8 +160,9 @@ export function AddClothesFlow({ initial, returnTo }: { initial: ClosetView; ret
                   </Button>
                 )}
                 <GarmentGrid
-                  label="Your photos"
-                  items={items}
+                  label={state.again ? "Your clothes" : "Your photos"}
+                  asFound={state.again}
+                  items={items.filter((item) => !item.carried)}
                   garments={closet.garments}
                   selected={shown === "worn" ? state.worn : state.poorFit}
                   disabled={busy}
@@ -173,6 +186,7 @@ export function AddClothesFlow({ initial, returnTo }: { initial: ClosetView; ret
                 onRetake={controller.retake}
                 onRetry={controller.retry}
                 onTryAgain={controller.tryAgain}
+                onAddMore={controller.addMore}
               />
             )}
           </motion.section>
@@ -184,7 +198,10 @@ export function AddClothesFlow({ initial, returnTo }: { initial: ClosetView; ret
         )}
       </main>
       <footer className="flex items-center justify-between gap-3 px-4 pb-6 sm:px-8">
-        {step === "worn" || step === "fits" || (step === "pictures" && items.length > 0) ? (
+        {(step === "upload" && state.more) ||
+        (step === "worn" && !state.again) ||
+        step === "fits" ||
+        (step === "pictures" && items.length > 0) ? (
           <Button disabled={busy} onClick={controller.back}>
             Back
           </Button>

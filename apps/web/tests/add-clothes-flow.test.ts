@@ -97,6 +97,7 @@ const check = (garments: GarmentView[], items: Item[] = []) =>
       onRetake: noop,
       onRetry: noop,
       onTryAgain: noop,
+      onAddMore: noop,
     }),
   );
 
@@ -416,5 +417,46 @@ describe("page", () => {
     expect(await load(new Response(null, { status: 404 }))).toBe("off");
     expect(await load(new Response(null, { status: 500 }))).toBeNull();
     expect(await load(Response.json({ nope: true }))).toBeNull();
+  });
+});
+
+describe("after a review", () => {
+  it("Check offers to add more clothes", () => {
+    expect(check([garment("a")])).toContain("Add more clothes");
+  });
+
+  it("asked again, a garment shows and is named as what was found, not as a number", () => {
+    const out = html(
+      createElement(GarmentGrid, {
+        label: "Your clothes",
+        items: [item("a", { preview: null })],
+        garments: [garment("a")],
+        selected: new Set<string>(),
+        disabled: false,
+        asFound: true,
+        onToggle: noop,
+      }),
+    );
+    expect(out).toContain('data-family="shirt"');
+    expect(out).toContain("Photo 1: Overshirt, olive");
+  });
+
+  it("answering again has two steps and no upload", () => {
+    const view = closet([
+      garment("a", {
+        owner: {
+          still_wears: { value: true, asked_on: "2026-12-26" },
+          fit: { value: "good", asked_on: "2026-12-26" },
+          keep_anyway: false,
+          checked: true,
+        },
+      }),
+    ]);
+    const out = html(
+      createElement(AddClothesFlow, { initial: view, returnTo: "/closet/cleanup", again: true }),
+    );
+    expect(out).toContain("Step 1 of 2");
+    expect(out).toContain("Do you still wear these?");
+    expect(out).not.toContain(">Back<");
   });
 });

@@ -6,12 +6,15 @@ import { AddClothesController, type WizardState } from "./add-clothes-controller
 import { closetApi, type ClosetView } from "./closet";
 
 /** A thin React wrapper over AddClothesController, on the closet the page loaded. */
-export function useAddClothes(initial: ClosetView): {
+export function useAddClothes(
+  initial: ClosetView,
+  again = false,
+): {
   state: WizardState;
   controller: AddClothesController;
 } {
   const controller = useMemo(
-    () => new AddClothesController(initial, { api: closetApi, upload: uploadPresigned }),
+    () => new AddClothesController(initial, { api: closetApi, upload: uploadPresigned }, { again }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the wizard starts from the closet the page loaded, once
     [],
   );

@@ -8,10 +8,13 @@
  * if queueing fails it shows as failed, and a retry queues it again without a second upload. An
  * upload that fails twice on one path gets a new reservation; a retake is queued as it is instead, so
  * the answers it carries are kept. Each question is saved as its step is left, so leaving midway loses
- * no answer. Changes go to the server one at a time. After `dispose`, anything that settles late
+ * no answer. "Add more clothes" goes from Check back to Upload, and drops what is already answered so
+ * it is not asked twice. With `again`, every readable garment is asked about once more, starting from
+ * what was said. Changes go to the server one at a time. After `dispose`, anything that settles late
  * changes nothing. Nothing is logged.
  */
 import type { closetApi, ClosetView, GarmentChange, GarmentView, Reservation } from "./closet";
+import { answered, askable, unanswered } from "./closet-groups";
 import { ProblemError } from "./profile";
 import { SAVE_FAILED } from "./profile-edits";
 import type { Uploader } from "./selfie-attachments";
@@ -36,6 +39,8 @@ export type Item = {
   preview: string | null;
   upload: "waiting" | "sending" | "sent" | "failed";
   error: string | null;
+  /** A retake of a garment already answered: it is not asked about. */
+  carried?: boolean;
 };
 export type WizardState = {
   step: Step;
@@ -47,6 +52,9 @@ export type WizardState = {
   busy: boolean;
   error: string | null;
   confirmNoneWorn: boolean;
+  /** Upload was reached from Check, to add more. */
+  more: boolean;
+  again: boolean;
 };
 
 export type AddClothesDeps = {
@@ -65,11 +73,6 @@ export type AddClothesDeps = {
  */
 type Entry = Item & { key: number; path: string | null; failures: number; retake: boolean };
 type Listener = () => void;
-
-/** The garments the two questions are asked about; a refused photo has nothing to show. */
-const askable = (g: GarmentView) => g.reading === "queued" || g.reading === "ready";
-const unanswered = (g: GarmentView) =>
-  askable(g) && (g.owner.still_wears === null || g.owner.fit === null);
 
 export function firstUnfinishedStep(closet: ClosetView): Step {
   const asked = closet.garments.filter(askable);
@@ -117,10 +120,12 @@ export class AddClothesController {
   constructor(
     initial: ClosetView,
     private readonly deps: AddClothesDeps,
+    { again = false }: { again?: boolean } = {},
   ) {
-    const back = initial.garments.filter(unanswered);
+    const back = initial.garments.filter(again ? askable : unanswered);
+    const asking = again && back.length > 0;
     this.state = {
-      step: firstUnfinishedStep(initial),
+      step: asking ? "worn" : firstUnfinishedStep(initial),
       direction: 1,
       items: back.map((g) => this.entry({ id: g.id, upload: "sent" })),
       worn: new Set(back.filter((g) => g.owner.still_wears?.value).map((g) => g.id)),
@@ -129,6 +134,8 @@ export class AddClothesController {
       busy: false,
       error: null,
       confirmNoneWorn: false,
+      more: false,
+      again: asking,
     };
   }
 
@@ -388,7 +395,7 @@ export class AddClothesController {
   };
 
   private get ids(): string[] {
-    return this.items.flatMap((item) => (item.id ? [item.id] : []));
+    return this.items.flatMap((item) => (item.id && !item.carried ? [item.id] : []));
   }
 
   toggleWorn = (id: string): void => {
@@ -444,7 +451,11 @@ export class AddClothesController {
     if (this.disposed || busy || items.some((item) => item.upload !== "sent")) return;
     const ids = this.ids;
     const answers = <T>(of: (id: string) => T) => Object.fromEntries(ids.map((id) => [id, of(id)]));
-    const afterFits: Step = closet.keep_pictures === null ? "pictures" : "check";
+    const afterFits: Step = this.state.again
+      ? "done"
+      : closet.keep_pictures === null
+        ? "pictures"
+        : "check";
     if (step === "upload") {
       if (ids.length) this.go("worn");
     } else if (step === "worn") {
@@ -482,9 +493,23 @@ export class AddClothesController {
     const { step, busy, confirmNoneWorn } = this.state;
     if (this.disposed || busy) return;
     if (confirmNoneWorn) return this.set({ confirmNoneWorn: false });
-    if (step === "worn") this.go("upload", -1);
+    if (step === "upload" && this.state.more) this.go("check");
+    else if (step === "worn" && !this.state.again) this.go("upload", -1);
     else if (step === "fits") this.go("worn", -1);
     else if (step === "pictures" && this.ids.length) this.go("fits", -1);
+  };
+
+  /** From Check, to Upload again: what is answered leaves the list, what is not sent stays. */
+  addMore = (): void => {
+    if (this.disposed || this.state.busy || this.state.step !== "check") return;
+    const known = new Map(this.state.closet.garments.map((g) => [g.id, g]));
+    const done = (item: Item) => {
+      const garment = item.id ? known.get(item.id) : undefined;
+      return item.upload === "sent" && (item.carried || (!!garment && answered(garment)));
+    };
+    for (const item of this.items) if (done(item)) this.release(item);
+    this.set({ items: this.items.filter((item) => !done(item)), more: true });
+    this.go("upload", -1);
   };
 
   fix = (id: string, change: GarmentChange): void => {
@@ -511,6 +536,7 @@ export class AddClothesController {
         this.disposed ? null : this.deps.api.retake(id, isPrint),
       );
       if (!reservation || this.disposed) return;
+      const replaced = this.state.closet.garments.find((g) => g.id === id);
       const old = this.items.find((item) => item.id === id);
       if (old) this.release(old);
       this.unqueued.delete(id);
@@ -519,6 +545,7 @@ export class AddClothesController {
         id: reservation.id,
         path: reservation.upload_path,
         retake: true,
+        carried: !!replaced && answered(replaced),
       };
       const garments = this.state.closet.garments.filter((g) => g.id !== id);
       this.set({
