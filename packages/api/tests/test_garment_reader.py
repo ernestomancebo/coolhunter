@@ -4,18 +4,25 @@ import asyncio
 import base64
 import json
 import logging
+import os
+import subprocess
+import sys
 
 import httpx
 import pytest
 from coolhunter_api.application.ports import GarmentReader, GarmentWords
 from coolhunter_api.domain.closet import TYPES, Kind
+from coolhunter_api.infrastructure import turn_cost
 from coolhunter_api.infrastructure.container import ShopperAdaptersContainer
 from coolhunter_api.infrastructure.garment_reader import (
     SCHEMA,
     SYSTEM,
     GatewayGarmentReader,
 )
-from coolhunter_api.infrastructure.gateway_llm import GatewayChats
+from coolhunter_api.infrastructure.gateway_llm import (
+    ZERO_DATA_RETENTION,
+    GatewayChats,
+)
 from coolhunter_api.platform.errors import UpstreamError
 from coolhunter_api.platform.settings import Settings
 from coolhunter_api.testing import FakeGarmentReader
@@ -170,6 +177,12 @@ def wire_reply(content):
                     "finish_reason": "stop",
                 }
             ],
+            "usage": {
+                "prompt_tokens": 1,
+                "completion_tokens": 1,
+                "total_tokens": 2,
+                "cost": 0.25,
+            },
         },
     )
 
@@ -188,13 +201,16 @@ def test_the_request_has_only_the_grey_picture_and_asks_zero_retention():
         timeout=5,
         http_async_client=httpx.AsyncClient(transport=httpx.MockTransport(handle)),
     )
-    words = asyncio.run(GatewayGarmentReader(chats=chats, timeout=5).read(GREY))
+    with turn_cost.counting() as spent:
+        words = asyncio.run(GatewayGarmentReader(chats=chats, timeout=5).read(GREY))
+        assert spent() == 0.25
 
     assert words.kind.type == "jeans"
     (body,) = bodies
     assert body["model"] == "openai/gpt-6-luna"
     assert body["providerOptions"] == {"gateway": {"zeroDataRetention": True}}
     assert body["response_format"]["type"] == "json_schema"
+    assert body["response_format"]["json_schema"]["strict"] is True
     system, user = body["messages"]
     assert system == {"role": "system", "content": SYSTEM}
     assert user == {
@@ -206,6 +222,87 @@ def test_the_request_has_only_the_grey_picture_and_asks_zero_retention():
             }
         ],
     }
+
+
+# A process of its own: LangSmith's exporter and the tracer provider are global.
+# The app's own instrument() sets tracing up; only the span sink is swapped.
+TRACED_READ = """
+import asyncio, os
+import httpx, logfire
+from fastapi import FastAPI
+from langchain_core.runnables import RunnableLambda
+from langchain_core.tracers.langchain import wait_for_all_tracers
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+from coolhunter_api.entrypoints import telemetry
+from coolhunter_api.infrastructure.garment_reader import GatewayGarmentReader
+from coolhunter_api.infrastructure.gateway_llm import GatewayChats
+from coolhunter_api.platform.errors import UpstreamError
+from coolhunter_api.platform.settings import Settings
+
+exporter = InMemorySpanExporter()
+telemetry.configure_logfire = lambda settings, env: logfire.configure(
+    send_to_logfire=False,
+    console=False,
+    scrubbing=False,
+    additional_span_processors=[SimpleSpanProcessor(exporter)],
+)
+telemetry.instrument(FastAPI(), Settings(_env_file=None))
+
+reply = {
+    "id": "c", "object": "chat.completion", "created": 0, "model": "m",
+    "choices": [{"index": 0, "finish_reason": "stop",
+                 "message": {"role": "assistant", "content": "zzanswer not json"}}],
+}
+
+
+async def main():
+    http = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=reply))
+    )
+    chats = GatewayChats(
+        base_url="https://ai-gateway.vercel.sh/v1", model="m", api_key="k",
+        timeout=5, http_async_client=http,
+    )
+    # proves that spans do reach the exporter
+    await RunnableLambda(lambda x: x, name="control_run").ainvoke("x")
+    try:
+        await GatewayGarmentReader(chats, 5).read(os.environ["PICTURE"].encode())
+    except UpstreamError:
+        print("refused")
+
+
+asyncio.run(main())
+wait_for_all_tracers()
+logfire.force_flush()
+for span in exporter.get_finished_spans():
+    print(span.to_json())
+"""
+
+
+@pytest.mark.parametrize("host", [{"VERCEL": "1", "VERCEL_ENV": "production"}, {}])
+def test_an_unreadable_answer_never_reaches_a_span(host):
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("LANGSMITH_", "LANGCHAIN_", "LOGFIRE_", "VERCEL"))
+    }
+    env |= host | {"PICTURE": "zzpicture", "LANGSMITH_API_KEY": "unused"}
+
+    done = subprocess.run(
+        [sys.executable, "-c", TRACED_READ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+
+    assert "refused" in done.stdout
+    assert "control_run" in done.stdout
+    for secret in ("zzanswer", base64.b64encode(b"zzpicture").decode()):
+        assert secret not in done.stdout
 
 
 @pytest.mark.parametrize(
@@ -243,6 +340,7 @@ def test_the_container_builds_the_reader_from_the_settings(clean_env):
     chat = reader._chats()
 
     assert (chat.model_name, chat.request_timeout) == ("openai/gpt-6-luna", 20)
+    assert chat.extra_body == ZERO_DATA_RETENTION
 
 
 def test_the_fake_reader_satisfies_the_port():

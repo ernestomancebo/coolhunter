@@ -1,13 +1,15 @@
 """The GarmentReader port: a hosted model on AI Gateway names the cut-out garment.
 
 Only the grey picture goes out. The answer is untrusted: each value is kept only if
-it is on its list. Nothing here logs.
+it is on its list. Nothing here logs, and the model call is not traced: a parser
+error carries the answer, and hiding a run's inputs and outputs does not hide errors.
 """
 
 import base64
 from collections.abc import Callable, Collection
 from typing import Any, get_args
 
+import langsmith
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -75,13 +77,17 @@ class GatewayGarmentReader:
         return _words(answer)
 
     async def _ask(self, on_grey: bytes) -> Any:
-        structured = self._chats().with_structured_output(SCHEMA, method="json_schema")
+        structured = self._chats().with_structured_output(
+            SCHEMA, method="json_schema", strict=True
+        )
         url = f"data:image/jpeg;base64,{base64.b64encode(on_grey).decode()}"
         messages = [
             SystemMessage(content=SYSTEM),
             HumanMessage(content=[{"type": "image_url", "image_url": {"url": url}}]),
         ]
-        return await invoke_retrying(structured, messages)
+        # the model's own callbacks (the Gateway cost) still run
+        with langsmith.tracing_context(enabled=False):
+            return await invoke_retrying(structured, messages)
 
 
 def _listed(value: Any, values: Collection[str]) -> Any:
