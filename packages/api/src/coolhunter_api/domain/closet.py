@@ -131,7 +131,7 @@ TYPES: Mapping[str, WearFacts] = MappingProxyType(
         "sneakers": _shoe((1, 3)),
         "loafers": _shoe((3, 5)),
         "derby_shoes": _shoe((3, 5)),
-        "boots": _shoe((2, 3), 2),
+        "boots": _shoe((2, 4), 2),
         "ankle_boots": _shoe((2, 4), 2),
         "heels": _shoe((3, 5)),
         "flats": _shoe((2, 4)),
@@ -141,7 +141,7 @@ TYPES: Mapping[str, WearFacts] = MappingProxyType(
         "hat": _accessory((2, 4), "head"),
         "cap": _accessory((1, 2), "head"),
         "bag": _accessory((2, 5)),
-        "tie": _accessory((4, 5)),
+        "tie": _accessory((3, 5)),
         "gloves": _accessory((2, 5)),
     }
 )

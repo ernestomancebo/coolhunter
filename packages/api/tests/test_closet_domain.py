@@ -43,7 +43,8 @@ def test_wear_facts_follow_the_table() -> None:
     assert TYPES["overshirt"] == ("shirt", {"torso"}, {"mid", "outer"}, (2, 3), 2)
     assert TYPES["cardigan"].layers == {"mid"}
     assert TYPES["cap"] == ("accessory", {"head"}, frozenset(), (1, 2), 1)
-    assert TYPES["tie"] == ("accessory", {"accessory"}, frozenset(), (4, 5), 1)
+    assert TYPES["tie"] == ("accessory", {"accessory"}, frozenset(), (3, 5), 1)
+    assert TYPES["boots"] == ("shoes", {"feet"}, frozenset(), (2, 4), 2)
 
 
 def test_the_first_eight_colours_are_neutral() -> None:

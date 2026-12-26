@@ -441,3 +441,105 @@ def test_a_tip_does_not_say_the_colour_twice(type):
     partner = garment(type, "denim")
     name = type.replace("_", " ")
     assert judge(tee, [tee, partner], Taste()).tip.text == f"Wear it with your {name}."
+
+
+def _of(*families):
+    return {name for name, facts in TYPES.items() if facts.family in families}
+
+
+_ITEMS = _of("shoes", "accessory")
+_ON_LEGS = _of("bottoms", "one_piece")
+
+# the spec's pairing table, row by row
+_TABLE = [
+    (("loafers", "derby_shoes", "boots", "ankle_boots", "heels", "flats"), _ON_LEGS),
+    (("sneakers", "sandals"), _ON_LEGS - {"trousers"}),
+    (
+        ("belt",),
+        {
+            "jeans",
+            "trousers",
+            "chinos",
+            "cargo_trousers",
+            "shorts",
+            "skirt",
+            "dress",
+            "jumpsuit",
+        },
+    ),
+    (("tie",), {"shirt", "denim_shirt"}),
+    (("scarf", "gloves", "hat"), _of("coat", "jacket") - {"waistcoat"}),
+    (("cap",), _of("top", "knit", "jacket", "coat")),
+    (("bag",), set(TYPES) - _ITEMS),
+]
+
+
+def _ranges_overlap(a, b):
+    (low, high), (other_low, other_high) = TYPES[a].formality, TYPES[b].formality
+    return low <= other_high and other_low <= high
+
+
+def test_the_pairing_table_has_a_row_for_every_shoe_and_accessory():
+    assert sorted(item for items, _ in _TABLE for item in items) == sorted(_ITEMS)
+
+
+@pytest.mark.parametrize(
+    ("item", "goes_with"),
+    [(item, goes_with) for items, goes_with in _TABLE for item in items],
+)
+def test_each_row_of_the_pairing_table(item, goes_with):
+    a = garment(item, "black")
+    expected = {type for type in goes_with if _ranges_overlap(item, type)}
+    assert expected
+    for type in set(TYPES) - _ITEMS:
+        b = garment(type, "navy")
+        assert pairs(a, b) == (type in expected), type
+        assert pairs(b, a) == (type in expected), type
+
+
+def test_shoes_and_accessories_never_pair_with_each_other():
+    for first in _ITEMS:
+        for second in _ITEMS:
+            assert not pairs(garment(first, "black"), garment(second, "navy"))
+
+
+def test_a_shoe_or_accessory_still_needs_overlap_and_at_most_one_pattern():
+    # formality 1-2 against 3-5
+    assert not pairs(garment("cap", "black"), garment("coat", "navy"))
+    belt = garment("belt", "brown", pattern="striped")
+    assert not pairs(belt, garment("jeans", "navy", pattern="checked"))
+    assert pairs(belt, garment("jeans", "navy"))
+
+
+def test_an_optional_tie_goes_with_a_denim_shirt():
+    assert pairs(garment("tie", "navy"), garment("denim_shirt", "denim"))
+
+
+def test_a_tip_names_clothing_then_shoes_then_accessories():
+    skirt = garment("skirt", "navy", worn=False)
+    tee = garment("t_shirt", "ivory")
+    loafers = garment("loafers", "brown")
+    belt = garment("belt", "brown")
+
+    def named(*partners):
+        return judge(skirt, [skirt, *partners], Taste()).tip.garment_id
+
+    assert named(belt, loafers, tee) == tee.id
+    assert named(belt, loafers) == loafers.id
+    assert named(belt) == belt.id
+
+
+def test_clothing_comes_before_a_better_coloured_shoe():
+    skirt = garment("skirt", "navy", worn=False)
+    tee = garment("t_shirt", "pink")
+    loafers = garment("loafers", "brown")
+    assert judge(skirt, [skirt, loafers, tee], WARM).tip.garment_id == tee.id
+
+
+@pytest.mark.parametrize("type", ["loafers", "belt"])
+def test_a_shoe_or_accessory_gets_a_tip_naming_clothing(type):
+    item = garment(type, "brown", worn=False)
+    jeans = garment("jeans", "navy")
+    assert judge(item, [item, jeans], Taste()).tip == Tip(
+        text="Wear it with your navy jeans.", garment_id=jeans.id
+    )

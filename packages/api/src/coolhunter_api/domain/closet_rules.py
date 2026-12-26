@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict
 from coolhunter_api.domain.closet import (
     NEUTRAL_NAMES,
     TYPES,
+    Family,
     Garment,
     LabTuple,
     Layer,
@@ -274,6 +275,34 @@ def _patterned(garment: Garment) -> bool:
     return garment.look.pattern not in (None, "plain")
 
 
+def _of(*families: Family) -> frozenset[str]:
+    return frozenset(name for name, facts in TYPES.items() if facts.family in families)
+
+
+_ON_LEGS = frozenset(name for name, facts in TYPES.items() if "legs" in facts.covers)
+_ON_COATS = _of("coat", "jacket") - {"waistcoat"}
+
+# shoe or accessory type -> the clothing types it can go with
+_GOES_WITH: Mapping[str, frozenset[str]] = MappingProxyType(
+    {
+        **dict.fromkeys(
+            ("loafers", "derby_shoes", "boots", "ankle_boots", "heels", "flats"),
+            _ON_LEGS,
+        ),
+        # not with suit trousers, which formality overlap alone would allow
+        **dict.fromkeys(("sneakers", "sandals"), _ON_LEGS - {"trousers"}),
+        # every bottom with a waist to belt, and the one-pieces
+        "belt": _ON_LEGS - {"leggings", "joggers"},
+        "tie": frozenset({"shirt", "denim_shirt"}),
+        **dict.fromkeys(("scarf", "gloves", "hat"), _ON_COATS),
+        "cap": _of("top", "knit", "jacket", "coat"),
+        "bag": frozenset(
+            name for name, facts in TYPES.items() if facts.covers & {"torso", "legs"}
+        ),
+    }
+)
+
+
 def pairs(a: Garment, b: Garment) -> bool:
     """Whether two garments can be worn together."""
     first, second = _facts(a), _facts(b)
@@ -282,6 +311,11 @@ def pairs(a: Garment, b: Garment) -> bool:
     (low, high), (other_low, other_high) = first.formality, second.formality
     if low > other_high or other_low > high:
         return False
+    types = (a.kind.type or "", b.kind.type or "")
+    for item, other in (types, types[::-1]):
+        if item in _GOES_WITH:
+            # no shoe or accessory is in any row, so two of them never pair
+            return other in _GOES_WITH[item]
     whole = {"torso", "legs"}
     # a one-piece already covers both, so only an added layer goes with it
     one_piece = whole <= first.covers or whole <= second.covers
@@ -339,6 +373,13 @@ def _named(garment: Garment) -> str:
     return f"{colour.name} {name}"
 
 
+def _naming_order(garment: Garment) -> int:
+    """A tip names clothing first, then shoes, then accessories."""
+    facts = _facts(garment)
+    family = None if facts is None else facts.family
+    return {"shoes": 1, "accessory": 2}.get(family or "", 0)
+
+
 def _pairing_tip(
     garment: Garment, closet: Sequence[Garment], taste: Taste
 ) -> Tip | None:
@@ -363,6 +404,7 @@ def _pairing_tip(
     best = min(
         partners,
         key=lambda other: (
+            _naming_order(other),
             not covers_it(other),
             is_off(other, taste),
             not is_ideal(other, taste),
