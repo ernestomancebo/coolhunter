@@ -1,9 +1,13 @@
-"""Measure the closet's cutter and reader on a hand-labelled set of garment photos.
+"""Compare reader models on a hand-labelled set of garment photos.
 
     just api closet-eval --photos ~/closet-eval/photos --labels ~/closet-eval/labels.json
 
-This runs the real cutter and the real reader. Every photo that is cut costs one
-hosted model call (AI_GATEWAY_API_KEY), so run it by hand. Photos, labels and
+This runs the real cutter and the real reader. Each photo is cut once and the same
+grey picture goes to every model of the grid, through the reader as the app builds
+it: strict schema, zero data retention. By default the grid is openai/gpt-6-luna,
+zai/glm-5.3-flash, deepseek/deepseek-v4.1-flash and alibaba/qwen3.8-flash; give
+--model once for each model to replace that list. Every photo that is cut costs one
+hosted call per model (AI_GATEWAY_API_KEY), so run it by hand. Photos, labels and
 cutouts must stay outside the repository; give absolute paths.
 
 The labels file is a JSON list, one entry for each photo:
@@ -16,6 +20,7 @@ The labels file is a JSON list, one entry for each photo:
 - photo     a file name inside --photos
 - type      a garment type (domain/closet.py TYPES); the family follows from it
 - colour    the main colour's name (domain/closet.py COLOURS)
+- pattern   optional (domain/closet.py Pattern); scored only where given, no target
 - usable    your judgement of the cutout: the whole garment, little else and no
             visible hanger. Leave it out until you have seen the cutout.
 - is_print  the photo has a printed face, so it is cut with the person check off
@@ -27,10 +32,16 @@ To judge the cutouts, make them first (no model call):
 then set "usable" for each and run without --cut-only. A change to the cutter
 makes those judgements stale.
 
-A scored run needs at least 40 photos, each named once. The reading time is the
-median over the photos that were cut and named; with none, that target is missed.
+A scored run needs at least 40 photos, each named once. The usable cutout and the
+main colour come from the cutter, so they are the same for every model. A failed
+read (an error, or an answer that names neither family nor type) counts as a wrong
+answer and shows its error class. The median times are over the successful reads:
+"read s" is the model call, "total s" adds that photo's cut and is what the 6
+second target judges; with no successful read that target is missed.
 
-Exit code: 0 every target met, 1 a target missed, 2 it could not run. With
+Exit code, judged on the reader model in the settings (closet_reader_model, the one
+that would ship): 0 every target met, 1 a target missed, 2 it could not run, or
+that model is not in the grid. The other models' rows never change it. With
 --cut-only no target is checked: 0 means only that cutouts were written (2 when
 none was), and is not a pass.
 """
@@ -42,14 +53,17 @@ import asyncio
 import statistics
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, get_args
 
 from coolhunter_api.application.ports import (
     GarmentCutter,
     GarmentReader,
+    GarmentWords,
     NeedsRetake,
 )
 from coolhunter_api.domain.closet import (
@@ -57,9 +71,15 @@ from coolhunter_api.domain.closet import (
     TYPES,
     Garment,
     Look,
+    Pattern,
     main_colour,
 )
+from coolhunter_api.infrastructure import turn_cost
+from coolhunter_api.platform.errors import UpstreamError
 from pydantic import BaseModel, ConfigDict, TypeAdapter, field_validator
+
+if TYPE_CHECKING:
+    from coolhunter_api.platform.settings import Settings
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 
@@ -71,7 +91,14 @@ MIN_TYPE = 0.75
 MIN_COLOUR = 0.85
 MEDIAN_UNDER_SECONDS = 6.0
 
-Adapters = Callable[[], tuple[GarmentCutter, GarmentReader]]
+MODELS = (
+    "openai/gpt-6-luna",
+    "zai/glm-5.3-flash",
+    "deepseek/deepseek-v4.1-flash",
+    "alibaba/qwen3.8-flash",
+)
+
+ReaderFor = Callable[[str], GarmentReader]
 Clock = Callable[[], float]
 
 
@@ -81,6 +108,7 @@ class Label(BaseModel):
     photo: str
     type: str
     colour: str
+    pattern: str | None = None
     usable: bool | None = None
     is_print: bool = False
 
@@ -105,147 +133,324 @@ class Label(BaseModel):
             raise ValueError(f"unknown colour {value!r}")
         return value
 
+    @field_validator("pattern")
+    @classmethod
+    def _a_pattern(cls, value: str | None) -> str | None:
+        if value is not None and value not in get_args(Pattern):
+            raise ValueError(f"unknown pattern {value!r}")
+        return value
+
+
+@dataclass(frozen=True)
+class Adapters:
+    cutter: GarmentCutter
+    reader_for: ReaderFor
+    # the reader model in the settings: the one that would ship
+    shipping: str
+
 
 @dataclass
-class Result:
+class Photo:
+    """What the cutter made of one photo, the same for every model."""
+
     label: Label
     seconds: float = 0.0
-    cut: bool = False
-    family: str | None = None
-    type: str | None = None
+    on_grey: bytes | None = None  # None: refused
     colour: str | None = None
-    # why the photo was refused, or the model call failed
-    note: str | None = None
+    refusal: str | None = None
+
+
+@dataclass
+class Read:
+    """One model on one grey picture."""
+
+    seconds: float
+    words: GarmentWords | None = None
+    failure: str | None = None  # an error class, never its text
+    cost: float | None = None  # what the Gateway said it cost, if it said
+
+
+async def cut_photo(
+    label: Label, photos: Path, cutter: GarmentCutter, clock: Clock
+) -> Photo:
+    photo = (photos / label.photo).read_bytes()
+    started = clock()
+    try:
+        cut = await cutter.cut(photo, allow_print=label.is_print)
+    except NeedsRetake as refusal:
+        return Photo(label, clock() - started, refusal=refusal.reason)
+    seconds = clock() - started
+    # the colour the app would show
+    colour = main_colour(
+        Garment(id="eval", look=Look(colors=cut.colors), created_at=datetime.now(UTC))
+    )
+    return Photo(label, seconds, cut.on_grey, colour.name if colour else None)
+
+
+async def read_picture(reader: GarmentReader, on_grey: bytes, clock: Clock) -> Read:
+    words, failure = None, None
+    started = clock()
+    with turn_cost.counting() as spent:
+        try:
+            words = await reader.read(on_grey)
+        except UpstreamError as error:
+            # the reader empties its errors; the class of the cause is safe to show
+            cause = error.__context__
+            failure = type(cause).__name__ if cause else "UnusableAnswer"
+        except Exception as error:  # noqa: BLE001 - counted as a wrong answer
+            failure = type(error).__name__
+    seconds = clock() - started
+    if words is not None and words.kind.family is None and words.kind.type is None:
+        words, failure = None, "UnusableAnswer"
+    return Read(seconds, words, failure, spent() or None)
 
 
 async def evaluate(
     labels: Sequence[Label],
     photos: Path,
     cutter: GarmentCutter,
-    reader: GarmentReader | None,
+    readers: dict[str, GarmentReader],
     *,
     clock: Clock,
     cutouts: Path | None = None,
-) -> list[Result]:
-    """One photo at a time, as a container does. No reader, no model call."""
-    results = []
+) -> tuple[list[Photo], dict[str, list[Read | None]]]:
+    """One call at a time, so each is timed alone. No readers, no model call."""
+    cuts: list[Photo] = []
+    reads: dict[str, list[Read | None]] = {model: [] for model in readers}
     for label in labels:
-        result = Result(label)
-        results.append(result)
-        photo = (photos / label.photo).read_bytes()
-        started = clock()
-        try:
-            cut = await cutter.cut(photo, allow_print=label.is_print)
-        except NeedsRetake as refusal:
-            result.note = f"refused ({refusal.reason})"
-            result.seconds = clock() - started
-            continue
-        words = None
-        if reader is not None:
-            try:
-                words = await reader.read(cut.on_grey)
-            except Exception as error:  # noqa: BLE001 - counted as a wrong answer
-                result.note = f"model call failed ({type(error).__name__})"
-        result.seconds = clock() - started
-        result.cut = True
-        if cutouts is not None:
+        photo = await cut_photo(label, photos, cutter, clock)
+        cuts.append(photo)
+        if cutouts is not None and photo.on_grey is not None:
             cutouts.mkdir(parents=True, exist_ok=True)
-            (cutouts / f"{label.photo}.jpg").write_bytes(cut.on_grey)
-        # the colour the app would show
-        colour = main_colour(
-            Garment(
-                id="eval", look=Look(colors=cut.colors), created_at=datetime.now(UTC)
+            (cutouts / f"{label.photo}.jpg").write_bytes(photo.on_grey)
+        for model, reader in readers.items():
+            reads[model].append(
+                None
+                if photo.on_grey is None
+                else await read_picture(reader, photo.on_grey, clock)
             )
-        )
-        result.colour = colour.name if colour else None
-        if words is not None:
-            result.family, result.type = words.kind.family, words.kind.type
-    return results
+    return cuts, reads
 
 
 @dataclass
-class Target:
-    measure: str
-    result: str
-    target: str
-    met: bool
+class Share:
+    count: int
+    total: int
+
+    @property
+    def value(self) -> float:
+        return self.count / self.total
+
+    def __str__(self) -> str:
+        return f"{self.value:.0%}"
 
 
-def score(results: Sequence[Result]) -> list[Target]:
-    total = len(results)
+def usable_share(photos: Sequence[Photo]) -> Share:
+    good = sum(p.on_grey is not None and p.label.usable is True for p in photos)
+    return Share(good, len(photos))
 
-    def share(
-        measure: str, minimum: float, right: Callable[[Result], bool], extra: str = ""
-    ) -> Target:
-        count = sum(map(right, results))
-        return Target(
-            measure,
-            f"{count / total:.0%} ({count} of {total}){extra}",
-            f"at least {minimum:.0%}",
-            count / total >= minimum,
+
+@dataclass
+class Row:
+    """One model's line of the grid."""
+
+    model: str
+    family: Share
+    type: Share
+    colour: Share
+    pattern: Share | None
+    failed: int
+    cut: int
+    read_seconds: float | None
+    total_seconds: float | None
+    cost_per_100: float | None
+    missed: list[str]  # the targets it missed, the cutout's included
+
+
+def _median(values: Sequence[float]) -> float | None:
+    return statistics.median(values) if values else None
+
+
+def score(model: str, photos: Sequence[Photo], reads: Sequence[Read | None]) -> Row:
+    pairs = list(zip(photos, reads, strict=True))
+
+    def share(right: Callable[[Photo, GarmentWords | None], bool]) -> Share:
+        return Share(
+            sum(right(p, r.words if r else None) for p, r in pairs), len(pairs)
         )
 
-    unjudged = sum(r.cut and r.label.usable is None for r in results)
+    family = share(
+        lambda p, w: w is not None and w.kind.family == TYPES[p.label.type].family
+    )
+    type_ = share(lambda p, w: w is not None and w.kind.type == p.label.type)
+    colour = share(lambda p, _: p.colour == p.label.colour)
+    patterned = [(p, r) for p, r in pairs if p.label.pattern is not None]
+    pattern = None
+    if patterned:
+        right = sum(
+            r is not None and r.words is not None and r.words.pattern == p.label.pattern
+            for p, r in patterned
+        )
+        pattern = Share(right, len(patterned))
     # a refusal or a failed call is quick and reads nothing
-    times = [r.seconds for r in results if r.cut and r.note is None]
-    median = statistics.median(times) if times else None
-    return [
-        share(
-            "usable cutout",
-            MIN_USABLE,
-            lambda r: r.cut and r.label.usable is True,
-            f", {unjudged} not judged" if unjudged else "",
-        ),
-        share("family", MIN_FAMILY, lambda r: r.family == TYPES[r.label.type].family),
-        share("type", MIN_TYPE, lambda r: r.type == r.label.type),
-        share("main colour", MIN_COLOUR, lambda r: r.colour == r.label.colour),
-        Target(
-            "median reading time",
-            "no successful read" if median is None else f"{median:.1f} s",
-            f"under {MEDIAN_UNDER_SECONDS:g} s",
-            median is not None and median < MEDIAN_UNDER_SECONDS,
-        ),
-    ]
+    good = [(p, r) for p, r in pairs if r is not None and r.failure is None]
+    total_seconds = _median([p.seconds + r.seconds for p, r in good])
+    costs = [r.cost for r in reads if r is not None and r.cost is not None]
+    met = {
+        "usable cutout": usable_share(photos).value >= MIN_USABLE,
+        "family": family.value >= MIN_FAMILY,
+        "type": type_.value >= MIN_TYPE,
+        "colour": colour.value >= MIN_COLOUR,
+        "median": total_seconds is not None and total_seconds < MEDIAN_UNDER_SECONDS,
+    }
+    return Row(
+        model=model,
+        family=family,
+        type=type_,
+        colour=colour,
+        pattern=pattern,
+        failed=sum(r is not None and r.failure is not None for r in reads),
+        cut=sum(r is not None for r in reads),
+        read_seconds=_median([r.seconds for _, r in good]),
+        total_seconds=total_seconds,
+        cost_per_100=100 * statistics.mean(costs) if costs else None,
+        missed=[measure for measure, ok in met.items() if not ok],
+    )
 
 
-def _misses(result: Result) -> str | None:
-    label, wrong = result.label, []
-    if result.note:
-        wrong.append(result.note)
-    if result.cut:
+def _cutter_misses(photo: Photo) -> str | None:
+    label, wrong = photo.label, []
+    if photo.refusal:
+        wrong.append(f"refused ({photo.refusal})")
+    else:
         if label.usable is False:
             wrong.append("cutout not usable")
-        if result.colour != label.colour:
-            wrong.append(f"colour {result.colour}, labelled {label.colour}")
-        if result.type != label.type:
-            wrong.append(f"type {result.type} ({result.family}), labelled {label.type}")
+        if photo.colour != label.colour:
+            wrong.append(f"colour {photo.colour}, labelled {label.colour}")
     return f"{label.photo}: {'; '.join(wrong)}" if wrong else None
 
 
-def report(results: Sequence[Result], targets: Sequence[Target]) -> str:
-    rows = [line for line in map(_misses, results) if line]
-    rows.append("")
-    for t in targets:
-        verdict = "met" if t.met else "MISSED"
-        rows.append(f"{t.measure:<20} {t.result:<32} {t.target:<14} {verdict}")
-    return "\n".join(rows)
+def _reader_misses(photo: Photo, read: Read | None) -> str | None:
+    if read is None:
+        return None
+    label, wrong = photo.label, []
+    if read.words is None:
+        wrong.append(f"failed read ({read.failure})")
+    else:
+        kind = read.words.kind
+        if kind.type != label.type:
+            wrong.append(f"type {kind.type} ({kind.family}), labelled {label.type}")
+        if label.pattern is not None and read.words.pattern != label.pattern:
+            wrong.append(f"pattern {read.words.pattern}, labelled {label.pattern}")
+    return f"  {label.photo}: {'; '.join(wrong)}" if wrong else None
 
 
-def _real_adapters() -> tuple[GarmentCutter, GarmentReader]:
+def _table(rows: Sequence[Row]) -> list[str]:
+    def seconds(value: float | None) -> str:
+        return "n/a" if value is None else f"{value:.1f}"
+
+    table = [
+        (
+            "model",
+            "family",
+            "type",
+            "colour",
+            "pattern",
+            "failed",
+            "read s",
+            "total s",
+            "per 100",
+            "verdict",
+        )
+    ]
+    for row in rows:
+        cost = row.cost_per_100
+        table.append(
+            (
+                row.model,
+                str(row.family),
+                str(row.type),
+                str(row.colour),
+                "n/a" if row.pattern is None else str(row.pattern),
+                f"{row.failed} of {row.cut}",
+                seconds(row.read_seconds),
+                seconds(row.total_seconds),
+                "n/a" if cost is None else f"{cost:.4f}",
+                f"FAIL ({', '.join(row.missed)})" if row.missed else "pass",
+            )
+        )
+    widths = [max(map(len, column)) for column in zip(*table, strict=True)]
+    return [
+        "  ".join(
+            cell.ljust(width) for cell, width in zip(line, widths, strict=True)
+        ).rstrip()
+        for line in table
+    ]
+
+
+def report(
+    photos: Sequence[Photo],
+    reads: dict[str, list[Read | None]],
+    rows: Sequence[Row],
+) -> str:
+    lines = [line for line in map(_cutter_misses, photos) if line]
+    for model, own in reads.items():
+        if misses := [line for line in map(_reader_misses, photos, own) if line]:
+            lines += [f"{model}:", *misses]
+    usable = usable_share(photos)
+    unjudged = sum(p.on_grey is not None and p.label.usable is None for p in photos)
+    lines += [
+        "",
+        f"usable cutout (every model): {usable} ({usable.count} of {usable.total})"
+        + (f", {unjudged} not judged" if unjudged else "")
+        + f", at least {MIN_USABLE:.0%}: "
+        + ("met" if usable.value >= MIN_USABLE else "MISSED"),
+        "",
+        *_table(rows),
+        "",
+        (
+            f"targets: family at least {MIN_FAMILY:.0%}, type at least "
+            f"{MIN_TYPE:.0%}, colour at least {MIN_COLOUR:.0%}, median total s "
+            f"under {MEDIAN_UNDER_SECONDS:g} s; pattern has none"
+        ),
+        "per 100: what the Gateway charged for 100 photos, in US dollars",
+    ]
+    for model, own in reads.items():
+        if failures := Counter(r.failure for r in own if r and r.failure):
+            listed = ", ".join(f"{name} ({n})" for name, n in failures.items())
+            lines.append(f"{model}: failed reads: {listed}")
+    return "\n".join(lines)
+
+
+def _reader_for(settings: Settings) -> ReaderFor:
+    """The app's own reader, wired for another model and nothing else changed."""
+    from coolhunter_api.infrastructure.container import ShopperAdaptersContainer
+
+    def reader_for(model: str) -> GarmentReader:
+        chosen = settings.model_copy(update={"closet_reader_model": model})
+        return ShopperAdaptersContainer(settings=chosen).garment_reader()
+
+    return reader_for
+
+
+def _real_adapters() -> Adapters:
     from coolhunter_api.infrastructure.container import ShopperAdaptersContainer
     from coolhunter_api.platform.settings import Settings
 
     settings = Settings()
     if settings.gateway_api_key is None:
         raise RuntimeError("set AI_GATEWAY_API_KEY: the reader calls a hosted model")
-    adapters = ShopperAdaptersContainer(settings=settings)
-    return adapters.garment_cutter(), adapters.garment_reader()
+    return Adapters(
+        ShopperAdaptersContainer(settings=settings).garment_cutter(),
+        _reader_for(settings),
+        settings.closet_reader_model,
+    )
 
 
 def main(
     argv: Sequence[str] | None = None,
     *,
-    adapters: Adapters = _real_adapters,
+    adapters: Callable[[], Adapters] = _real_adapters,
     clock: Clock = time.perf_counter,
     minimum: int = MIN_PHOTOS,
 ) -> int:
@@ -259,7 +464,10 @@ def main(
 
 
 def _main(
-    argv: Sequence[str] | None, adapters: Adapters, clock: Clock, minimum: int
+    argv: Sequence[str] | None,
+    adapters: Callable[[], Adapters],
+    clock: Clock,
+    minimum: int,
 ) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -269,6 +477,13 @@ def _main(
     parser.add_argument("--cutouts", type=Path, help="write each cutout on grey here")
     parser.add_argument(
         "--cut-only", action="store_true", help="make the cutouts; call no model"
+    )
+    parser.add_argument(
+        "--model",
+        action="append",
+        dest="models",
+        metavar="MODEL",
+        help="a reader model for the grid, once each; replaces the default list",
     )
     args = parser.parse_args(argv)
     for path in (args.photos, args.labels, args.cutouts):
@@ -290,26 +505,37 @@ def _main(
     if missing := [x.photo for x in labels if not (args.photos / x.photo).is_file()]:
         parser.error(f"no such photo: {', '.join(missing)}")
 
-    cutter, reader = adapters()
-    results = asyncio.run(
+    built = adapters()
+    models = [] if args.cut_only else list(dict.fromkeys(args.models or MODELS))
+    photos, reads = asyncio.run(
         evaluate(
             labels,
             args.photos,
-            cutter,
-            None if args.cut_only else reader,
+            built.cutter,
+            {model: built.reader_for(model) for model in models},
             clock=clock,
             cutouts=args.cutouts,
         )
     )
     if args.cut_only:
-        refused = [f"{r.label.photo}: {r.note}" for r in results if not r.cut]
+        refused = [
+            f"{p.label.photo}: refused ({p.refusal})" for p in photos if p.refusal
+        ]
         print("\n".join(refused))
-        written = len(results) - len(refused)
+        written = len(photos) - len(refused)
         print(f"{written} cutouts written; no target was checked: this is not a pass")
         return 0 if written else 2
-    targets = score(results)
-    print(report(results, targets))
-    return 0 if all(t.met for t in targets) else 1
+    rows = [score(model, photos, own) for model, own in reads.items()]
+    print(report(photos, reads, rows))
+    shipping = next((row for row in rows if row.model == built.shipping), None)
+    if shipping is None:
+        print(
+            f"no verdict: {built.shipping}, the reader model in the settings, "
+            "is not in the grid",
+            file=sys.stderr,
+        )
+        return 2
+    return 1 if shipping.missed else 0
 
 
 if __name__ == "__main__":

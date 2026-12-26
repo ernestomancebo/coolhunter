@@ -117,7 +117,7 @@ FROM (
 
 ## Evaluation
 
-On the owner's machine, against a labelled set of about 60 photos kept outside the repository: 50 from the [Clothing dataset](https://github.com/alexeygrigorev/clothing-dataset) (CC0) and 10 of the owner's own. It costs one model call for each photo.
+On the owner's machine, against a labelled set of about 60 photos kept outside the repository: 50 from the [Clothing dataset](https://github.com/alexeygrigorev/clothing-dataset) (CC0) and 10 of the owner's own. It costs one model call for each photo and model: 240 calls for 60 photos and the default grid.
 
 ```sh
 just api fetch-models
@@ -127,14 +127,28 @@ just api closet-eval --photos "$HOME/closet-eval/photos" --labels "$HOME/closet-
 just api closet-eval --photos "$HOME/closet-eval/photos" --labels "$HOME/closet-eval/labels.json"
 ```
 
-A scored run needs at least 40 photos, each named once. The time is the median over the photos that were cut and named. `--cut-only` checks no target: its exit code 0 is not a pass.
+The run prints one grid with a row per reader model. By default they are `openai/gpt-6-luna`, `zai/glm-5.3-flash`, `deepseek/deepseek-v4.1-flash` and `alibaba/qwen3.8-flash`; `--model M`, once for each model, replaces the list. Each photo is cut once and the same grey picture goes to every model, through the app's reader with zero data retention and the strict schema.
+
+| Column | Meaning |
+| --- | --- |
+| family, type, colour, pattern | share right; pattern only over photos that label one (no target) |
+| failed | reads that raised an error or named neither family nor type, of the photos cut |
+| read s, total s | median over successful reads: the model call, and cut plus call |
+| per 100 | US dollars for 100 photos as the Gateway reported it, else `n/a` |
+| verdict | `pass`, or the targets missed |
+
+The usable cutout is shown once above the grid. It and the main colour come from the cutter, so no model changes them. A failed read counts as wrong; its error class is printed under the grid. A model whose host rejects the strict schema, or has no zero-data-retention route, shows as failed reads and does not stop the others. Do not relax the schema or the retention to make it run.
+
+The exit code judges only the reader model in the settings (`COOLHUNTER_CLOSET_READER_MODEL`, the one that would ship): 0 every target met, 1 a target missed, 2 it could not run or that model is not in the grid. So include it when you pass `--model`.
+
+A scored run needs at least 40 photos, each named once. `--cut-only` checks no target: its exit code 0 is not a pass.
 
 The labels file is a JSON list; `just api closet-eval --help` describes each field.
 
 ```json
 [
   {"photo": "01.jpg", "type": "shirt", "colour": "white", "usable": true},
-  {"photo": "02.heic", "type": "t_shirt", "colour": "black", "is_print": true}
+  {"photo": "02.heic", "type": "t_shirt", "colour": "black", "pattern": "graphic", "is_print": true}
 ]
 ```
 

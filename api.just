@@ -40,6 +40,6 @@ evals *args:
 evals-push *args:
     VERCEL_ENV="${VERCEL_ENV:-local-eval}" uv run --locked --group evals python -m coolhunter_api.entrypoints.evals --push "$@"
 
-# Measure the closet's cutter and reader on a labelled photo set outside the repo (paid; needs AI_GATEWAY_API_KEY and fetch-models); --photos DIR --labels FILE (absolute paths), --cut-only --cutouts DIR
+# Compare reader models on a labelled photo set outside the repo, one grid row each (paid: a call per photo per model; needs AI_GATEWAY_API_KEY and fetch-models); --photos DIR --labels FILE (absolute paths), --model M (repeat), --cut-only --cutouts DIR
 closet-eval *args:
     uv run --locked python scripts/evaluate_closet.py "$@"

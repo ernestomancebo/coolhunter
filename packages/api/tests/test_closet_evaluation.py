@@ -1,14 +1,17 @@
-"""scripts/evaluate_closet.py: the scoring, with fakes. No model is ever called."""
+"""scripts/evaluate_closet.py: the grid and its scoring, with fakes. No model is ever called."""
 
 import importlib.util
-import itertools
 import json
+import re
 import sys
 from pathlib import Path
 
 import pytest
 from coolhunter_api.application.ports import CutGarment, GarmentWords, NeedsRetake
 from coolhunter_api.domain.closet import COLOURS, GarmentColour, Kind, lab_of
+from coolhunter_api.infrastructure import turn_cost
+from coolhunter_api.infrastructure.garment_reader import SCHEMA, GatewayGarmentReader
+from coolhunter_api.platform.settings import Settings
 from coolhunter_api.testing import FakeGarmentCutter, FakeGarmentReader
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -35,9 +38,9 @@ def cut(name: str, colour: str = "navy") -> CutGarment:
     )
 
 
-def words(type_: str | None, family: str) -> GarmentWords:
+def words(type_: str | None, family: str | None, pattern=None) -> GarmentWords:
     return GarmentWords(
-        kind=Kind(family=family, type=type_), pattern=None, details=(), material=None
+        kind=Kind(family=family, type=type_), pattern=pattern, details=(), material=None
     )
 
 
@@ -61,41 +64,125 @@ def label(n: int, **changed) -> dict:
     }
 
 
-def run(tmp_path, labels, *, cuts=None, said=None, seconds=1.0, extra=(), minimum=1):
+GPT, GLM, DEEPSEEK, QWEN = MODELS = (
+    "openai/gpt-6-luna",
+    "zai/glm-5.3-flash",
+    "deepseek/deepseek-v4.1-flash",
+    "alibaba/qwen3.8-flash",
+)
+
+
+class Clock:
+    """Moves only when a fake spends time."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class Cutter(FakeGarmentCutter):
+    def __init__(self, scripted, clock: Clock, seconds: float) -> None:
+        super().__init__(scripted)
+        self._clock, self._seconds = clock, seconds
+
+    async def cut(self, photo, *, allow_print=False):
+        self._clock.now += self._seconds
+        return await super().cut(photo, allow_print=allow_print)
+
+
+class Reader(FakeGarmentReader):
+    """`seconds` and `cost` for each call: one number, or one by picture."""
+
+    def __init__(self, scripted, clock: Clock, seconds, cost) -> None:
+        super().__init__(scripted)
+        self._clock, self._seconds, self._cost = clock, seconds, cost
+
+    async def read(self, on_grey):
+        each = self._seconds
+        self._clock.now += each[on_grey] if isinstance(each, dict) else each
+        turn_cost.add(self._cost)
+        return await super().read(on_grey)
+
+
+def run(
+    tmp_path,
+    labels,
+    *,
+    cuts=None,
+    said=None,
+    seconds=1.0,
+    extra=(),
+    minimum=1,
+    models=(GPT,),
+    shipping=GPT,
+    by_model=None,
+):
+    """`said` is every model's answers; `by_model` gives one model its own
+    "said", "seconds", "cost" or a whole "reader"."""
     photos, file = closet(tmp_path, labels)
     scripted = {item["photo"].encode(): cut(item["photo"]) for item in labels} | {
         name.encode(): value for name, value in (cuts or {}).items()
     }
-    cutter = FakeGarmentCutter(scripted)
-    reader = FakeGarmentReader(
-        {name.encode(): value for name, value in (said or {}).items()}
-    )
-    # each photo reads the clock twice
-    ticks = itertools.count(step=seconds)
+    clock = Clock()
+    cutter = Cutter(scripted, clock, 0.0)
+    readers = {}
+
+    def reader_for(model):
+        own = (by_model or {}).get(model, {})
+        answers = own.get("said", said or {})
+        readers[model] = own.get("reader") or Reader(
+            {name.encode(): value for name, value in answers.items()},
+            clock,
+            own.get("seconds", seconds),
+            own.get("cost"),
+        )
+        return readers[model]
+
+    chosen = [part for model in models for part in ("--model", model)]
     code = ev.main(
-        ["--photos", str(photos), "--labels", str(file), *extra],
-        adapters=lambda: (cutter, reader),
-        clock=lambda: next(ticks),
+        ["--photos", str(photos), "--labels", str(file), *chosen, *extra],
+        adapters=lambda: ev.Adapters(cutter, reader_for, shipping),
+        clock=clock,
         minimum=minimum,
     )
-    return code, cutter, reader
+    return code, cutter, readers
 
 
-def line(output: str, measure: str) -> str:
-    return next(row for row in output.splitlines() if row.startswith(measure))
+def line(output: str, start: str) -> str:
+    return next(row for row in output.splitlines() if row.startswith(start))
+
+
+def cells(output: str, model: str) -> dict[str, str]:
+    """A model's row of the grid, by column."""
+    head = re.split(r"\s{2,}", line(output, "model").strip())
+    row = re.split(r"\s{2,}", line(output, f"{model} ").strip())
+    return dict(zip(head, row, strict=True))
 
 
 def test_every_target_met_exits_0(tmp_path, capsys):
-    code, _, reader = run(tmp_path, [label(1), label(2)])
+    code, _, readers = run(tmp_path, [label(1), label(2)])
 
     out = capsys.readouterr().out
     assert code == 0
-    assert len(reader.calls) == 2
-    for measure in ("usable cutout", "family", "type", "main colour", "median"):
-        assert line(out, measure).endswith("met")
+    assert len(readers[GPT].calls) == 2
+    assert line(out, "usable cutout").endswith("met")
     assert "100%" in line(out, "usable cutout")
     assert "90%" in line(out, "usable cutout")
-    assert "under 6 s" in line(out, "median")
+    assert "under 6 s" in line(out, "targets")
+    assert cells(out, GPT) == {
+        "model": GPT,
+        "family": "100%",
+        "type": "100%",
+        "colour": "100%",
+        "pattern": "n/a",
+        "failed": "0 of 2",
+        "read s": "1.0",
+        "total s": "1.0",
+        "per 100": "n/a",
+        "verdict": "pass",
+    }
 
 
 @pytest.mark.parametrize(
@@ -107,8 +194,8 @@ def test_every_target_met_exits_0(tmp_path, capsys):
         ("family", 8, False),
         ("type", 8, True),
         ("type", 7, False),
-        ("main colour", 9, True),
-        ("main colour", 8, False),
+        ("colour", 9, True),
+        ("colour", 8, False),
     ],
 )
 def test_each_target_has_its_own_bar(tmp_path, capsys, measure, right, met):
@@ -124,18 +211,21 @@ def test_each_target_has_its_own_bar(tmp_path, capsys, measure, right, met):
             said[name] = words(None, "shirt")
         if measure == "type":
             said[name] = words("polo", "top")
-        if measure == "main colour":
+        if measure == "colour":
             cuts[name] = cut(name, "red")
 
     code, _, _ = run(tmp_path, labels, cuts=cuts, said=said)
 
     out = capsys.readouterr().out
-    assert line(out, measure).endswith(" met" if met else "MISSED")
-    if measure in ("usable cutout", "main colour"):
+    verdict = cells(out, GPT)["verdict"]
+    assert (measure in verdict) is not met
+    if measure == "usable cutout":
+        assert line(out, "usable cutout").endswith(" met" if met else "MISSED")
+    if measure in ("usable cutout", "colour"):
         assert code == (0 if met else 1)
     if measure == "family":
         # a wrong family is a wrong type too: 8 and 9 of 10 both pass 75%
-        assert line(out, "type").endswith(" met")
+        assert "type" not in verdict
 
 
 def test_main_colour_needs_85_percent(tmp_path, capsys):
@@ -145,27 +235,194 @@ def test_main_colour_needs_85_percent(tmp_path, capsys):
     code, _, _ = run(tmp_path, labels, cuts=cuts)
 
     assert code == 0
-    assert "85%" in line(capsys.readouterr().out, "main colour")
+    assert cells(capsys.readouterr().out, GPT)["colour"] == "85%"
 
 
-@pytest.mark.parametrize(("seconds", "code"), [(5.9, 0), (6.0, 1)])
-def test_the_median_must_be_under_6_seconds(tmp_path, capsys, seconds, code):
-    got, _, _ = run(tmp_path, [label(1)], seconds=seconds)
+@pytest.mark.parametrize(("seconds", "code"), [(3.9, 0), (4.0, 1)])
+def test_the_median_of_cut_and_read_must_be_under_6_seconds(
+    tmp_path, capsys, seconds, code
+):
+    photos, file = closet(tmp_path, [label(1)])
+    clock = Clock()
+    cutter = Cutter({b"01.jpg": cut("01.jpg")}, clock, 2.0)
+    reader = Reader({}, clock, seconds, None)
+
+    got = ev.main(
+        ["--photos", str(photos), "--labels", str(file), "--model", GPT],
+        adapters=lambda: ev.Adapters(cutter, lambda _: reader, GPT),
+        clock=clock,
+        minimum=1,
+    )
+
+    row = cells(capsys.readouterr().out, GPT)
+    assert got == code
+    assert row["read s"] == f"{seconds:.1f}"
+    assert row["total s"] == f"{2 + seconds:.1f}"
+
+
+def test_the_default_grid_is_the_four_models_on_the_same_picture(tmp_path, capsys):
+    code, cutter, readers = run(tmp_path, [label(1), label(2)], models=())
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert list(readers) == list(MODELS)
+    # each photo is cut once
+    assert len(cutter.calls) == 2
+    for reader in readers.values():
+        assert reader.calls == [b"01.jpg", b"02.jpg"]
+    assert [row.split()[0] for row in out.splitlines() if "/" in row.split(" ")[0]] == [
+        *MODELS
+    ]
+    assert out.index("usable cutout") < out.index("model ")
+
+
+def test_model_replaces_the_list_and_names_each_model_once(tmp_path):
+    _, _, readers = run(tmp_path, [label(1)], models=(GPT, QWEN, GPT))
+
+    assert list(readers) == [GPT, QWEN]
+    assert readers[GPT].calls == [b"01.jpg"]
+
+
+class Rejected(Exception):
+    """A host refusing the strict schema."""
+
+
+class RejectingChat:
+    def with_structured_output(self, schema, *, method, strict):
+        assert (schema, method, strict) == (SCHEMA, "json_schema", True)
+        return self
+
+    async def ainvoke(self, messages):
+        raise Rejected("secret detail")
+
+
+def test_a_model_its_host_rejects_fails_alone_and_names_the_error(tmp_path, capsys):
+    rejecting = GatewayGarmentReader(RejectingChat, timeout=5)
+
+    code, _, readers = run(
+        tmp_path,
+        [label(1), label(2)],
+        models=(GLM, GPT),
+        by_model={GLM: {"reader": rejecting}},
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0
+    row = cells(out, GLM)
+    assert row["failed"] == "2 of 2"
+    assert (row["family"], row["type"]) == ("0%", "0%")
+    assert (row["read s"], row["total s"]) == ("n/a", "n/a")
+    for measure in ("family", "type", "median"):
+        assert measure in row["verdict"]
+    assert f"{GLM}: failed reads: Rejected (2)" in out
+    assert "secret detail" not in out
+    assert cells(out, GPT)["verdict"] == "pass"
+    assert len(readers[GPT].calls) == 2
+
+
+def test_an_answer_that_names_nothing_is_a_failed_read(tmp_path, capsys):
+    said = {"01.jpg": words(None, None, "plain")}
+
+    code, _, _ = run(
+        tmp_path,
+        [label(1, pattern="plain"), label(2)],
+        said=said,
+        by_model={GPT: {"seconds": {b"01.jpg": 1, b"02.jpg": 5}, "said": said}},
+    )
+
+    out = capsys.readouterr().out
+    row = cells(out, GPT)
+    assert code == 1
+    assert row["failed"] == "1 of 2"
+    assert row["pattern"] == "0%"
+    assert row["read s"] == "5.0"
+    assert "UnusableAnswer (1)" in out
+
+
+@pytest.mark.parametrize(("shipping", "code"), [(GPT, 0), (GLM, 1)])
+def test_the_exit_code_judges_the_model_in_the_settings(tmp_path, shipping, code):
+    got, _, _ = run(
+        tmp_path,
+        [label(1)],
+        models=(GPT, GLM),
+        shipping=shipping,
+        by_model={GLM: {"said": {"01.jpg": RuntimeError()}}},
+    )
 
     assert got == code
+
+
+def test_a_shipping_model_outside_the_grid_is_said_and_exits_2(tmp_path, capsys):
+    code, _, _ = run(tmp_path, [label(1)], models=(GLM,))
+
+    out, err = capsys.readouterr()
+    assert code == 2
+    assert cells(out, GLM)["verdict"] == "pass"
+    assert GPT in err
+    assert "not in the grid" in err
+
+
+def test_the_pattern_is_scored_over_the_photos_that_label_it(tmp_path, capsys):
+    labels = [
+        label(1, pattern="striped"),
+        label(2, pattern="plain"),
+        label(3),
+        label(4, pattern="plain"),
+    ]
+    said = {
+        "01.jpg": words("t_shirt", "top", "striped"),
+        "02.jpg": words("t_shirt", "top", "dotted"),
+        "03.jpg": words("t_shirt", "top", "floral"),
+    }
+
+    # the refused photo's pattern is a miss
+    run(tmp_path, labels, said=said, cuts={"04.jpg": NeedsRetake("person")})
+
+    out = capsys.readouterr().out
+    assert cells(out, GPT)["pattern"] == "33%"
+    assert "02.jpg: pattern dotted, labelled plain" in out
+
+
+def test_the_cost_of_100_photos_comes_from_the_gateway_callback(tmp_path, capsys):
+    run(
+        tmp_path,
+        [label(1), label(2)],
+        models=(GPT, GLM),
+        by_model={GPT: {"cost": 0.0004}},
+    )
+
+    out = capsys.readouterr().out
+    assert cells(out, GPT)["per 100"] == "0.0400"
+    assert cells(out, GLM)["per 100"] == "n/a"
+
+
+def test_each_model_gets_the_real_reader_with_zero_data_retention():
+    settings = Settings(_env_file=None, gateway_api_key="key")
+    reader_for = ev._reader_for(settings)
+
+    for model in MODELS:
+        reader = reader_for(model)
+        chat = reader._chats()
+        assert isinstance(reader, GatewayGarmentReader)
+        assert chat.model_name == model
+        assert chat.extra_body == {
+            "providerOptions": {"gateway": {"zeroDataRetention": True}}
+        }
 
 
 def test_a_refused_photo_counts_against_every_target(tmp_path, capsys):
     cuts = {"01.jpg": NeedsRetake("too_alike")}
 
-    code, _, reader = run(tmp_path, [label(1)], cuts=cuts)
+    code, _, readers = run(tmp_path, [label(1)], cuts=cuts, models=(GPT, GLM))
 
     out = capsys.readouterr().out
     assert code == 1
-    assert reader.calls == []
-    for measure in ("usable cutout", "family", "type", "main colour"):
-        assert "0%" in line(out, measure)
-    assert "01.jpg: refused (too_alike)" in out
+    assert readers[GPT].calls == readers[GLM].calls == []
+    assert "0%" in line(out, "usable cutout")
+    for model in (GPT, GLM):
+        row = cells(out, model)
+        assert (row["family"], row["type"], row["colour"]) == ("0%", "0%", "0%")
+    assert out.count("01.jpg: refused (too_alike)") == 1
 
 
 def test_a_cutout_nobody_judged_is_not_counted_as_usable(tmp_path, capsys):
@@ -187,9 +444,9 @@ def test_a_failed_model_call_keeps_the_colour_and_loses_the_type(tmp_path, capsy
 
     out = capsys.readouterr().out
     assert code == 1
-    assert "100%" in line(out, "main colour")
-    assert "0%" in line(out, "type")
-    assert "model call failed (RuntimeError)" in out
+    assert cells(out, GPT)["colour"] == "100%"
+    assert cells(out, GPT)["type"] == "0%"
+    assert "01.jpg: failed read (RuntimeError)" in out
     assert "secret detail" not in out
 
 
@@ -202,12 +459,12 @@ def test_a_print_is_cut_with_the_person_check_off(tmp_path):
 def test_cut_only_writes_the_cutouts_and_calls_no_model(tmp_path):
     out = tmp_path / "cutouts"
 
-    code, _, reader = run(
+    code, _, readers = run(
         tmp_path, [label(1)], extra=("--cut-only", "--cutouts", str(out))
     )
 
     assert code == 0
-    assert reader.calls == []
+    assert readers == {}
     assert (out / "01.jpg.jpg").read_bytes() == b"01.jpg"
 
 
@@ -217,6 +474,7 @@ def test_cut_only_writes_the_cutouts_and_calls_no_model(tmp_path):
         {"type": "kilt"},
         {"colour": "mauve"},
         {"color": "navy"},
+        {"pattern": "paisley"},
         {"photo": "../01.jpg"},
     ],
 )
@@ -237,6 +495,11 @@ def test_bad_labels_stop_before_anything_is_read(tmp_path, bad):
     assert stop.value.code == 2
 
 
+def _fakes(cutter=None):
+    reader = FakeGarmentReader()
+    return ev.Adapters(cutter or FakeGarmentCutter(), lambda _: reader, GPT)
+
+
 @pytest.mark.parametrize("flag", ["--photos", "--labels", "--cutouts"])
 def test_nothing_of_the_test_set_may_live_in_the_repository(tmp_path, flag):
     photos, file = closet(tmp_path, [label(1)])
@@ -246,7 +509,7 @@ def test_nothing_of_the_test_set_may_live_in_the_repository(tmp_path, flag):
     with pytest.raises(SystemExit) as stop:
         ev.main(
             [str(part) for pair in paths.items() for part in pair],
-            adapters=lambda: (FakeGarmentCutter(), FakeGarmentReader()),
+            adapters=_fakes,
             minimum=1,
         )
 
@@ -260,7 +523,7 @@ def test_a_missing_photo_stops_before_anything_is_read(tmp_path):
     with pytest.raises(SystemExit) as stop:
         ev.main(
             ["--photos", str(photos), "--labels", str(file)],
-            adapters=lambda: (FakeGarmentCutter(), FakeGarmentReader()),
+            adapters=_fakes,
         )
 
     assert stop.value.code == 2
@@ -276,8 +539,8 @@ def test_a_scored_run_needs_40_photos(tmp_path, count, code):
     def go():
         return ev.main(
             argv,
-            adapters=lambda: (FakeGarmentCutter(scripted), FakeGarmentReader()),
-            clock=itertools.count().__next__,
+            adapters=lambda: _fakes(FakeGarmentCutter(scripted)),
+            clock=lambda: 0.0,
         )
 
     if code == 2:
@@ -295,7 +558,7 @@ def test_a_photo_named_twice_is_refused(tmp_path):
     with pytest.raises(SystemExit) as stop:
         ev.main(
             ["--photos", str(photos), "--labels", str(file)],
-            adapters=lambda: (FakeGarmentCutter(), FakeGarmentReader()),
+            adapters=_fakes,
             minimum=1,
         )
 
@@ -303,37 +566,31 @@ def test_a_photo_named_twice_is_refused(tmp_path):
 
 
 def test_the_median_counts_successful_reads_only(tmp_path, capsys):
-    # one slow read, and two quick answers that read nothing
-    photos, file = closet(tmp_path, [label(n) for n in range(3)])
-    cutter = FakeGarmentCutter(
-        {
-            b"00.jpg": cut("00.jpg"),
-            b"01.jpg": NeedsRetake("person"),
-            b"02.jpg": cut("02.jpg"),
-        }
-    )
-    reader = FakeGarmentReader({b"02.jpg": RuntimeError()})
-    ticks = iter([0, 7, 10, 11, 20, 21])
-
-    ev.main(
-        ["--photos", str(photos), "--labels", str(file)],
-        adapters=lambda: (cutter, reader),
-        clock=lambda: next(ticks),
-        minimum=1,
+    # one slow read, and two photos that read nothing quickly
+    run(
+        tmp_path,
+        [label(n) for n in range(3)],
+        cuts={"01.jpg": NeedsRetake("person")},
+        by_model={
+            GPT: {
+                "seconds": {b"00.jpg": 7, b"02.jpg": 1},
+                "said": {"02.jpg": RuntimeError()},
+            }
+        },
     )
 
-    row = line(capsys.readouterr().out, "median")
-    assert "7.0 s" in row
-    assert row.endswith("MISSED")
+    row = cells(capsys.readouterr().out, GPT)
+    assert (row["read s"], row["total s"]) == ("7.0", "7.0")
+    assert "median" in row["verdict"]
 
 
 def test_no_successful_read_misses_the_time_target(tmp_path, capsys):
     code, _, _ = run(tmp_path, [label(1)], said={"01.jpg": RuntimeError()})
 
-    row = line(capsys.readouterr().out, "median")
+    row = cells(capsys.readouterr().out, GPT)
     assert code == 1
-    assert "no successful read" in row
-    assert row.endswith("MISSED")
+    assert row["total s"] == "n/a"
+    assert "median" in row["verdict"]
 
 
 def test_cut_only_says_it_passed_nothing(tmp_path, capsys):
