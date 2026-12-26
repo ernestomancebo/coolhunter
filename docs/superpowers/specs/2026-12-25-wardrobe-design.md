@@ -398,7 +398,7 @@ flowchart TD
 - A message can arrive twice. Reading is safe to repeat: a garment that is no longer queued is skipped.
 - Messages hold the garment id only: no account id, no file path and no picture.
 - The queue calls a private route in the web app, which calls an internal API route with a server secret, as the daily purge does.
-- At most three photos are read at once across everyone **(call)**, and one at a time in each container, to cap memory.
+- A setting caps how many photos are read at once across everyone. It starts at three **(call)**, an estimate to revisit once we have measured. Each container reads one at a time, to cap memory.
 - A garment still queued after 15 minutes shows "Try again", which sends a new message **(call)**. This also covers a message that was never sent.
 - Because a retry needs the photo, the original now lives until it has been read, refused or has failed for good. That is usually minutes. The daily sweep removes any older than a day and marks its garment failed.
 - Closing the account, deleting a garment or "forget me" while photos are queued deletes the photos and rows at once. A message that arrives later finds nothing and ends. A reading already under way checks the garment still exists before it saves anything.

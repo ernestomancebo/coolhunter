@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Everything is behind `closet_enabled` (default off) plus `closet_account_ids`. While off for a person, every closet route except status answers 404 and the navigation shows no Closet entry.
-- Limits: 40 photos per session, 100 per person per day, 200 garments per closet, 10 MB per photo, at most 3 photos read at once across everyone, 1 at a time per container, 4 tries per photo, "Try again" after 15 minutes.
+- Limits: 40 photos per session, 100 per person per day, 200 garments per closet, 10 MB per photo, at most `closet_reads_at_once` photos read at once across everyone (a setting, default 3), 1 at a time per container, 4 tries per photo, "Try again" after 15 minutes.
 - Someone else's garment answers 404, exactly like one that does not exist. Requests carry garment ids; the only path a browser ever sends is in the upload-link request.
 - The Clerk account id is never stored in Postgres, a queue message or a closet path. Paths use `user_key`.
 - Garment records, colours, answers and pictures never go into logs, traces or error messages.
@@ -29,7 +29,7 @@
 |---|---|
 | Upload path is `closet-uploads/{user_key}/{garment_id}`, not the Clerk id | The background job must find the path from the database, and the database never holds Clerk ids. The spec now says so. |
 | No path column | The path is computed from the row's `user_key` and id, so it can never disagree with its owner. |
-| The three-at-once cap lives in Postgres | Vercel's docs show no concurrency setting for queue triggers. |
+| The cap on photos read at once is a setting, `closet_reads_at_once` (default 3), enforced in Postgres | Vercel's docs show no concurrency setting for queue triggers. Three is an estimate, so it must change without a code change. |
 | A retake makes a new garment id and copies the answers | Reusing a path could serve the old photo from Blob's cache. |
 | Every change to a garment goes through one locked `mutate` | Answers can arrive while the photo is being read, and neither may overwrite the other. |
 | The avoid rule covers colours and materials only | The style quiz's avoid question has no details in it. |
@@ -441,7 +441,7 @@ def test_timeout_is_an_upstream_error()
 
 **Consumes:** Tasks 2 and 4 to 7.
 
-**Produces:** `class ReadGarment: async def __call__(self, garment_id: str) -> Literal["done", "retry"]`, with `MAX_ATTEMPTS = 4`, `LEASE = timedelta(minutes=5)`, `AT_ONCE = 3`.
+**Produces:** `class ReadGarment: async def __call__(self, garment_id: str) -> Literal["done", "retry"]`, with `MAX_ATTEMPTS = 4` and `LEASE = timedelta(minutes=5)`. Its constructor takes `at_once: int`, which it passes to `claim`.
 
 Order: claim; fetch; cut; read the words; read the consent setting; save the cutout unless refused; `mutate` with `apply_reading`; check consent again and delete the cutout if it is now refused; delete the original last.
 
@@ -449,6 +449,7 @@ Order: claim; fetch; cut; read the words; read the consent setting; save the cut
 
 ```python
 def test_happy_path(): # ready, colours and words set, cutout saved, original deleted, "done"
+def test_at_once_reaches_the_claim(): # at_once=1: a second photo is "retry" while the first is read
 def test_busy_is_retry_and_changes_nothing(); def test_gone_is_done()
 def test_second_delivery_does_nothing()
 @pytest.mark.parametrize("reason", ["person","too_alike","unreadable"]) def test_retake_deletes_the_photo(reason)
@@ -515,7 +516,7 @@ def test_stuck_after_15_minutes()
 
 **Files:** Create `entrypoints/closet_api.py`, `tests/test_closet_api.py`. Modify `platform/settings.py`, `container.py`, `infrastructure/container.py`, `entrypoints/shopper_api.py`, `.env.example`, `shopper.just` (`secrets` also makes `CLOSET_READ_SECRET`).
 
-**Produces:** settings `closet_enabled: bool = False`, `closet_account_ids: tuple[str, ...] = ()` (comma-separated, like the authorized parties), and `closet_read_secret: SecretStr | None` from `CLOSET_READ_SECRET`. Settings refuse a read secret equal to the cron secret.
+**Produces:** settings `closet_enabled: bool = False`, `closet_account_ids: tuple[str, ...] = ()` (comma-separated, like the authorized parties), `closet_reads_at_once: int = Field(3, ge=1, le=50)` (`COOLHUNTER_CLOSET_READS_AT_ONCE`, wired into `ReadGarment`), and `closet_read_secret: SecretStr | None` from `CLOSET_READ_SECRET`. Settings refuse a read secret equal to the cron secret.
 
 | Route | Body → answer |
 |---|---|
@@ -541,6 +542,7 @@ def test_stuck_after_15_minutes()
 def test_listed_account_has_it_while_it_is_off_for_others()
 def test_internal_read(): # no secret 401; cron secret 401; right secret 200; secret unset 404
 def test_same_secret_for_both_is_refused_at_start()
+def test_reads_at_once_setting(): # default 3; the environment value reaches ReadGarment; 0 is refused
 def test_extra_fields_are_refused(): # {"count": 1, "user_key": BOB} -> 422
 def test_limits_answer_409_with_their_code()
 def test_the_answers_to_a_foreign_id_leave_the_other_closet_unchanged()
