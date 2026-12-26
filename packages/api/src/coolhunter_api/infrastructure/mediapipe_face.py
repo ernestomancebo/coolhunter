@@ -1,11 +1,12 @@
 """The Colour study's FaceAnalyser: MediaPipe on the container's CPU, nothing kept.
 
-    bytes -> open_rgb (EXIF upright, HEIC) -> downscale to MAX_SIDE -> too dark?
+    bytes -> open_rgb (EXIF upright, HEIC, shrunk to MAX_SIDE) -> too dark?
           -> face landmarker (478 points, irises 468-477) + selfie multiclass segmenter
           -> per-region robust sRGB means -> RegionSamples
 
 The image lives only in memory for the call: no bytes are logged or written.
-Both models load on first use (thread-safe) and every call runs in a worker thread.
+Both models load on first use (thread-safe) and every call runs in a worker thread,
+one at a time: the PhotoLimit is shared with the garment cutter.
 
 Regions, from the segmenter's categories (0 background, 1 hair, 2 body skin,
 3 face skin, 4 clothes, 5 others) and the landmarks:
@@ -38,7 +39,6 @@ Luminance is Rec. 709 weights on the sRGB-encoded values, good enough to rank.
 
 from __future__ import annotations
 
-import asyncio
 import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -49,6 +49,7 @@ import numpy as np
 
 from coolhunter_api.domain.colour import RGB, HairSource, RegionSamples
 from coolhunter_api.infrastructure.photo_decode import is_image, open_rgb
+from coolhunter_api.infrastructure.photo_limit import PhotoLimit
 from coolhunter_api.platform.errors import InvalidPhoto, NoFaceFound, TooDark
 
 # selfie_multiclass_256x256 categories
@@ -285,7 +286,14 @@ def measure(
 class MediaPipeFaceAnalyser:
     """FaceAnalyser over two model runners; `from_paths` builds the real, lazy ones."""
 
-    def __init__(self, segment: Segment, landmark: Landmark, max_pixels: int) -> None:
+    def __init__(
+        self,
+        segment: Segment,
+        landmark: Landmark,
+        max_pixels: int,
+        limit: PhotoLimit | None = None,
+    ) -> None:
+        self._limit = limit or PhotoLimit()
         self._segment = segment
         self._landmark = landmark
         self._max_pixels = max_pixels
@@ -297,13 +305,12 @@ class MediaPipeFaceAnalyser:
         return cls(LazySegmenter(segmenter), LazyLandmarker(landmarker), max_pixels)
 
     async def analyse(self, image: bytes) -> RegionSamples:
-        return await asyncio.to_thread(self._analyse, image)
+        return await self._limit.run(self._analyse, image)
 
     def _analyse(self, data: bytes) -> RegionSamples:
         if not is_image(data):
             raise InvalidPhoto
-        rgb = downscale(np.asarray(open_rgb(data, self._max_pixels), np.uint8))
-        rgb = np.ascontiguousarray(rgb)
+        rgb = np.array(open_rgb(data, self._max_pixels, max_side=MAX_SIDE), np.uint8)
         image = rgb.astype(np.float32) / 255.0
         if is_too_dark(image):
             raise TooDark

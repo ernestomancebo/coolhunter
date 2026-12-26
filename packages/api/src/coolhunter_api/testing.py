@@ -5,29 +5,41 @@ import functools
 import hashlib
 import math
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal, Protocol
 
 from coolhunter_api.application.cache_keys import crop_hash
 from coolhunter_api.application.conversation_key import user_key as key_of
 from coolhunter_api.application.ports import (
+    CLOSET_UPLOADS,
     MAX_STORED_MESSAGES,
     AgentReply,
+    Claim,
+    ClaimResult,
+    ClosetSettings,
     ColourStudy,
     Conversation,
     ConversationMessage,
     ConversationRef,
     ConversationState,
+    CutGarment,
     Described,
     Finding,
     FoundGarment,
+    GarmentWords,
     HuntNotFound,
     Intent,
     IntentContext,
     StylistReply,
     Vector,
+    cutout_folder,
+    cutout_path,
     is_selfie_of,
+    split_upload_path,
+    upload_folder,
+    upload_path,
 )
 from coolhunter_api.domain.catalog import (
     CatalogFilters,
@@ -37,6 +49,8 @@ from coolhunter_api.domain.catalog import (
     Gone,
     ProductRef,
 )
+from coolhunter_api.domain.closet import COLOURS, GarmentColour, Kind, lab_of
+from coolhunter_api.domain.closet import Garment as ClosetGarment
 from coolhunter_api.domain.colour import RegionSamples
 from coolhunter_api.domain.conversation import (
     Budget,
@@ -61,9 +75,14 @@ from coolhunter_api.domain.photo import Box, Person, Photo
 from coolhunter_api.domain.profile import Profile
 from coolhunter_api.platform.errors import (
     AppError,
+    ClosetFull,
     ConversationNotFound,
+    DailyLimitReached,
     DescriberFailed,
+    GarmentNotFound,
     InvalidPhoto,
+    PhotoMissing,
+    PhotoTooLarge,
     SearchFailed,
     ThumbnailRejected,
     UpstreamError,
@@ -821,6 +840,265 @@ class InMemoryColourStudyStore:
         return len(idle)
 
 
+@dataclass
+class _ClosetRow:
+    user_key: str
+    garment: ClosetGarment
+    queued_at: datetime | None = None
+    claimed_at: datetime | None = None
+    attempts: int = 0
+
+    @property
+    def waiting_since(self) -> datetime:
+        return self.queued_at or self.garment.created_at
+
+
+class InMemoryClosetStore:
+    """No method awaits, so each one is atomic as the SQL transactions are."""
+
+    def __init__(self) -> None:
+        self._rows: dict[str, _ClosetRow] = {}
+        self._settings: dict[str, ClosetSettings] = {}
+        self._reserved: dict[str, tuple[date, int]] = {}
+
+    def _owned(self, user_key: str, garment_id: str) -> _ClosetRow:
+        row = self._rows.get(garment_id)
+        if row is None or row.user_key != user_key:
+            raise GarmentNotFound("no such garment")
+        return row
+
+    def _oldest_first(self) -> list[_ClosetRow]:
+        return sorted(
+            self._rows.values(),
+            key=lambda row: (row.garment.created_at, row.garment.id),
+        )
+
+    async def reserve(
+        self,
+        user_key: str,
+        garments: Sequence[ClosetGarment],
+        today: date,
+        *,
+        daily: int,
+        closet: int,
+        replaces: str | None = None,
+        carry: Callable[[ClosetGarment, ClosetGarment], ClosetGarment] | None = None,
+    ) -> None:
+        if carry is not None and replaces is None:
+            raise ValueError("there is nothing to carry over without a retake")
+        if replaces is not None:
+            if len(garments) != 1:
+                raise ValueError("a retake replaces one garment with one")
+            old = self._owned(user_key, replaces).garment
+            if carry is not None:
+                carried = carry(old, garments[0])
+                if carried.id != garments[0].id:
+                    raise ValueError("carry must keep the new garment's id")
+                garments = [carried]
+        day, count = self._reserved.get(user_key, (today, 0))
+        count = count if day == today else 0
+        if count + len(garments) > daily:
+            raise DailyLimitReached("no more photos today")
+        held = sum(
+            row.user_key == user_key and i != replaces for i, row in self._rows.items()
+        )
+        if held + len(garments) > closet:
+            raise ClosetFull("the closet is full")
+        ids = [garment.id for garment in garments]
+        if len(set(ids)) < len(ids) or any(i in self._rows for i in ids):
+            raise UpstreamError("")
+        if replaces is not None:
+            del self._rows[replaces]
+        for garment in garments:
+            self._rows[garment.id] = _ClosetRow(user_key, garment)
+        self._reserved[user_key] = (today, count + len(garments))
+
+    async def garments(self, user_key: str) -> tuple[ClosetGarment, ...]:
+        return tuple(
+            row.garment for row in self._oldest_first() if row.user_key == user_key
+        )
+
+    async def garment(self, user_key: str, garment_id: str) -> ClosetGarment:
+        return self._owned(user_key, garment_id).garment
+
+    async def mutate(
+        self,
+        user_key: str,
+        changes: Mapping[str, Callable[[ClosetGarment], ClosetGarment]],
+    ) -> tuple[ClosetGarment, ...]:
+        rows = [self._owned(user_key, garment_id) for garment_id in changes]
+        changed = tuple(
+            change(row.garment) for row, change in zip(rows, changes.values())
+        )
+        for row, garment in zip(rows, changed):
+            row.garment = garment
+        return changed
+
+    async def mark_queued(
+        self,
+        user_key: str,
+        ids: Sequence[str],
+        now: datetime,
+        stuck_after: timedelta,
+    ) -> tuple[str, ...]:
+        rows = [self._owned(user_key, garment_id) for garment_id in dict.fromkeys(ids)]
+        queued = []
+        for row in rows:
+            reading = row.garment.reading
+            if reading == "reserved" or (
+                reading == "queued" and row.waiting_since < now - stuck_after
+            ):
+                row.garment = row.garment.model_copy(update={"reading": "queued"})
+                row.queued_at = now
+                queued.append(row.garment.id)
+        return tuple(queued)
+
+    async def stuck(self, user_key: str, before: datetime) -> frozenset[str]:
+        return frozenset(
+            row.garment.id
+            for row in self._rows.values()
+            if row.user_key == user_key
+            and row.garment.reading == "queued"
+            and row.waiting_since < before
+        )
+
+    async def claim(
+        self, garment_id: str, now: datetime, *, lease: timedelta, at_once: int
+    ) -> ClaimResult:
+        def taken(row: _ClosetRow) -> bool:
+            return row.claimed_at is not None and row.claimed_at > now - lease
+
+        row = self._rows.get(garment_id)
+        if row is None or row.garment.reading != "queued":
+            return "gone"
+        if taken(row) or sum(map(taken, self._rows.values())) >= at_once:
+            return "busy"
+        row.claimed_at = now
+        row.attempts += 1
+        return Claim(user_key=row.user_key, garment=row.garment, attempt=row.attempts)
+
+    async def release(self, garment_id: str) -> None:
+        if row := self._rows.get(garment_id):
+            row.claimed_at = None
+
+    async def delete(self, user_key: str, garment_id: str) -> None:
+        self._owned(user_key, garment_id)
+        del self._rows[garment_id]
+
+    async def settings(self, user_key: str) -> ClosetSettings:
+        return self._settings.get(user_key, ClosetSettings())
+
+    async def change_settings(
+        self, user_key: str, change: Callable[[ClosetSettings], ClosetSettings]
+    ) -> ClosetSettings:
+        settings = change(await self.settings(user_key))
+        self._settings[user_key] = settings
+        return settings
+
+    async def stale(self, before: datetime) -> tuple[tuple[str, ClosetGarment], ...]:
+        return tuple(
+            (row.user_key, row.garment)
+            for row in self._oldest_first()
+            if row.garment.reading in ("reserved", "queued")
+            and row.waiting_since < before
+        )
+
+    async def existing(self, ids: Sequence[str]) -> frozenset[str]:
+        return frozenset(i for i in ids if i in self._rows)
+
+    async def forget(self, user_key: str) -> None:
+        self._rows = {
+            i: row for i, row in self._rows.items() if row.user_key != user_key
+        }
+        self._settings.pop(user_key, None)
+
+
+class InMemoryClosetFiles:
+    """Pictures by path, as BlobClosetFiles keeps them. `photos` maps a path to
+    (content, uploaded_at); set `delete_error` to make deletes fail."""
+
+    def __init__(self, *, max_bytes: int = 10 * 1024 * 1024) -> None:
+        self.photos: dict[str, tuple[bytes, datetime]] = {}
+        self.cutouts: dict[str, bytes] = {}
+        self.delete_error: Exception | None = None
+        self._max_bytes = max_bytes
+
+    def put_photo(
+        self,
+        user_key: str,
+        garment_id: str,
+        content: bytes,
+        *,
+        uploaded_at: datetime = NOW,
+    ) -> None:
+        """What the browser does with its signed link."""
+        self.photos[upload_path(user_key, garment_id)] = (content, uploaded_at)
+
+    async def photo(self, user_key: str, garment_id: str) -> bytes:
+        content, _ = self.photos.get(upload_path(user_key, garment_id), (b"", None))
+        if not content:
+            raise PhotoMissing("the photo is gone")
+        if len(content) > self._max_bytes:
+            raise PhotoTooLarge("the photo is too large")
+        return content
+
+    async def has_photo(self, user_key: str, garment_id: str) -> bool:
+        return upload_path(user_key, garment_id) in self.photos
+
+    async def save_cutout(self, user_key: str, garment_id: str, picture: bytes) -> str:
+        path = cutout_path(user_key, garment_id)
+        self.cutouts[path] = picture
+        return path
+
+    async def cutout(self, user_key: str, garment_id: str) -> bytes:
+        picture = self.cutouts.get(cutout_path(user_key, garment_id))
+        if picture is None:
+            raise PhotoMissing("the picture is gone")
+        return picture
+
+    def _delete(self, files: dict, prefix: str, *, exact: bool = False) -> None:
+        if self.delete_error is not None:
+            raise self.delete_error
+        for path in [
+            p for p in files if p == prefix or not exact and p.startswith(prefix)
+        ]:
+            del files[path]
+
+    async def delete_photo(self, user_key: str, garment_id: str) -> None:
+        self._delete(self.photos, upload_path(user_key, garment_id), exact=True)
+
+    async def delete_cutout(self, user_key: str, garment_id: str) -> None:
+        self._delete(self.cutouts, cutout_path(user_key, garment_id), exact=True)
+
+    async def delete_cutouts(self, user_key: str) -> None:
+        self._delete(self.cutouts, cutout_folder(user_key))
+
+    async def delete_all(self, user_key: str) -> None:
+        self._delete(self.photos, upload_folder(user_key))
+        self._delete(self.cutouts, cutout_folder(user_key))
+
+    def _uploaded_before(self, before: datetime) -> list[str]:
+        return [
+            path
+            for path, (_, uploaded_at) in self.photos.items()
+            if path.startswith(CLOSET_UPLOADS) and uploaded_at < before
+        ]
+
+    async def uploads_before(self, before: datetime) -> tuple[tuple[str, str], ...]:
+        names = self._uploaded_before(before)
+        return tuple(found for name in names if (found := split_upload_path(name)))
+
+    async def delete_stray_uploads(self, before: datetime) -> int:
+        strays = [
+            name
+            for name in self._uploaded_before(before)
+            if split_upload_path(name) is None
+        ]
+        for name in strays:
+            del self.photos[name]
+        return len(strays)
+
+
 class InMemoryHuntStore:
     def __init__(self) -> None:
         self._hunts: dict[str, dict[int, Hunt]] = {}
@@ -939,6 +1217,58 @@ class FakeFaceAnalyser:
         if self._error is not None:
             raise self._error
         return self._samples
+
+
+# placeholders, not decodable images
+FAKE_CUT_GARMENT = CutGarment(
+    picture=b"fake-webp",
+    on_grey=b"fake-jpeg",
+    colors=(GarmentColour(name="navy", lab=lab_of(COLOURS["navy"]), share=1.0),),
+)
+
+
+class FakeGarmentCutter:
+    """Gives each photo its scripted result or raises its scripted error; any
+    other photo gets FAKE_CUT_GARMENT."""
+
+    def __init__(
+        self, scripted: Mapping[bytes, CutGarment | Exception] | None = None
+    ) -> None:
+        self._scripted = dict(scripted or {})
+        self.calls: list[tuple[bytes, bool]] = []
+
+    async def cut(self, photo: bytes, *, allow_print: bool) -> CutGarment:
+        self.calls.append((photo, allow_print))
+        result = self._scripted.get(photo, FAKE_CUT_GARMENT)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+FAKE_GARMENT_WORDS = GarmentWords(
+    kind=Kind(family="top", type="t_shirt"),
+    pattern="plain",
+    details=(),
+    material="cotton",
+)
+
+
+class FakeGarmentReader:
+    """Gives each picture its scripted words or raises its scripted error; any
+    other picture gets FAKE_GARMENT_WORDS."""
+
+    def __init__(
+        self, scripted: Mapping[bytes, GarmentWords | Exception] | None = None
+    ) -> None:
+        self._scripted = dict(scripted or {})
+        self.calls: list[bytes] = []
+
+    async def read(self, on_grey: bytes) -> GarmentWords:
+        self.calls.append(on_grey)
+        result = self._scripted.get(on_grey, FAKE_GARMENT_WORDS)
+        if isinstance(result, Exception):
+            raise result
+        return result
 
 
 class ScriptedIntentReader:

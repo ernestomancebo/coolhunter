@@ -1,6 +1,7 @@
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import (
     TYPE_CHECKING,
@@ -28,6 +29,14 @@ from coolhunter_api.domain.catalog import (
     CatalogProduct,
     Gone,
     ProductRef,
+)
+from coolhunter_api.domain.closet import Garment as ClosetGarment
+from coolhunter_api.domain.closet import (
+    GarmentColour,
+    Kind,
+    Material,
+    Pattern,
+    RetakeReason,
 )
 from coolhunter_api.domain.colour import ColourReadout, RegionSamples, StudyAnswers
 from coolhunter_api.domain.conversation import (
@@ -74,7 +83,7 @@ from coolhunter_api.domain.profile import (
     SizeValue,
     classify_size,
 )
-from coolhunter_api.platform.errors import UpstreamError
+from coolhunter_api.platform.errors import AppError, UpstreamError
 
 if TYPE_CHECKING:
     from coolhunter_api.application.agent_context import Turn
@@ -822,6 +831,39 @@ class FaceAnalyser(Protocol):
         ...
 
 
+class CutGarment(BaseModel):
+    """One garment cut out of its photo. Neither picture carries metadata."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # kept out of the repr: pictures and colours never reach a log or a trace
+    picture: bytes = Field(repr=False)  # WebP with alpha, longest side 768
+    on_grey: bytes = Field(repr=False)  # JPEG on #808080
+    colors: tuple[GarmentColour, ...] = Field(repr=False)
+
+
+class NeedsRetake(AppError):
+    """The photo cannot be read; the reason says what to change."""
+
+    status = 422
+    slug = "needs-retake"
+
+    def __init__(self, reason: RetakeReason) -> None:
+        super().__init__()
+        self.reason = reason
+
+
+@runtime_checkable
+class GarmentCutter(Protocol):
+    async def cut(self, photo: bytes, *, allow_print: bool) -> CutGarment:
+        """Cut the garment out of `photo` and read its colours.
+
+        `allow_print` skips the person check, for a garment printed with a person.
+        Raises NeedsRetake.
+        """
+        ...
+
+
 # stated Facts are checked by building the Fact they become, at a fixed time
 _CHECKED_AT = datetime(2000, 1, 1, tzinfo=UTC)
 
@@ -1013,6 +1055,24 @@ class Intent(BaseModel):
     search: SearchAsk = SearchAsk()
 
 
+class GarmentWords(BaseModel):
+    """What a garment's picture shows, each word from its closed list."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: Kind
+    pattern: Pattern | None
+    details: tuple[str, ...]
+    material: Material | None
+
+
+@runtime_checkable
+class GarmentReader(Protocol):
+    async def read(self, on_grey: bytes) -> GarmentWords:
+        """Name the garment in `on_grey`, the cutout on grey. Raises UpstreamError."""
+        ...
+
+
 @runtime_checkable
 class IntentReader(Protocol):
     async def read(self, text: str, context: IntentContext) -> Intent:
@@ -1084,4 +1144,234 @@ class ConversationBlobs(Protocol):
 class Summariser(Protocol):
     async def __call__(self, summary: str | None, older: Sequence[Turn]) -> str:
         """The earlier summary and the turns after it, as one new summary."""
+        ...
+
+
+class ClosetSettings(BaseModel):
+    """What the person has said about their closet. None means not asked yet."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    keep_pictures: bool | None = None
+    pictures_wording: int | None = None
+    pictures_answered_at: AwareDatetime | None = None
+    roles: Mapping[str, bool] = Field(default_factory=dict)
+
+
+class Claim(BaseModel):
+    """The right to read one garment's photo, until it is released or lapses."""
+
+    model_config = ConfigDict(frozen=True)
+
+    user_key: str
+    garment: ClosetGarment
+    attempt: int
+
+
+ClaimResult = Claim | Literal["gone", "busy"]
+
+
+@runtime_checkable
+class ClosetStore(Protocol):
+    """Garments and closet settings. Another user's garment reads as unknown.
+
+    claim, release, stale and existing serve the background reading and the sweep,
+    which work from garment ids and never from a user's request.
+    """
+
+    async def reserve(
+        self,
+        user_key: str,
+        garments: Sequence[ClosetGarment],
+        today: date,
+        *,
+        daily: int,
+        closet: int,
+        replaces: str | None = None,
+        carry: Callable[[ClosetGarment, ClosetGarment], ClosetGarment] | None = None,
+    ) -> None:
+        """Add all of them or none. `daily` counts today's reservations, deleted
+        ones included; `closet` counts the garments held now.
+
+        `replaces` is for a retake, with exactly one new garment: the old one is
+        deleted as the new one is added and does not count as held. A refusal
+        keeps it.
+
+        `carry` also belongs to a retake: it gets the old garment as stored and the
+        new one, and returns what to add, under the new one's id. No change to the
+        old garment can land between that read and its deletion. What it raises
+        refuses the retake.
+
+        Raises DailyLimitReached, ClosetFull, GarmentNotFound for `replaces`, and
+        ValueError when `replaces` comes with another number of garments, or
+        `carry` without `replaces` or changing the id.
+        """
+        ...
+
+    async def garments(self, user_key: str) -> tuple[ClosetGarment, ...]:
+        """Oldest first, reservations included."""
+        ...
+
+    async def garment(self, user_key: str, garment_id: str) -> ClosetGarment:
+        """Raises GarmentNotFound."""
+        ...
+
+    async def mutate(
+        self,
+        user_key: str,
+        changes: Mapping[str, Callable[[ClosetGarment], ClosetGarment]],
+    ) -> tuple[ClosetGarment, ...]:
+        """Apply every change to the garment as stored, all or none, and return the
+        results in the order of `changes`. Raises GarmentNotFound."""
+        ...
+
+    async def mark_queued(
+        self,
+        user_key: str,
+        ids: Sequence[str],
+        now: datetime,
+        stuck_after: timedelta,
+    ) -> tuple[str, ...]:
+        """Queue the reserved garments and those queued longer than `stuck_after`,
+        and return their ids. The others are left alone. Raises GarmentNotFound,
+        queuing nothing."""
+        ...
+
+    async def stuck(self, user_key: str, before: datetime) -> frozenset[str]:
+        """The ids queued since before `before`."""
+        ...
+
+    async def claim(
+        self, garment_id: str, now: datetime, *, lease: timedelta, at_once: int
+    ) -> ClaimResult:
+        """Take a queued garment for `lease`. "gone" when there is nothing to read,
+        "busy" while it is taken or `at_once` garments already are."""
+        ...
+
+    async def release(self, garment_id: str) -> None: ...
+
+    async def delete(self, user_key: str, garment_id: str) -> None:
+        """Raises GarmentNotFound."""
+        ...
+
+    async def settings(self, user_key: str) -> ClosetSettings: ...
+
+    async def change_settings(
+        self, user_key: str, change: Callable[[ClosetSettings], ClosetSettings]
+    ) -> ClosetSettings: ...
+
+    async def stale(self, before: datetime) -> tuple[tuple[str, ClosetGarment], ...]:
+        """(user_key, garment) for every one reserved or queued since before."""
+        ...
+
+    async def existing(self, ids: Sequence[str]) -> frozenset[str]:
+        """Which of these ids still have a garment."""
+        ...
+
+    async def forget(self, user_key: str) -> None:
+        """Delete the user's garments and empty their settings. Today's count of
+        reservations stays, so forgetting does not renew the daily limit."""
+        ...
+
+
+# Uploads and cutouts live apart: a link is only ever issued under CLOSET_UPLOADS,
+# and CLOSET_CUTOUTS is written by the API alone.
+CLOSET_UPLOADS = "closet-uploads/"
+CLOSET_CUTOUTS = "closet/"
+_GARMENT_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+_USER_KEY = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _closet_folder(root: str, user_key: str) -> str:
+    # neither message quotes its input: paths and keys never reach logs
+    if not _USER_KEY.fullmatch(user_key):
+        raise ValueError("user_key must be one plain path segment")
+    return f"{root}{user_key}/"
+
+
+def _closet_path(root: str, user_key: str, garment_id: str) -> str:
+    if not _GARMENT_ID.fullmatch(garment_id):
+        raise ValueError("garment_id must be a lower-case UUID")
+    return _closet_folder(root, user_key) + garment_id
+
+
+def upload_folder(user_key: str) -> str:
+    return _closet_folder(CLOSET_UPLOADS, user_key)
+
+
+def cutout_folder(user_key: str) -> str:
+    return _closet_folder(CLOSET_CUTOUTS, user_key)
+
+
+def upload_path(user_key: str, garment_id: str) -> str:
+    """closet-uploads/{user_key}/{garment_id}, where the photo is uploaded."""
+    return _closet_path(CLOSET_UPLOADS, user_key, garment_id)
+
+
+def cutout_path(user_key: str, garment_id: str) -> str:
+    """closet/{user_key}/{garment_id}, where the cutout is kept."""
+    return _closet_path(CLOSET_CUTOUTS, user_key, garment_id)
+
+
+def parse_upload_path(pathname: str, user_key: str) -> str | None:
+    """The garment id when pathname is exactly this person's upload path for one,
+    else None."""
+    if not _USER_KEY.fullmatch(user_key):
+        return None
+    prefix = upload_folder(user_key)
+    garment_id = pathname.removeprefix(prefix)
+    if not pathname.startswith(prefix) or not _GARMENT_ID.fullmatch(garment_id):
+        return None
+    return garment_id
+
+
+def split_upload_path(pathname: str) -> tuple[str, str] | None:
+    """(user_key, garment_id) when pathname is anyone's upload path, else None."""
+    user_key = pathname.removeprefix(CLOSET_UPLOADS).partition("/")[0]
+    garment_id = parse_upload_path(pathname, user_key)
+    return None if garment_id is None else (user_key, garment_id)
+
+
+@runtime_checkable
+class ClosetFiles(Protocol):
+    """The closet's pictures. Every path is made from a user_key and a garment id,
+    never taken from a request."""
+
+    async def photo(self, user_key: str, garment_id: str) -> bytes:
+        """The uploaded photo, which stays. Raises PhotoMissing, PhotoTooLarge,
+        UpstreamError."""
+        ...
+
+    async def has_photo(self, user_key: str, garment_id: str) -> bool:
+        """Whether anything was uploaded for the garment. Raises UpstreamError."""
+        ...
+
+    async def save_cutout(self, user_key: str, garment_id: str, picture: bytes) -> str:
+        """Keep a WebP cutout, over any earlier one, and return its path.
+        Raises UpstreamError."""
+        ...
+
+    async def cutout(self, user_key: str, garment_id: str) -> bytes:
+        """Raises PhotoMissing, UpstreamError."""
+        ...
+
+    async def delete_photo(self, user_key: str, garment_id: str) -> None:
+        """Gone already is fine, as for every delete here. Raises UpstreamError."""
+        ...
+
+    async def delete_cutout(self, user_key: str, garment_id: str) -> None: ...
+
+    async def delete_cutouts(self, user_key: str) -> None: ...
+
+    async def delete_all(self, user_key: str) -> None:
+        """The person's uploads and cutouts."""
+        ...
+
+    async def uploads_before(self, before: datetime) -> tuple[tuple[str, str], ...]:
+        """(user_key, garment_id) of every upload made before `before`."""
+        ...
+
+    async def delete_stray_uploads(self, before: datetime) -> int:
+        """Delete what was put under CLOSET_UPLOADS before `before` at a name that
+        is no upload path, so uploads_before cannot name it; return how many."""
         ...

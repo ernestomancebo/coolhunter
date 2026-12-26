@@ -16,6 +16,15 @@ def test_defaults_load_with_no_environment(clean_env):
     assert all("/" not in host for host in settings.thumbnail_hosts)
 
 
+def test_the_cutout_uses_one_thread_unless_the_environment_says_more(clean_env):
+    assert Settings(_env_file=None).garment_cutout_threads == 1
+    clean_env.setenv("COOLHUNTER_GARMENT_CUTOUT_THREADS", "2")
+    assert Settings(_env_file=None).garment_cutout_threads == 2
+    clean_env.setenv("COOLHUNTER_GARMENT_CUTOUT_THREADS", "0")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
 def test_class_hint_is_off_by_default(clean_env):
     assert Settings(_env_file=None).describe_with_class_hint is False
 

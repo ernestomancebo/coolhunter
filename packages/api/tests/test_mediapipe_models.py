@@ -7,6 +7,7 @@ import pytest
 from coolhunter_api.entrypoints import fetch_models
 from coolhunter_api.infrastructure.mediapipe_models import (
     FACE_LANDMARKER,
+    GARMENT_CUTOUT,
     MODELS,
     SELFIE_SEGMENTER,
     ChecksumMismatch,
@@ -38,8 +39,13 @@ def _client(body: bytes, calls: list[str] | None = None) -> httpx.Client:
 
 
 def test_the_manifest_pins_official_urls_and_sha256():
-    assert MODELS == (SELFIE_SEGMENTER, FACE_LANDMARKER)
-    for model in MODELS:
+    assert MODELS == (SELFIE_SEGMENTER, FACE_LANDMARKER, GARMENT_CUTOUT)
+    assert GARMENT_CUTOUT.url == (
+        "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx"
+    )
+    assert GARMENT_CUTOUT.size == 4_574_861
+    assert GARMENT_CUTOUT.sha256.startswith("309c8469258dda74")
+    for model in (SELFIE_SEGMENTER, FACE_LANDMARKER):
         assert model.url.startswith("https://storage.googleapis.com/mediapipe-models/")
         assert model.url.endswith("/" + model.name)
         assert "/latest/" not in model.url
@@ -55,6 +61,18 @@ def test_fetch_downloads_verifies_and_writes(tmp_path):
     assert target.read_bytes() == BODY
     assert is_fetched(_model(), target)
     assert not list(target.parent.glob("*.part"))
+
+
+def test_fetch_follows_the_redirect_a_release_download_answers_with(tmp_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "storage.googleapis.com":
+            return httpx.Response(302, headers={"location": "https://cdn.test/file"})
+        return httpx.Response(200, content=BODY)
+
+    target = tmp_path / "tiny.task"
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert fetch(_model(), target, client) is True
+    assert target.read_bytes() == BODY
 
 
 def test_a_checksum_mismatch_raises_and_leaves_nothing(tmp_path):
@@ -103,6 +121,7 @@ def test_fetch_all_writes_each_model_where_settings_say(tmp_path, clean_env):
         _env_file=None,
         selfie_segmenter_weights=tmp_path / "a" / "segmenter.tflite",
         face_landmarker_weights=tmp_path / "b" / "landmarker.task",
+        garment_cutout_weights=tmp_path / "c" / "cutout.onnx",
     )
     bodies = {model.url: model.name.encode() for model in MODELS}
     manifest = tuple(
@@ -123,3 +142,4 @@ def test_fetch_all_writes_each_model_where_settings_say(tmp_path, clean_env):
 
     assert settings.selfie_segmenter_weights.read_bytes() == MODELS[0].name.encode()
     assert settings.face_landmarker_weights.read_bytes() == MODELS[1].name.encode()
+    assert settings.garment_cutout_weights.read_bytes() == MODELS[2].name.encode()

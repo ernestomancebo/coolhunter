@@ -1,7 +1,9 @@
-"""The two MediaPipe models the colour study runs, pinned by URL, size and sha256.
+"""The model files the shopper runs, pinned by URL, size and sha256.
 
-Both come from Google's MediaPipe model storage, at version 1 rather than `latest`
-so a silent upstream change fails the checksum instead of changing results.
+The two MediaPipe models come from Google's MediaPipe model storage, at version 1
+rather than `latest` so a silent upstream change fails the checksum instead of
+changing results. The garment cutout model, U2-Netp, comes from the rembg release
+(docs/research/closet-reading-checks.md).
 `python -m coolhunter_api.entrypoints.fetch_models` downloads them (the image build
 runs it); a file whose checksum does not match is never written in place.
 """
@@ -44,7 +46,14 @@ FACE_LANDMARKER = ModelFile(
     size=3_758_596,
 )
 
-MODELS = (SELFIE_SEGMENTER, FACE_LANDMARKER)
+GARMENT_CUTOUT = ModelFile(
+    name="u2netp.onnx",
+    url="https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx",
+    sha256="309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8",
+    size=4_574_861,
+)
+
+MODELS = (SELFIE_SEGMENTER, FACE_LANDMARKER, GARMENT_CUTOUT)
 
 
 class ChecksumMismatch(Exception):
@@ -81,7 +90,10 @@ def fetch(model: ModelFile, path: Path, client: httpx.Client) -> bool:
     digest = hashlib.sha256()
     received = 0
     try:
-        with client.stream("GET", model.url) as response, part.open("wb") as file:
+        with (
+            client.stream("GET", model.url, follow_redirects=True) as response,
+            part.open("wb") as file,
+        ):
             response.raise_for_status()
             for chunk in response.iter_bytes(_CHUNK):
                 received += len(chunk)

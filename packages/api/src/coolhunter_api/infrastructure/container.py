@@ -4,13 +4,14 @@ Resolving a provider never loads a model or touches the network: the YOLO weight
 embedders load on first use (startup does not warm them), and the Redis and httpx
 clients connect lazily. The same holds for the shopper's adapters: the Postgres engine
 connects on first use, Clerk's JWKS is fetched on the first token, and the MediaPipe
-models load on the first selfie.
+models and the cutout model load on the first photo.
 
 AdaptersContainer serves the photo-matching app; ShopperAdaptersContainer serves the
 slim shopper app and holds nothing of the matching pipeline (no Redis, SerpAPI, YOLO,
 embedders, quota or Keiki).
 """
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -26,19 +27,30 @@ from coolhunter_api.infrastructure.blob_store import (
     BlobConversationBlobs,
 )
 from coolhunter_api.infrastructure.clerk_auth import ClerkVerifier
+from coolhunter_api.infrastructure.closet_store import SqlClosetStore
 from coolhunter_api.infrastructure.conversation_store import SqliteConversationStore
+from coolhunter_api.infrastructure.garment_cutout import (
+    LazyU2Netp,
+    OnnxGarmentCutter,
+)
+from coolhunter_api.infrastructure.garment_reader import GatewayGarmentReader
 from coolhunter_api.infrastructure.gateway_decisions import GatewayIntentClassifier
 from coolhunter_api.infrastructure.gateway_intent import GatewayIntentReader
 from coolhunter_api.infrastructure.gateway_llm import GatewayChats
 from coolhunter_api.infrastructure.keiki import KeikiClient
 from coolhunter_api.infrastructure.lazy_yolo import LazyYolo
-from coolhunter_api.infrastructure.mediapipe_face import MediaPipeFaceAnalyser
+from coolhunter_api.infrastructure.mediapipe_face import (
+    LazyLandmarker,
+    LazySegmenter,
+    MediaPipeFaceAnalyser,
+)
 from coolhunter_api.infrastructure.pg_stores import (
     SqlColourStudyStore,
     SqlConversationHistory,
     SqlProfileStore,
     create_engine,
 )
+from coolhunter_api.infrastructure.photo_limit import PhotoLimit
 from coolhunter_api.infrastructure.quota import SqliteQuotaStore
 from coolhunter_api.infrastructure.redis_stores import RedisCache, RedisCropStore
 from coolhunter_api.infrastructure.serpapi import SerpApiSearch
@@ -275,6 +287,19 @@ def _shopper_chats(settings: Settings) -> GatewayChats:
     return GatewayChats.from_settings(settings, token_source=oidc_token_source())
 
 
+def _garment_reader(settings: Settings) -> GatewayGarmentReader:
+    # Its own chats: one model, no fallback; the OIDC token arrives per request.
+    key = settings.gateway_api_key
+    chats = GatewayChats(
+        base_url=str(settings.gateway_base_url),
+        model=settings.closet_reader_model,
+        api_key=key.get_secret_value() if key else None,
+        timeout=settings.closet_reader_timeout_seconds,
+        token_source=oidc_token_source(),
+    )
+    return GatewayGarmentReader(chats, settings.closet_reader_timeout_seconds)
+
+
 def _intent_classifier(
     settings: Settings, closers: list[Any]
 ) -> GatewayIntentClassifier:
@@ -285,12 +310,16 @@ def _intent_classifier(
     )
 
 
-def _face_analyser(settings: Settings) -> MediaPipeFaceAnalyser:
-    return MediaPipeFaceAnalyser.from_paths(
-        settings.selfie_segmenter_weights,
-        settings.face_landmarker_weights,
-        settings.upload_max_pixels,
-    )
+def _garment_cutter(
+    segment: LazySegmenter,
+    landmark: LazyLandmarker,
+    weights: Path,
+    threads: int,
+    max_pixels: int,
+    limit: PhotoLimit,
+) -> OnnxGarmentCutter:
+    mask = LazyU2Netp(weights, threads)
+    return OnnxGarmentCutter(segment, landmark, mask, max_pixels, limit)
 
 
 def _catalog(settings: Settings, closers: list[Any]) -> ShopifyCatalog:
@@ -385,6 +414,7 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
     hunts = providers.Singleton(_hunt_store, memory=agent_memory)
     conversations = providers.Singleton(SqlConversationHistory, engine=engine)
     studies = providers.Singleton(_study_store, engine=engine, memory=agent_memory)
+    closet = providers.Singleton(SqlClosetStore, engine=engine)
 
     blob_connection = providers.Singleton(BlobConnection.from_settings, settings)
     selfie_inbox = providers.Singleton(
@@ -409,7 +439,32 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
     stylist = providers.Singleton(
         gateway_stylist, settings=settings, chats=gateway_chats
     )
-    face_analyser = providers.Singleton(_face_analyser, settings=settings)
+    # one of each per container: the face analyser and the person check share them
+    segmenter = providers.Singleton(
+        LazySegmenter, settings.provided.selfie_segmenter_weights
+    )
+    landmarker = providers.Singleton(
+        LazyLandmarker, settings.provided.face_landmarker_weights
+    )
+    # selfie analyses and garment cuts take turns: one heavy photo at a time
+    photo_limit = providers.Singleton(PhotoLimit)
+    face_analyser = providers.Singleton(
+        MediaPipeFaceAnalyser,
+        segment=segmenter,
+        landmark=landmarker,
+        max_pixels=settings.provided.upload_max_pixels,
+        limit=photo_limit,
+    )
+    garment_cutter = providers.Singleton(
+        _garment_cutter,
+        segment=segmenter,
+        landmark=landmarker,
+        weights=settings.provided.garment_cutout_weights,
+        threads=settings.provided.garment_cutout_threads,
+        max_pixels=settings.provided.upload_max_pixels,
+        limit=photo_limit,
+    )
+    garment_reader = providers.Singleton(_garment_reader, settings=settings)
     catalog = providers.Singleton(_catalog, settings=settings, closers=closers)
     fragrance_catalog = providers.Singleton(
         _fragrance_catalog, settings=settings, closers=closers

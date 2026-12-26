@@ -29,8 +29,12 @@ def is_image(head: bytes) -> bool:
     return head[4:8] == b"ftyp" and head[8:12] in _HEIF_BRANDS
 
 
-def open_rgb(data: bytes, max_pixels: int) -> Image.Image:
+def open_rgb(data: bytes, max_pixels: int, max_side: int | None = None) -> Image.Image:
     """Decode to an upright RGB image with no metadata.
+
+    With max_side, the image is shrunk (never enlarged) until its longest side is
+    at most that, before any full-size copy is made; a JPEG is already decoded at
+    a reduced scale.
 
     Raises PhotoTooLarge past max_pixels (checked from the header, before decoding)
     and InvalidPhoto for anything that does not decode.
@@ -42,7 +46,18 @@ def open_rgb(data: bytes, max_pixels: int) -> Image.Image:
             width, height = image.size
             if width * height > max_pixels:
                 raise PhotoTooLarge
+            size = None
+            if max_side is not None and max(width, height) > max_side:
+                scale = max_side / max(width, height)
+                size = (max(1, round(width * scale)), max(1, round(height * scale)))
+                image.draft("RGB", size)  # JPEG only; never smaller than size
             image.load()
+        if size is not None:
+            # rebinding frees the larger image. Convert first: a palette image
+            # would otherwise be resized by dropping pixels.
+            if image.mode != "RGB":
+                image = image.convert("RGB")
+            image = image.resize(size, Image.Resampling.BOX)  # area average
         image = ImageOps.exif_transpose(image).convert("RGB")
         image.info.clear()  # ICC profile, comments and other carried-over metadata
     except PhotoTooLarge:

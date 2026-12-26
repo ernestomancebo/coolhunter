@@ -190,3 +190,38 @@ class InvalidProfileChange(AppError):
 
     status = 422
     slug = "invalid-profile"
+
+
+class InvalidGarmentChange(AppError):
+    """A requested garment change names a type or colour that is not on the list."""
+
+    status = 422
+    slug = "invalid-garment-change"
+
+
+class GarmentNotFound(AppError):
+    """The garment does not exist, or belongs to another user."""
+
+    status = 404
+    slug = "garment-not-found"
+
+
+class DailyLimitReached(AppError):
+    """Today's photo allowance is used up."""
+
+    status = 409
+    slug = "daily-limit-reached"
+
+
+class ClosetFull(AppError):
+    """The closet holds as many garments as it can."""
+
+    status = 409
+    slug = "closet-full"
+
+
+class PhotoMissing(AppError):
+    """The closet picture is not in storage."""
+
+    status = 404
+    slug = "photo-missing"

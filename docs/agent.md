@@ -119,13 +119,14 @@ The agent eval's tool loop has its own cap of 4 tool calls (`AgentPolicy.max_too
 
 ## Models, chosen by evals
 
-The live shopper uses two kinds of model, all reached through Vercel AI Gateway. Every request asks for zero data retention.
+The live shopper uses two kinds of model, the chat and decision models below; the closet adds a garment reader. All are reached through Vercel AI Gateway. Every request asks for zero data retention.
 
 | Role | Setting | Default | Used by |
 |---|---|---|---|
 | Chat model | `shopper_model` | `deepseek/deepseek-v4.1-flash` | The Router's reading and the Stylist's reply |
 | Chat fallback | `shopper_fallback_model` | `openai/gpt-6-luna` | The same calls, when the chat model fails or passes 15 seconds. An empty value turns the fallback off |
 | Decision models, in order | `decision_models` | `typesafe-ai/jev-1.14.0`, then `openai/gpt-6-luna-decisions` | The study classifier, the currency check, the forget check, and the Colorist's check that a person really asks to redo a saved study |
+| Garment reader (closet, not live yet) | `closet_reader_model` | `openai/gpt-6-luna` | Names a cut-out garment's type, pattern, details and material from its grey picture. No fallback; `closet_reader_timeout_seconds` (20) is its deadline, and its calls are not traced |
 
 The chat model runs at temperature 0, with the 600-token output cap. `GatewayChats` in `infrastructure/gateway_llm.py` builds it with LangChain's `with_fallbacks`. The decision models are tried in order by our own code in `infrastructure/gateway_decisions.py`, each with its 3-second deadline. If both fail, the reply counts as no answer: a pending "delete everything?" is dropped and deletes nothing, a study reply is routed as the Router read it, and a currency counts as not named.
 

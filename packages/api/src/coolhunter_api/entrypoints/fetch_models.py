@@ -1,7 +1,8 @@
-"""Download the colour study's MediaPipe models: `python -m coolhunter_api.entrypoints.fetch_models`.
+"""Download the shopper's model files: `python -m coolhunter_api.entrypoints.fetch_models`.
 
 Each file goes where the settings point (COOLHUNTER_SELFIE_SEGMENTER_WEIGHTS,
-COOLHUNTER_FACE_LANDMARKER_WEIGHTS) and is checked against its pinned sha256.
+COOLHUNTER_FACE_LANDMARKER_WEIGHTS, COOLHUNTER_GARMENT_CUTOUT_WEIGHTS)
+and is checked against its pinned sha256.
 A file already in place and matching is left alone. Exits 1 on a mismatch.
 """
 
@@ -24,11 +25,12 @@ _TIMEOUT = httpx.Timeout(30.0, read=120.0)
 def fetch_all(
     settings: Settings, client: httpx.Client, models: Sequence[ModelFile] = MODELS
 ) -> None:
-    """Fetch the segmenter then the landmarker to their configured paths."""
-    segmenter, landmarker = models
+    """Fetch the segmenter, landmarker and cutout model to their configured paths."""
+    segmenter, landmarker, cutout = models
     for model, path in (
         (segmenter, settings.selfie_segmenter_weights),
         (landmarker, settings.face_landmarker_weights),
+        (cutout, settings.garment_cutout_weights),
     ):
         downloaded = fetch(model, path, client)
         print(f"{model.name}: {'downloaded' if downloaded else 'already present'}")

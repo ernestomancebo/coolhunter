@@ -35,6 +35,7 @@ dependencies = [
     "langsmith>=0.4.25",
     "opentelemetry-api>=1.45.3",
     "langgraph-checkpoint-postgres>=3.3.0",
+    "onnxruntime==1.32.0",
 ]
 
 [project.scripts]
@@ -74,6 +75,7 @@ forbidden_modules = [
     "PIL",
     "cv2",
     "mediapipe",
+    "onnxruntime",
     "ultralytics",
     "faiss",
     "transformers",
