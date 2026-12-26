@@ -80,6 +80,13 @@ export function firstUnfinishedStep(closet: ClosetView): Step {
   return closet.keep_pictures === null ? "pictures" : "check";
 }
 
+/** What to say when the API will take no more photos; null for any other failure. */
+function limitMessage(error: unknown): string | null {
+  const slug = error instanceof ProblemError ? error.slug : null;
+  if (slug === "daily-limit-reached") return DAILY_LIMIT;
+  return slug === "closet-full" ? CLOSET_FULL : null;
+}
+
 const toggled = (set: ReadonlySet<string>, id: string): Set<string> => {
   const next = new Set(set);
   if (!next.delete(id)) next.add(id);
@@ -223,9 +230,7 @@ export class AddClothesController {
 
   /** No reservation: at a limit the photos cannot be added at all, otherwise they can be retried. */
   private refused(keys: ReadonlySet<number>, error: unknown): void {
-    const slug = error instanceof ProblemError ? error.slug : null;
-    const limit =
-      slug === "daily-limit-reached" ? DAILY_LIMIT : slug === "closet-full" ? CLOSET_FULL : null;
+    const limit = limitMessage(error);
     if (!limit) {
       this.update(keys, { upload: "failed", error: SEND_FAILED });
       void this.queueUploaded();
@@ -286,12 +291,31 @@ export class AddClothesController {
     }
   }
 
+  /** The old reservation goes only once there is a new one; refused, the photo stays as it was. */
   private async reserveAgain(key: number, old: string): Promise<void> {
-    this.update(new Set([key]), { upload: "waiting", id: null, path: null, failures: 0 });
-    // deleted first, so it does not count against the closet's size
-    await this.deps.api.remove(old).catch(() => {});
-    const item = this.find(key);
-    if (!this.disposed && item) await this.reserve([item]);
+    this.update(new Set([key]), { upload: "sending", error: null });
+    let reservation: Reservation | undefined;
+    let refusal: unknown;
+    try {
+      [reservation] = await this.deps.api.reserve(1);
+    } catch (error) {
+      refusal = error;
+    }
+    if (this.disposed) return;
+    if (!this.find(key)) {
+      if (reservation) this.discard(reservation.id);
+      return;
+    }
+    if (reservation) {
+      this.discard(old);
+      const { id, upload_path: path } = reservation;
+      this.update(new Set([key]), { upload: "waiting", id, path, failures: 0 });
+    } else {
+      this.update(new Set([key]), { upload: "failed", error: SEND_FAILED });
+      const limit = limitMessage(refusal);
+      if (limit) this.set({ error: limit });
+    }
+    this.pump();
   }
 
   private async queueUploaded(): Promise<void> {

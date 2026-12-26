@@ -186,6 +186,28 @@ describe("uploading", () => {
     expect(f.api.queue).toHaveBeenLastCalledWith(["g25"]);
   });
 
+  it.each([
+    ["daily-limit-reached", "That's enough for today. Your closet is saved."],
+    ["closet-full", "Your closet is full."],
+  ])("a refused second reservation (%s) keeps the photo and its path", async (slug, words) => {
+    const f = fakes();
+    f.failures.set("p1", 2);
+    const c = new AddClothesController(closet(), f.deps);
+    c.add(photos(1));
+    await settle();
+    f.api.reserve.mockRejectedValueOnce(new ProblemError(slug, 409));
+    c.retry(0);
+    await settle();
+    expect(c.state.items).toEqual([expect.objectContaining({ id: "g1", upload: "failed" })]);
+    expect(c.state.error).toBe(words);
+    expect(f.api.remove).not.toHaveBeenCalled();
+    expect(f.revoked).toEqual([]);
+    c.retry(0);
+    await settle();
+    expect(c.state.items[0]).toMatchObject({ id: "g1", upload: "sent" });
+    expect(f.uploads.at(-1)?.path).toBe("closet-uploads/k/g1");
+  });
+
   it("a retake that fails twice is queued under its own id, keeping the answers", async () => {
     const { f, c } = await at("check", 1);
     f.edit("g1", () => ({ reading: "needs_retake", retake_reason: "person" }));
