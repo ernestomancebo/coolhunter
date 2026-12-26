@@ -397,3 +397,47 @@ def test_same_input_same_output():
     closet = [top, garment("jeans", "navy"), garment("chinos", "beige")]
     assert judge(top, closet, WARM) == judge(top, closet[::-1], WARM)
     assert find_gaps(closet, WARM, {}) == find_gaps(closet[::-1], WARM, {})
+
+
+@pytest.mark.parametrize("one_piece", ["dress", "jumpsuit"])
+@pytest.mark.parametrize(
+    "other", ["jeans", "skirt", "t_shirt", "blouse", "dress", "jumpsuit"]
+)
+def test_a_one_piece_needs_the_other_to_add_a_layer(one_piece, other):
+    a, b = garment(one_piece, "navy"), garment(other, "black", id="other")
+    assert not pairs(a, b)
+    assert not pairs(b, a)
+
+
+@pytest.mark.parametrize("other", ["cardigan", "blazer", "coat"])
+def test_a_one_piece_pairs_with_a_layer_over_it(other):
+    a, b = garment("dress", "navy"), garment(other, "black")
+    assert pairs(a, b)
+    assert pairs(b, a)
+
+
+@pytest.mark.parametrize(
+    ("partner", "verdict"),
+    [
+        (garment("sweater", "pink", worn=False), "upgrade"),
+        (garment("hoodie", "pink", worn=False, keep_anyway=True), "stay"),
+    ],
+)
+def test_an_unworn_off_piece_that_is_not_going_is_a_partner(partner, verdict):
+    jeans = garment("jeans", "navy", worn=False)
+    assert judge(partner, [partner, jeans], WARM).verdict == verdict
+    assert judge(jeans, [jeans, partner], WARM).tip.garment_id == partner.id
+
+
+def test_a_kept_piece_that_does_not_fit_is_still_no_partner():
+    hoodie = garment("hoodie", "pink", worn=False, fit="poor", keep_anyway=True)
+    jeans = garment("jeans", "navy", worn=False)
+    assert judge(jeans, [jeans, hoodie], WARM).tip.garment_id is None
+
+
+@pytest.mark.parametrize("type", ["denim_jacket", "denim_shirt"])
+def test_a_tip_does_not_say_the_colour_twice(type):
+    tee = garment("t_shirt", "ivory", worn=False)
+    partner = garment(type, "denim")
+    name = type.replace("_", " ")
+    assert judge(tee, [tee, partner], Taste()).tip.text == f"Wear it with your {name}."

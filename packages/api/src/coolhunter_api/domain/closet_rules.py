@@ -282,7 +282,10 @@ def pairs(a: Garment, b: Garment) -> bool:
     (low, high), (other_low, other_high) = first.formality, second.formality
     if low > other_high or other_low > high:
         return False
-    if {"torso", "legs"} <= first.covers | second.covers:
+    whole = {"torso", "legs"}
+    # a one-piece already covers both, so only an added layer goes with it
+    one_piece = whole <= first.covers or whole <= second.covers
+    if not one_piece and whole <= first.covers | second.covers:
         return True
     both_on_torso = "torso" in first.covers and "torso" in second.covers
     # either one has a layer the other lacks
@@ -306,6 +309,16 @@ def _worn(garment: Garment) -> bool | None:
     return None if answer is None else answer.value
 
 
+def _leaving(garment: Garment, taste: Taste) -> bool:
+    """Whether a well-fitting garment is "go", told without asking for its tip."""
+    return (
+        _worn(garment) is False
+        and is_off(garment, taste)
+        and not garment.owner.keep_anyway
+        and not roles_filled_by(garment)
+    )
+
+
 def _can_partner(other: Garment, taste: Taste) -> bool:
     fit = other.owner.fit
     return (
@@ -313,8 +326,7 @@ def _can_partner(other: Garment, taste: Taste) -> bool:
         and other.reading == "ready"
         and fit is not None
         and fit.value == "good"
-        # not "go", told without asking for the partner's own verdict
-        and not (_worn(other) is False and is_off(other, taste))
+        and not _leaving(other, taste)
     )
 
 
@@ -322,7 +334,9 @@ def _named(garment: Garment) -> str:
     type = garment.kind.type or ""
     name = _TYPE_NAMES.get(type, type.replace("_", " "))
     colour = main_colour(garment)
-    return name if colour is None else f"{colour.name} {name}"
+    if colour is None or name.startswith(f"{colour.name} "):
+        return name
+    return f"{colour.name} {name}"
 
 
 def _pairing_tip(
