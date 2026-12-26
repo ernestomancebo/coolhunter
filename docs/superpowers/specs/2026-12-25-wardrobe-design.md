@@ -1,6 +1,6 @@
 # Wardrobe: closet cleanup, gaps, outfits, and buy it or leave it
 
-Status: draft for approval. The owner chose when basics become upgrades, the release order and the shared Add clothes wizard.
+Status: approved 2026-12-25. The owner chose when basics become upgrades, the release order and the shared Add clothes wizard.
 
 Items marked **(call)** were settled by the writer, not by the owner. They are the ones to check.
 
@@ -101,7 +101,7 @@ This is what we store for each garment:
 - `kind.type` comes from our own closed list of about 40 to 60 types. `family` groups them. The list starts from [Fashionpedia](https://fashionpedia.github.io/home/) names, trimmed to what the rules use. If the model cannot tell the type, `type` is null and `family` is still set.
 - `look.colors` holds up to three colours, each at least 10% of the garment.
 - `look.pattern` is one of: plain, striped, checked, dotted, floral, graphic, other.
-- `look.details` uses a closed list that includes every detail the style quiz can name, so avoids can be matched.
+- `look.details` uses a closed list. It describes the garment and decides nothing in release 1.
 - `look.material` is null unless it is clearly visible. It is only used for tips and for the person's stated avoids.
 - `owner` is written only by the person. `still_wears` is true, false or null. `fit` is good, poor or null.
 - `corrected` lists the fields the person fixed. A later model run never overwrites them.
@@ -231,7 +231,7 @@ A garment has **no verdict yet** while either question is unanswered. The wizard
 **Off** means either of these is known:
 
 - its main colour clashes with the person's saved season, for a garment worn near the face (one that covers the torso);
-- it shows a colour, material or detail on the "avoid" list of their style quiz. Avoided silhouettes and aesthetics are ignored, because a photo of a garment lying flat does not show them.
+- it shows a colour or material on the "avoid" list of their style quiz, which has no garment details in it. Avoided silhouettes and aesthetics are ignored, because a photo of a garment lying flat does not show them.
 
 **Clash** needs its own check **(call)**. The existing `palette_fit` was made for ranking shop results. It calls black, white, grey and navy a clash for most seasons, which is too strict here. In the closet, neutrals (black, white, ivory, grey, navy, denim, beige and brown) never make a garment off. Other colours clash only when they are clearly far from every palette shade, with a margin for phone lighting.
 
@@ -416,7 +416,7 @@ The selfie upload was reviewed on 2026-12-25 as the model for this one. Its link
 
 **Rules for the closet**
 
-1. **The server chooses every path.** The API reserves garments first and returns `closet-uploads/{owner}/{garment_id}`. The owner comes from the verified session, never from the request.
+1. **The server chooses every path.** The API reserves garments first and returns `closet-uploads/{user_key}/{garment_id}`. The key is the anonymised form of the account id, taken from the verified session and never from the request. The account id itself is never stored in the database, so the background job could not use it.
 2. **A link needs a reservation.** The web app signs a link only when the API confirms that the exact path is reserved by this person and has no photo yet. The session, daily and closet limits are enforced when reserving, so they also cap links.
 3. **Links stay as narrow as the selfie's:** one path, write only, no overwrite, images only, 10 MB, two minutes.
 4. **Later requests carry garment ids, never paths.** The API finds the path in its own row, and every query filters by the signed-in person. Someone else's garment answers 404, the same as one that does not exist.
