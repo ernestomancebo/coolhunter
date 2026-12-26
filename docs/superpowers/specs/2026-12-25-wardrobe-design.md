@@ -1,0 +1,428 @@
+# Wardrobe: closet cleanup, gaps, outfits, and buy it or leave it
+
+Status: draft for approval. The owner chose when basics become upgrades, the release order and the shared Add clothes wizard.
+
+Items marked **(call)** were settled by the writer, not by the owner. They are the ones to check.
+
+## Intent
+
+People own clothes they do not wear, and still feel they are missing something. This feature lets a person photograph their clothes once and get four things back:
+
+1. **Closet cleanup.** Each garment gets a verdict: stay, adjust or combine, upgrade, or go.
+2. **Gaps.** The basics the closet lacks, such as a white shirt.
+3. **Buy it or leave it.** A photo of something they might buy, judged against their closet.
+4. **Outfit builder.** Outfits made from what they own.
+
+All four read one thing: a structured record for each garment. One wizard, **Add clothes**, creates those records wherever the person starts from. The photo is not needed afterwards.
+
+It is a set of wizard screens in the style of the existing quizzes. It is not a chat.
+
+## Goals
+
+- A person can triage 40 garments in one sitting, answering two questions per garment through grids, not 80 separate prompts.
+- Every verdict shows its reason in plain words, and the person can overrule it.
+- It works without a colour study or style quiz. Those only improve the tips.
+- The rules are deterministic. The same closet and profile always give the same result.
+
+## Non-goals
+
+- Virtual try-on, or generated images of the person or their clothes.
+- Resale, donation pick-up or prices.
+- Several garments in one photo, mirror selfies, or photos of people wearing the garment.
+- Training our own models.
+- Reading the size label, or judging fit from a photo. Only the person says whether something fits.
+- Chat tools over the closet. They may come later and would read the same records.
+
+## Anti-goals
+
+It has failed, even if it works technically, when:
+
+- it tells someone to discard a garment they wear and like because of its colour;
+- it says "buy" to be agreeable;
+- it keeps a photo the person did not agree to keep;
+- photographing the closet feels like work with nothing at the end.
+
+## What the research supports
+
+| Finding | Source | Effect on the design |
+|---|---|---|
+| There is no evidence-based list of basics. Editorial lists often repeat the white shirt, plain tee, dark jeans and blazer. | [Who What Wear](https://www.whowhatwear.com/best-wardrobe-basics-according-to-stylists), [Man of Many](https://www.manofmany.com/style/capsule-wardrobe-for-men) | Basics are a short list of roles. The person can dismiss any of them. |
+| A capsule can be treated as the smallest set of garments that makes the most outfits. | [Hsiao and Grauman, 2018](https://arxiv.org/abs/1712.02662) (abstract only) | Release 3 ranks gaps by the outfits they unlock. |
+| Poor fit is about 28% of disposal reasons across 17 studies, excluding "other". | [Laitala and Klepp, 2022](https://clothingresearch.oslomet.no/2022/10/19/review-of-clothing-disposal-reasons/) | Poor fit means go. |
+| About 26% of the average UK wardrobe goes unworn for a year. | [WRAP, reported by ITV](https://itv.com/news/2022-10-07/average-wardrobe-has-31-items-of-unworn-clothing-study-says) | "Do you still wear it?" is the main question. |
+| Moderately coordinated colours were rated best, above clashing and fully matched ones (239 online raters, drawn outfits). | [Gray et al., 2014](https://pmc.ncbi.nlm.nih.gov/articles/PMC4102554) | The outfit score rewards moderate contrast. |
+| We found no peer-reviewed study that validates seasonal palettes. | Our search, 2026-12-25 | Palette gives tips. It never decides alone. |
+
+Studies of the benefits of capsule wardrobes are small and short. The product must not promise less stress or more creativity.
+
+## Approaches considered
+
+| | How it works | Trade-off |
+|---|---|---|
+| **A. Background removal + hosted model + rules** (proposed) | ISNet cuts out the garment on our CPU. Pixel maths reads its colours. One hosted vision model call names its type, pattern and details. Rules do everything else. | Fine garment types, and only the cutout leaves our servers. Adds one model to the API container. |
+| **B. Our YOLO segmenter alone** | One model finds and names the garment. | It knows 12 classes, so a white shirt and a tee look the same, which breaks basics and gaps. It was trained on street photos of people. Ultralytics is AGPL. |
+| **C. Hosted model alone** | The whole photo goes to the model, which also writes the verdict. | Least to build, but it sends the person's room to a third party, against ADR 0004, and verdicts could not be repeated or explained. |
+
+The owner asked for an architecture that is "not only VLM". In A the model does one thing: it names what is in the picture. Colour, verdicts, gaps, outfits and purchase advice are ordinary code.
+
+A small self-hosted fashion image model could replace the hosted call later. It would sit behind the same port.
+
+## The garment record
+
+This is what we store for each garment:
+
+```json
+{
+  "id": "0b6f…",
+  "schema_version": 1,
+  "status": "owned",
+  "kind": { "family": "shirt", "type": "overshirt" },
+  "look": {
+    "colors": [{ "name": "olive", "lab": [42, -8, 24], "share": 0.92 }],
+    "pattern": "plain",
+    "details": ["chest pockets", "button front"],
+    "material": null
+  },
+  "owner": {
+    "still_wears": { "value": true, "asked_on": "2026-12-25" },
+    "fit": { "value": "good", "asked_on": "2026-12-25" },
+    "keep_anyway": false
+  },
+  "corrected": ["kind.type"],
+  "cutout": null,
+  "created_at": "2026-12-25T18:00:00Z"
+}
+```
+
+- `status` is owned or candidate. A candidate is a piece they are thinking of buying. It never counts in verdicts, gaps or outfits, and the daily sweep deletes it once it is a day old.
+- `kind.type` comes from our own closed list of about 40 to 60 types. `family` groups them. The list starts from [Fashionpedia](https://fashionpedia.github.io/home/) names, trimmed to what the rules use. If the model cannot tell the type, `type` is null and `family` is still set.
+- `look.colors` holds up to three colours, each at least 10% of the garment.
+- `look.pattern` is one of: plain, striped, checked, dotted, floral, graphic, other.
+- `look.details` uses a closed list that includes every detail the style quiz can name, so avoids can be matched.
+- `look.material` is null unless it is clearly visible. It is only used for tips and for the person's stated avoids.
+- `owner` is written only by the person. `still_wears` is true, false or null. `fit` is good, poor or null.
+- `corrected` lists the fields the person fixed. A later model run never overwrites them.
+- `cutout` is the private Blob path, or null.
+
+**Worked out on each read, never stored:** the verdict, palette match, style match, whether it is a basic, and the wear facts below. A new colour study or a better rule then updates the whole closet by itself.
+
+### Wear facts
+
+A table in code maps each type to:
+
+- `covers`: torso, legs, feet, head or accessory. A dress covers torso and legs.
+- `layers`: base, mid or outer, and possibly more than one.
+- `formality`: a range from 1 (sport) to 5 (formal).
+- `warmth`: 1 to 3.
+
+These are defaults for the type, not a reading of the photo.
+
+## One way in: the Add clothes wizard
+
+Every feature fills the closet through the same wizard. There is one set of screens, one set of routes and one record.
+
+```mermaid
+flowchart LR
+    cleanup([Closet cleanup]) --> upload
+    closet([My closet]) --> upload
+    builder([Outfit builder]) --> upload
+    subgraph add [Add clothes]
+        direction LR
+        upload[Upload] --> check[Check] --> worn[Still wear?] --> fits[Fits?] --> pictures[Pictures]
+    end
+    pictures -->|from cleanup| reveal([Reveal])
+    pictures -->|from My closet| back([My closet])
+    pictures -->|from the builder| outfits([Outfits])
+```
+
+It returns the person to where they came from. It handles one garment or forty.
+
+1. **Upload.** Up to 40 photos per session, 200 garments per closet **(call)**. Each photo is processed as it arrives, and its card fills in while others upload. The first time, a short intro explains how to take the photos and what we keep: "We keep a written description of each garment. We delete your photos unless you ask us to keep them." Photo advice: one garment per photo, on a plain surface whose colour differs from the garment.
+2. **Check.** A grid of what we found, each with its type and main colour. A tap opens a small editor for type, colour and pattern. Failed photos show a reason and a retake button.
+3. **Still wear?** The same grid: "Tap everything you still wear." A "These are new" button answers yes for all of them. Continuing with nothing selected asks for confirmation, since it is probably a mistake.
+4. **Fits?** "Tap anything that doesn't fit well." Untouched garments count as a good fit.
+5. **Pictures.** The consent question, asked only until it has been answered once.
+
+Leaving midway is safe. Coming back resumes at the first step with missing answers.
+
+**Adding pieces later** uses the same wizard, from My closet or any result screen. It shows only the new garments, and never repeats questions for the ones already there.
+
+**Starting from an empty closet:** the cleanup opens the wizard straight away. The outfit builder does the same when the closet cannot make an outfit yet, and otherwise offers "Add clothes" beside the results.
+
+## Release 1: Add clothes, closet cleanup and simple gaps
+
+The cleanup is the wizard followed by the **reveal**: garments grouped by verdict, then the gaps. Each garment shows its reason and a "Keep anyway" button. When the closet already has garments, the cleanup goes straight to the reveal and offers to add more, or to ask the two questions again.
+
+```mermaid
+flowchart TD
+    start([Open Closet cleanup]) --> has{"Garments in the closet?"}
+    has -->|no| add[["Add clothes wizard"]]
+    has -->|yes| open{"Any unanswered questions?"}
+    open -->|yes| add
+    open -->|no| keep
+    add --> keep{"Keep anyway?"}
+
+    subgraph verdict ["Verdict, for each garment"]
+        keep -->|no| fit{"Fits well?"}
+        fit -->|yes| basic{"A basic?"}
+        basic -->|yes| bworn{"Still wear it?"}
+        bworn -->|no| ideal{"Ideal shade and style?"}
+        basic -->|no| worn{"Still wear it?"}
+        worn -->|yes| offw{"Off palette or avoided?"}
+        worn -->|no| offn{"Off palette or avoided?"}
+    end
+
+    keep -->|yes| stay([Stay])
+    fit -->|no| go([Go])
+    bworn -->|yes| stay
+    ideal -->|no| upgrade([Upgrade])
+    ideal -->|yes| combine(["Adjust or combine"])
+    offw -->|no| stay
+    offw -->|yes| combine
+    offn -->|no| combine
+    offn -->|yes| go
+
+    stay --> gaps["Find gaps: roles nothing fills"]
+    combine --> gaps
+    upgrade --> gaps
+    go --> gaps
+    gaps --> reveal(["Reveal: verdicts, reasons and gaps"])
+    reveal -->|Keep anyway| keep
+    reveal -->|Add more| add
+    reveal --> closet([My closet])
+```
+
+A sketch of the reveal screen:
+
+```
+ Your closet · 24 pieces
+ ┌ Stay 13 ┐ ┌ Adjust or combine 4 ┐ ┌ Upgrade 2 ┐ ┌ Go 5 ┐
+
+ Go
+ [cutout]  Grey blazer
+           It doesn't fit well.                 [Keep anyway]
+
+ Missing
+ ○ White shirt      You have no plain white shirt.   [I don't need this]
+```
+
+### Verdicts
+
+The first matching row wins.
+
+| # | Condition | Verdict |
+|---|---|---|
+| 1 | `keep_anyway` is true | Stay |
+| 2 | Fit is poor | Go |
+| 3 | A basic, still worn | Stay. If it is not ideal, add a tip for next time: "Next time, try ivory." |
+| 4 | A basic, not worn, and not ideal | Upgrade: keep it until a better one replaces it |
+| 5 | Still worn, and not off | Stay |
+| 6 | Still worn, and off | Adjust or combine |
+| 7 | Not worn, and not off | Adjust or combine |
+| 8 | Not worn, and off | Go |
+
+A garment has **no verdict yet** while either question is unanswered. The wizard requires both answers. A garment added later from My closet asks them too. Until then it shows as "Two quick questions", and it fills no role.
+
+**Off** means either of these is known:
+
+- its main colour clashes with the person's saved season, for a garment worn near the face (one that covers the torso);
+- it shows a colour, material or detail on the "avoid" list of their style quiz. Avoided silhouettes and aesthetics are ignored, because a photo of a garment lying flat does not show them.
+
+**Clash** needs its own check **(call)**. The existing `palette_fit` was made for ranking shop results. It calls black, white, grey and navy a clash for most seasons, which is too strict here. In the closet, neutrals (black, white, ivory, grey, navy, denim, beige and brown) never make a garment off. Other colours clash only when they are clearly far from every palette shade, with a margin for phone lighting.
+
+**Not ideal** applies only to basics. A basic is not ideal when it is off, or when it covers the torso and its colour is not among the palette colours or neutrals of the person's season. The neutral exemption does not apply here, so a pure white shirt is not ideal for a Warm Autumn. That only matters once they stop wearing it: the owner chose that a basic someone still wears always stays.
+
+A missing profile, or something we cannot tell, is never "off" or "not ideal". Without a colour study and style quiz, only poor fit can send a garment to "go". That is deliberate.
+
+A mismatch with a style archetype alone is not "off" **(call)**. Archetypes describe leanings, and the evidence in one photo is thin.
+
+**Adjust or combine** always carries one tip. It names a garment from their own closet that works with it: together they cover torso and legs, or add a layer; formality ranges overlap; and at most one is patterned. If the garment is off palette, the tip prefers wearing it away from the face, or beside a palette colour. If nothing pairs, the tip says so plainly.
+
+### Basics and gaps
+
+A **role** is a rule over the record. A garment is a **basic** when it is plain and fills a role. A **gap** is a role that no staying, combining or upgrade garment fills.
+
+First set of roles **(call)**:
+
+| Role | Shown to |
+|---|---|
+| White shirt | everyone |
+| Plain tee in a neutral | everyone |
+| Plain knit | everyone |
+| Dark jeans | everyone |
+| Neutral trousers | everyone |
+| Blazer or tailored jacket | everyone |
+| Coat or weatherproof jacket | everyone |
+| Clean, plain sneakers | everyone |
+| Smart shoes | everyone |
+| Simple dress or skirt | see below |
+
+- "White shirt" accepts any near-white, so ivory counts. When the person has a season, the gap suggests the near-white from their palette.
+- The dress or skirt role shows when the saved gender is female or non-binary. Anyone can add or remove a role in My closet **(call)**.
+- A garment kept with "Keep anyway" although it does not fit does not fill its role, since the person still cannot wear it.
+- "I don't need this" hides a role for good. My closet has a way to bring it back.
+- A basic that does not fit goes, and so leaves a gap. The gap then says "yours doesn't fit any more".
+- Show at most three gaps at the reveal, in table order. "See all" shows the rest.
+
+### Pictures and consent
+
+- The original photo is deleted as soon as the garment is cut out, in a `finally`, as the selfie is.
+- The cutout stays while the wizard is open. If the answer is no, it is deleted at once. If the person leaves before answering, the daily sweep removes it once it is a day old, so within two days.
+- The last step of the wizard asks: "Keep the pictures of your clothes? They make outfits easier to see. You can delete them any time." Both answers look the same, and nothing is preselected. Skipping means no.
+- Consent is stored with its date and the version of its wording. With consent, cutouts stay until the person withdraws it, deletes the garment or says "forget me".
+- Without a picture, a garment shows as an outline icon for its type, tinted with its main colour.
+
+Consent ships in release 1 even though the outfit builder comes last. Otherwise everyone would have to photograph their closet twice.
+
+### My closet
+
+A page at `/closet` lists the garments with their verdicts. It allows adding, editing, answering again and deleting one garment, dismissing or restoring gaps, and turning the pictures off, which deletes them. The app navigation gains a "Closet" entry while the feature is on.
+
+## Release 2: buy it or leave it
+
+The person photographs one garment in a shop, or uploads a product picture. It goes through the same Upload and Check steps as any closet garment. We then ask one question: "Have you tried it on?" (fits well, doesn't fit, not yet).
+
+The first matching row wins:
+
+| # | Condition | Answer |
+|---|---|---|
+| 1 | It doesn't fit | Leave it |
+| 2 | It shows something on their style quiz "avoid" list | Leave it |
+| 3 | It would replace an upgrade candidate: same role, and itself ideal | Buy it |
+| 4 | They already have a near copy that fits: same type, same pattern, close colour | Leave it, and show the copy |
+| 5 | It fills a gap | Buy it |
+| 6 | It goes with at least three garments they still wear **(call)** | Buy it |
+| 7 | Anything else | Leave it |
+
+- The answer always shows its main reason and up to three garments it goes with. "Goes with" is the pairing rule behind the release 1 tips.
+- Off palette is mentioned as a tip. It never decides the answer.
+- "Not yet" adds "if it fits" to a "buy it".
+- **"I bought it" adds the piece to the closet** by turning the candidate into an owned garment, without a second photo. It counts as still worn. If they had not tried it on, we ask whether it fits. If it replaces an upgrade candidate, we ask whether to remove the old one.
+- "Not now" deletes the record and the picture. After "I bought it", the picture follows the picture consent, which is asked then if it never was.
+- A piece bought elsewhere, without asking first, is added through Add clothes.
+- It never mentions price or value for money, because we do not know the price.
+- With fewer than 10 garments in the closet **(call)**, it says it does not know the closet well enough, and opens Add clothes.
+- The answer does not depend on where the garment is sold. We earn nothing that could sway it, and the rules must stay that way.
+
+**Shopping for gaps** also arrives here. A gap or an upgrade gets a "Find one" button, which opens the chat with a ready-written search, such as "Find me an ivory shirt". The existing Finder does the rest, and only while catalog search is on.
+
+## Release 3: outfit builder
+
+The person picks a starting garment, or an occasion (everyday, work, evening), and sees up to six outfits.
+
+**A valid outfit**
+- covers torso, legs and feet, with at most one outer layer and one accessory of each kind;
+- has a formality level that every piece shares;
+- has pieces within one warmth step of each other, not counting shoes and accessories;
+- uses only garments that fit and are not "go".
+
+**Its score** adds:
+- colour: best with one or two non-neutral hues alongside neutrals; lower when everything is the same colour, or when there are three or more hues;
+- pattern: at most one bold pattern;
+- palette: a bonus for a palette colour near the face;
+- a bonus for using an "adjust or combine" garment, since the builder exists to rescue those.
+
+Results are varied, so no garment other than the starting one appears in more than half of them. Each outfit has a one-line reason, and can be saved, dismissed, or have one piece swapped. Without shoes in the closet, the builder shows outfits without them and says so.
+
+**Gaps and buying advice improve.** Each open role is tried as an imaginary garment, and gaps are ranked by how many new valid outfits it would add: "A white shirt would give you 9 more outfits." The count comes from the same code and is never estimated. "Buy it or leave it" then switches row 6 from counting garments to counting new outfits, and shows up to three of them.
+
+## How it is built
+
+### Processing one photo
+
+```mermaid
+flowchart TD
+    browser([Browser]) -->|upload| blob[("Private Blob: closet/{owner}/{uuid}")]
+    browser -->|"POST /v1/closet/garments"| read["1. Read the photo, fix rotation, shrink"]
+    blob --> read
+    read --> person{"2. Face or bare skin?"}
+    person -->|yes| alone["Refuse: photograph the garment on its own"]
+    person -->|no| cut["3. ISNet cutout"]
+    cut --> cover{"Covers 5% to 95% of the photo?"}
+    cover -->|no| retake["Ask for a retake"]
+    cover -->|yes| colours["4. Colours from the garment's pixels"]
+    colours --> model["5. Cutout on plain grey to the hosted model: type, pattern, details, material"]
+    model --> store["6. Store the cutout and the record"]
+    store --> remove["Always: delete the original photo"]
+    alone --> remove
+    retake --> remove
+    remove --> reply([Reply to the browser])
+```
+
+- One request handles one photo, and the browser runs three at a time. There is no job queue. A failed photo fails alone and can be retried.
+- Step 2 reuses both MediaPipe models from the colour study: the face finder, and the segmenter's skin classes for headless mirror photos. A small hand holding a hanger is allowed. This is a strong filter but not a guarantee, and the ADR and privacy page must say so. A face printed on a tee may be refused, so the message offers "It's a print" to continue.
+- Step 5 uses structured output with closed lists. Anything outside the lists becomes null. It asks for zero data retention, as ADR 0010 does. If the model is unavailable, the garment is still saved with its colour, and the person picks the type.
+- Steps 1 to 4 run off the event loop, one photo at a time per container **(call)**, to cap memory.
+
+### Reused
+
+- The presigned Blob upload, its size and type limits, and the daily sweep (`apps/web/lib/selfie.ts`, `blob_inbox.py`, `purge.py`).
+- `srgb_to_lab` and the palette shades.
+- The avoid list and vocabulary from the style quiz. Direct clothing preferences and the shopping department were removed on 2026-12-21 (ADR 0020), so neither is used.
+- The quiz screens' motion, progress and selection patterns.
+
+### New
+
+- `domain/closet.py`: the record and the type table.
+- `domain/closet_rules.py`: verdicts, roles, gaps and pairing tips. Pure functions, with no input or output.
+- Ports for the cutout, the garment reader, the closet store and closet pictures, with in-memory fakes as the other ports have.
+- An ONNX cutout adapter. It uses `onnxruntime` directly, since `rembg` brings many dependencies and the shopper image leaves PyTorch out.
+- Tables, in a new migration: `closet_garments` (one row per garment, record as JSON) and `closet_settings` (consent and dismissed roles). The closet does not live inside the profile, which is read on every chat turn.
+- Routes under `/v1/closet`, with signed-in web proxies, and pages under `/closet`.
+- A `closet_enabled` setting, off by default, and a list of account ids that have it while it is off for everyone else. Both also control the navigation entry.
+
+### Privacy work, part of release 1
+
+- "Forget me" deletes garments, settings, cutouts and any waiting uploads, and its wording says so.
+- The daily purge removes originals older than a day and cutouts without consent.
+- The privacy page describes the closet record, the pictures, the consent and the model call.
+- A new ADR records that garment photos pass through private Blob, that cutouts are kept only with consent, and that the written record is kept until deleted. It narrows ADR 0004.
+- Garment records, colours and answers never go into logs or traces.
+
+### Errors the person can meet
+
+| Situation | What they see |
+|---|---|
+| Face or person in the photo | "Photograph the garment on its own." |
+| Garment and background too alike | "Try a surface in a different colour." |
+| Unreadable or too large | "We couldn't open this photo." |
+| Model unavailable | The garment appears with "What is this?" and a type picker. |
+| Daily limit reached | "That's enough for today. Your closet is saved." |
+
+The daily limit is 100 photos per person **(call)**.
+
+## How we know it works
+
+**Before building the screens,** a short check settles the main risks:
+
+1. ISNet runs in the shopper container: memory, time per photo and cold start. If it does not fit, use the small U²-Net.
+2. `onnxruntime` has wheels for the image's Python 3.14.
+3. The licence covers both the model code and its trained weights, including any limits from the training data. If ISNet's weights are restricted, choose another model behind the same port.
+
+**A test set** of about 60 photos: 30 from the [Clothing dataset](https://github.com/alexeygrigorev/clothing-dataset) (CC0), 20 from [Second-hand fashion](https://zenodo.org/records/13788681) (CC BY 4.0), and 10 taken by the owner on hangers. Labels are made by hand. The photos stay outside the repository and are never used for training.
+
+Targets before turning it on in production **(call)**:
+
+| Measure | Target |
+|---|---|
+| Usable cutout, including no visible hanger | 90% |
+| Right family | 90% |
+| Right type | 75% |
+| Right main colour name | 85% |
+| Time per photo, median | under 6 seconds |
+
+**Tests in code:** every row of both decision tables; missing profile; no answers; every role; pairing tips; deletion in every failure path; consent refused, granted and withdrawn; forget me; and one person never reaching another's closet.
+
+**Rollout:** staging first, then the owner's own closet in production, then everyone. The landing page in PR #128, not yet merged, lists "Closet cleanup" under "Next". It moves out only once the feature is on for everyone.
+
+## Order
+
+1. Release 1: the Add clothes wizard, closet cleanup, simple gaps, picture consent, My closet.
+2. Release 2: buy it or leave it, adding what they buy, and shopping for gaps.
+3. Release 3: outfit builder, ranked gaps, and outfit counts in the buying advice.
+
+Each release gets its own plan and can ship alone. Release 1 is specified in full here. Releases 2 and 3 are specified enough to protect the record's shape, and their scoring weights are left to their own plans.
+
+## Left to the builder
+
+The exact type list and its wear facts, colour naming and distance thresholds, component structure, animation, and copy beyond the lines quoted here.
