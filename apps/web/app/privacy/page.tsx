@@ -153,8 +153,8 @@ export default function Privacy() {
           <p>The closet is not open to everyone yet. This part applies only if you use it.</p>
           <p>
             We keep a written description of each garment: its type, colours, pattern, details and
-            material, what you tell us about it (whether you still wear it, whether it fits and
-            whether to keep it anyway, with the date you answered) and anything you correct. It
+            material, what you tell us about it (whether you still wear it and whether it fits, each
+            with the date you answered, and whether to keep it anyway) and anything you correct. It
             stays until you delete the garment or say &ldquo;forget me&rdquo;. Your answer about
             pictures and your choice of which basics to look for stay until you say &ldquo;forget
             me&rdquo;.
@@ -168,8 +168,10 @@ export default function Privacy() {
           </p>
           <p>
             Our server checks each photo for a face or bare skin and refuses one that shows a
-            person. This is a strong filter, not a guarantee. If you tell us that a refused face is
-            a print on the garment, that check is skipped for the new photo.
+            person. This is a strong filter, not a guarantee. If it misses someone, or you tell us a
+            face is a print, a picture of a person can be stored and sent to the AI model in the
+            cut-out. If you tell us that a refused face is a print on the garment, that check is
+            skipped for the new photo and any later retake of that garment.
           </p>
           <p>
             To name a garment, our server cuts it out of the photo and sends that cut-out, on a
@@ -184,8 +186,8 @@ export default function Privacy() {
             your photo. We keep these pictures for longer than about two days only if you agree. If
             you say no, saved pictures are deleted and no new ones are kept. If you have not
             answered, the first daily cleanup after a picture is a day old deletes it, so within
-            about two days. If you say yes, a picture stays until you turn pictures off, delete the
-            garment or say &ldquo;forget me&rdquo;.
+            about two days. If a cleanup fails, a later one tries again. If you say yes, a picture
+            stays until you turn pictures off, delete the garment or say &ldquo;forget me&rdquo;.
           </p>
         </Section>
 
@@ -201,10 +203,11 @@ export default function Privacy() {
           </p>
           <p>
             If you use the closet, &ldquo;forget me&rdquo; also deletes your garment descriptions,
-            their pictures, any photo still waiting and your closet choices. One thing can outlast
-            it: the count of closet photos you added that day, which we use for a daily limit. It is
-            stored under your anonymous key, and a daily cleanup removes it after that day ends. A
-            photo that finishes uploading after you asked is removed by the next daily cleanup.
+            their pictures, any photo still waiting and your closet choices. Two things can outlast
+            it for a short time. One is the count of closet photos you added that day, which we use
+            for a daily limit: it is stored under your anonymous key, and a daily cleanup removes it
+            after that day ends. The other is a photo or cut-out still being uploaded or read when
+            you asked, which a daily cleanup removes, normally within about two days.
           </p>
         </Section>
 

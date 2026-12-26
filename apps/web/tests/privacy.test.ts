@@ -84,12 +84,19 @@ describe("privacy page", () => {
   it("says the person check can miss, and can be skipped for a print", () => {
     const page = text();
     expect(page).toContain("This is a strong filter, not a guarantee.");
-    expect(page).toContain("a print on the garment, that check is skipped");
+    expect(page).toContain(
+      "If it misses someone, or you tell us a face is a print, a picture of a person can be stored and sent to the AI model in the cut-out.",
+    );
+    expect(page).toContain(
+      "that check is skipped for the new photo and any later retake of that garment.",
+    );
   });
 
-  it("says the day's photo count can outlast forget me", () => {
-    expect(text()).toContain(
-      "One thing can outlast it: the count of closet photos you added that day",
+  it("says what can outlast forget me", () => {
+    const page = text();
+    expect(page).toContain(
+      "Two things can outlast it for a short time. One is the count of closet photos you added that day",
     );
+    expect(page).toContain("a photo or cut-out still being uploaded or read when you asked");
   });
 });

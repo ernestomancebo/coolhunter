@@ -10,13 +10,13 @@ There are three stores, each with its own life:
 | Cutout: the masked garment, encoded from bare pixels | private Blob, `closet/{user_key}/{garment_id}` | With consent, until the person turns pictures off, deletes or retakes the garment, or says "forget me". A "no" deletes them at once. Unanswered, the sweep deletes a cutout once it is a day old. |
 | Record: type, colours, pattern, details, material, the person's answers and corrections, plus their pictures answer and role choices | Postgres, `closet_garments` and `closet_settings`, under `user_key` | A garment until it is deleted or the person says "forget me". The settings until "forget me". A reservation that never got a photo is removed by the sweep after a day. |
 
-The server builds every path from `user_key`, the anonymised account id, and a garment id it made, so a request never names a path and the account id is not stored. A cutout is saved before the person has answered the pictures question, so that answering yes later does not mean photographing the closet again.
+The server builds every path from `user_key`, the anonymised account id, and a garment id it made, so no request chooses a path: the upload check receives one and accepts it only if it is this person's own reservation; every other request names garment ids. The account id is not stored. A cutout is saved before the person has answered the pictures question, so that answering yes later does not mean photographing the closet again.
 
 The cutout is made on our CPU by U2-Netp, and colours are measured from its pixels. The model that names it (`closet_reader_model`, through AI Gateway with zero data retention) sees the cutout on plain grey and returns values from closed lists. Verdicts and gaps are fixed rules, worked out on each read.
 
-Before cutting, a face finder and a skin segmenter refuse a photo that shows a person. **This is a strong filter, not a guarantee**: it can miss someone, a mask can take in a hand or a hanger, and a person who says the refused face is a print gets a new upload with the check off. So a picture of a person can reach Blob and, through the cutout, the hosted model. The privacy page says so.
+Before cutting, a face finder and a skin segmenter refuse a photo that shows a person. **This is a strong filter, not a guarantee**: it can miss someone, a mask can take in a hand or a hanger, and a person who says the refused face is a print gets a new upload with the check off, which stays off for any later retake of that garment. So a picture of a person can reach Blob and, through the cutout, the hosted model. The privacy page says so.
 
-The queue message holds only a garment id. The route that reads it, `/internal/closet/read`, has its own secret (`CLOSET_READ_SECRET`), separate from the cron secret, so that the holder of one cannot start the other's work. It ignores the closet's feature flag, since only someone who had the closet could have made a garment.
+The queue message is to hold only a garment id. The route that reads it, `/internal/closet/read`, has its own secret (`CLOSET_READ_SECRET`), separate from the cron secret, so that the holder of one cannot start the other's work. It ignores the closet's feature flag, since only someone who had the closet could have made a garment.
 
 We rejected:
 
