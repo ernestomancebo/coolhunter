@@ -1233,8 +1233,8 @@ class ClosetStore(Protocol):
         stuck_after: timedelta,
     ) -> tuple[str, ...]:
         """Queue the reserved garments and those queued longer than `stuck_after`,
-        and return their ids. The others are left alone. Raises GarmentNotFound,
-        queuing nothing."""
+        and return their ids, each with its attempts back at none. The others are
+        left alone. Raises GarmentNotFound, queuing nothing."""
         ...
 
     async def stuck(self, user_key: str, before: datetime) -> frozenset[str]:

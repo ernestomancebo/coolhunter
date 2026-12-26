@@ -594,6 +594,25 @@ def test_mark_queued(store):
     assert run(store, scenario) == (("one",), "queued", (), ("one",), ())
 
 
+def test_queuing_a_stuck_garment_again_starts_its_attempts_over(store):
+    async def scenario(closet):
+        await _queued(closet, "a", "one")
+        now = START
+        for _ in range(4):
+            await closet.claim("one", now, lease=LEASE, at_once=3)
+            now += LEASE
+        await closet.release("one")
+        # not stuck yet, so nothing is queued and the count stands
+        await closet.mark_queued("a", ["one"], START + timedelta(minutes=1), STUCK)
+        fifth = await closet.claim("one", now, lease=LEASE, at_once=3)
+        await closet.release("one")
+        again = await closet.mark_queued("a", ["one"], now, STUCK)
+        first = await closet.claim("one", now, lease=LEASE, at_once=3)
+        return fifth.attempt, again, first.attempt
+
+    assert run(store, scenario) == (5, ("one",), 1)
+
+
 def test_mark_queued_with_one_unknown_id_queues_nothing(store):
     from coolhunter_api.platform.errors import GarmentNotFound
 

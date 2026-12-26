@@ -950,6 +950,7 @@ class InMemoryClosetStore:
             ):
                 row.garment = row.garment.model_copy(update={"reading": "queued"})
                 row.queued_at = now
+                row.attempts = 0
                 queued.append(row.garment.id)
         return tuple(queued)
 

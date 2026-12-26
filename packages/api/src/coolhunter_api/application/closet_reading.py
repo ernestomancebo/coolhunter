@@ -4,12 +4,18 @@ A delivery may repeat, die half way, or outlive its lease, and the person may
 delete the garment or "forget me" meanwhile. So a result is written only to a
 garment still queued, and a cutout stays only if its row points at it.
 
+The cutout's path is the same for every holder, so fetching, cutting, naming and
+saving must end before the lease does: past READ_DEADLINE a reading saves and
+deletes nothing. When the outcome of the 4th try cannot be recorded, or that try
+overruns, the garment stays queued and the next claim marks it failed.
+
 Nothing about a garment, its pictures or an answer is logged: only static event
 names and the type of an error, never its message or traceback.
 """
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Literal
@@ -21,6 +27,7 @@ from coolhunter_api.application.ports import (
     Clock,
     ClosetFiles,
     ClosetStore,
+    CutGarment,
     GarmentCutter,
     GarmentReader,
     GarmentWords,
@@ -41,6 +48,7 @@ from coolhunter_api.platform.errors import (
 
 MAX_ATTEMPTS = 4
 LEASE = timedelta(minutes=5)
+READ_DEADLINE = LEASE - timedelta(minutes=1)
 # what is saved when the model still fails on the last try: the colour alone
 _UNNAMED = GarmentWords(kind=Kind(), pattern=None, details=(), material=None)
 
@@ -48,6 +56,10 @@ Outcome = Literal["done", "retry"]
 Change = Callable[[Garment], Garment]
 
 logger = structlog.get_logger()
+
+
+class _Overrun(Exception):
+    """The read steps passed their deadline."""
 
 
 def _failed(garment: Garment) -> Garment:
@@ -78,6 +90,7 @@ class ReadGarment:
         clock: Clock,
         *,
         at_once: int,
+        deadline: timedelta = READ_DEADLINE,
     ) -> None:
         self._store = store
         self._files = files
@@ -85,6 +98,7 @@ class ReadGarment:
         self._reader = reader
         self._clock = clock
         self._at_once = at_once
+        self._deadline = deadline
 
     async def __call__(self, garment_id: str) -> Outcome:
         """ "retry" asks for the message to be delivered again. Never raises for
@@ -125,6 +139,10 @@ class ReadGarment:
                 garment = await self._write(claim, _failed)
             except GarmentNotFound:
                 raise
+            except _Overrun as error:
+                # another holder may have the lease by now: touch nothing
+                _log("closet_reading_overran", error)
+                return "retry"
             except Exception as error:  # noqa: BLE001 - counted, then given up on
                 _log("closet_reading_failed", error)
                 if claim.attempt < MAX_ATTEMPTS:
@@ -146,19 +164,7 @@ class ReadGarment:
         return "done"
 
     async def _read(self, claim: Claim) -> Garment:
-        user_key, garment_id = claim.user_key, claim.garment.id
-        photo = await self._files.photo(user_key, garment_id)
-        cut = await self._cutter.cut(photo, allow_print=claim.garment.allow_print)
-        try:
-            words = await self._reader.read(cut.on_grey)
-        except Exception as error:
-            if claim.attempt < MAX_ATTEMPTS:
-                raise
-            _log("closet_garment_unnamed", error)
-            words = _UNNAMED
-        cutout = None
-        if not await self._refused(user_key):
-            cutout = await self._files.save_cutout(user_key, garment_id, cut.picture)
+        cut, words, cutout = await self._take_in(claim)
         look = Look(
             colors=cut.colors,
             pattern=words.pattern,
@@ -171,6 +177,42 @@ class ReadGarment:
         if garment.cutout is not None:
             garment = await self._withdraw_if_refused(claim, garment)
         return garment
+
+    async def _take_in(
+        self, claim: Claim
+    ) -> tuple[CutGarment, GarmentWords, str | None]:
+        """Fetch, cut, name and save the cutout, all within the deadline. A cut
+        that is cancelled runs on in its thread, and its result is dropped."""
+        user_key, garment_id = claim.user_key, claim.garment.id
+        try:
+            async with asyncio.timeout(self._deadline.total_seconds()) as limit:
+                photo = await self._files.photo(user_key, garment_id)
+                cut = await self._cutter.cut(
+                    photo, allow_print=claim.garment.allow_print
+                )
+                try:
+                    words = await self._reader.read(cut.on_grey)
+                except Exception as error:
+                    if claim.attempt < MAX_ATTEMPTS:
+                        raise
+                    _log("closet_garment_unnamed", error)
+                    words = _UNNAMED
+                refused = await self._refused(user_key)
+                # a step may swallow the cancellation and return all the same
+                if limit.expired():
+                    raise _Overrun
+                cutout = None
+                if not refused:
+                    cutout = await self._files.save_cutout(
+                        user_key, garment_id, cut.picture
+                    )
+        except Exception:
+            if limit.expired():
+                raise _Overrun from None
+            raise
+        if limit.expired():
+            raise _Overrun
+        return cut, words, cutout
 
     async def _write(self, claim: Claim, change: Change) -> Garment:
         """Apply `change` to the garment as stored, unless another delivery has

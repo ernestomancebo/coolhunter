@@ -268,7 +268,9 @@ class SqlClosetStore:
                     and row.waiting_since < now - stuck_after
                 ):
                     garment = garment.model_copy(update={"reading": "queued"})
-                    await _write(connection, garment_id, garment, queued_at=now)
+                    await _write(
+                        connection, garment_id, garment, queued_at=now, attempts=0
+                    )
                     queued.append(garment_id)
         return tuple(queued)
 

@@ -9,6 +9,7 @@ import structlog
 from coolhunter_api.application.closet_reading import (
     LEASE,
     MAX_ATTEMPTS,
+    READ_DEADLINE,
     ReadGarment,
 )
 from coolhunter_api.application.ports import (
@@ -548,6 +549,125 @@ def test_a_reading_that_outlived_its_lease_does_not_undo_the_newer_one(late):
         assert garment.reading == "ready"
         assert closet.files.cutouts == {garment.cutout: FAKE_CUT_GARMENT.picture}
         assert closet.files.photos == {}
+
+    run(scenario)
+
+
+SHORT = timedelta(milliseconds=50)
+
+
+def test_the_read_deadline_is_well_under_the_lease():
+    assert READ_DEADLINE == LEASE - timedelta(minutes=1)
+
+
+async def hang():
+    await asyncio.Event().wait()
+
+
+async def hang_despite_cancellation():
+    """A step that swallows the deadline and then returns its result."""
+    try:
+        await hang()
+    except asyncio.CancelledError:
+        pass
+
+
+def slow_step(closet, step, pause):
+    """Make one read step `pause` before it does its work."""
+    target, name = {
+        "fetch": (closet.files, "photo"),
+        "cut": (closet.cutter, "cut"),
+        "words": (closet.reader, "read"),
+        "save": (closet.files, "save_cutout"),
+    }[step]
+    work = getattr(target, name)
+
+    async def slow(*args, **kwargs):
+        await pause()
+        return await work(*args, **kwargs)
+
+    setattr(target, name, slow)
+
+
+def short_reader(closet):
+    return ReadGarment(
+        closet.store,
+        closet.files,
+        closet.cutter,
+        closet.reader,
+        closet.clock,
+        at_once=3,
+        deadline=SHORT,
+    )
+
+
+@pytest.mark.parametrize(
+    "step, pause",
+    [
+        ("fetch", hang),
+        ("cut", hang),
+        ("words", hang),
+        ("save", hang),
+        ("fetch", hang_despite_cancellation),
+        ("cut", hang_despite_cancellation),
+        ("words", hang_despite_cancellation),
+    ],
+)
+def test_a_reading_past_its_deadline_saves_and_deletes_nothing(step, pause):
+    async def scenario(closet):
+        await closet.queue()
+        # left by a try that died: an overrun must not delete it either
+        await closet.files.save_cutout(ALICE, ONE, b"left over")
+        before = await closet.garment(), dict(closet.files.cutouts)
+        slow_step(closet, step, pause)
+        assert await short_reader(closet)(ONE) == "retry"
+        assert (await closet.garment(), closet.files.cutouts) == before
+        assert len(closet.files.photos) == 1
+
+    run(scenario)
+
+
+def test_the_fourth_overrun_is_left_for_the_next_claim_to_fail():
+    async def scenario(closet):
+        await closet.queue()
+        slow_step(closet, "cut", hang)
+        read = short_reader(closet)
+        outcomes = [await read(ONE) for _ in range(MAX_ATTEMPTS)]
+        assert outcomes == ["retry"] * MAX_ATTEMPTS
+        assert (await closet.garment()).reading == "queued"
+        assert await read(ONE) == "done"
+        assert (await closet.garment()).reading == "failed"
+        assert closet.files.photos == {}
+
+    run(scenario)
+
+
+def test_an_overrun_holder_keeps_the_cutout_a_newer_one_has_yet_to_record():
+    async def scenario(closet):
+        await closet.queue()
+        saved, record = asyncio.Event(), asyncio.Event()
+        newer = []
+
+        async def saved_but_not_recorded():
+            saved.set()
+            await record.wait()
+
+        async def overtaken():
+            closet.clock.current += LEASE
+            closet.files.after_save = saved_but_not_recorded
+            newer.append(asyncio.create_task(closet.read(ONE)))
+            await saved.wait()
+            await hang()
+
+        closet.reader.meanwhile = overtaken
+        assert await short_reader(closet)(ONE) == "retry"
+        assert list(closet.files.cutouts) == [cutout_path(ALICE, ONE)]
+        assert (await closet.garment()).reading == "queued"
+        record.set()
+        assert await newer[0] == "done"
+        garment = await closet.garment()
+        assert garment.reading == "ready"
+        assert closet.files.cutouts == {garment.cutout: FAKE_CUT_GARMENT.picture}
 
     run(scenario)
 
