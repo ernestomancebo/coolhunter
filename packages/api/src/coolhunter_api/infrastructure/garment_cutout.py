@@ -7,15 +7,14 @@ The photo lives only in memory for the call: no bytes are logged or written. Bot
 pictures are encoded from bare pixels with the background already painted over,
 so neither carries metadata or anything of the background.
 
-One photo is cut at a time, to bound memory: callers queue on a semaphore, and a
-lock held by the worker thread keeps the limit when a caller is cancelled and its
-thread runs on. The model (docs/research/
-closet-reading-checks.md, preprocessing as rembg does it) loads on first use.
+One photo is cut at a time, to bound memory: the PhotoLimit, shared with the face
+analyser, keeps the turn until the worker thread ends, even when the caller is
+cancelled. The model (docs/research/closet-reading-checks.md, preprocessing as
+rembg does it) loads on first use.
 """
 
 from __future__ import annotations
 
-import asyncio
 import io
 import threading
 from collections.abc import Callable
@@ -31,6 +30,7 @@ from coolhunter_api.infrastructure.garment_colours import garment_colours
 from coolhunter_api.infrastructure.mediapipe_face import Landmark, Segment, downscale
 from coolhunter_api.infrastructure.person_check import shows_a_person
 from coolhunter_api.infrastructure.photo_decode import is_image, open_rgb
+from coolhunter_api.infrastructure.photo_limit import PhotoLimit
 from coolhunter_api.platform.errors import InvalidPhoto, PhotoTooLarge
 
 MAX_SIDE = 1024  # longest side the models and the colours see
@@ -41,7 +41,6 @@ WEBP_QUALITY = 85
 JPEG_QUALITY = 90
 
 MODEL_SIDE = 320
-THREADS = 2
 _MEAN = (0.485, 0.456, 0.406)
 _STD = (0.229, 0.224, 0.225)
 
@@ -52,8 +51,9 @@ Mask = Callable[[np.ndarray], np.ndarray]
 class LazyU2Netp:
     """A Mask over an onnxruntime session made on first use (thread-safe)."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, threads: int = 1) -> None:
         self._path = path
+        self._threads = threads
         self._session: Any = None
         self._lock = threading.Lock()
 
@@ -68,8 +68,10 @@ class LazyU2Netp:
                 import onnxruntime as ort
 
                 options = ort.SessionOptions()
-                options.intra_op_num_threads = THREADS
+                options.intra_op_num_threads = self._threads
                 options.inter_op_num_threads = 1
+                # idle threads sleep instead of taking CPU from the other models
+                options.add_session_config_entry("session.intra_op.allow_spinning", "0")
                 self._session = ort.InferenceSession(
                     str(self._path), options, providers=["CPUExecutionProvider"]
                 )
@@ -91,24 +93,23 @@ class OnnxGarmentCutter:
     """GarmentCutter over three model runners."""
 
     def __init__(
-        self, segment: Segment, landmark: Landmark, mask: Mask, max_pixels: int
+        self,
+        segment: Segment,
+        landmark: Landmark,
+        mask: Mask,
+        max_pixels: int,
+        limit: PhotoLimit | None = None,
     ) -> None:
         self._segment = segment
         self._landmark = landmark
         self._mask = mask
         self._max_pixels = max_pixels
-        self._one_at_a_time = asyncio.Semaphore(1)
-        self._working = threading.Lock()
+        self._limit = limit or PhotoLimit()
 
     async def cut(self, photo: bytes, *, allow_print: bool) -> CutGarment:
-        async with self._one_at_a_time:
-            return await asyncio.to_thread(self._cut, photo, allow_print)
+        return await self._limit.run(self._cut, photo, allow_print)
 
     def _cut(self, photo: bytes, allow_print: bool) -> CutGarment:
-        with self._working:
-            return self._cut_alone(photo, allow_print)
-
-    def _cut_alone(self, photo: bytes, allow_print: bool) -> CutGarment:
         rgb = self._decode(photo)
         if not allow_print and shows_a_person(rgb, self._segment, self._landmark):
             raise NeedsRetake("person")

@@ -107,6 +107,8 @@ class Settings(BaseSettings):
     face_landmarker_weights: Path = Path("weights/mediapipe/face_landmarker.task")
     # Closet (U2-Netp), fetched the same way.
     garment_cutout_weights: Path = Path("weights/cutout/u2netp.onnx")
+    # ONNX threads for the cutout: the server's CPU count (1 CPU: 1; 2 CPUs: 2).
+    garment_cutout_threads: int = Field(1, ge=1)
 
     # VLM
     vlm_base_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434/v1")

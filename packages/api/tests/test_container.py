@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 import pytest
 from coolhunter_api.container import ApplicationContainer
 from coolhunter_api.domain.match import MatchReport
+from coolhunter_api.infrastructure.container import ShopperAdaptersContainer
 from coolhunter_api.platform.settings import Settings
 from coolhunter_api.testing import (
     FakeClock,
@@ -209,3 +210,20 @@ def test_the_shopper_container_resolves_the_fragrance_advisor(clean_env):
         return advisor
 
     assert isinstance(asyncio.run(build()), FragranceAdvisor)
+
+
+def _shopper_adapters(**settings):
+    container = ShopperAdaptersContainer()
+    container.settings.override(Settings(_env_file=None, **settings))
+    return container
+
+
+def test_the_garment_cutter_gets_the_thread_setting(clean_env):
+    one = _shopper_adapters().garment_cutter()
+    two = _shopper_adapters(garment_cutout_threads=2).garment_cutter()
+    assert (one._mask._threads, two._mask._threads) == (1, 2)
+
+
+def test_selfies_and_garments_share_one_photo_limit(clean_env):
+    adapters = _shopper_adapters()
+    assert adapters.face_analyser()._limit is adapters.garment_cutter()._limit

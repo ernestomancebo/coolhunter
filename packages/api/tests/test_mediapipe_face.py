@@ -31,8 +31,13 @@ from coolhunter_api.infrastructure.mediapipe_face import (
     is_too_dark,
     robust_mean,
 )
-from coolhunter_api.platform.errors import InvalidPhoto, NoFaceFound, TooDark
-from PIL import Image
+from coolhunter_api.platform.errors import (
+    InvalidPhoto,
+    NoFaceFound,
+    PhotoTooLarge,
+    TooDark,
+)
+from PIL import Image, ImageOps
 
 REPO = Path(__file__).resolve().parents[3]
 SEGMENTER = REPO / "weights" / "mediapipe" / "selfie_multiclass_256x256.tflite"
@@ -286,6 +291,31 @@ def test_the_models_see_the_photo_downscaled_to_1024():
     runners = FakeRunners(categories, landmarks)  # categories resized back up
     _analyse(_png(big), runners)
     assert runners.seen and all(shape == (819, 1024, 3) for shape in runners.seen)
+
+
+def test_a_large_photo_is_shrunk_before_it_is_turned_upright(monkeypatch):
+    turned = []
+    transpose = ImageOps.exif_transpose
+
+    def spy(image, **kwargs):
+        turned.append(image.size)
+        return transpose(image, **kwargs)
+
+    monkeypatch.setattr(ImageOps, "exif_transpose", spy)
+    rgb, categories, landmarks = _selfie()
+    big = np.asarray(Image.fromarray(rgb).resize((3000, 2400), Image.NEAREST))
+
+    _analyse(_png(big), FakeRunners(categories, landmarks))
+
+    assert turned == [(1024, 819)]
+
+
+def test_the_pixel_cap_is_checked_on_the_full_size():
+    rgb, categories, landmarks = _selfie()
+    runners = FakeRunners(categories, landmarks)
+    analyser = MediaPipeFaceAnalyser(runners.segment, runners.landmark, 300 * 240 - 1)
+    with pytest.raises(PhotoTooLarge):
+        asyncio.run(analyser.analyse(_png(rgb)))
 
 
 def test_the_paper_is_optional():

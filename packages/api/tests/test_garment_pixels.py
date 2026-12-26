@@ -410,14 +410,19 @@ def test_a_cancelled_cut_keeps_its_turn_until_its_thread_ends():
     assert (calls, most) == (2, 1)
 
 
-def test_the_session_is_made_once_on_first_use_with_two_threads(tmp_path, monkeypatch):
+def test_the_session_is_made_once_on_first_use_with_the_given_threads(
+    tmp_path, monkeypatch
+):
     import onnxruntime
 
     made = []
 
     class FakeSession:
         def __init__(self, path, options, providers):
-            made.append((path, options.intra_op_num_threads, providers))
+            spinning = options.get_session_config_entry(
+                "session.intra_op.allow_spinning"
+            )
+            made.append((path, options.intra_op_num_threads, spinning, providers))
 
         def get_inputs(self):
             return [type("Input", (), {"name": "image"})]
@@ -432,13 +437,13 @@ def test_the_session_is_made_once_on_first_use_with_two_threads(tmp_path, monkey
     monkeypatch.setattr(onnxruntime, "InferenceSession", FakeSession)
     weights = tmp_path / "u2netp.onnx"
     weights.write_bytes(b"model")
-    mask = LazyU2Netp(weights)
+    mask = LazyU2Netp(weights, threads=2)
     assert made == []
 
     image = np.full((100, 200, 3), 90, np.uint8)
     first, second = mask(image), mask(image)
 
-    assert made == [(str(weights), 2, ["CPUExecutionProvider"])]
+    assert made == [(str(weights), 2, "0", ["CPUExecutionProvider"])]
     assert first.dtype == bool and first.shape == (100, 200)
     assert first[:, :99].all() and not first[:, 101:].any()
     assert (first == second).all()

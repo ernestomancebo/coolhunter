@@ -48,6 +48,7 @@ from coolhunter_api.infrastructure.pg_stores import (
     SqlProfileStore,
     create_engine,
 )
+from coolhunter_api.infrastructure.photo_limit import PhotoLimit
 from coolhunter_api.infrastructure.quota import SqliteQuotaStore
 from coolhunter_api.infrastructure.redis_stores import RedisCache, RedisCropStore
 from coolhunter_api.infrastructure.serpapi import SerpApiSearch
@@ -298,9 +299,12 @@ def _garment_cutter(
     segment: LazySegmenter,
     landmark: LazyLandmarker,
     weights: Path,
+    threads: int,
     max_pixels: int,
+    limit: PhotoLimit,
 ) -> OnnxGarmentCutter:
-    return OnnxGarmentCutter(segment, landmark, LazyU2Netp(weights), max_pixels)
+    mask = LazyU2Netp(weights, threads)
+    return OnnxGarmentCutter(segment, landmark, mask, max_pixels, limit)
 
 
 def _catalog(settings: Settings, closers: list[Any]) -> ShopifyCatalog:
@@ -426,18 +430,23 @@ class ShopperAdaptersContainer(containers.DeclarativeContainer):
     landmarker = providers.Singleton(
         LazyLandmarker, settings.provided.face_landmarker_weights
     )
+    # selfie analyses and garment cuts take turns: one heavy photo at a time
+    photo_limit = providers.Singleton(PhotoLimit)
     face_analyser = providers.Singleton(
         MediaPipeFaceAnalyser,
         segment=segmenter,
         landmark=landmarker,
         max_pixels=settings.provided.upload_max_pixels,
+        limit=photo_limit,
     )
     garment_cutter = providers.Singleton(
         _garment_cutter,
         segment=segmenter,
         landmark=landmarker,
         weights=settings.provided.garment_cutout_weights,
+        threads=settings.provided.garment_cutout_threads,
         max_pixels=settings.provided.upload_max_pixels,
+        limit=photo_limit,
     )
     catalog = providers.Singleton(_catalog, settings=settings, closers=closers)
     fragrance_catalog = providers.Singleton(
