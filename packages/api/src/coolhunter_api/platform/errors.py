@@ -190,3 +190,17 @@ class InvalidProfileChange(AppError):
 
     status = 422
     slug = "invalid-profile"
+
+
+class InvalidGarmentChange(AppError):
+    """A requested garment change names a type or colour that is not on the list."""
+
+    status = 422
+    slug = "invalid-garment-change"
+
+
+class GarmentNotFound(AppError):
+    """The garment does not exist, or belongs to another user."""
+
+    status = 404
+    slug = "garment-not-found"

@@ -94,6 +94,32 @@ _Avoid_: Filtering (it ranks, it does not only drop), re-retrieval, revision (th
 A listing kept for a garment after refinement, ranked by visual similarity.
 _Avoid_: Item, hit (hit is an evaluation measure)
 
+### The wardrobe
+
+**Garment record**:
+What the closet keeps about one piece the person photographed: what it is, how it looks, their own answers and the fields they corrected. It is either owned or a candidate they are thinking of buying, and the photo is not needed once it is read. Its wear facts follow from its type and are never stored.
+_Avoid_: Garment (that is one piece found in a street photo), item
+
+**Verdict**:
+What the closet cleanup advises for an owned garment: stay, adjust or combine, upgrade, or go. It comes with its reason, the person can overrule it, and it is worked out on each read, never stored.
+_Avoid_: Score, rating
+
+**Basic**:
+A plain garment that fills a role.
+_Avoid_: Essential, staple, neutrals (those are colours)
+
+**Role**:
+A rule over the garment record that names one basic, such as a white shirt. The person can dismiss it or add it back.
+_Avoid_: Slot, category
+
+**Gap**:
+A role that no garment with a stay, adjust or combine, or upgrade verdict fills.
+_Avoid_: Missing item, recommendation
+
+**Closet**:
+All the garment records of one person.
+_Avoid_: Wardrobe (that names the feature), inventory
+
 ### Talking to the agent
 
 **Conversation**:
